@@ -502,6 +502,12 @@ export function ticketToPostgresRow(ticket: any): Record<string, any> {
     distributedAt: ticket.distributedAt || null,
     distributedBy: ticket.distributedBy || null,
     closedById: ticket.closedById || null,
+    approvalHistory: Array.isArray(ticket.approvalHistory) ? ticket.approvalHistory : [],
+    reopenedAt: ticket.reopenedAt || null,
+    reopenedBy: ticket.reopenedBy || null,
+    reopenedById: ticket.reopenedById || null,
+    reopenCount: typeof ticket.reopenCount === 'number' ? ticket.reopenCount : 0,
+    reopenHistory: Array.isArray(ticket.reopenHistory) ? ticket.reopenHistory : [],
     houseLocation: ticket.houseLocation || null,
     fatLocation: ticket.fatLocation || null,
     ...(ticket.payload && typeof ticket.payload === 'object' ? ticket.payload : {})
@@ -822,7 +828,13 @@ export function postgresRowToTicket(row: any): any {
     closedBy: row.closed_by || undefined,
     closedById: payload.closedById || row.closed_by_id || undefined,
     closeNotes: row.close_notes || undefined,
-    reopenReason: row.reopen_reason || undefined,
+    reopenReason: row.reopen_reason || payload.reopenReason || undefined,
+    reopenedAt: payload.reopenedAt || undefined,
+    reopenedBy: payload.reopenedBy || undefined,
+    reopenedById: payload.reopenedById || undefined,
+    reopenCount: typeof payload.reopenCount === 'number' ? payload.reopenCount : undefined,
+    reopenHistory: Array.isArray(payload.reopenHistory) ? payload.reopenHistory : [],
+    approvalHistory: Array.isArray(payload.approvalHistory) ? payload.approvalHistory : [],
 
     technicalReport: row.technical_report || undefined,
     rosetRedamanDbm: payload.rosetRedamanDbm ?? undefined,
@@ -2902,6 +2914,13 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
     if (updates.distributedAt !== undefined) mergedPayload.distributedAt = updates.distributedAt;
     if (updates.distributedBy !== undefined) mergedPayload.distributedBy = updates.distributedBy;
     if (updates.closedById !== undefined) mergedPayload.closedById = updates.closedById;
+    if (updates.approvalHistory !== undefined) mergedPayload.approvalHistory = updates.approvalHistory;
+    if (updates.reopenReason !== undefined) mergedPayload.reopenReason = updates.reopenReason;
+    if (updates.reopenedAt !== undefined) mergedPayload.reopenedAt = updates.reopenedAt;
+    if (updates.reopenedBy !== undefined) mergedPayload.reopenedBy = updates.reopenedBy;
+    if (updates.reopenedById !== undefined) mergedPayload.reopenedById = updates.reopenedById;
+    if (updates.reopenCount !== undefined) mergedPayload.reopenCount = updates.reopenCount;
+    if (updates.reopenHistory !== undefined) mergedPayload.reopenHistory = updates.reopenHistory;
     if (updates.rosetRedamanDbm !== undefined) mergedPayload.rosetRedamanDbm = updates.rosetRedamanDbm;
     if (updates.fatRedamanDbm !== undefined) mergedPayload.fatRedamanDbm = updates.fatRedamanDbm;
     if (updates.dropcoreLengthMeter !== undefined) mergedPayload.dropcoreLengthMeter = updates.dropcoreLengthMeter;

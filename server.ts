@@ -8735,6 +8735,21 @@ export async function createExpressApp(options?: {
         : p
     );
 
+    const prevApprovalHistory = Array.isArray(ticket.approvalHistory) ? [...ticket.approvalHistory] : [];
+    const approvalHistoryEntry = {
+      id: `app_${ticket.id}_${Date.now()}`,
+      timestamp: now,
+      approvedBy: user.name,
+      approvedById: user.id,
+      approvalStatus: 'APPROVED' as const,
+      dispatchApprovalStatus: dispatchApprovalLabel,
+      woAgentStatus: resolvedWoAgentStatus,
+      ticketResult: 'Closed',
+      approvalNotes: notes || '',
+      reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
+      reportVersionNumber: existingReports.length || 1
+    };
+
     const approvalUpdates: Record<string, any> = {
       approvalStatus: 'APPROVED',
       dispatchApprovalStatus: dispatchApprovalLabel,
@@ -8743,6 +8758,7 @@ export async function createExpressApp(options?: {
       approvedAt: now,
       approvedBy: user.name,
       approvedById: user.id,
+      approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
       ...(remarksAgentInput !== undefined ? { remarksAgent: remarksAgentInput } : {}),
       progressReports: updatedReports,
       // Pertahankan Report Status asli (PENDING / COMPLETE / RESCHEDULE / CANCEL) sebagai catatan historis
@@ -9010,6 +9026,325 @@ export async function createExpressApp(options?: {
       ticket: updatedTicket,
       message: `Permintaan revisi untuk WO ${ticket.woNumber} berhasil dikirim ke teknisi.`
     });
+  });
+
+  // ---------------------------------------------------------------------------
+  // RE-OPEN TICKET (Ticket MyRepublic -> Return Approved/Closed WO to Active Flow)
+  // ---------------------------------------------------------------------------
+  const reopenInFlightTicketIds = new Set<string>();
+  app.post('/api/work-orders/:id/reopen', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    if (user.role !== 'dispatch' && user.role !== 'super_admin') {
+      await logServerAuditAsync(
+        'Access Denied: Re-open Ticket Restricted',
+        'rbac',
+        req.params.id,
+        `User ${user.name} (${user.role}) mencoba melakukan Re-open ticket WO ${req.params.id}`,
+        user
+      );
+      return res.status(403).json({
+        success: false,
+        code: 'REQUIRE_DISPATCH_ROLE',
+        error: 'Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang membuka kembali ticket.'
+      });
+    }
+
+    const cleanId = String(req.params.id || '').trim();
+    const rawReason = req.body?.reason;
+    const trimmedReason = typeof rawReason === 'string' ? rawReason.trim() : '';
+
+    if (!trimmedReason || trimmedReason.length < 10) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_REOPEN_REASON',
+        error: 'Alasan pembukaan kembali ticket (Reason for Re-open) wajib diisi minimal 10 karakter (tidak boleh hanya spasi).'
+      });
+    }
+
+    if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
+      return res.status(403).json({
+        success: false,
+        code: 'PROTECTED_RECORD',
+        error: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah.'
+      });
+    }
+
+    if (reopenInFlightTicketIds.has(cleanId)) {
+      return res.status(409).json({
+        success: false,
+        code: 'REOPEN_IN_PROGRESS',
+        error: 'Proses Re-open untuk ticket ini sedang berjalan. Mohon tunggu beberapa saat.'
+      });
+    }
+
+    reopenInFlightTicketIds.add(cleanId);
+    let resolvedTicketLockId: string | null = null;
+    try {
+      let ticket: any = null;
+      if (isSupabaseMode()) {
+        const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
+        if (supaGet.success && supaGet.data) ticket = supaGet.data;
+        else {
+          const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
+          if (supaByWo.success && supaByWo.data) ticket = supaByWo.data;
+        }
+      }
+      if (!ticket && isLocalJsonModeAllowed()) {
+        ticket = db.tickets.find(t => t.id === cleanId || t.woNumber === cleanId) || null;
+      }
+
+      if (!ticket) {
+        return res.status(404).json({
+          success: false,
+          code: 'NOT_FOUND',
+          error: 'Work Order tidak ditemukan.'
+        });
+      }
+
+      if (PROTECTED_PRODUCTION_WO_IDS.has(ticket.id) || PROTECTED_PRODUCTION_WO_IDS.has(ticket.woNumber)) {
+        return res.status(403).json({
+          success: false,
+          code: 'PROTECTED_RECORD',
+          error: 'Record WO produksi yang telah di-soft-delete dilindungi secara mutlak.'
+        });
+      }
+
+      if (ticket.isDeleted) {
+        return res.status(409).json({
+          success: false,
+          code: 'WO_SOFT_DELETED',
+          error: 'Work Order ini telah dihapus (soft delete) dan tidak dapat di-reopen.'
+        });
+      }
+
+      if (ticket.id !== cleanId) {
+        if (reopenInFlightTicketIds.has(ticket.id)) {
+          return res.status(409).json({
+            success: false,
+            code: 'REOPEN_IN_PROGRESS',
+            error: 'Proses Re-open untuk ticket ini sedang berjalan.'
+          });
+        }
+        reopenInFlightTicketIds.add(ticket.id);
+        resolvedTicketLockId = ticket.id;
+      }
+
+      const currentApproval = getTicketCanonicalApprovalStatus(ticket);
+      const isTicketResultClosed = String(ticket.ticketResult || '').trim().toLowerCase() === 'closed';
+      const hasPriorReopen =
+        Boolean(ticket.reopenedAt) ||
+        (Array.isArray(ticket.reopenHistory) && ticket.reopenHistory.length > 0);
+
+      if (currentApproval !== 'APPROVED' && !isTicketResultClosed) {
+        if (hasPriorReopen) {
+          return res.status(409).json({
+            success: false,
+            code: 'ALREADY_REOPENED',
+            error: `Ticket WO ${ticket.woNumber} sudah di-reopen sebelumnya dan saat ini aktif kembali di alur operasional.`
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          code: 'REOPEN_NOT_ELIGIBLE',
+          error: 'Validasi Gagal: Hanya ticket dengan status Approved / Closed dari Dispatch yang dapat di-reopen.'
+        });
+      }
+
+      const now = new Date().toISOString();
+      const existingReports = Array.isArray(ticket.progressReports) ? [...ticket.progressReports] : [];
+      const latestReport = existingReports[0] || {};
+      const hasReport = existingReports.length > 0 || Boolean(ticket.technicalReport);
+      const nextApprovalStatus = hasReport ? 'BUTUH APPROVAL' : 'NONE';
+
+      // Preserve prior Dispatch Approval snapshot in approvalHistory without losing historical metadata
+      const prevApprovalHistory = Array.isArray(ticket.approvalHistory) ? [...ticket.approvalHistory] : [];
+      const existingAppTs = ticket.approvedAt || ticket.closedAt || ticket.updatedAt || now;
+      const alreadySnapshotted = prevApprovalHistory.some(
+        (entry: any) =>
+          entry &&
+          entry.timestamp === existingAppTs &&
+          entry.approvedBy === (ticket.approvedBy || ticket.closedBy || 'Dispatch')
+      );
+      if (!alreadySnapshotted) {
+        const inferredOutcome =
+          normalizeDispatchWoAgentStatus(ticket.statusWOAgent) ||
+          normalizeDispatchWoAgentStatus(ticket.dispatchApprovalStatus) ||
+          'Done';
+        prevApprovalHistory.unshift({
+          id: `app_snap_${ticket.id}_${Date.now()}`,
+          timestamp: existingAppTs,
+          approvedBy: ticket.approvedBy || ticket.closedBy || 'Dispatch',
+          approvedById: ticket.approvedById || ticket.closedById || undefined,
+          approvalStatus: 'APPROVED',
+          dispatchApprovalStatus:
+            ticket.dispatchApprovalStatus || getDispatchApprovalOutcomeLabel(inferredOutcome),
+          woAgentStatus: ticket.statusWOAgent || inferredOutcome,
+          ticketResult: ticket.ticketResult || 'Closed',
+          approvalNotes: ticket.approvalNotes || ticket.closeNotes || '',
+          reportStatusLabel: ticket.reportStatusLabel || latestReport.reportStatusLabel || latestReport.reportStatus,
+          reportVersionNumber: existingReports.length || 1
+        });
+      }
+
+      const prevReopenHistory = Array.isArray(ticket.reopenHistory) ? [...ticket.reopenHistory] : [];
+      const reopenEntry = {
+        id: `reopen_${ticket.id}_${Date.now()}`,
+        timestamp: now,
+        performedBy: user.name,
+        performedById: user.id,
+        performedByRole: user.role,
+        reason: trimmedReason,
+        previousApprovalStatus: ticket.approvalStatus || 'APPROVED',
+        previousDispatchApprovalStatus: ticket.dispatchApprovalStatus || '',
+        previousWoAgentStatus: ticket.statusWOAgent || '',
+        previousTicketResult: ticket.ticketResult || 'Closed',
+        previousApprovedAt: ticket.approvedAt || ticket.closedAt || '',
+        previousApprovedBy: ticket.approvedBy || ticket.closedBy || '',
+        previousApprovalNotes: ticket.approvalNotes || ticket.closeNotes || '',
+        newApprovalStatus: nextApprovalStatus,
+        newWoAgentStatus: 'In Progress',
+        newTicketResult: 'Open'
+      };
+
+      const rawInstallerStatus = String(ticket.statusWOInstaller || '').trim().toLowerCase();
+      const isCompletedInstallerState = [
+        'completed',
+        'installed',
+        'failed / cancelled',
+        'cancel',
+        'cancelled'
+      ].includes(rawInstallerStatus);
+      const nextInstallerStatus = isCompletedInstallerState
+        ? ticket.checkInAt || ticket.workStartedAt
+          ? 'In Progress'
+          : ticket.installerName || ticket.installerId
+          ? 'Assigned'
+          : 'Unassigned'
+        : ticket.statusWOInstaller;
+
+      const reopenUpdates: Record<string, any> = {
+        statusWOAgent: 'In Progress',
+        statusWOInstaller: nextInstallerStatus,
+        ticketResult: 'Open',
+        approvalStatus: nextApprovalStatus,
+        dispatchApprovalStatus: null,
+        closedAt: null,
+        closedBy: null,
+        closedById: null,
+        closeNotes: null,
+        reopenReason: trimmedReason,
+        reopenedAt: now,
+        reopenedBy: user.name,
+        reopenedById: user.id,
+        reopenCount: prevReopenHistory.length + 1,
+        reopenHistory: [reopenEntry, ...prevReopenHistory],
+        approvalHistory: prevApprovalHistory,
+        updatedAt: now,
+        updatedBy: user.name
+      };
+
+      let updatedTicket = { ...ticket, ...reopenUpdates };
+
+      if (isSupabaseMode()) {
+        const supaRes = await updateWorkOrderInSupabase(ticket.id, reopenUpdates);
+        if (!supaRes.success && !isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            code: 'DATABASE_UNAVAILABLE',
+            error: supaRes.error?.message || 'Gagal menyimpan status Re-open ke Supabase.'
+          });
+        }
+        if (supaRes.success && supaRes.data) {
+          updatedTicket = supaRes.data;
+        }
+
+        const preservedReportStatus = normalizeCanonicalReportStatus(
+          ticket.reportStatusLabel || latestReport.reportStatusLabel || latestReport.reportStatus || ticket.statusWOInstaller
+        );
+        await appendProgressReportHistoryToSupabase({
+          id: `hist_reopen_${ticket.id}_${Date.now()}`,
+          ticketId: ticket.id,
+          woNumber: ticket.woNumber,
+          eventType: 'DISPATCH_REVISION_REQUESTED',
+          versionNumber: existingReports.length || 1,
+          contractorId: ticket.contractorId,
+          contractorName: ticket.contactorName || ticket.contractorName,
+          area: ticket.area,
+          leaderName: ticket.leaderName,
+          installerId: ticket.installerId,
+          installerName: ticket.installerName || latestReport.installerName || '-',
+          reportStatus: preservedReportStatus !== 'NONE' ? preservedReportStatus : 'COMPLETE',
+          reasonReport: ticket.reasonReportLabel || latestReport.reasonReport,
+          rootcause: ticket.rootcauseLabel || latestReport.rootCause,
+          remarks: latestReport.remarksReport || ticket.remarksWOInstaller || '-',
+          reportSubmittedAt: latestReport.timestamp || ticket.updatedAt || now,
+          reportSubmittedBy: latestReport.submittedBy || ticket.installerName || '-',
+          reportSubmittedById: latestReport.submittedById,
+          approvalStatus: 'RE-OPENED',
+          approvalDecisionAt: now,
+          dispatchApproverId: user.id,
+          dispatchApproverName: user.name,
+          revisionReason: `[RE-OPEN TICKET] ${trimmedReason}`,
+          finalWoStatus: 'In Progress',
+          isCheckOutTriggered: Boolean(ticket.checkOutAt),
+          payload: {
+            eventSubtype: 'TICKET_REOPENED',
+            reopenReason: trimmedReason,
+            previousApprovalStatus: ticket.approvalStatus,
+            previousDispatchApprovalStatus: ticket.dispatchApprovalStatus,
+            previousWoAgentStatus: ticket.statusWOAgent,
+            previousApprovedAt: ticket.approvedAt,
+            previousApprovedBy: ticket.approvedBy
+          }
+        });
+      }
+
+      if (isLocalJsonModeAllowed()) {
+        const localIdx = db.tickets.findIndex(t => t.id === ticket.id || t.woNumber === ticket.woNumber);
+        if (localIdx !== -1) {
+          db.tickets[localIdx] = updatedTicket;
+        }
+        saveDatabaseToDisk();
+      }
+
+      const todayWIB = getJakartaDateStringServer(getNow());
+      const enrichedUpdated = attachClassificationMetadata(updatedTicket, todayWIB);
+
+      broadcastSupabaseChange('work_orders', 'UPDATE', enrichedUpdated, { previousRecord: ticket });
+      broadcastSupabaseChange(
+        'progress_reports',
+        'UPDATE',
+        {
+          ticketId: ticket.id,
+          woNumber: ticket.woNumber,
+          approvalStatus: nextApprovalStatus,
+          ticketResult: 'Open',
+          reopenedAt: now,
+          reopenedBy: user.name
+        },
+        { scopeTicket: enrichedUpdated }
+      );
+
+      await logServerAuditAsync(
+        'Ticket Reopened',
+        'work_order',
+        ticket.woNumber,
+        `User ${user.name} (${user.role}) membuka kembali ticket WO ${ticket.woNumber} dari status ${ticket.dispatchApprovalStatus || ticket.approvalStatus || 'APPROVED'}. Alasan: "${trimmedReason}"`,
+        user,
+        { level: 'critical' }
+      );
+
+      return res.json({
+        success: true,
+        ticket: enrichedUpdated,
+        message: `Ticket WO ${ticket.woNumber} berhasil dibuka kembali (Re-opened) ke status ${nextApprovalStatus === 'BUTUH APPROVAL' ? 'Antrean Verifikasi QC' : 'In Progress'}.`
+      });
+    } finally {
+      reopenInFlightTicketIds.delete(cleanId);
+      if (resolvedTicketLockId) {
+        reopenInFlightTicketIds.delete(resolvedTicketLockId);
+      }
+    }
   });
 
   // ---------------------------------------------------------------------------

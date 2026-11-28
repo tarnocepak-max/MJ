@@ -160,6 +160,8 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   // Reopen ticket banner state
   const [showReopenModal, setShowReopenModal] = useState(false);
   const [reopenReason, setReopenReason] = useState('');
+  const [isReopening, setIsReopening] = useState(false);
+  const [reopenError, setReopenError] = useState<string | null>(null);
 
   // Technical report editor & chat visibility
   const [showReportEditor, setShowReportEditor] = useState(defaultTab === 'report');
@@ -384,11 +386,23 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
     }
   };
 
-  const handleConfirmReopen = () => {
-    if (!reopenReason.trim()) return;
-    reopenTicket(ticket.id, reopenReason.trim());
-    setShowReopenModal(false);
-    setReopenReason('');
+  const handleConfirmReopen = async () => {
+    if (isReopening) return;
+    const trimmed = reopenReason.trim();
+    if (trimmed.length < 10) {
+      setReopenError('Alasan Re-open wajib diisi minimal 10 karakter.');
+      return;
+    }
+    setReopenError(null);
+    setIsReopening(true);
+    const res = await reopenTicket(ticket.id, trimmed);
+    setIsReopening(false);
+    if (res.success) {
+      setShowReopenModal(false);
+      setReopenReason('');
+    } else if (res.error) {
+      setReopenError(res.error);
+    }
   };
 
   const handleConfirmApprove = async () => {
@@ -704,29 +718,42 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
             <div className="flex flex-col sm:flex-row items-center gap-2">
               <input
                 type="text"
-                placeholder="Alasan reopen (contoh: keluhan ulang pelanggan, redaman drop kembali)..."
+                placeholder="Alasan reopen min. 10 karakter (contoh: keluhan ulang pelanggan, redaman drop kembali)..."
                 value={reopenReason}
-                onChange={e => setReopenReason(e.target.value)}
-                className="w-full sm:flex-1 px-3 py-2 border border-[#F2CF95] dark:border-amber-800 rounded-lg bg-white dark:bg-[#160D29] text-[#26364A] dark:text-white text-xs"
+                onChange={e => {
+                  setReopenReason(e.target.value);
+                  if (reopenError) setReopenError(null);
+                }}
+                disabled={isReopening}
+                className="w-full sm:flex-1 px-3 py-2 border border-[#F2CF95] dark:border-amber-800 rounded-lg bg-white dark:bg-[#160D29] text-[#26364A] dark:text-white text-xs disabled:opacity-60"
               />
               <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                 <button
                   type="button"
-                  onClick={() => setShowReopenModal(false)}
-                  className="btn-3d-ceramic px-3 py-2 rounded-lg font-bold text-xs cursor-pointer"
+                  onClick={() => {
+                    setShowReopenModal(false);
+                    setReopenError(null);
+                  }}
+                  disabled={isReopening}
+                  className="btn-3d-ceramic px-3 py-2 rounded-lg font-bold text-xs cursor-pointer disabled:opacity-50"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmReopen}
-                  disabled={!reopenReason.trim()}
+                  disabled={isReopening || reopenReason.trim().length < 10}
                   className="btn-3d-warning px-4 py-2 rounded-lg font-bold text-xs disabled:opacity-40 cursor-pointer"
                 >
-                  Buka Kembali
+                  {isReopening ? 'Memproses...' : 'Buka Kembali'}
                 </button>
               </div>
             </div>
+            {reopenError && (
+              <div className="text-[11px] font-semibold text-[#9B2C37] dark:text-rose-300">
+                {reopenError}
+              </div>
+            )}
           </div>
         )}
 

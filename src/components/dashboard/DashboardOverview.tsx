@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Ticket, WOKpiFilterKey } from '../../types';
-import { SlaTelemetryDashboardView } from '../sla/SlaTelemetryDashboardView';
 import { DashboardKpiSummaryCards } from './DashboardKpiSummaryCards';
 import { OpsCommandHero, OpsCommandViewTab } from './OpsCommandHero';
+import { SlaAnalyticsAccordion } from './SlaAnalyticsAccordion';
 import { StitchLeaderCommandHub } from '../portals/StitchLeaderCommandHub';
 
 interface DashboardOverviewProps {
@@ -27,11 +27,21 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   } = useApp();
 
   const [activeCommandView, setActiveCommandView] = useState<OpsCommandViewTab>('overview');
+  const [isSlaAccordionOpen, setIsSlaAccordionOpen] = useState<boolean>(false);
+  const [hasOpenedSlaAccordion, setHasOpenedSlaAccordion] = useState<boolean>(false);
 
   const canViewSlaEngine =
     currentUser?.role === 'super_admin' ||
     currentUser?.role === 'dispatch' ||
     currentUser?.role === 'leader';
+
+  const handleToggleSlaAccordion = () => {
+    setIsSlaAccordionOpen(prev => {
+      const next = !prev;
+      if (next) setHasOpenedSlaAccordion(true);
+      return next;
+    });
+  };
 
   const handleKpiDrillDown = (
     filterKey: WOKpiFilterKey,
@@ -76,8 +86,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
 
   return (
-    <div className="space-y-6">
-      {/* Stitch 3D Tactile Ops Command Header & Interactive Operational Views */}
+    <div className="space-y-5">
+      {/* Stitch 3D Tactile Ops Command Header & 3-Tab Operational Workspace */}
       <OpsCommandHero
         activeView={activeCommandView}
         onChangeView={setActiveCommandView}
@@ -88,7 +98,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         overviewTopSlot={
           isMonitoringPriorityRole ? (
             <DashboardKpiSummaryCards
-              sectionMode="operational_and_approval"
+              sectionMode="unified_compact"
+              defaultPerspective="vendor"
               onDrillDown={handleKpiDrillDown}
               onOpenHistoryReport={() => onNavigate('history_progress')}
               onSelectTicket={onSelectTicket}
@@ -100,18 +111,22 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
       {activeCommandView === 'overview' && (
         <>
-          {/* Live WO Lifecycle Vendor / Area / Leader / Installer Capacity Breakdown */}
-          <DashboardKpiSummaryCards
-            sectionMode={isMonitoringPriorityRole ? 'perspectives_only' : 'full'}
-            defaultPerspective="vendor"
-            onDrillDown={handleKpiDrillDown}
-            onOpenHistoryReport={() => onNavigate('history_progress')}
-          />
+          {/* Fallback KPI view for non-priority roles if any reach DashboardOverview */}
+          {!isMonitoringPriorityRole && (
+            <DashboardKpiSummaryCards
+              sectionMode="full"
+              defaultPerspective="vendor"
+              onDrillDown={handleKpiDrillDown}
+              onOpenHistoryReport={() => onNavigate('history_progress')}
+            />
+          )}
 
-          {/* Existing SLA & Vendor Telemetry Engine */}
+          {/* SLA Analytics & Vendor Telemetry Accordion (Closed by default) */}
           {canViewSlaEngine && (
-            <SlaTelemetryDashboardView
-              viewContext="dashboard_monitoring"
+            <SlaAnalyticsAccordion
+              isOpen={isSlaAccordionOpen}
+              hasOpened={hasOpenedSlaAccordion}
+              onToggle={handleToggleSlaAccordion}
               onNavigate={onNavigate}
               onSelectTicket={onSelectTicket}
             />

@@ -38,8 +38,8 @@ interface DashboardKpiSummaryCardsProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onOpenVerificationDesk?: () => void;
   compact?: boolean;
-  defaultPerspective?: 'overview' | 'vendor' | 'area' | 'leader' | 'installer';
-  sectionMode?: 'full' | 'operational_and_approval' | 'perspectives_only';
+  defaultPerspective?: 'overview' | 'vendor' | 'area' | 'leader' | 'installer' | 'approval_queue';
+  sectionMode?: 'full' | 'operational_and_approval' | 'perspectives_only' | 'unified_compact';
 }
 
 interface KpiCardDef {
@@ -96,13 +96,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
   }, [lastKpiUpdatedAt]);
 
   const initialPerspective =
-    sectionMode === 'perspectives_only' && defaultPerspective === 'overview'
+    (sectionMode === 'perspectives_only' || sectionMode === 'unified_compact') && defaultPerspective === 'overview'
       ? 'vendor'
       : defaultPerspective;
 
-  const [perspective, setPerspective] = useState<'overview' | 'vendor' | 'area' | 'leader' | 'installer'>(
+  const [perspective, setPerspective] = useState<'overview' | 'vendor' | 'area' | 'leader' | 'installer' | 'approval_queue'>(
     initialPerspective
   );
+  const [unifiedDetailExpanded, setUnifiedDetailExpanded] = useState<boolean>(true);
 
   // Interactive table header search/filter/sort state for breakdown tables
   const [vendorSearch, setVendorSearch] = useState('');
@@ -487,6 +488,92 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     );
   };
 
+  const renderCompactKpiTile = (card: KpiCardDef) => {
+    const Icon = card.icon;
+    const isUrgentApproval = card.key === 'butuh_approval' && card.value > 0;
+    return (
+      <button
+        key={card.key}
+        type="button"
+        title={`${card.label} — ${card.sublabel}`}
+        onClick={() => handleCardClick(card.key)}
+        className={`group text-left rounded-xl p-2.5 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#7135B5] min-h-[70px] flex flex-col justify-between border ${
+          isUrgentApproval
+            ? 'bg-[#FFF9ED] dark:bg-orange-950/30 border-[#F2CF95] dark:border-orange-700/70 hover:border-[#C88735]'
+            : 'bg-white/95 dark:bg-[#241145]/85 border-[#E8DDF7] dark:border-[#4A258D]/70 hover:border-[#7135B5]/60 dark:hover:border-[#A380FE]/70'
+        } shadow-[0_2px_8px_-3px_rgba(38,20,66,0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
+      >
+        <div className="flex items-start justify-between gap-1.5">
+          <span className="text-[10.5px] font-bold text-[#52647A] dark:text-[#CEC0E8] leading-tight line-clamp-2">
+            {card.label}
+          </span>
+          <span
+            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${card.accentBg} ${card.accentText}`}
+          >
+            <Icon className="w-3 h-3" />
+          </span>
+        </div>
+        <div className="mt-1.5 flex items-baseline justify-between gap-1">
+          <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[#261442] dark:text-white font-mono tabular-nums leading-none">
+            {card.value}
+          </span>
+          <ChevronRight className="w-3 h-3 text-[#7135B5] dark:text-[#D8B4FE] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+        </div>
+      </button>
+    );
+  };
+
+  const renderApprovalPreviewPanel = () => (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase tracking-wider">
+        <span>
+          Antrean Terbaru Butuh Approval ({approvalPreviewQueue.length} dari {c.butuhApproval})
+        </span>
+        <span className="font-mono text-[#7135B5] dark:text-[#D8B4FE]">WIB {todayWIB}</span>
+      </div>
+      {approvalPreviewQueue.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+          {approvalPreviewQueue.map(ticket => (
+            <div
+              key={ticket.id}
+              className="p-3 rounded-xl bg-white dark:bg-[#160D29] border border-[#E8DDF7] dark:border-[#35105E] flex items-center justify-between gap-2.5"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-mono text-xs font-bold text-[#7135B5] dark:text-[#D8B4FE]">
+                    {ticket.woNumber}
+                  </span>
+                  <StatusApprovalBadge status={ticket.approvalStatus} />
+                </div>
+                <div className="text-xs font-bold text-[#261442] dark:text-white truncate">
+                  {ticket.customerName}
+                </div>
+                <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate">
+                  {ticket.installerName || '-'} · {ticket.contactorName || ticket.contractorName || '-'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onSelectTicket
+                    ? onSelectTicket(ticket, 'report')
+                    : handleCardClick('butuh_approval')
+                }
+                className="btn-3d-success px-2.5 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer whitespace-nowrap"
+              >
+                Review
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-[#E8DDF7] dark:border-[#4A258D] px-4 py-5 text-center text-xs text-[#52647A] dark:text-[#CEC0E8]">
+          Tidak ada WO dengan status Butuh Approval pada tanggal operasional {todayWIB}.
+        </div>
+      )}
+    </div>
+  );
+
   const perspectiveTabs = [
     ...(sectionMode === 'full'
       ? [{ id: 'overview', label: `${visibleCards.length} KPI Summary Cards`, icon: Layers }]
@@ -497,378 +584,40 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     { id: 'installer', label: `Per Teknisi (${effectiveSummary.byInstaller.length})`, icon: UserCheck }
   ] as const;
 
-  return (
-    <section aria-label="WO Lifecycle KPI Summary" className="space-y-4">
-      {sectionMode !== 'perspectives_only' && (
-        <>
-          {/* Position 1: Monitoring Status Operasional */}
-          <div data-testid="dashboard-monitoring-operational" className="space-y-3.5">
-            {/* Unified Aqua-Violet Glass Command Banner (Light) / Deep Purple Command Banner (Night) */}
-            <div className="rounded-2xl bg-gradient-to-br from-white/95 via-[#F4F7FB]/92 to-[#EAE8FF]/88 dark:from-[#240C45] dark:via-[#35105E] dark:to-[#1A0933] text-[#26364A] dark:text-white p-4 sm:p-5 border border-[#CFDCE8] dark:border-[#7135B5]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_4px_0_#DDE6F0,0_14px_28px_-10px_rgba(38,54,74,0.10)] dark:shadow-[0_6px_0_#130626,0_14px_28px_-8px_rgba(36,12,69,0.45)]">
-              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[#EAE8FF] dark:bg-[#7135B5] text-[#5145A6] dark:text-white border border-[#DCE3F2] dark:border-white/15">
-                      <Activity className="w-3.5 h-3.5" />
-                      <span>WO Lifecycle Live KPI</span>
-                    </span>
-                    <span className="text-xs font-mono font-semibold tabular-nums text-[#2E7D8B] dark:text-[#D8B4FE]">
-                      WIB: {todayWIB}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
-                      Approval: {c.approvalRatePct}% · Done: {c.completionRatePct}%
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${
-                        realtimeConnectionState === 'connected'
-                          ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-500/15 dark:text-emerald-300'
-                          : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
-                          ? 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/15 dark:text-amber-300'
-                          : 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-500/15 dark:text-rose-300'
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          realtimeConnectionState === 'connected'
-                            ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
-                            : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
-                            ? 'bg-[#C88735] animate-pulse'
-                            : 'bg-[#D45B66]'
-                        }`}
-                      />
-                      <span>
-                        {realtimeConnectionState === 'connected'
-                          ? 'Live SSE'
-                          : realtimeConnectionState === 'reconnecting'
-                          ? 'Reconnecting'
-                          : realtimeConnectionState === 'connecting'
-                          ? 'Connecting'
-                          : 'Terputus'}
-                        {lastKpiWibLabel ? ` · Update ${lastKpiWibLabel} WIB` : ''}
-                      </span>
-                    </span>
-                  </div>
-                  <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#26364A] dark:text-white">
-                    Monitoring Status Operasional
-                  </h2>
-                  <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
-                    Ringkasan progres operasional hari ini. Klik kartu untuk drill-down ke daftar Work Order.
-                  </p>
-                </div>
+  const unifiedSegmentedTabs = [
+    { id: 'vendor', label: `Vendor (${effectiveSummary.byVendor.length})`, icon: Building2 },
+    { id: 'area', label: `Area (${effectiveSummary.byArea.length})`, icon: MapPin },
+    { id: 'leader', label: `Leader (${effectiveSummary.byLeader.length})`, icon: Users },
+    { id: 'installer', label: `Teknisi (${effectiveSummary.byInstaller.length})`, icon: UserCheck },
+    { id: 'approval_queue', label: `Antrean Approval (${c.butuhApproval})`, icon: ClipboardCheck }
+  ] as const;
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Vendor & Area Filters */}
-                  {isGlobalRole ? (
-                    <>
-                      <div className="relative w-full sm:w-auto">
-                        <Building2 className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <select
-                          aria-label="Filter Vendor Kontraktor"
-                          value={kpiContractorFilter}
-                          onChange={(e) => setKpiContractorFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
-                        >
-                          <option value="ALL">Semua Vendor / Kontraktor</option>
-                          {contractorsList.map(vendor => (
-                            <option key={vendor} value={vendor}>
-                              {vendor}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="relative w-full sm:w-auto">
-                        <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <select
-                          aria-label="Filter Area"
-                          value={kpiAreaFilter}
-                          onChange={(e) => setKpiAreaFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
-                        >
-                          <option value="ALL">Semua Area</option>
-                          {areasList.map(area => (
-                            <option key={area} value={area}>
-                              {area}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs text-[#52647A] dark:text-[#E9D5FF]">
-                      <Filter className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE]" />
-                      <span>
-                        Scope:{' '}
-                        <strong className="text-[#26364A] dark:text-white">
-                          {currentUser.contractor || 'Semua Vendor'} {currentUser.area ? `· ${currentUser.area}` : ''}
-                        </strong>
-                      </span>
-                    </div>
-                  )}
-
-                  {onOpenHistoryReport && (
-                    <button
-                      type="button"
-                      onClick={onOpenHistoryReport}
-                      className="btn-3d-primary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
-                    >
-                      <History className="w-3.5 h-3.5" />
-                      <span>History Progress</span>
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => refreshKpiSummary()}
-                    disabled={isKpiLoading}
-                    className="btn-3d-lilac inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isKpiLoading && !kpiSummary ? 'animate-spin' : ''}`} />
-                    <span>Refresh</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Perspective Tabs (only shown inline in full mode) */}
-              {sectionMode === 'full' && !isInstaller && !compact && (
-                <div className="mt-4 pt-3 border-t border-[#DDE6F0] dark:border-white/10 flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                  {perspectiveTabs.map(tab => {
-                    const Icon = tab.icon;
-                    const active = perspective === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setPerspective(tab.id as any)}
-                        className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                          active
-                            ? 'btn-3d-primary text-white'
-                            : 'bg-white/85 dark:bg-white/10 text-[#52647A] dark:text-[#E9D5FF] hover:bg-[#F0EDFF] dark:hover:bg-white/18 hover:text-[#5145A6] dark:hover:text-white border border-[#DDE6F0] dark:border-white/10'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5" />
-                        <span>{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Error State Banner */}
-            {kpiError && (
-              <div className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800 px-4 py-3 flex items-center justify-between gap-3 text-xs text-[#9B2C37] dark:text-rose-200">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>Sinkronisasi KPI backend tertunda ({kpiError}). Menampilkan perhitungan sinkron lokal.</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => refreshKpiSummary()}
-                  className="btn-3d-secondary px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer"
-                >
-                  Coba Lagi
-                </button>
-              </div>
-            )}
-
-            {/* Unmapped Distribution Alert Banner (Dispatch & Super Admin) */}
-            {isGlobalRole && c.unmappedDistribution > 0 && (
-              <button
-                type="button"
-                onClick={() => handleCardClick('unmapped_distribution')}
-                className="w-full text-left rounded-xl bg-[#FFF2D9] dark:bg-orange-950/40 border border-[#F2CF95] dark:border-orange-800 px-4 py-3 flex items-center justify-between gap-3 hover:brightness-[0.98] transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-[#C88735]/15 text-[#9D661F] dark:text-orange-300 flex items-center justify-center shrink-0">
-                    <AlertTriangle className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-[#9D661F] dark:text-orange-200">
-                      {c.unmappedDistribution} Work Order Belum Terdistribusi ke Leader
-                    </p>
-                    <p className="text-[11px] text-[#9D661F]/90 dark:text-orange-300">
-                      Mapping Vendor + Area belum menemukan Leader aktif. Klik untuk meninjau &amp; mendistribusikan manual.
-                    </p>
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#9D661F] dark:text-orange-300 shrink-0">
-                  Lihat Antrean <ChevronRight className="w-4 h-4" />
-                </span>
-              </button>
-            )}
-
-            {/* Operational Status KPI Cards Grid (when operational_and_approval mode) */}
-            {sectionMode === 'operational_and_approval' && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-9 gap-3">
-                {operationalCards.map(renderKpiCardButton)}
-              </div>
-            )}
-          </div>
-
-          {/* Position 2: Approval Work Order */}
-          {sectionMode === 'operational_and_approval' && (
-            <div
-              data-testid="dashboard-approval-work-order"
-              className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4 border border-[#DCE3F2] dark:border-[#5B35B1]"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[#FFF2D9] dark:bg-orange-950/60 border border-[#F2CF95] dark:border-orange-800 text-[#C88735] dark:text-orange-300 flex items-center justify-center shrink-0">
-                    <ClipboardCheck className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#26364A] dark:text-white">
-                        Approval Work Order
-                      </h2>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${
-                          c.butuhApproval > 0
-                            ? 'bg-[#FFF2D9] text-[#9D661F] border border-[#F2CF95] dark:bg-orange-950/70 dark:text-orange-200 dark:border-orange-800'
-                            : 'bg-[#E4F5EC] text-[#218A63] border border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
-                        }`}
-                      >
-                        {c.butuhApproval} Menunggu Approval
-                      </span>
-                    </div>
-                    <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] mt-0.5">
-                      Verifikasi laporan teknisi, approval Dispatch, revisi, dan penutupan Work Order.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleCardClick('butuh_approval')}
-                    className="btn-3d-lilac px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                  >
-                    <span>Lihat Semua Antrean</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                  {onOpenVerificationDesk && (
-                    <button
-                      type="button"
-                      onClick={onOpenVerificationDesk}
-                      className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                    >
-                      <ClipboardCheck className="w-3.5 h-3.5" />
-                      <span>Buka Antrean Verifikasi QC</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
-                {approvalCards.map(renderKpiCardButton)}
-              </div>
-
-              {approvalPreviewQueue.length > 0 && (
-                <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-2">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase tracking-wider">
-                    <span>Antrean Terbaru Butuh Approval ({approvalPreviewQueue.length} dari {c.butuhApproval})</span>
-                    <span className="font-mono text-[#5145A6] dark:text-[#D8B4FE]">WIB {todayWIB}</span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
-                    {approvalPreviewQueue.map(ticket => (
-                      <div
-                        key={ticket.id}
-                        className="p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between gap-2.5"
-                      >
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono text-xs font-bold text-[#5145A6] dark:text-[#D8B4FE]">
-                              {ticket.woNumber}
-                            </span>
-                            <StatusApprovalBadge status={ticket.approvalStatus} />
-                          </div>
-                          <div className="text-xs font-bold text-[#26364A] dark:text-white truncate">
-                            {ticket.customerName}
-                          </div>
-                          <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate">
-                            {ticket.installerName || '-'} · {ticket.contactorName || ticket.contractorName || '-'}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onSelectTicket
-                              ? onSelectTicket(ticket, 'report')
-                              : handleCardClick('butuh_approval')
-                          }
-                          className="btn-3d-success px-2.5 py-1.5 rounded-lg text-[11px] font-bold shrink-0 cursor-pointer whitespace-nowrap"
-                        >
-                          Review
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </>
-      )}
-
-      {/* Perspective Switcher Bar (perspectives_only mode) */}
-      {sectionMode === 'perspectives_only' && !isInstaller && !compact && (
-        <div className="card-3d-lavender rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs font-bold text-[#26364A] dark:text-white">
-            Breakdown Operasional Berdasarkan Dimensi
-          </div>
-          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {perspectiveTabs.map(tab => {
-              const Icon = tab.icon;
-              const active = perspective === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setPerspective(tab.id as any)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'btn-3d-primary text-white'
-                      : 'bg-white/85 dark:bg-white/10 text-[#52647A] dark:text-[#E9D5FF] hover:bg-[#F0EDFF] dark:hover:bg-white/18 hover:text-[#5145A6] dark:hover:text-white border border-[#DDE6F0] dark:border-white/10'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Perspective: 17 KPI Summary Cards (full mode) */}
-      {sectionMode === 'full' && perspective === 'overview' && (
-        <div
-          className={`grid gap-3 ${
-            isInstaller
-              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
-              : compact
-              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7'
-              : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7'
-          }`}
-        >
-          {visibleCards.map(renderKpiCardButton)}
-        </div>
-      )}
-
+  const perspectiveTablesNode = (
+    <>
       {/* Perspective: Vendor / Kontraktor Breakdown */}
       {perspective === 'vendor' && (
         <div className="space-y-2.5">
-          <div className="card-3d-lavender rounded-xl px-4 py-3 flex items-center justify-between">
-            <div>
-              <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+          {sectionMode === 'unified_compact' ? (
+            <div className="px-0.5 flex flex-wrap items-center justify-between gap-2">
+              <h4 className="font-display text-xs sm:text-sm font-bold text-[#261442] dark:text-white">
                 Ringkasan Operasional Per Vendor / Kontraktor
-              </h3>
+              </h4>
               <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
-                Klik nama Vendor atau angka untuk filter &amp; drill-down daftar WO Vendor tersebut.
+                Klik nama Vendor atau angka untuk drill-down daftar WO.
               </p>
             </div>
-          </div>
+          ) : (
+            <div className="card-3d-lavender rounded-xl px-4 py-3 flex items-center justify-between">
+              <div>
+                <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+                  Ringkasan Operasional Per Vendor / Kontraktor
+                </h3>
+                <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+                  Klik nama Vendor atau angka untuk filter &amp; drill-down daftar WO Vendor tersebut.
+                </p>
+              </div>
+            </div>
+          )}
 
           <ResponsiveDataTable
             data={filteredVendors}
@@ -1149,11 +898,19 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       {/* Perspective: Area Breakdown */}
       {perspective === 'area' && (
         <div className="space-y-2.5">
-          <div className="card-3d-lavender rounded-xl px-4 py-3">
-            <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
-              Ringkasan Per Area / Wilayah
-            </h3>
-          </div>
+          {sectionMode === 'unified_compact' ? (
+            <div className="px-0.5">
+              <h4 className="font-display text-xs sm:text-sm font-bold text-[#261442] dark:text-white">
+                Ringkasan Per Area / Wilayah
+              </h4>
+            </div>
+          ) : (
+            <div className="card-3d-lavender rounded-xl px-4 py-3">
+              <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+                Ringkasan Per Area / Wilayah
+              </h3>
+            </div>
+          )}
           <ResponsiveDataTable
             data={filteredAreas}
             getRowKey={a => a.area}
@@ -1329,11 +1086,19 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       {/* Perspective: Leader Breakdown */}
       {perspective === 'leader' && (
         <div className="space-y-2.5">
-          <div className="card-3d-lavender rounded-xl px-4 py-3">
-            <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
-              Distribusi &amp; Beban Kerja Leader
-            </h3>
-          </div>
+          {sectionMode === 'unified_compact' ? (
+            <div className="px-0.5">
+              <h4 className="font-display text-xs sm:text-sm font-bold text-[#261442] dark:text-white">
+                Distribusi &amp; Beban Kerja Leader
+              </h4>
+            </div>
+          ) : (
+            <div className="card-3d-lavender rounded-xl px-4 py-3">
+              <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+                Distribusi &amp; Beban Kerja Leader
+              </h3>
+            </div>
+          )}
           <ResponsiveDataTable
             data={filteredLeaders}
             getRowKey={(l, idx) => `${l.leaderName}_${idx}`}
@@ -1556,11 +1321,19 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       {/* Perspective: Installer Breakdown */}
       {perspective === 'installer' && (
         <div className="space-y-2.5">
-          <div className="card-3d-lavender rounded-xl px-4 py-3">
-            <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
-              Produktivitas &amp; Status Pekerjaan Teknisi
-            </h3>
-          </div>
+          {sectionMode === 'unified_compact' ? (
+            <div className="px-0.5">
+              <h4 className="font-display text-xs sm:text-sm font-bold text-[#261442] dark:text-white">
+                Produktivitas &amp; Status Pekerjaan Teknisi
+              </h4>
+            </div>
+          ) : (
+            <div className="card-3d-lavender rounded-xl px-4 py-3">
+              <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+                Produktivitas &amp; Status Pekerjaan Teknisi
+              </h3>
+            </div>
+          )}
           <ResponsiveDataTable
             data={filteredInstallers}
             getRowKey={(inst, idx) => `${inst.installerName}_${idx}`}
@@ -1811,6 +1584,459 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           />
         </div>
       )}
+    </>
+  );
+
+  return (
+    <section aria-label="WO Lifecycle KPI Summary" className="space-y-4">
+      {sectionMode !== 'perspectives_only' && (
+        <>
+          {/* Position 1: Monitoring Status Operasional */}
+          <div data-testid="dashboard-monitoring-operational" className="space-y-3.5">
+            <div
+              className={`rounded-2xl bg-gradient-to-br ${
+                sectionMode === 'unified_compact'
+                  ? 'from-[#FDFBFF] via-[#F7F2FF] to-[#F0EAFE] text-[#261442] p-3.5 sm:p-4 border-[#E8DDF7]'
+                  : 'from-white/95 via-[#F4F7FB]/92 to-[#EAE8FF]/88 text-[#26364A] p-4 sm:p-5 border-[#CFDCE8]'
+              } dark:from-[#240C45] dark:via-[#35105E] dark:to-[#1A0933] dark:text-white border dark:border-[#7135B5]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_4px_0_#DDE6F0,0_14px_28px_-10px_rgba(38,54,74,0.10)] dark:shadow-[0_6px_0_#130626,0_14px_28px_-8px_rgba(36,12,69,0.45)]`}
+            >
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[#EAE8FF] dark:bg-[#7135B5] text-[#5145A6] dark:text-white border border-[#DCE3F2] dark:border-white/15">
+                      <Activity className="w-3.5 h-3.5" />
+                      <span>WO Lifecycle Live KPI</span>
+                    </span>
+                    <span className="text-xs font-mono font-semibold tabular-nums text-[#2E7D8B] dark:text-[#D8B4FE]">
+                      WIB: {todayWIB}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
+                      Approval: {c.approvalRatePct}% · Done: {c.completionRatePct}%
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${
+                        realtimeConnectionState === 'connected'
+                          ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-500/15 dark:text-emerald-300'
+                          : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
+                          ? 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/15 dark:text-amber-300'
+                          : 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-500/15 dark:text-rose-300'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          realtimeConnectionState === 'connected'
+                            ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
+                            : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
+                            ? 'bg-[#C88735] animate-pulse'
+                            : 'bg-[#D45B66]'
+                        }`}
+                      />
+                      <span>
+                        {realtimeConnectionState === 'connected'
+                          ? 'Live SSE'
+                          : realtimeConnectionState === 'reconnecting'
+                          ? 'Reconnecting'
+                          : realtimeConnectionState === 'connecting'
+                          ? 'Connecting'
+                          : 'Terputus'}
+                        {lastKpiWibLabel ? ` · Update ${lastKpiWibLabel} WIB` : ''}
+                      </span>
+                    </span>
+                  </div>
+                  <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#26364A] dark:text-white">
+                    Monitoring Status Operasional
+                  </h2>
+                  <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
+                    Ringkasan progres operasional hari ini. Klik kartu untuk drill-down ke daftar Work Order.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Vendor & Area Filters */}
+                  {isGlobalRole ? (
+                    <>
+                      <div className="relative w-full sm:w-auto">
+                        <Building2 className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          aria-label="Filter Vendor Kontraktor"
+                          value={kpiContractorFilter}
+                          onChange={(e) => setKpiContractorFilter(e.target.value)}
+                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
+                        >
+                          <option value="ALL">Semua Vendor / Kontraktor</option>
+                          {contractorsList.map(vendor => (
+                            <option key={vendor} value={vendor}>
+                              {vendor}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="relative w-full sm:w-auto">
+                        <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          aria-label="Filter Area"
+                          value={kpiAreaFilter}
+                          onChange={(e) => setKpiAreaFilter(e.target.value)}
+                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
+                        >
+                          <option value="ALL">Semua Area</option>
+                          {areasList.map(area => (
+                            <option key={area} value={area}>
+                              {area}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs text-[#52647A] dark:text-[#E9D5FF]">
+                      <Filter className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE]" />
+                      <span>
+                        Scope:{' '}
+                        <strong className="text-[#26364A] dark:text-white">
+                          {currentUser.contractor || 'Semua Vendor'} {currentUser.area ? `· ${currentUser.area}` : ''}
+                        </strong>
+                      </span>
+                    </div>
+                  )}
+
+                  {onOpenHistoryReport && (
+                    <button
+                      type="button"
+                      onClick={onOpenHistoryReport}
+                      className="btn-3d-primary inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>History Progress</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => refreshKpiSummary()}
+                    disabled={isKpiLoading}
+                    className="btn-3d-lilac inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isKpiLoading && !kpiSummary ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Perspective Tabs (only shown inline in full mode) */}
+              {sectionMode === 'full' && !isInstaller && !compact && (
+                <div className="mt-4 pt-3 border-t border-[#DDE6F0] dark:border-white/10 flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {perspectiveTabs.map(tab => {
+                    const Icon = tab.icon;
+                    const active = perspective === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPerspective(tab.id as any)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'btn-3d-primary text-white'
+                            : 'bg-white/85 dark:bg-white/10 text-[#52647A] dark:text-[#E9D5FF] hover:bg-[#F0EDFF] dark:hover:bg-white/18 hover:text-[#5145A6] dark:hover:text-white border border-[#DDE6F0] dark:border-white/10'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Error State Banner */}
+            {kpiError && (
+              <div className="rounded-xl bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800 px-4 py-3 flex items-center justify-between gap-3 text-xs text-[#9B2C37] dark:text-rose-200">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>Sinkronisasi KPI backend tertunda ({kpiError}). Menampilkan perhitungan sinkron lokal.</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => refreshKpiSummary()}
+                  className="btn-3d-secondary px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer"
+                >
+                  Coba Lagi
+                </button>
+              </div>
+            )}
+
+            {/* Unmapped Distribution Alert Banner (Dispatch & Super Admin) */}
+            {isGlobalRole && c.unmappedDistribution > 0 && (
+              <button
+                type="button"
+                onClick={() => handleCardClick('unmapped_distribution')}
+                className="w-full text-left rounded-xl bg-[#FFF2D9] dark:bg-orange-950/40 border border-[#F2CF95] dark:border-orange-800 px-4 py-3 flex items-center justify-between gap-3 hover:brightness-[0.98] transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-[#C88735]/15 text-[#9D661F] dark:text-orange-300 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold text-[#9D661F] dark:text-orange-200">
+                      {c.unmappedDistribution} Work Order Belum Terdistribusi ke Leader
+                    </p>
+                    <p className="text-[11px] text-[#9D661F]/90 dark:text-orange-300">
+                      Mapping Vendor + Area belum menemukan Leader aktif. Klik untuk meninjau &amp; mendistribusikan manual.
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#9D661F] dark:text-orange-300 shrink-0">
+                  Lihat Antrean <ChevronRight className="w-4 h-4" />
+                </span>
+              </button>
+            )}
+
+            {/* Operational Status KPI Cards Grid (when operational_and_approval mode) */}
+            {sectionMode === 'operational_and_approval' && (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-9 gap-3">
+                {operationalCards.map(renderKpiCardButton)}
+              </div>
+            )}
+          </div>
+
+          {/* Unified Compact KPI Group + Segmented Perspectives (super_admin & dispatch) */}
+          {sectionMode === 'unified_compact' && (
+            <div
+              data-testid="dashboard-unified-kpi-group"
+              className="rounded-2xl border border-[#E8DDF7] dark:border-[#5B35B1] bg-[#FDFBFF] dark:bg-[#190B2E]/95 shadow-[0_4px_18px_-6px_rgba(38,20,66,0.08)] dark:shadow-[0_10px_28px_-8px_rgba(0,0,0,0.45)] p-3.5 sm:p-4 space-y-3.5"
+            >
+              {/* Cluster 1: Operational Execution Lifecycle (9 KPIs) */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="w-1.5 h-4 rounded-full bg-[#7135B5] dark:bg-[#A380FE]" />
+                    <h3 className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#261442] dark:text-white">
+                      Ringkasan Eksekusi Operasional
+                    </h3>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-md bg-[#F0EAFE] dark:bg-[#2E1459] border border-[#E8DDF7] dark:border-[#5B35B1]/70 text-[10.5px] font-mono font-bold text-[#7135B5] dark:text-[#D8B4FE] tabular-nums">
+                    Total Hari Ini: {c.totalToday} WO
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 xl:grid-cols-9 gap-2">
+                  {operationalCards.map(renderCompactKpiTile)}
+                </div>
+              </div>
+
+              {/* Cluster 2: Approval & Verification QC (8 KPIs) */}
+              <div
+                data-testid="dashboard-approval-work-order"
+                className="pt-3 border-t border-[#E8DDF7] dark:border-[#35105E] space-y-2"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="w-1.5 h-4 rounded-full bg-[#A380FE] dark:bg-[#D8B4FE]" />
+                    <h3 className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#261442] dark:text-white">
+                      Verifikasi, Approval &amp; Penutupan
+                    </h3>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${
+                        c.butuhApproval > 0
+                          ? 'bg-[#FFF2D9] text-[#9D661F] border border-[#F2CF95] dark:bg-orange-950/70 dark:text-orange-200 dark:border-orange-800'
+                          : 'bg-[#E4F5EC] text-[#218A63] border border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                      }`}
+                    >
+                      {c.butuhApproval} Menunggu Approval
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleCardClick('butuh_approval')}
+                      className="btn-3d-lilac px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <span>Lihat Semua Antrean</span>
+                      <ChevronRight className="w-3 h-3" />
+                    </button>
+                    {onOpenVerificationDesk && (
+                      <button
+                        type="button"
+                        onClick={onOpenVerificationDesk}
+                        className="btn-3d-primary px-3 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                      >
+                        <ClipboardCheck className="w-3.5 h-3.5" />
+                        <span>Buka Antrean Verifikasi QC</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
+                  {approvalCards.map(renderCompactKpiTile)}
+                </div>
+              </div>
+
+              {/* Integrated Segmented Control for Vendor / Area / Leader / Teknisi / Antrean Approval */}
+              <div className="pt-3 border-t border-[#E8DDF7] dark:border-[#35105E] space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                    {unifiedSegmentedTabs.map(tab => {
+                      const Icon = tab.icon;
+                      const active = perspective === tab.id && unifiedDetailExpanded;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            if (perspective === tab.id && unifiedDetailExpanded) {
+                              setUnifiedDetailExpanded(false);
+                            } else {
+                              setPerspective(tab.id as any);
+                              setUnifiedDetailExpanded(true);
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-[#7135B5] text-white shadow-[0_2px_0_#4c1d95] dark:bg-[#7135B5] dark:text-white'
+                              : 'bg-[#F0EAFE]/80 dark:bg-white/10 text-[#261442] dark:text-[#E9D5FF] hover:bg-[#F0EAFE] dark:hover:bg-white/18 border border-[#E8DDF7] dark:border-white/10'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setUnifiedDetailExpanded(prev => !prev)}
+                    className="self-start sm:self-auto text-[11px] font-bold text-[#7135B5] dark:text-[#D8B4FE] hover:underline cursor-pointer whitespace-nowrap px-1"
+                  >
+                    {unifiedDetailExpanded ? 'Ringkas Tabel' : 'Tampilkan Detail'}
+                  </button>
+                </div>
+
+                {unifiedDetailExpanded && (
+                  perspective === 'approval_queue'
+                    ? renderApprovalPreviewPanel()
+                    : perspectiveTablesNode
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Position 2: Approval Work Order (legacy operational_and_approval mode) */}
+          {sectionMode === 'operational_and_approval' && (
+            <div
+              data-testid="dashboard-approval-work-order"
+              className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4 border border-[#DCE3F2] dark:border-[#5B35B1]"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#FFF2D9] dark:bg-orange-950/60 border border-[#F2CF95] dark:border-orange-800 text-[#C88735] dark:text-orange-300 flex items-center justify-center shrink-0">
+                    <ClipboardCheck className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#26364A] dark:text-white">
+                        Approval Work Order
+                      </h2>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${
+                          c.butuhApproval > 0
+                            ? 'bg-[#FFF2D9] text-[#9D661F] border border-[#F2CF95] dark:bg-orange-950/70 dark:text-orange-200 dark:border-orange-800'
+                            : 'bg-[#E4F5EC] text-[#218A63] border border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                        }`}
+                      >
+                        {c.butuhApproval} Menunggu Approval
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] mt-0.5">
+                      Verifikasi laporan teknisi, approval Dispatch, revisi, dan penutupan Work Order.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleCardClick('butuh_approval')}
+                    className="btn-3d-lilac px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Lihat Semua Antrean</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  {onOpenVerificationDesk && (
+                    <button
+                      type="button"
+                      onClick={onOpenVerificationDesk}
+                      className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      <span>Buka Antrean Verifikasi QC</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-3">
+                {approvalCards.map(renderKpiCardButton)}
+              </div>
+
+              {approvalPreviewQueue.length > 0 && (
+                <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-2">
+                  {renderApprovalPreviewPanel()}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Perspective Switcher Bar (perspectives_only mode) */}
+      {sectionMode === 'perspectives_only' && !isInstaller && !compact && (
+        <div className="card-3d-lavender rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-bold text-[#26364A] dark:text-white">
+            Breakdown Operasional Berdasarkan Dimensi
+          </div>
+          <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {perspectiveTabs.map(tab => {
+              const Icon = tab.icon;
+              const active = perspective === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPerspective(tab.id as any)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'btn-3d-primary text-white'
+                      : 'bg-white/85 dark:bg-white/10 text-[#52647A] dark:text-[#E9D5FF] hover:bg-[#F0EDFF] dark:hover:bg-white/18 hover:text-[#5145A6] dark:hover:text-white border border-[#DDE6F0] dark:border-white/10'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Perspective: 17 KPI Summary Cards (full mode) */}
+      {sectionMode === 'full' && perspective === 'overview' && (
+        <div
+          className={`grid gap-3 ${
+            isInstaller
+              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
+              : compact
+              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7'
+              : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7'
+          }`}
+        >
+          {visibleCards.map(renderKpiCardButton)}
+        </div>
+      )}
+
+      {sectionMode !== 'unified_compact' && perspectiveTablesNode}
     </section>
   );
 };

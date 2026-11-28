@@ -60,6 +60,7 @@ import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { buildGoogleMapsCoordinateUrl, buildGoogleMapsSearchUrl, formatCoordinates, isValidCoordinatePair } from '../../services/mapsService';
 import { getSafePreviewUrl } from '../../services/storageCompatibility';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
+import { isEligibleForVerificationQueue } from '../../services/ticketMyRepublicHelpers';
 import { StatusAgentBadge, StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
@@ -344,13 +345,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     const todayActiveRest: Ticket[] = [];
 
     for (const t of activeOperationalTickets) {
+      if (!isEligibleForVerificationQueue(t)) {
+        continue;
+      }
       const appStat = getTicketCanonicalApprovalStatus(t);
       const isToday = getTicketAppointmentDate(t) === todayWIB;
       if (appStat === 'BUTUH APPROVAL') {
         pendingList.push(t);
       } else if (appStat === 'REVISION') {
         revisionList.push(t);
-      } else if (isToday && (appStat === 'APPROVED' || isTicketCheckedIn(t) || Boolean(t.technicalReport))) {
+      } else if (isToday && (isTicketCheckedIn(t) || Boolean(t.technicalReport))) {
         todayActiveRest.push(t);
       }
     }
@@ -513,15 +517,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     });
   }, [criticalOnlyToggle, queueFilter, queueBuckets, searchQuery]);
 
-  // Active selected ticket in Studio
+  // Active selected ticket in Studio (strictly excludes APPROVED / closed tickets)
   const selectedTicket = useMemo(() => {
     if (selectedTicketId) {
       const found =
         displayedQueue.find(t => t.id === selectedTicketId) ||
         activeOperationalTickets.find(t => t.id === selectedTicketId);
-      if (found) return found;
+      if (found && isEligibleForVerificationQueue(found)) return found;
     }
-    return displayedQueue[0] || queueBuckets.pendingList[0] || activeOperationalTickets[0] || null;
+    return displayedQueue[0] || queueBuckets.pendingList[0] || null;
   }, [selectedTicketId, displayedQueue, queueBuckets.pendingList, activeOperationalTickets]);
 
   // Sync decision notes, reschedule form & QC checklist when switching ticket
@@ -682,7 +686,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   const handleJumpToHotDesk = () => {
     setCriticalOnlyToggle(false);
     setQueueFilter('all');
-    const nextPending = queueBuckets.pendingList[0] || displayedQueue[0] || activeOperationalTickets[0];
+    const nextPending = queueBuckets.pendingList[0] || displayedQueue[0] || null;
     if (nextPending) {
       setSelectedTicketId(nextPending.id);
       setHotDeskModalOpen(true);
@@ -1438,7 +1442,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 onClick={() => onNavigate('tickets')}
                 className="btn-3d-primary px-4 py-2 rounded-lg text-xs font-bold cursor-pointer"
               >
-                Buka Daftar Work Orders
+                Buka Ticket MyRepublic
               </button>
             </div>
           ) : (

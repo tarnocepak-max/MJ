@@ -187,11 +187,17 @@ export const NavigationConfigView: React.FC = () => {
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [previewRole, setPreviewRole] = useState<'super_admin' | 'dispatch' | 'leader' | 'installer'>('super_admin');
   const [previewOpenGroups, setPreviewOpenGroups] = useState<Record<string, boolean>>({
+    work_order_ops: true,
+    contractor_field_ops: true,
+    reports_analytics: false,
+    database_integrity: false,
+    system_admin: false,
     contractor_area: true,
     installer: false,
     menu_tambahan: true
   });
   const [expandedCategoryPreview, setExpandedCategoryPreview] = useState<Record<string, boolean>>({
+    work_order_ops: true,
     contractor_area: true
   });
 
@@ -2642,7 +2648,7 @@ export const NavigationConfigView: React.FC = () => {
         }
       >
         <p className="text-xs text-[#52647A] dark:text-purple-300 leading-relaxed">
-          Tindakan ini akan mengembalikan susunan 7 Menu Mandiri dan 3 Kategori Accordion (Contractor &amp; Area, Installer, Menu Tambahan) ke konfigurasi standar.
+          Tindakan ini akan mengembalikan susunan 4 Menu Utama Mandiri dan 5 Kategori Workspace Accordion (Work Order Operations, Contractor &amp; Field Operations, Reports &amp; Analytics, Database &amp; Data Integrity, System Administration) ke konfigurasi standar.
         </p>
       </ResponsiveModal>
 
@@ -2653,7 +2659,7 @@ export const NavigationConfigView: React.FC = () => {
         isOpen={showPreviewModal}
         onClose={() => setShowPreviewModal(false)}
         title="Pratinjau Navigasi MoraJaws"
-        subtitle="Pratinjau tampilan navigasi Sidebar dan Bottom Navigation Bright Theme dengan berbagai peran user."
+        subtitle="Pratinjau tampilan Floating Glass Sidebar dan Bottom Navigation dengan berbagai peran user."
         icon={<Eye className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />}
         variant="dark_purple"
         size="xl"
@@ -2676,23 +2682,23 @@ export const NavigationConfigView: React.FC = () => {
         }
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Preview 1: Sidebar Mockup */}
-          <div className="bg-[#100A21] border border-[#35105E] rounded-xl p-3 flex flex-col">
-            <div className="pb-2 border-b border-[#35105E] text-[11px] font-bold text-[#D8B4FE] uppercase">
-              Sidebar Navigation (Dark Purple Gloss)
+          {/* Preview 1: Floating Glass Sidebar Mockup */}
+          <div className="bg-[#FDFBFF] dark:bg-[#100A21] border border-[#E8DDF7] dark:border-[#35105E] rounded-[22px] p-3.5 flex flex-col shadow-[0_14px_30px_-14px_rgba(38,20,66,0.16)] dark:shadow-none">
+            <div className="pb-2 border-b border-[#E8DDF7] dark:border-[#35105E] text-[11px] font-bold text-[#7135B5] dark:text-[#D8B4FE] uppercase tracking-wider">
+              Floating Glass Sidebar (Light / Dark Preview)
             </div>
 
-            <div className="flex-1 py-2 space-y-2 overflow-y-auto">
+            <div className="flex-1 py-2.5 space-y-2 overflow-y-auto">
               {/* Standalone items */}
               <div className="space-y-1">
                 {previewRole === 'installer' ? (
                   <>
-                    <div className="px-3 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-[#5B35B1] to-[#7135B5] text-white border-l-4 border-l-[#D8B4FE] flex items-center gap-2">
-                      <LayoutDashboard className="w-4 h-4 text-[#D8B4FE]" />
+                    <div className="px-3 py-2 rounded-xl text-xs font-bold bg-[#F0EAFE] text-[#261442] border border-[#7135B5]/30 dark:bg-gradient-to-r dark:from-[#5B35B1] dark:to-[#7135B5] dark:text-white dark:border-l-4 dark:border-l-[#D8B4FE] flex items-center gap-2">
+                      <LayoutDashboard className="w-4 h-4 text-[#7135B5] dark:text-[#D8B4FE]" />
                       <span>Dashboard Installer</span>
                     </div>
-                    <div className="px-3 py-2 rounded-xl text-xs font-semibold text-purple-200 hover:bg-[#35105E]/50 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-purple-300" />
+                    <div className="px-3 py-2 rounded-xl text-xs font-semibold text-[#261442] dark:text-purple-200 hover:bg-[#F0EAFE]/60 dark:hover:bg-[#35105E]/50 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-[#81758F] dark:text-purple-300" />
                       <span>Tugas Saya</span>
                     </div>
                   </>
@@ -2706,11 +2712,11 @@ export const NavigationConfigView: React.FC = () => {
                           key={m.id}
                           className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 ${
                             idx === 0
-                              ? 'bg-gradient-to-r from-[#5B35B1] to-[#7135B5] text-white border-l-4 border-l-[#D8B4FE]'
-                              : 'text-purple-200 hover:bg-[#35105E]/40'
+                              ? 'bg-[#F0EAFE] text-[#261442] font-bold border border-[#7135B5]/30 dark:bg-gradient-to-r dark:from-[#5B35B1] dark:to-[#7135B5] dark:text-white dark:border-l-4 dark:border-l-[#D8B4FE]'
+                              : 'text-[#261442] dark:text-purple-200 hover:bg-[#F0EAFE]/60 dark:hover:bg-[#35105E]/40'
                           }`}
                         >
-                          <IconComp className="w-4 h-4 text-[#D8B4FE]" />
+                          <IconComp className={`w-4 h-4 ${idx === 0 ? 'text-[#7135B5] dark:text-[#D8B4FE]' : 'text-[#81758F] dark:text-[#D8B4FE]'}`} />
                           <span>{m.label}</span>
                         </div>
                       );
@@ -2720,7 +2726,7 @@ export const NavigationConfigView: React.FC = () => {
 
               {/* Accordion Categories for non-installer */}
               {previewRole !== 'installer' && (
-                <div className="space-y-2 pt-2 border-t border-[#35105E]/60">
+                <div className="space-y-2 pt-2 border-t border-[#E8DDF7] dark:border-[#35105E]/60">
                   {sortedCategories
                     .filter(c => c.isActive !== false)
                     .map(c => {
@@ -2733,7 +2739,7 @@ export const NavigationConfigView: React.FC = () => {
                       const CatIcon = getIconComp(c.icon);
 
                       return (
-                        <div key={c.id} className="rounded-xl bg-[#1C1133]/60 border border-[#35105E]/40">
+                        <div key={c.id} className="rounded-xl bg-[#FDFBFF] dark:bg-[#1C1133]/60 border border-[#E8DDF7] dark:border-[#35105E]/40">
                           <button
                             type="button"
                             onClick={() =>
@@ -2742,29 +2748,29 @@ export const NavigationConfigView: React.FC = () => {
                                 [c.id]: !prev[c.id]
                               }))
                             }
-                            className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-purple-200 cursor-pointer"
+                            className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-[#261442] dark:text-purple-200 cursor-pointer"
                           >
                             <div className="flex items-center gap-2">
-                              <CatIcon className="w-3.5 h-3.5 text-[#D8B4FE]" />
+                              <CatIcon className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#D8B4FE]" />
                               <span className="uppercase text-[11px]">{c.name}</span>
                             </div>
                             <ChevronDown
-                              className={`w-3.5 h-3.5 transition-transform ${
-                                isOpen ? 'rotate-180 text-[#D8B4FE]' : ''
+                              className={`w-3.5 h-3.5 text-[#81758F] dark:text-purple-300 transition-transform ${
+                                isOpen ? 'rotate-180 text-[#7135B5] dark:text-[#D8B4FE]' : ''
                               }`}
                             />
                           </button>
 
                           {isOpen && (
-                            <div className="space-y-1 p-1.5 pt-0 border-t border-[#35105E]/30">
+                            <div className="space-y-1 p-1.5 pt-0 border-t border-[#E8DDF7]/70 dark:border-[#35105E]/30">
                               {subs.map(s => {
                                 const SubIcon = getIconComp(s.icon);
                                 return (
                                   <div
                                     key={s.id}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs text-purple-200 flex items-center gap-2 hover:bg-[#35105E]/40"
+                                    className="px-2.5 py-1.5 rounded-lg text-xs text-[#261442] dark:text-purple-200 flex items-center gap-2 hover:bg-[#F0EAFE]/65 dark:hover:bg-[#35105E]/40"
                                   >
-                                    <SubIcon className="w-3.5 h-3.5 text-purple-400" />
+                                    <SubIcon className="w-3.5 h-3.5 text-[#81758F] dark:text-purple-400" />
                                     <span>{s.label}</span>
                                   </div>
                                 );

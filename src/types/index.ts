@@ -512,6 +512,7 @@ export interface Ticket {
   rejectedBy?: string;
   rejectedById?: string;
   rejectionReason?: string;
+  approvalHistory?: DispatchApprovalHistoryEntry[];
 
   // --- I. Closure & Completion ---
   closedAt?: string;
@@ -519,6 +520,11 @@ export interface Ticket {
   closedById?: string;
   closeNotes?: string;
   reopenReason?: string;
+  reopenedAt?: string;
+  reopenedBy?: string;
+  reopenedById?: string;
+  reopenCount?: number;
+  reopenHistory?: ReopenHistoryEntry[];
 
   // --- J. Live Chat Indicators ---
   chatMessagesCount?: number;
@@ -601,6 +607,39 @@ export interface WOAssignmentHistory {
   previousStatus?: string;
   newStatus?: string;
   sourceAction: 'initial_assignment' | 'reassign';
+}
+
+export interface DispatchApprovalHistoryEntry {
+  id: string;
+  timestamp: string;
+  approvedBy: string;
+  approvedById?: string;
+  approvalStatus: 'APPROVED';
+  dispatchApprovalStatus: DispatchApprovalOutcome | string;
+  woAgentStatus: DispatchApprovalWoAgentStatus | string;
+  ticketResult: 'Closed' | string;
+  approvalNotes?: string;
+  reportStatusLabel?: string;
+  reportVersionNumber?: number;
+}
+
+export interface ReopenHistoryEntry {
+  id: string;
+  timestamp: string;
+  performedBy: string;
+  performedById?: string;
+  performedByRole?: UserRole | string;
+  reason: string;
+  previousApprovalStatus?: string;
+  previousDispatchApprovalStatus?: string;
+  previousWoAgentStatus?: string;
+  previousTicketResult?: string;
+  previousApprovedAt?: string;
+  previousApprovedBy?: string;
+  previousApprovalNotes?: string;
+  newApprovalStatus?: WOApprovalStatus;
+  newWoAgentStatus?: TicketStatusWOAgent;
+  newTicketResult?: string;
 }
 
 export interface TicketActivity {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -55,10 +55,21 @@ import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tabl
 
 export type SlaDashboardContext = 'dashboard_monitoring' | 'sla_monitoring';
 
+export interface SlaTelemetryMetaSummary {
+  globalComplianceRate: number | null;
+  globalTarget: number;
+  criticalBreachCount: number;
+  autoSync: boolean;
+  sseConnected: boolean;
+  generatedAt?: string;
+}
+
 interface SlaTelemetryDashboardViewProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onNavigate?: (tab: string) => void;
   viewContext?: SlaDashboardContext;
+  paused?: boolean;
+  onTelemetryMetaChange?: (meta: SlaTelemetryMetaSummary) => void;
 }
 
 function formatWibClock(date: Date): string {
@@ -128,7 +139,9 @@ function getTierStyles(tier: SlaVendorRow['slaStatus']) {
 export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps> = ({
   onSelectTicket,
   onNavigate,
-  viewContext = 'sla_monitoring'
+  viewContext = 'sla_monitoring',
+  paused = false,
+  onTelemetryMetaChange
 }) => {
   const { currentUser, scopedTickets, refreshDatabaseData, databaseStatus, realtimeConnectionState } = useApp();
   const { toast } = useToast();
@@ -143,7 +156,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
   const [autoSync, setAutoSync] = useState<boolean>(true);
 
   const [telemetry, setTelemetry] = useState<SlaTelemetryPayload | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(!paused);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
@@ -161,6 +174,10 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
   const [vendorSort, setVendorSort] = useState<SortState>({ column: null, direction: null });
   const { isCompactUI } = useResponsiveViewport();
 
+  const hasLoadedOnceRef = useRef<boolean>(false);
+  const lastFilterKeyRef = useRef<string>('');
+  const activeFilterKey = `${period}|${areaFilter}|${isLeader ? 'ALL' : contractorFilter}`;
+
   const loadTelemetry = useCallback(
     async (silent = false) => {
       if (!silent) setIsLoading(true);
@@ -172,6 +189,8 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           area: areaFilter,
           contractor: isLeader ? 'ALL' : contractorFilter
         });
+        hasLoadedOnceRef.current = true;
+        lastFilterKeyRef.current = `${period}|${areaFilter}|${isLeader ? 'ALL' : contractorFilter}`;
         setTelemetry(data);
       } catch (err: any) {
         const msg = err?.message || 'Gagal memuat telemetri SLA dari server.';
@@ -185,20 +204,37 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
   );
 
   useEffect(() => {
-    loadTelemetry(false);
-  }, [loadTelemetry]);
+    if (paused) return;
+    if (!hasLoadedOnceRef.current || lastFilterKeyRef.current !== activeFilterKey) {
+      loadTelemetry(hasLoadedOnceRef.current);
+    }
+  }, [paused, activeFilterKey, loadTelemetry]);
+
+  useEffect(() => {
+    if (!onTelemetryMetaChange || !telemetry) return;
+    onTelemetryMetaChange({
+      globalComplianceRate: telemetry.kpis.globalComplianceRate,
+      globalTarget: telemetry.kpis.globalTarget,
+      criticalBreachCount: telemetry.kpis.criticalBreachCount,
+      autoSync,
+      sseConnected,
+      generatedAt: telemetry.generatedAt
+    });
+  }, [onTelemetryMetaChange, telemetry, autoSync, sseConnected]);
 
   // Live 1-second tick for countdown timers & WIB clock
   useEffect(() => {
+    if (paused) return;
+    setNowTickMs(Date.now());
     const timer = window.setInterval(() => {
       setNowTickMs(Date.now());
     }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [paused]);
 
   // Event-driven SSE realtime listener + conditional 30s fallback poll ONLY when SSE is not connected
   useEffect(() => {
-    if (!autoSync) {
+    if (paused || !autoSync) {
       setSseConnected(false);
       return;
     }
@@ -237,7 +273,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
       unsubContr();
       if (pollInterval) window.clearInterval(pollInterval);
     };
-  }, [autoSync, realtimeConnectionState, loadTelemetry]);
+  }, [paused, autoSync, realtimeConnectionState, loadTelemetry]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);

@@ -185,6 +185,283 @@ export function partitionSidebarNavigation<
   };
 }
 
+export const MAIN_STANDALONE_IDS = [
+  'dashboard',
+  'tickets',
+  'contact_centre',
+  'overdue_wo'
+] as const;
+
+export const WORKSPACE_ACCORDION_DEFS = [
+  {
+    id: 'work_order_ops',
+    name: 'Work Order Operations',
+    icon: 'ClipboardList',
+    order: 1
+  },
+  {
+    id: 'contractor_field_ops',
+    name: 'Contractor & Field Operations',
+    icon: 'Building2',
+    order: 2
+  },
+  {
+    id: 'reports_analytics',
+    name: 'Reports & Analytics',
+    icon: 'BarChart3',
+    order: 3
+  },
+  {
+    id: 'database_integrity',
+    name: 'Database & Data Integrity',
+    icon: 'Database',
+    order: 4
+  },
+  {
+    id: 'system_admin',
+    name: 'System Administration',
+    icon: 'Sliders',
+    order: 5
+  }
+] as const;
+
+export type WorkspaceAccordionId = (typeof WORKSPACE_ACCORDION_DEFS)[number]['id'];
+
+const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
+  // 1. Work Order Operations
+  verification_desk: 'work_order_ops',
+  schedule: 'work_order_ops',
+  import: 'work_order_ops',
+  import_excel: 'work_order_ops',
+  form_sameday: 'work_order_ops',
+
+  // 2. Contractor & Field Operations
+  leader_portal: 'contractor_field_ops',
+  wo_assignment: 'contractor_field_ops',
+  reassign_wo: 'contractor_field_ops',
+  progress_dashboard: 'contractor_field_ops',
+  contractor_recap: 'contractor_field_ops',
+  rekap_laporan: 'contractor_field_ops',
+  location_basecamp: 'contractor_field_ops',
+  contractors: 'contractor_field_ops',
+  monitoring_maps: 'contractor_field_ops',
+  sla_monitoring: 'contractor_field_ops',
+  quota_settings: 'contractor_field_ops',
+  installer_mgmt: 'contractor_field_ops',
+  report_installer: 'contractor_field_ops',
+
+  // 3. Reports & Analytics
+  report_data_wo: 'reports_analytics',
+  history_progress: 'reports_analytics',
+
+  // 4. Database & Data Integrity
+  database_management: 'database_integrity',
+  data_deletion: 'database_integrity',
+  database_sync: 'database_integrity',
+  offline_sync: 'database_integrity',
+  sheets_sync: 'database_integrity',
+
+  // 5. System Administration
+  users: 'system_admin',
+  management_role: 'system_admin',
+  droplist_management: 'system_admin',
+  setting_droplist: 'system_admin',
+  settings: 'system_admin',
+  setup: 'system_admin',
+  nav_config: 'system_admin',
+  ui_builder: 'system_admin',
+  audit_logs: 'system_admin',
+  login_logs: 'system_admin',
+  system_health: 'system_admin',
+  templates: 'system_admin',
+  workflows: 'system_admin',
+  sound_settings: 'system_admin',
+  email_notifications: 'system_admin'
+};
+
+const LEGACY_CATEGORY_IDS = new Set([
+  'contractor_area',
+  'cat_contractor_area',
+  'installer',
+  'cat_installer',
+  'menu_tambahan',
+  'cat_tambahan',
+  'app_setting',
+  'administration'
+]);
+
+const WORKSPACE_DEF_MAP = new Map<string, (typeof WORKSPACE_ACCORDION_DEFS)[number]>(
+  WORKSPACE_ACCORDION_DEFS.map(def => [def.id, def])
+);
+
+export interface FloatingSidebarModel<
+  TStandalone extends SidebarMenuBase = SidebarMenuBase,
+  TCategory extends SidebarCategoryBase = SidebarCategoryBase
+> {
+  mainMenus: TStandalone[];
+  workspaceCategories: TCategory[];
+}
+
+/**
+ * Pure runtime mapper that organizes both the new 5-category schema and any legacy
+ * 3-category / 8-standalone Supabase navigation_doc into the 4 Main Navigation items
+ * + 5 Workspace Accordion categories without mutating or overwriting persisted configs.
+ */
+export function buildFloatingSidebarWorkspace<
+  TStandalone extends SidebarMenuBase,
+  TCategory extends SidebarCategoryBase
+>(
+  standaloneMenus: TStandalone[],
+  categoriesWithSubmenus: TCategory[]
+): FloatingSidebarModel<TStandalone, TCategory> {
+  const mainOrderMap = new Map<string, number>(
+    MAIN_STANDALONE_IDS.map((id, idx) => [id, idx])
+  );
+
+  const mainMenus: TStandalone[] = [];
+  const mainSeen = new Set<string>();
+  const customStandaloneExtras: TStandalone[] = [];
+
+  const categoryBuckets = new Map<
+    string,
+    {
+      meta: Omit<TCategory, 'submenus'>;
+      submenus: SidebarMenuBase[];
+      seenIds: Set<string>;
+    }
+  >();
+
+  const ensureCategoryBucket = (
+    catId: string,
+    override?: Partial<Omit<TCategory, 'submenus'>>
+  ) => {
+    const existing = categoryBuckets.get(catId);
+    if (existing) return existing;
+    const canonical = WORKSPACE_DEF_MAP.get(catId);
+    const meta = {
+      id: catId,
+      name: override?.name || canonical?.name || catId,
+      icon: override?.icon || canonical?.icon || 'FolderTree',
+      order: override?.order ?? canonical?.order ?? 99,
+      isActive: override?.isActive !== false,
+      mode: override?.mode || 'accordion'
+    } as Omit<TCategory, 'submenus'>;
+    const bucket = {
+      meta,
+      submenus: [] as SidebarMenuBase[],
+      seenIds: new Set<string>()
+    };
+    categoryBuckets.set(catId, bucket);
+    return bucket;
+  };
+
+  // Pre-seed canonical workspace categories in configured order if present in categoriesWithSubmenus
+  for (const cat of categoriesWithSubmenus || []) {
+    if (!cat || !cat.id) continue;
+    if (WORKSPACE_DEF_MAP.has(cat.id)) {
+      ensureCategoryBucket(cat.id, {
+        name: cat.name,
+        icon: cat.icon,
+        order: cat.order,
+        isActive: cat.isActive,
+        mode: cat.mode
+      } as Partial<Omit<TCategory, 'submenus'>>);
+    }
+  }
+
+  const pushSubmenuToBucket = (targetCatId: string, item: SidebarMenuBase) => {
+    const bucket = ensureCategoryBucket(targetCatId);
+    if (bucket.seenIds.has(item.id)) return;
+    bucket.seenIds.add(item.id);
+    bucket.submenus.push(item);
+  };
+
+  // 1. Distribute standaloneMenus: keep 4 Main Navigation items, route known legacy standalones into workspace categories
+  for (const item of standaloneMenus || []) {
+    if (!item || !item.id || item.visible === false) continue;
+    if (mainOrderMap.has(item.id)) {
+      if (!mainSeen.has(item.id)) {
+        mainSeen.add(item.id);
+        mainMenus.push(item);
+      }
+      continue;
+    }
+
+    const mappedWorkspaceCat = ITEM_TO_WORKSPACE_MAP[item.id];
+    if (mappedWorkspaceCat) {
+      pushSubmenuToBucket(mappedWorkspaceCat, {
+        ...item,
+        order: item.order ?? 99
+      });
+    } else {
+      customStandaloneExtras.push(item);
+    }
+  }
+
+  // Append any custom unknown standalone items after the 4 canonical main items
+  customStandaloneExtras.forEach(extra => {
+    if (!mainSeen.has(extra.id)) {
+      mainSeen.add(extra.id);
+      mainMenus.push(extra);
+    }
+  });
+
+  mainMenus.sort((a, b) => {
+    const aIdx = mainOrderMap.has(a.id) ? mainOrderMap.get(a.id)! : 100 + (a.order || 0);
+    const bIdx = mainOrderMap.has(b.id) ? mainOrderMap.get(b.id)! : 100 + (b.order || 0);
+    return aIdx - bIdx;
+  });
+
+  // 2. Distribute categoriesWithSubmenus
+  for (const cat of categoriesWithSubmenus || []) {
+    if (!cat || !Array.isArray(cat.submenus) || cat.submenus.length === 0) continue;
+    const isCanonical = WORKSPACE_DEF_MAP.has(cat.id);
+    const isLegacy = LEGACY_CATEGORY_IDS.has(cat.id.toLowerCase());
+
+    for (const sub of cat.submenus) {
+      if (!sub || !sub.id || sub.visible === false) continue;
+      if (mainOrderMap.has(sub.id)) {
+        if (!mainSeen.has(sub.id)) {
+          mainSeen.add(sub.id);
+          mainMenus.push(sub as unknown as TStandalone);
+        }
+        continue;
+      }
+
+      if (isCanonical) {
+        pushSubmenuToBucket(cat.id, sub);
+      } else if (isLegacy) {
+        const mappedWorkspaceCat = ITEM_TO_WORKSPACE_MAP[sub.id] || 'system_admin';
+        pushSubmenuToBucket(mappedWorkspaceCat, sub);
+      } else {
+        // Preserve custom admin-defined category
+        ensureCategoryBucket(cat.id, {
+          name: cat.name,
+          icon: cat.icon,
+          order: cat.order ?? 50,
+          isActive: cat.isActive,
+          mode: cat.mode
+        } as Partial<Omit<TCategory, 'submenus'>>);
+        pushSubmenuToBucket(cat.id, sub);
+      }
+    }
+  }
+
+  const workspaceCategories: TCategory[] = Array.from(categoryBuckets.values())
+    .filter(bucket => bucket.submenus.length > 0 && bucket.meta.isActive !== false)
+    .sort((a, b) => (a.meta.order || 99) - (b.meta.order || 99))
+    .map(bucket => ({
+      ...bucket.meta,
+      submenus: [...bucket.submenus].sort((a, b) => (a.order || 99) - (b.order || 99))
+    }) as TCategory);
+
+  return {
+    mainMenus,
+    workspaceCategories
+  };
+}
+
+
 export interface AppSettingCategoryInput<K extends string = string> {
   id: string;
   code: string;

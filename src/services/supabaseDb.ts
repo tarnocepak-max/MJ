@@ -1240,6 +1240,44 @@ export class SupabaseRepository {
     }
   }
 
+  async reopenWorkOrderTicket(
+    ticketId: string,
+    reason: string
+  ): Promise<SupabaseResponse<Ticket> & { message?: string }> {
+    try {
+      const res = await authenticatedFetch(`/api/work-orders/${encodeURIComponent(ticketId)}/reopen`, {
+        method: 'POST',
+        body: JSON.stringify({ reason })
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.success !== true) {
+        return {
+          success: false,
+          error: normalizeProxyError(
+            res.status,
+            json,
+            'UPDATE',
+            'work_orders',
+            'Gagal membuka kembali ticket (Re-open Ticket)'
+          )
+        };
+      }
+      return {
+        success: true,
+        data: json.ticket || json.data,
+        message: json.message
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: {
+          code: 'NETWORK_ERROR',
+          message: err?.message || 'Koneksi jaringan gagal saat memproses Re-open Ticket.'
+        }
+      };
+    }
+  }
+
   async rescheduleWorkOrderAppointment(
     ticketId: string,
     payload: { appointmentDate: string; reason?: string }

@@ -3109,3 +3109,177 @@ html:not(.dark) .mj-zebra-table tbody > tr:hover {
     transform: none !important;
   }
 }
+
+/* ============================================================================
+ * MORAJAWS — PREMIUM FLOATING GLASS SIDEBAR (LIGHT MODE ONLY)
+ * Strictly isolated to html:not(.dark) so Dark Mode remains 100% preserved.
+ * ============================================================================ */
+html:not(.dark) {
+  --mj-sb-deep: #261442;
+  --mj-sb-primary: #7135B5;
+  --mj-sb-secondary: #A380FE;
+  --mj-sb-lavender: #F0EAFE;
+  --mj-sb-bg: #FDFBFF;
+  --mj-sb-glass-border: #E8DDF7;
+  --mj-sb-text-primary: #261442;
+  --mj-sb-text-secondary: #81758F;
+}
+
+html:not(.dark) .mj-floating-sidebar-surface {
+  background:
+    radial-gradient(circle at 12% 6%, rgba(163, 128, 254, 0.12) 0%, transparent 44%),
+    radial-gradient(circle at 88% 92%, rgba(240, 234, 254, 0.85) 0%, transparent 48%),
+    linear-gradient(172deg, rgba(253, 251, 255, 0.90) 0%, rgba(247, 243, 254, 0.84) 55%, rgba(253, 251, 255, 0.92) 100%);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  border: 1px solid #E8DDF7;
+  color: #261442;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    inset 0 -1px 0 0 rgba(113, 53, 181, 0.05),
+    0 20px 44px -18px rgba(38, 20, 66, 0.16),
+    0 6px 18px -6px rgba(113, 53, 181, 0.10);
+}
+
+html:not(.dark) .mj-floating-sidebar-drawer {
+  background:
+    radial-gradient(circle at 10% 8%, rgba(163, 128, 254, 0.14) 0%, transparent 45%),
+    linear-gradient(172deg, rgba(253, 251, 255, 0.95) 0%, rgba(245, 240, 254, 0.92) 100%);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  border-right: 1px solid #E8DDF7;
+  color: #261442;
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.9),
+    18px 0 44px -12px rgba(38, 20, 66, 0.22);
+}
+
+html:not(.dark) .mj-sb-search-input {
+  background: rgba(253, 251, 255, 0.9);
+  border: 1px solid #E8DDF7;
+  color: #261442;
+  box-shadow: inset 0 1px 2px rgba(38, 20, 66, 0.05);
+}
+
+html:not(.dark) .mj-sb-search-input::placeholder {
+  color: #81758F;
+}
+
+html:not(.dark) .mj-sb-search-input:focus {
+  background: #FFFFFF;
+  border-color: #A380FE;
+  box-shadow:
+    inset 0 1px 2px rgba(38, 20, 66, 0.04),
+    0 0 0 3px rgba(163, 128, 254, 0.20);
+}
+
+html:not(.dark) .mj-sb-item {
+  color: #261442;
+  border: 1px solid transparent;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms ease,
+    border-color 200ms ease,
+    box-shadow 200ms ease,
+    color 200ms ease;
+}
+
+html:not(.dark) .mj-sb-item:hover {
+  background: rgba(240, 234, 254, 0.62);
+  border-color: rgba(232, 221, 247, 0.95);
+  color: #261442;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 4px 10px -4px rgba(113, 53, 181, 0.14);
+}
+
+html:not(.dark) .mj-sb-item:active {
+  transform: translateY(1px);
+}
+
+html:not(.dark) .mj-sb-item-active {
+  background: linear-gradient(180deg, #F0EAFE 0%, #EAE1FE 100%);
+  border: 1px solid rgba(113, 53, 181, 0.28);
+  color: #261442;
+  box-shadow:
+    inset 0 1.5px 3px rgba(113, 53, 181, 0.13),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.9),
+    0 3px 10px -4px rgba(113, 53, 181, 0.18);
+}
+
+html:not(.dark) .mj-sb-item-active:hover {
+  background: linear-gradient(180deg, #F0EAFE 0%, #E7DCFD 100%);
+  border-color: rgba(113, 53, 181, 0.36);
+  transform: none;
+}
+
+html:not(.dark) .mj-sb-item-active:active {
+  transform: translateY(1px);
+}
+
+html:not(.dark) .mj-sb-accordion-trigger {
+  color: #81758F;
+  border: 1px solid transparent;
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease;
+}
+
+html:not(.dark) .mj-sb-accordion-trigger:hover {
+  background: rgba(240, 234, 254, 0.48);
+  border-color: rgba(232, 221, 247, 0.8);
+  color: #261442;
+}
+
+html:not(.dark) .mj-sb-accordion-trigger-active {
+  background: rgba(240, 234, 254, 0.72);
+  border-color: rgba(232, 221, 247, 0.95);
+  color: #7135B5;
+}
+
+html:not(.dark) .mj-sb-collapse-btn {
+  background: rgba(253, 251, 255, 0.92);
+  border: 1px solid #E8DDF7;
+  color: #7135B5;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 2px 6px -2px rgba(38, 20, 66, 0.12);
+  transition: transform 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+
+html:not(.dark) .mj-sb-collapse-btn:hover {
+  background: #F0EAFE;
+  border-color: #A380FE;
+  color: #261442;
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 5px 12px -4px rgba(113, 53, 181, 0.22);
+}
+
+html:not(.dark) .mj-sb-collapse-btn:active {
+  transform: translateY(1px);
+}
+
+html:not(.dark) .mj-sb-profile-card {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.82) 0%, rgba(240, 234, 254, 0.56) 100%);
+  border: 1px solid #E8DDF7;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 6px 16px -8px rgba(38, 20, 66, 0.12);
+}
+
+html:not(.dark) .mj-sb-tooltip {
+  background: rgba(253, 251, 255, 0.96);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid #E8DDF7;
+  color: #261442;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 12px 28px -8px rgba(38, 20, 66, 0.18),
+    0 4px 10px -4px rgba(113, 53, 181, 0.14);
+}
+

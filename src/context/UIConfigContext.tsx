@@ -602,23 +602,32 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           return { ...item, label: 'Kategori Report', roles: safeRoles };
         }
         if (item.id === 'sla_monitoring') {
+          const targetCat =
+            item.categoryId === 'contractor_field_ops' ? 'contractor_field_ops' : (item.categoryId || 'contractor_area');
           return {
             ...item,
             label: 'Monitoring SLA Kontraktor & Vendor',
-            categoryId: 'contractor_area',
+            categoryId: targetCat,
             roles: ['super_admin', 'dispatch', 'leader']
           };
         }
         return { ...item, roles: safeRoles };
       });
 
+    const usesWorkspaceCategories = cleaned.some(i =>
+      ['work_order_ops', 'contractor_field_ops', 'reports_analytics', 'database_integrity', 'system_admin'].includes(
+        i.categoryId
+      )
+    );
+    const defaultContractorCat = usesWorkspaceCategories ? 'contractor_field_ops' : 'contractor_area';
+
     if (!seen.has('reassign_wo')) {
       cleaned.push({
         id: 'reassign_wo',
         label: 'Reassign WO',
         icon: 'ArrowRightLeft',
-        categoryId: 'contractor_area',
-        order: 2,
+        categoryId: defaultContractorCat,
+        order: 3,
         visible: true,
         roles: ['leader']
       });
@@ -629,8 +638,8 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         id: 'sla_monitoring',
         label: 'Monitoring SLA Kontraktor & Vendor',
         icon: 'Activity',
-        categoryId: 'contractor_area',
-        order: 6,
+        categoryId: defaultContractorCat,
+        order: 8,
         visible: true,
         roles: ['super_admin', 'dispatch', 'leader']
       });
@@ -666,17 +675,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         };
       });
 
-    if (!cleaned.some(i => i?.id === 'monitoring_maps')) {
-      cleaned.splice(1, 0, {
-        id: 'monitoring_maps',
-        label: 'Monitoring Maps',
-        icon: 'Map',
-        order: 2,
-        visible: true,
-        roles: ['super_admin', 'dispatch', 'leader']
-      });
-    }
-
     const liveChatItem = cleaned.find(
       i =>
         i?.id === 'contact_centre' ||
@@ -686,8 +684,8 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     if (!existingOverdue) {
       const ticketsItem = cleaned.find(i => i?.id === 'tickets');
-      const targetLiveChatOrder = ticketsItem ? Number(ticketsItem.order || 3) + 0.5 : 2.5;
-      const overdueOrder = liveChatItem ? Number(liveChatItem.order || 6) : 6;
+      const targetLiveChatOrder = ticketsItem ? Number(ticketsItem.order || 2) + 0.5 : 2.5;
+      const overdueOrder = liveChatItem ? Number(liveChatItem.order || 4) : 4;
       if (liveChatItem && Number(liveChatItem.order || 0) > targetLiveChatOrder) {
         liveChatItem.order = targetLiveChatOrder;
       }

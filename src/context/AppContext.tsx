@@ -432,7 +432,10 @@ interface AppContextType {
     error?: string;
   }>;
   updateTicketStatus: (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => void;
-  reopenTicket: (ticketId: string, reason: string) => { success: boolean; error?: string };
+  reopenTicket: (
+    ticketId: string,
+    reason: string
+  ) => Promise<{ success: boolean; ticket?: Ticket; error?: string; message?: string }>;
   archiveTicket: (ticketId: string) => Promise<{ success: boolean; error?: string }>;
   restoreTicket: (ticketId: string) => Promise<{ success: boolean; data?: Ticket; error?: string }>;
   deleteTicket: (ticketId: string, reason: string, permanent?: boolean, options?: { silentToast?: boolean }) => Promise<{ success: boolean; error?: string }>;
@@ -5401,6 +5404,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : p
     );
 
+    const prevApprovalHistory = Array.isArray(ticket.approvalHistory) ? [...ticket.approvalHistory] : [];
+    const approvalHistoryEntry = {
+      id: `app_${ticket.id}_${Date.now()}`,
+      timestamp: now,
+      approvedBy: currentUser.name,
+      approvedById: dispatchUid,
+      approvalStatus: 'APPROVED' as const,
+      dispatchApprovalStatus: dispatchApprovalLabel,
+      woAgentStatus: finalWoAgentStatus,
+      ticketResult: 'Closed',
+      approvalNotes: notes || '',
+      reportStatusLabel: ticket.reportStatusLabel
+    };
+
     // Update atomik: Dispatch Approval -> Status WO Agent final + Ticket Result Closed
     const updatedTicket: Ticket = {
       ...ticket,
@@ -5411,6 +5428,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       approvedAt: now,
       approvedBy: currentUser.name,
       approvedById: dispatchUid,
+      approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
       ...(options?.remarksAgent !== undefined ? { remarksAgent: options.remarksAgent } : {}),
       progressReports: updatedReports,
       technicalReport: ticket.technicalReport
@@ -5734,54 +5752,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return updateReportDropdownCategory(id, { isActive: !existing.isActive });
   };
 
-  const reopenTicket = (ticketId: string, reason: string) => {
+  const reopenInFlightRef = useRef<Set<string>>(new Set());
+
+  const reopenTicket = async (
+    ticketId: string,
+    reason: string
+  ): Promise<{ success: boolean; ticket?: Ticket; error?: string; message?: string }> => {
     if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
-      toast.error('Hanya Dispatch atau Super Admin yang dapat membuka kembali tiket.', 'Akses Ditolak');
-      return { success: false, error: 'Hanya Dispatch atau Super Admin yang dapat membuka kembali tiket.' };
+      const msg = 'Hanya Dispatch atau Super Admin yang dapat membuka kembali ticket.';
+      toast.error(msg, 'Akses Ditolak');
+      return { success: false, error: msg };
     }
+
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+    if (!trimmedReason || trimmedReason.length < 10) {
+      const msg = 'Alasan pembukaan kembali ticket (Reason for Re-open) wajib diisi minimal 10 karakter.';
+      toast.error(msg, 'Validasi Re-open');
+      return { success: false, error: msg };
+    }
+
     const ticket = getTicketById(ticketId);
     if (!ticket) {
-      toast.error('Tiket tidak ditemukan.', 'Error');
-      return { success: false, error: 'Tiket tidak ditemukan.' };
+      const msg = 'Tiket tidak ditemukan.';
+      toast.error(msg, 'Error');
+      return { success: false, error: msg };
     }
 
-    const now = new Date().toISOString();
-    const reopenedTicket: Ticket = {
-      ...ticket,
-      statusWOAgent: 'In Progress',
-      ticketResult: 'Open',
-      dispatchApprovalStatus: undefined,
-      approvalStatus: (ticket.progressReports && ticket.progressReports.length > 0) ? 'BUTUH APPROVAL' : 'NONE',
-      reopenReason: reason,
-      closedAt: undefined,
-      closedBy: undefined,
-      closedById: undefined,
-      closeNotes: undefined,
-      updatedAt: now,
-      updatedBy: currentUser.name
-    };
+    if (reopenInFlightRef.current.has(ticket.id)) {
+      return {
+        success: false,
+        error: 'Proses Re-open untuk ticket ini sedang berjalan. Mohon tunggu hingga selesai.'
+      };
+    }
 
-    setTickets(prev =>
-      prev.map(t => (t.id === ticketId ? reopenedTicket : t))
-    );
-
-    setSyncStatus('SYNCING');
-    supabaseDb.updateWorkOrder(reopenedTicket.id, reopenedTicket)
-      .then((res) => {
-        if (!res.success) throw new Error(res.error?.message || 'Gagal membuka tiket');
-        setSyncStatus('SAVED');
-        setLastSyncTime(new Date().toISOString());
-        scheduleKpiRefreshRef.current?.();
-        addAuditLog('Ticket Reopened', 'ticket', ticketId, `Reopened WO ${ticket.woNumber}. Alasan: ${reason}`);
-        toast.info(`Tiket WO ${ticket.woNumber} berhasil dibuka kembali (Reopened).`, 'Tiket Dibuka Kembali');
-      })
-      .catch(err => {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? ticket : t)));
+    reopenInFlightRef.current.add(ticket.id);
+    try {
+      setSyncStatus('SYNCING');
+      const res = await supabaseDb.reopenWorkOrderTicket(ticket.id, trimmedReason);
+      if (!res.success || !res.data) {
+        const errMsg = res.error?.message || 'Gagal membuka kembali ticket di server.';
         setSyncStatus('ERROR');
-        toast.error('Gagal membuka tiket di Supabase PostgreSQL: ' + (err?.message || err), 'Gagal');
-      });
+        toast.error(errMsg, 'Re-open Gagal');
+        return { success: false, error: errMsg };
+      }
 
-    return { success: true };
+      const confirmedTicket = res.data;
+      setTickets(prev => prev.map(t => (t.id === ticket.id ? { ...t, ...confirmedTicket } : t)));
+
+      const activity: TicketActivity = {
+        id: 'act-reopen-' + Date.now(),
+        ticketId: ticket.id,
+        woNumber: ticket.woNumber,
+        action: 'Ticket Re-opened',
+        description: `${currentUser.name} membuka kembali ticket dari status ${ticket.dispatchApprovalStatus || ticket.approvalStatus || 'APPROVED'}. Alasan: "${trimmedReason}"`,
+        performedBy: currentUser.name,
+        userRole: currentUser.role,
+        timestamp: confirmedTicket.reopenedAt || new Date().toISOString()
+      };
+      setTicketActivities(prev => [activity, ...prev]);
+
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      scheduleKpiRefreshRef.current?.();
+      addAuditLog(
+        'Ticket Reopened',
+        'ticket',
+        ticket.id,
+        `Reopened WO ${ticket.woNumber} oleh ${currentUser.name}. Alasan: ${trimmedReason}`
+      );
+      toast.success(
+        res.message || `Ticket WO ${ticket.woNumber} berhasil dibuka kembali (Re-opened).`,
+        'Ticket Re-opened'
+      );
+
+      return {
+        success: true,
+        ticket: confirmedTicket,
+        message: res.message
+      };
+    } catch (err: any) {
+      const errMsg = err?.message || 'Terjadi kesalahan saat memproses Re-open Ticket.';
+      setSyncStatus('ERROR');
+      toast.error(errMsg, 'Re-open Gagal');
+      return { success: false, error: errMsg };
+    } finally {
+      reopenInFlightRef.current.delete(ticket.id);
+    }
   };
 
   // Live Chat (App Flow 4 & 5: Confirmed backend persistence, strict category PROGRESS check-in, persisted readBy)

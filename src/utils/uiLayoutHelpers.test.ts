@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeHotdeskModalViewportStyle,
   partitionSidebarNavigation,
+  buildFloatingSidebarWorkspace,
   buildAppSettingCategories,
   mergeLeaderColumnsConfig,
   isForbiddenOperationalQueueActionId,
@@ -176,5 +177,137 @@ test('partitionSidebarNavigation separates operational and admin menus and build
   assert.deepEqual(
     cats.map(c => c.id),
     ['c1', 'c3']
+  );
+});
+
+test('buildFloatingSidebarWorkspace maps legacy 3-category and 8-standalone navigation into 4 Main + 5 Workspace Accordion categories without mutating inputs', () => {
+  const legacyStandalone = [
+    { id: 'overdue_wo', label: 'Overdue WO', order: 5, visible: true },
+    { id: 'import', label: 'Import Data WO', order: 4, visible: true },
+    { id: 'tickets', label: 'Ticket MyRepublic', order: 2, visible: true },
+    { id: 'dashboard', label: 'Dashboard Monitoring', order: 1, visible: true },
+    { id: 'monitoring_maps', label: 'Monitoring Maps', order: 3, visible: true },
+    { id: 'contact_centre', label: 'Contact Centre', order: 6, visible: true },
+    { id: 'verification_desk', label: 'Antrean Verifikasi', order: 1.5, visible: true },
+    { id: 'setup', label: 'App Setting', order: 8, visible: true }
+  ];
+  const legacyCategories = [
+    {
+      id: 'contractor_area',
+      name: 'Contractor & Area',
+      order: 1,
+      isActive: true,
+      mode: 'accordion' as const,
+      submenus: [
+        { id: 'leader_portal', label: 'Portal Leader', order: 1, visible: true },
+        { id: 'wo_assignment', label: 'WO Assignment', order: 2, visible: true }
+      ]
+    },
+    {
+      id: 'installer',
+      name: 'Installer',
+      order: 2,
+      isActive: true,
+      mode: 'accordion' as const,
+      submenus: [{ id: 'installer_mgmt', label: 'Manajemen Teknisi', order: 1, visible: true }]
+    },
+    {
+      id: 'menu_tambahan',
+      name: 'Menu Tambahan',
+      order: 3,
+      isActive: true,
+      mode: 'accordion' as const,
+      submenus: [
+        { id: 'report_data_wo', label: 'Report Data WO', order: 1, visible: true },
+        { id: 'database_sync', label: 'Database Sync', order: 2, visible: true },
+        { id: 'users', label: 'Manajemen User', order: 3, visible: true }
+      ]
+    },
+    {
+      id: 'custom_vendor_hub',
+      name: 'Custom Vendor Hub',
+      order: 9,
+      isActive: true,
+      mode: 'accordion' as const,
+      submenus: [{ id: 'custom_vendor_tool', label: 'Vendor Tool', order: 1, visible: true }]
+    }
+  ];
+
+  const snapshotStandalone = JSON.stringify(legacyStandalone);
+  const snapshotCategories = JSON.stringify(legacyCategories);
+
+  const result = buildFloatingSidebarWorkspace(legacyStandalone, legacyCategories);
+
+  assert.equal(JSON.stringify(legacyStandalone), snapshotStandalone);
+  assert.equal(JSON.stringify(legacyCategories), snapshotCategories);
+
+  assert.deepEqual(
+    result.mainMenus.map(m => m.id),
+    ['dashboard', 'tickets', 'contact_centre', 'overdue_wo']
+  );
+
+  assert.deepEqual(
+    result.workspaceCategories.map(c => c.id),
+    [
+      'work_order_ops',
+      'contractor_field_ops',
+      'reports_analytics',
+      'database_integrity',
+      'system_admin',
+      'custom_vendor_hub'
+    ]
+  );
+
+  const byId = Object.fromEntries(result.workspaceCategories.map(c => [c.id, c.submenus.map(s => s.id)]));
+  assert.deepEqual(byId.work_order_ops, ['verification_desk', 'import']);
+  assert.deepEqual(byId.contractor_field_ops, ['leader_portal', 'installer_mgmt', 'wo_assignment', 'monitoring_maps']);
+  assert.deepEqual(byId.reports_analytics, ['report_data_wo']);
+  assert.deepEqual(byId.database_integrity, ['database_sync']);
+  assert.deepEqual(byId.system_admin, ['users', 'setup']);
+  assert.deepEqual(byId.custom_vendor_hub, ['custom_vendor_tool']);
+});
+
+test('buildFloatingSidebarWorkspace preserves canonical 5-category schema directly and drops empty categories', () => {
+  const main = [
+    { id: 'dashboard', label: 'Dashboard Monitoring', order: 1, visible: true },
+    { id: 'tickets', label: 'Ticket MyRepublic', order: 2, visible: true },
+    { id: 'contact_centre', label: 'Contact Centre', order: 3, visible: true },
+    { id: 'overdue_wo', label: 'Overdue WO', order: 4, visible: true }
+  ];
+  const categories = [
+    {
+      id: 'work_order_ops',
+      name: 'Work Order Operations',
+      order: 1,
+      isActive: true,
+      mode: 'accordion' as const,
+      submenus: [{ id: 'schedule', label: 'Jadwal & Kalender', order: 2, visible: true }]
+    },
+    {
+      id: 'reports_analytics',
+      name: 'Reports & Analytics',
+      order: 3,
+      isActive: true,
+      mode: 'accordion' as const,
+      submenus: []
+    },
+    {
+      id: 'system_admin',
+      name: 'System Administration',
+      order: 5,
+      isActive: true,
+      mode: 'accordion' as const,
+      submenus: [{ id: 'setup', label: 'App Setting', order: 4, visible: true }]
+    }
+  ];
+
+  const result = buildFloatingSidebarWorkspace(main, categories);
+  assert.deepEqual(
+    result.mainMenus.map(m => m.id),
+    ['dashboard', 'tickets', 'contact_centre', 'overdue_wo']
+  );
+  assert.deepEqual(
+    result.workspaceCategories.map(c => c.id),
+    ['work_order_ops', 'system_admin']
   );
 });
