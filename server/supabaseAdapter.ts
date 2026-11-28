@@ -510,6 +510,22 @@ export function ticketToPostgresRow(ticket: any): Record<string, any> {
     reopenHistory: Array.isArray(ticket.reopenHistory) ? ticket.reopenHistory : [],
     houseLocation: ticket.houseLocation || null,
     fatLocation: ticket.fatLocation || null,
+    rescheduledFromWoId: ticket.rescheduledFromWoId || null,
+    rescheduledFromWoNumber: ticket.rescheduledFromWoNumber || null,
+    originalWoId: ticket.originalWoId || null,
+    originalWoNumber: ticket.originalWoNumber || null,
+    rescheduledToWoId: ticket.rescheduledToWoId || null,
+    rescheduledToWoNumber: ticket.rescheduledToWoNumber || null,
+    rescheduledAt: ticket.rescheduledAt || null,
+    rescheduledBy: ticket.rescheduledBy || null,
+    rescheduledById: ticket.rescheduledById || null,
+    rescheduleReason: ticket.rescheduleReason || null,
+    isRescheduledReplacement: typeof ticket.isRescheduledReplacement === 'boolean'
+      ? ticket.isRescheduledReplacement
+      : Boolean(ticket.rescheduledFromWoId),
+    isRescheduledSuperseded: typeof ticket.isRescheduledSuperseded === 'boolean'
+      ? ticket.isRescheduledSuperseded
+      : Boolean(ticket.rescheduledToWoId),
     ...(ticket.payload && typeof ticket.payload === 'object' ? ticket.payload : {})
   };
 
@@ -850,6 +866,27 @@ export function postgresRowToTicket(row: any): any {
     deletedAt: row.deleted_at || undefined,
     deletedBy: row.deleted_by || undefined,
     deletionReason: row.deletion_reason || undefined,
+
+    rescheduledFromWoId: payload.rescheduledFromWoId || row.rescheduled_from_wo_id || undefined,
+    rescheduledFromWoNumber: payload.rescheduledFromWoNumber || row.rescheduled_from_wo_number || undefined,
+    originalWoId: payload.originalWoId || row.original_wo_id || undefined,
+    originalWoNumber: payload.originalWoNumber || row.original_wo_number || undefined,
+    rescheduledToWoId: payload.rescheduledToWoId || row.rescheduled_to_wo_id || undefined,
+    rescheduledToWoNumber: payload.rescheduledToWoNumber || row.rescheduled_to_wo_number || undefined,
+    rescheduledAt: payload.rescheduledAt || row.rescheduled_at || undefined,
+    rescheduledBy: payload.rescheduledBy || row.rescheduled_by || undefined,
+    rescheduledById: payload.rescheduledById || row.rescheduled_by_id || undefined,
+    rescheduleReason: payload.rescheduleReason || row.reschedule_reason || undefined,
+    isRescheduledReplacement: typeof payload.isRescheduledReplacement === 'boolean'
+      ? payload.isRescheduledReplacement
+      : typeof row.is_rescheduled_replacement === 'boolean'
+      ? row.is_rescheduled_replacement
+      : Boolean(payload.rescheduledFromWoId || row.rescheduled_from_wo_id),
+    isRescheduledSuperseded: typeof payload.isRescheduledSuperseded === 'boolean'
+      ? payload.isRescheduledSuperseded
+      : typeof row.is_rescheduled_superseded === 'boolean'
+      ? row.is_rescheduled_superseded
+      : Boolean(payload.rescheduledToWoId || row.rescheduled_to_wo_id),
 
     unmappedHeaders: Array.isArray(row.unmapped_headers) ? row.unmapped_headers : [],
     additionalFields: row.additional_fields && typeof row.additional_fields === 'object' ? row.additional_fields : {},
@@ -2928,6 +2965,18 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
     if (updates.customerSignatureUrl !== undefined) mergedPayload.customerSignatureUrl = updates.customerSignatureUrl;
     if (updates.houseLocation !== undefined) mergedPayload.houseLocation = updates.houseLocation;
     if (updates.fatLocation !== undefined) mergedPayload.fatLocation = updates.fatLocation;
+    if (updates.rescheduledFromWoId !== undefined) mergedPayload.rescheduledFromWoId = updates.rescheduledFromWoId;
+    if (updates.rescheduledFromWoNumber !== undefined) mergedPayload.rescheduledFromWoNumber = updates.rescheduledFromWoNumber;
+    if (updates.originalWoId !== undefined) mergedPayload.originalWoId = updates.originalWoId;
+    if (updates.originalWoNumber !== undefined) mergedPayload.originalWoNumber = updates.originalWoNumber;
+    if (updates.rescheduledToWoId !== undefined) mergedPayload.rescheduledToWoId = updates.rescheduledToWoId;
+    if (updates.rescheduledToWoNumber !== undefined) mergedPayload.rescheduledToWoNumber = updates.rescheduledToWoNumber;
+    if (updates.rescheduledAt !== undefined) mergedPayload.rescheduledAt = updates.rescheduledAt;
+    if (updates.rescheduledBy !== undefined) mergedPayload.rescheduledBy = updates.rescheduledBy;
+    if (updates.rescheduledById !== undefined) mergedPayload.rescheduledById = updates.rescheduledById;
+    if (updates.rescheduleReason !== undefined) mergedPayload.rescheduleReason = updates.rescheduleReason;
+    if (updates.isRescheduledReplacement !== undefined) mergedPayload.isRescheduledReplacement = updates.isRescheduledReplacement;
+    if (updates.isRescheduledSuperseded !== undefined) mergedPayload.isRescheduledSuperseded = updates.isRescheduledSuperseded;
     if (updates.payload && typeof updates.payload === 'object') {
       Object.assign(mergedPayload, updates.payload);
     }
@@ -3925,6 +3974,150 @@ export async function deleteSandboxWorkOrderHardFromSupabase(woNumber: string): 
   } catch (err: any) {
     const classified = classifySupabaseError(err);
     return { success: false, error: classified };
+  }
+}
+
+/**
+ * Checks whether an active (non-deleted) replacement Work Order already exists
+ * for the given original WO ID via JSONB payload->>rescheduledFromWoId.
+ */
+export async function findReplacementWorkOrderByOriginalIdInSupabase(
+  originalWoId: string
+): Promise<SupabaseOpResult<any | null>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+  const cleanOrigId = String(originalWoId || '').trim();
+  if (!cleanOrigId) {
+    return { success: true, data: null };
+  }
+
+  try {
+    const { data, error } = await client
+      .from('work_orders')
+      .select('*')
+      .eq('is_deleted', false)
+      .filter('payload->>rescheduledFromWoId', 'eq', cleanOrigId)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      return { success: false, error: classifySupabaseError(error, { table: 'work_orders', operation: 'SELECT' }) };
+    }
+    return { success: true, data: data ? postgresRowToTicket(data) : null };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'SELECT' }) };
+  }
+}
+
+/**
+ * Lists existing active WO numbers matching a given prefix to compute collision-free
+ * reschedule WO numbers (e.g. WO-123-RS1, WO-123-RS2).
+ */
+export async function listWoNumbersByPrefixFromSupabase(
+  prefix: string
+): Promise<SupabaseOpResult<string[]>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+  const cleanPrefix = normalizeWoNumber(prefix);
+  if (!cleanPrefix) {
+    return { success: true, data: [] };
+  }
+
+  try {
+    const { data, error } = await client
+      .from('work_orders')
+      .select('wo_number')
+      .eq('is_deleted', false)
+      .ilike('wo_number', `${escapePostgrestLikeValue(cleanPrefix)}%`)
+      .limit(500);
+
+    if (error) {
+      return { success: false, error: classifySupabaseError(error, { table: 'work_orders', operation: 'SELECT' }) };
+    }
+    const woList = (data || [])
+      .map((r: any) => String(r?.wo_number || '').trim())
+      .filter(Boolean);
+    return { success: true, data: woList };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'SELECT' }) };
+  }
+}
+
+/**
+ * Compensating rollback helper strictly for newly inserted replacement Work Orders
+ * when the subsequent old-WO update fails during Reschedule Overdue WO.
+ */
+export async function rollbackRescheduleCreatedWorkOrderInSupabase(
+  newWoId: string,
+  expectedOriginalWoId: string
+): Promise<SupabaseOpResult<boolean>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+  const cleanNewId = String(newWoId || '').trim();
+  const cleanOrigId = String(expectedOriginalWoId || '').trim();
+  if (!cleanNewId || !cleanOrigId || PROTECTED_PRODUCTION_WO_IDS.has(cleanNewId)) {
+    return {
+      success: false,
+      error: { code: 'INVALID_ROLLBACK_TARGET', message: 'Target rollback WO reschedule tidak valid.' }
+    };
+  }
+
+  try {
+    const { data: row, error: fetchErr } = await client
+      .from('work_orders')
+      .select('id, payload')
+      .eq('id', cleanNewId)
+      .maybeSingle();
+
+    if (fetchErr) {
+      return { success: false, error: classifySupabaseError(fetchErr, { table: 'work_orders', operation: 'SELECT' }) };
+    }
+    if (!row) {
+      return { success: true, data: true };
+    }
+    const rowFromId = String(row?.payload?.rescheduledFromWoId || '').trim();
+    if (rowFromId !== cleanOrigId) {
+      return {
+        success: false,
+        error: { code: 'ROLLBACK_MISMATCH', message: 'WO target bukan hasil reschedule dari WO asal yang diharapkan.' }
+      };
+    }
+
+    const { error: delErr } = await client
+      .from('work_orders')
+      .delete()
+      .eq('id', cleanNewId);
+
+    if (!delErr) {
+      return { success: true, data: true };
+    }
+
+    // Fallback to soft-delete if RLS/FK prevents hard delete
+    const nowIso = new Date().toISOString();
+    const { error: softErr } = await client
+      .from('work_orders')
+      .update({
+        is_deleted: true,
+        deleted_at: nowIso,
+        deleted_by: 'SYSTEM_RESCHEDULE_ROLLBACK',
+        deletion_reason: `Compensating rollback for failed reschedule of ${cleanOrigId}`,
+        updated_at: nowIso
+      })
+      .eq('id', cleanNewId);
+
+    if (softErr) {
+      return { success: false, error: classifySupabaseError(softErr, { table: 'work_orders', operation: 'DELETE' }) };
+    }
+    return { success: true, data: true };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'DELETE' }) };
   }
 }
 

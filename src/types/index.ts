@@ -587,6 +587,20 @@ export interface Ticket {
   overdueDays?: number;
   overdueDurationBucket?: OverdueDurationBucket | null;
   classificationDateWIB?: string;
+
+  // --- P.1 Overdue Reschedule Lineage (New WO Replacement Tracking) ---
+  rescheduledFromWoId?: string;
+  rescheduledFromWoNumber?: string;
+  originalWoId?: string;
+  originalWoNumber?: string;
+  rescheduledToWoId?: string;
+  rescheduledToWoNumber?: string;
+  rescheduledAt?: string;
+  rescheduledBy?: string;
+  rescheduledById?: string;
+  rescheduleReason?: string;
+  isRescheduledReplacement?: boolean;
+  isRescheduledSuperseded?: boolean;
 }
 
 export interface WOAssignmentHistory {

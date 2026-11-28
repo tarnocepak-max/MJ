@@ -759,6 +759,42 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
 
         {/* SCROLLABLE INTERACTIVE BODY STAGE */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#F4F7FB] dark:bg-[#140827] p-3.5 sm:p-5 space-y-5 text-xs">
+          {(ticket.rescheduledToWoNumber || ticket.rescheduledToWoId || ticket.rescheduledFromWoNumber || ticket.rescheduledFromWoId) && (
+            <section
+              data-testid="wo-reschedule-lineage-banner"
+              className="rounded-xl p-3.5 border border-[#C5BEEF] dark:border-[#4B386B] bg-[#EAE8FF]/70 dark:bg-[#22123F] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+            >
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-md bg-[#6657C8] dark:bg-[#58149C] text-white text-[10px] font-bold uppercase tracking-wider">
+                    {ticket.rescheduledToWoNumber || ticket.rescheduledToWoId
+                      ? 'Histori Reschedule (WO Lama)'
+                      : 'WO Baru Hasil Reschedule'}
+                  </span>
+                  {ticket.rescheduledToWoNumber && (
+                    <span className="font-semibold text-[#26364A] dark:text-white">
+                      Digantikan oleh WO Baru:{' '}
+                      <strong className="font-mono text-[#5145A6] dark:text-[#DAB9FF]">{ticket.rescheduledToWoNumber}</strong>
+                    </span>
+                  )}
+                  {ticket.rescheduledFromWoNumber && (
+                    <span className="font-semibold text-[#26364A] dark:text-white">
+                      Dari WO Lama:{' '}
+                      <strong className="font-mono text-[#5145A6] dark:text-[#DAB9FF]">{ticket.rescheduledFromWoNumber}</strong>
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                  {ticket.rescheduledBy && <span>Oleh: <strong className="text-[#26364A] dark:text-white">{ticket.rescheduledBy}</strong></span>}
+                  {ticket.rescheduledAt && (
+                    <span>· {new Date(ticket.rescheduledAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</span>
+                  )}
+                  {ticket.rescheduleReason && <span>· Alasan: &ldquo;{ticket.rescheduleReason}&rdquo;</span>}
+                </div>
+              </div>
+            </section>
+          )}
+
           {/* ============================================================== */}
           {/* ZONE 1: DISPATCH APPROVAL & VERIFIKASI HUB                     */}
           {/* ============================================================== */}

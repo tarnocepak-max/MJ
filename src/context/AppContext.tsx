@@ -430,10 +430,13 @@ interface AppContextType {
   rescheduleOverdueAppointment: (
     ticketId: string,
     newAppointmentDate: string,
-    reason?: string
+    reason?: string,
+    idempotencyKey?: string
   ) => Promise<{
     success: boolean;
     ticket?: Ticket;
+    newTicket?: Ticket;
+    oldTicket?: Ticket;
     oldAppointmentDate?: string | null;
     newAppointmentDate?: string;
     error?: string;
@@ -6610,10 +6613,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const rescheduleOverdueAppointment = async (
     ticketId: string,
     newAppointmentDate: string,
-    reason?: string
+    reason?: string,
+    idempotencyKey?: string
   ): Promise<{
     success: boolean;
     ticket?: Ticket;
+    newTicket?: Ticket;
+    oldTicket?: Ticket;
     oldAppointmentDate?: string | null;
     newAppointmentDate?: string;
     error?: string;
@@ -6655,61 +6661,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setSyncStatus('SYNCING');
     try {
+      const effectiveIdemKey = idempotencyKey?.trim() || `rs_${cleanId}_${cleanDate}_${Date.now().toString(36)}`;
       const res = await supabaseDb.rescheduleWorkOrderAppointment(cleanId, {
         appointmentDate: cleanDate,
-        reason: reason?.trim() || ''
+        reason: reason?.trim() || '',
+        idempotencyKey: effectiveIdemKey
       });
-      if (!res.success || !res.data) {
-        const errMsg = res.error?.message || 'Gagal mengubah Schedule Appointment Date Work Order.';
+      if (!res.success || (!res.newTicket && !res.data)) {
+        const errMsg = res.error?.message || 'Gagal memproses reschedule Overdue Work Order.';
         setSyncStatus('ERROR');
-        toast.error(errMsg, 'Gagal Ubah Jadwal');
+        toast.error(errMsg, 'Gagal Reschedule WO');
         return { success: false, error: errMsg };
       }
 
-      const updatedTicket = res.data;
+      const newTicket = (res.newTicket || res.data)!;
+      const oldTicket = res.oldTicket;
       setTickets(prev => {
-        const idx = prev.findIndex(t => t.id === updatedTicket.id);
-        if (idx >= 0) {
-          const copy = [...prev];
-          copy[idx] = { ...copy[idx], ...updatedTicket };
-          return copy;
+        let next = [...prev];
+        if (oldTicket) {
+          const oldIdx = next.findIndex(t => t.id === oldTicket.id);
+          if (oldIdx >= 0) {
+            next[oldIdx] = { ...next[oldIdx], ...oldTicket };
+          }
         }
-        return [updatedTicket, ...prev];
+        const newIdx = next.findIndex(t => t.id === newTicket.id);
+        if (newIdx >= 0) {
+          next[newIdx] = { ...next[newIdx], ...newTicket };
+        } else {
+          next = [newTicket, ...next];
+        }
+        return next;
       });
       invalidateWoCache();
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
 
-      const effectiveNewDate = res.newAppointmentDate || updatedTicket.appointmentDate || cleanDate;
+      const effectiveNewDate = res.newAppointmentDate || newTicket.appointmentDate || cleanDate;
       const effectiveOldDate = res.oldAppointmentDate ?? existing?.appointmentDate ?? null;
-      const effToday = res.operationalDateWIB || todayWIB;
-      const isMovedOutOfOverdue = effectiveNewDate >= effToday;
+      const oldWoLabel = oldTicket?.woNumber || existing?.woNumber || cleanId;
 
       addAuditLog(
-        'Appointment Date Rescheduled',
+        'Overdue WO Rescheduled',
         'ticket',
-        updatedTicket.woNumber || updatedTicket.id,
-        `Jadwal WO ${updatedTicket.woNumber || updatedTicket.id} diubah: ${effectiveOldDate || '(kosong)'} → ${effectiveNewDate}${reason?.trim() ? ` (${reason.trim()})` : ''}`
+        oldWoLabel,
+        `WO Overdue ${oldWoLabel} (${effectiveOldDate || '(kosong)'}) di-reschedule → WO baru ${newTicket.woNumber} (${effectiveNewDate}, Tanpa Installer)${reason?.trim() ? ` | Alasan: ${reason.trim()}` : ''}`
       );
 
       toast.success(
-        isMovedOutOfOverdue
-          ? `Schedule WO ${updatedTicket.woNumber} diubah ke ${effectiveNewDate} dan dikeluarkan dari daftar Overdue.`
-          : `Schedule WO ${updatedTicket.woNumber} diubah ke ${effectiveNewDate} (masih sebelum ${effToday} WIB).`,
-        'Schedule Appointment Diperbarui'
+        `WO baru ${newTicket.woNumber} dibuat untuk ${effectiveNewDate} tanpa Installer. WO lama ${oldWoLabel} disimpan sebagai histori.`,
+        'WO Baru Hasil Reschedule Dibuat'
       );
 
       refreshKpiSummary().catch(() => {});
+      void refreshActiveTickets().catch(() => {});
       return {
         success: true,
-        ticket: updatedTicket,
+        ticket: newTicket,
+        newTicket,
+        oldTicket,
         oldAppointmentDate: effectiveOldDate,
         newAppointmentDate: effectiveNewDate
       };
     } catch (err: any) {
-      const errMsg = err?.message || 'Gagal menyimpan perubahan Schedule Appointment Date.';
+      const errMsg = err?.message || 'Gagal memproses reschedule Overdue Work Order.';
       setSyncStatus('ERROR');
-      toast.error(errMsg, 'Gagal Ubah Jadwal');
+      toast.error(errMsg, 'Gagal Reschedule WO');
       return { success: false, error: errMsg };
     }
   };

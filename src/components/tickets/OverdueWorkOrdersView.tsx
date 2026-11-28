@@ -186,6 +186,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     if (!canRoleRescheduleOverdue) return false;
     if (!ticket || ticket.isDeleted || ticket.isArchived) return false;
     if (isTicketClosed(ticket)) return false;
+    if (ticket.rescheduledToWoId || ticket.rescheduledToWoNumber || ticket.isRescheduledSuperseded) return false;
     if (currentUser.role === 'leader' && !isTicketInLeaderScope(ticket, currentUser)) {
       return false;
     }
@@ -222,6 +223,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const [rescheduleNewDate, setRescheduleNewDate] = useState('');
   const [rescheduleReason, setRescheduleReason] = useState('');
   const [rescheduleError, setRescheduleError] = useState<string | null>(null);
+  const [rescheduleIdempotencyKey, setRescheduleIdempotencyKey] = useState('');
   const [isRescheduleSubmitting, setIsRescheduleSubmitting] = useState(false);
 
   const [quotaConfig, setQuotaConfig] = useState<LeaderQuotaConfig>(() => ({
@@ -605,8 +607,15 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const tomorrowWIB = useMemo(() => getJakartaDateString(1), [todayWIB]);
 
   const handleOpenReschedule = (ticket: Ticket) => {
+    if (ticket.rescheduledToWoId || ticket.rescheduledToWoNumber || ticket.isRescheduledSuperseded) {
+      toast.warning(
+        `WO ${ticket.woNumber} sudah di-reschedule menjadi ${ticket.rescheduledToWoNumber || ticket.rescheduledToWoId}.`,
+        'Sudah Di-Reschedule'
+      );
+      return;
+    }
     if (!canRescheduleTicket(ticket)) {
-      toast.error('Anda tidak memiliki izin mengubah Schedule Appointment Date pada Work Order ini.', 'Akses Ditolak');
+      toast.error('Anda tidak memiliki izin memproses reschedule pada Work Order ini.', 'Akses Ditolak');
       return;
     }
     if (isInstallerActiveCheckedInUnfinished(ticket)) {
@@ -620,6 +629,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     setRescheduleNewDate(todayWIB);
     setRescheduleReason('');
     setRescheduleError(null);
+    setRescheduleIdempotencyKey(`rs_${ticket.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
   };
 
   const handleSubmitReschedule = async (e: React.FormEvent) => {
@@ -635,7 +645,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     }
     const currentAppt = getTicketAppointmentDate(rescheduleTarget);
     if (currentAppt && normalized === currentAppt) {
-      setRescheduleError('Tanggal baru sama dengan Schedule Appointment Date saat ini.');
+      setRescheduleError('Tanggal baru sama dengan Appointment Date WO lama.');
       return;
     }
     if (isInstallerActiveCheckedInUnfinished(rescheduleTarget)) {
@@ -647,15 +657,21 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
     setIsRescheduleSubmitting(true);
     try {
-      const res = await rescheduleOverdueAppointment(rescheduleTarget.id, normalized, rescheduleReason);
+      const res = await rescheduleOverdueAppointment(
+        rescheduleTarget.id,
+        normalized,
+        rescheduleReason,
+        rescheduleIdempotencyKey
+      );
       if (res.success) {
         setRescheduleTarget(null);
         setRescheduleNewDate('');
         setRescheduleReason('');
         setRescheduleError(null);
+        setRescheduleIdempotencyKey('');
         await refreshOverdueTickets().catch(() => {});
       } else {
-        setRescheduleError(res.error || 'Gagal memperbarui Schedule Appointment Date.');
+        setRescheduleError(res.error || 'Gagal memproses reschedule Overdue Work Order.');
       }
     } finally {
       setIsRescheduleSubmitting(false);
@@ -687,7 +703,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     if (canRescheduleTicket(ticket)) {
       overdueActions.push({
         id: 'reschedule_appointment',
-        label: 'Ubah Schedule Appointment Date',
+        label: 'Reschedule (Buat WO Baru)',
         icon: <CalendarClock className="w-3.5 h-3.5" />,
         tone: 'primary',
         dividerBefore: true,
@@ -1386,16 +1402,17 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         />
       )}
 
-      {/* Overdue WO Reschedule Appointment Date Modal */}
+      {/* Overdue WO Reschedule -> Create New Unassigned WO Modal */}
       <ResponsiveModal
         isOpen={Boolean(rescheduleTarget)}
         onClose={() => {
           if (!isRescheduleSubmitting) {
             setRescheduleTarget(null);
             setRescheduleError(null);
+            setRescheduleIdempotencyKey('');
           }
         }}
-        title="Ubah Schedule Appointment Date"
+        title="Reschedule Overdue WO (Buat WO Baru)"
         subtitle={rescheduleTarget ? `${rescheduleTarget.woNumber} · ${rescheduleTarget.customerName}` : undefined}
         icon={<CalendarClock className="w-4 h-4" />}
         size="md"
@@ -1410,6 +1427,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
               onClick={() => {
                 setRescheduleTarget(null);
                 setRescheduleError(null);
+                setRescheduleIdempotencyKey('');
               }}
               className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
             >
@@ -1422,26 +1440,32 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
               data-testid="overdue-reschedule-submit"
               className="btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
             >
-              {isRescheduleSubmitting ? 'Menyimpan...' : 'Simpan'}
+              {isRescheduleSubmitting ? 'Membuat WO Baru...' : 'Konfirmasi Reschedule'}
             </button>
           </>
         }
       >
         {rescheduleTarget && (
           <form id="overdue-reschedule-form" onSubmit={handleSubmitReschedule} className="space-y-4">
-            {/* Target WO Summary */}
-            <div className="rounded-xl p-3.5 border border-[#DDE6F0] dark:border-[#35105E] bg-[#F4F7FB] dark:bg-[#22123F]/75 space-y-2 text-xs">
+            {/* Section 1: Old WO Historical Summary */}
+            <div className="rounded-xl p-3.5 border border-[#DDE6F0] dark:border-[#35105E] bg-[#F4F7FB] dark:bg-[#22123F]/75 space-y-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono font-extrabold text-sm text-[#5145A6] dark:text-[#DAB9FF]">
-                  {rescheduleTarget.woNumber}
-                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-md bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[10px] font-bold uppercase tracking-wider text-[#9B2C37] dark:text-rose-200">
+                    WO Lama (Histori)
+                  </span>
+                  <span className="font-mono font-extrabold text-sm text-[#5145A6] dark:text-[#DAB9FF]">
+                    {rescheduleTarget.woNumber}
+                  </span>
+                </div>
                 <span className="font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                   Customer ID: {rescheduleTarget.idCustomer || rescheduleTarget.customerId || '-'}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-[#DDE6F0] dark:border-[#35105E]">
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
                 <div>
-                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Pelanggan &amp; Area</span>
+                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Pelanggan · Contractor · Area</span>
                   <strong className="text-[#26364A] dark:text-white block truncate">
                     {rescheduleTarget.customerName}
                   </strong>
@@ -1450,115 +1474,125 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Teknisi Saat Ini</span>
+                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Installer Lama</span>
                   <strong className="text-[#26364A] dark:text-white block truncate">
                     {rescheduleTarget.installerName || 'Unassigned'}
                   </strong>
-                  <span className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
-                    Slot: {rescheduleTarget.slotTime || '-'}
+                  <span className="inline-block mt-0.5 text-[10.5px] font-semibold text-[#9B2C37] dark:text-rose-300">
+                    Tidak disalin ke WO baru
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
+                <div>
+                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Appointment Date Lama</span>
+                  <span className="font-mono font-bold text-[#9B2C37] dark:text-rose-300 tabular-nums">
+                    {rescheduleTarget.appointmentDate || 'Kosong / Invalid'}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Durasi Overdue</span>
+                  <span className="font-mono font-bold text-[#9D661F] dark:text-amber-300 tabular-nums">
+                    {getOverdueDurationLabel(rescheduleTarget.overdueDays || 0)}
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Current vs New Date Comparison */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="rounded-xl p-3 border border-[#F3C5CA] dark:border-rose-800/70 bg-[#FCE9EB]/70 dark:bg-rose-950/35">
-                <span className="block text-[10.5px] font-bold uppercase tracking-wider text-[#9B2C37] dark:text-rose-300">
-                  Schedule Saat Ini
+            {/* Section 2: New WO Preview & Target Appointment Date */}
+            <div className="rounded-xl p-3.5 border border-[#C5BEEF] dark:border-[#8648F5]/45 bg-[#EAE8FF]/55 dark:bg-[#2C1A4E]/75 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+                  WO Baru Hasil Reschedule
                 </span>
-                <div className="mt-1 font-mono text-sm font-extrabold text-[#26364A] dark:text-white tabular-nums">
-                  {rescheduleTarget.appointmentDate || 'Tidak Valid'}
+                <span className="px-2 py-0.5 rounded-full bg-white/90 dark:bg-[#160D29] border border-[#C5BEEF] dark:border-[#5424A8] text-[10.5px] font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                  Tanpa Installer (Unassigned)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
+                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">WO Number Baru</span>
+                  <strong className="font-mono text-xs text-[#5145A6] dark:text-[#DAB9FF] block mt-0.5">
+                    Otomatis ({String(rescheduleTarget.woNumber || '').replace(/-RS\d+$/i, '')}-RS...)
+                  </strong>
+                  <span className="block text-[10px] text-[#52647A] dark:text-[#CEC0E8] mt-0.5">
+                    Masuk antrean Unassigned Leader sesuai Contractor &amp; Area
+                  </span>
                 </div>
-                <span className="block text-[10.5px] text-[#9B2C37] dark:text-rose-300 mt-0.5">
-                  {rescheduleTarget.appointmentDate
-                    ? formatAppointmentDateDisplay(rescheduleTarget.appointmentDate)
-                    : 'Format tanggal tidak valid'}
-                </span>
+
+                <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[#C5BEEF] dark:border-[#5424A8]">
+                  <label
+                    htmlFor="overdue-reschedule-date-input"
+                    className="block text-[10.5px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]"
+                  >
+                    Appointment Date Baru (WIB)
+                  </label>
+                  <input
+                    id="overdue-reschedule-date-input"
+                    data-testid="overdue-reschedule-date-input"
+                    type="date"
+                    required
+                    value={rescheduleNewDate}
+                    onChange={e => {
+                      setRescheduleNewDate(e.target.value);
+                      if (rescheduleError) setRescheduleError(null);
+                    }}
+                    disabled={isRescheduleSubmitting}
+                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#CFDCE8] dark:border-[#5424A8] bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#A78BFA]"
+                  />
+                </div>
               </div>
 
-              <div className="rounded-xl p-3 border border-[#C5BEEF] dark:border-[#8648F5]/45 bg-[#EAE8FF]/55 dark:bg-[#2C1A4E]/75">
-                <label
-                  htmlFor="overdue-reschedule-date-input"
-                  className="block text-[10.5px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]"
-                >
-                  Schedule Baru (WIB)
-                </label>
-                <input
-                  id="overdue-reschedule-date-input"
-                  data-testid="overdue-reschedule-date-input"
-                  type="date"
-                  required
-                  value={rescheduleNewDate}
-                  onChange={e => {
-                    setRescheduleNewDate(e.target.value);
-                    if (rescheduleError) setRescheduleError(null);
-                  }}
+              {/* Quick Date Shortcuts */}
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="font-semibold text-[#52647A] dark:text-[#CEC0E8]">Pilih cepat:</span>
+                <button
+                  type="button"
                   disabled={isRescheduleSubmitting}
-                  className="mt-1.5 w-full px-2.5 py-2 rounded-lg border border-[#CFDCE8] dark:border-[#5424A8] bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#A78BFA]"
-                />
+                  onClick={() => {
+                    setRescheduleNewDate(todayWIB);
+                    setRescheduleError(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
+                    rescheduleNewDate === todayWIB
+                      ? 'bg-[#6657C8] dark:bg-[#58149C] text-white border-[#6657C8] dark:border-[#8648F5]'
+                      : 'bg-white dark:bg-[#22123F] text-[#26364A] dark:text-[#CEC0E8] border-[#DDE6F0] dark:border-[#35105E]'
+                  }`}
+                >
+                  Hari Ini ({todayWIB})
+                </button>
+                <button
+                  type="button"
+                  disabled={isRescheduleSubmitting}
+                  onClick={() => {
+                    setRescheduleNewDate(tomorrowWIB);
+                    setRescheduleError(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
+                    rescheduleNewDate === tomorrowWIB
+                      ? 'bg-[#6657C8] dark:bg-[#58149C] text-white border-[#6657C8] dark:border-[#8648F5]'
+                      : 'bg-white dark:bg-[#22123F] text-[#26364A] dark:text-[#CEC0E8] border-[#DDE6F0] dark:border-[#35105E]'
+                  }`}
+                >
+                  Besok ({tomorrowWIB})
+                </button>
               </div>
             </div>
 
-            {/* Quick Date Shortcuts */}
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="font-semibold text-[#52647A] dark:text-[#CEC0E8]">Pilih cepat:</span>
-              <button
-                type="button"
-                disabled={isRescheduleSubmitting}
-                onClick={() => {
-                  setRescheduleNewDate(todayWIB);
-                  setRescheduleError(null);
-                }}
-                className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
-                  rescheduleNewDate === todayWIB
-                    ? 'bg-[#6657C8] dark:bg-[#58149C] text-white border-[#6657C8] dark:border-[#8648F5]'
-                    : 'bg-white dark:bg-[#22123F] text-[#26364A] dark:text-[#CEC0E8] border-[#DDE6F0] dark:border-[#35105E]'
-                }`}
-              >
-                Hari Ini ({todayWIB})
-              </button>
-              <button
-                type="button"
-                disabled={isRescheduleSubmitting}
-                onClick={() => {
-                  setRescheduleNewDate(tomorrowWIB);
-                  setRescheduleError(null);
-                }}
-                className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
-                  rescheduleNewDate === tomorrowWIB
-                    ? 'bg-[#6657C8] dark:bg-[#58149C] text-white border-[#6657C8] dark:border-[#8648F5]'
-                    : 'bg-white dark:bg-[#22123F] text-[#26364A] dark:text-[#CEC0E8] border-[#DDE6F0] dark:border-[#35105E]'
-                }`}
-              >
-                Besok ({tomorrowWIB})
-              </button>
+            {/* Confirmation Notice */}
+            <div className="rounded-xl px-3.5 py-2.5 border border-[#BDE4E8] dark:border-[#4B386B] bg-[#E4F0F6]/80 dark:bg-[#261942] text-xs text-[#26394E] dark:text-[#E9D5FF] font-semibold">
+              Reschedule akan membuat Work Order baru tanpa assignment Installer. WO lama tetap disimpan sebagai histori dan tidak dihapus.
             </div>
 
-            {/* Classification Impact Info */}
-            {rescheduleNewDate && (
-              <div
-                className={`rounded-xl px-3.5 py-2.5 border text-xs ${
-                  rescheduleNewDate >= todayWIB
-                    ? 'bg-[#E4F5EC] dark:bg-emerald-950/40 border-[#B7E4CC] dark:border-emerald-800 text-[#218A63] dark:text-emerald-200'
-                    : 'bg-[#FFF2D9] dark:bg-amber-950/40 border-[#F2CF95] dark:border-amber-800 text-[#9D661F] dark:text-amber-200'
-                }`}
-              >
-                {rescheduleNewDate === todayWIB
-                  ? `Jadwal baru sama dengan hari ini (${todayWIB} WIB). WO akan keluar dari Overdue WO dan masuk daftar aktif hari ini (termasuk ke Tugas Saya teknisi terkait).`
-                  : rescheduleNewDate > todayWIB
-                  ? `Jadwal baru setelah hari ini (${rescheduleNewDate}). WO akan keluar dari Overdue WO dan masuk jadwal Upcoming.`
-                  : `Tanggal ${rescheduleNewDate} masih sebelum ${todayWIB} WIB, sehingga WO tetap berstatus Overdue hingga dijadwalkan ke hari ini atau mendatang.`}
-              </div>
-            )}
-
-            {/* Optional Audit Reason */}
+            {/* Alasan Reschedule */}
             <div>
               <label
                 htmlFor="overdue-reschedule-reason"
                 className="block text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] mb-1"
               >
-                Catatan / Alasan Perubahan Jadwal (Opsional)
+                Alasan Reschedule (Opsional)
               </label>
               <textarea
                 id="overdue-reschedule-reason"
@@ -1567,7 +1601,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 value={rescheduleReason}
                 onChange={e => setRescheduleReason(e.target.value)}
                 disabled={isRescheduleSubmitting}
-                placeholder="Contoh: Pelanggan minta jadwal ulang ke hari ini WIB"
+                placeholder="Contoh: Pelanggan minta kunjungan ulang pada tanggal baru"
                 className="w-full px-3 py-2 rounded-xl border border-[#DDE6F0] dark:border-[#35105E] bg-white dark:bg-[#160D29] text-xs text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#A78BFA]"
               />
             </div>

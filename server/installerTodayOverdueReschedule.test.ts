@@ -176,7 +176,35 @@ test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SS
     id: 'wo-overdue-a',
     woNumber: 'WO-OVERDUE-A',
     appointmentDate: '2026-11-26',
-    customerName: 'Pelanggan Kemarin Overdue'
+    customerName: 'Pelanggan Kemarin Overdue',
+    oltCode: 'OLT-JKT-01',
+    fatCode: 'FAT-KM-09',
+    plan: 'MyGamer 250Mbps',
+    progressReports: [{ id: 'pr-old-1', reportStatus: 'PENDING', timestamp: '2026-11-26T10:00:00.000Z' }],
+    kendalaReports: [{ id: 'kr-old-1', reasonLabel: 'Rumah Kosong', createdAt: '2026-11-26T10:05:00.000Z' }],
+    photoEvidenceCount: 2,
+    rosetRedamanDbm: -19.5,
+    rejectionReason: 'Revisi foto sebelumnya',
+    approvalStatus: 'REJECTED',
+    assignmentHistory: [{ id: 'ah-1', assignedInstaller: installerA.name, timestamp: '2026-11-26T07:00:00.000Z' }]
+  });
+  const woOverdueForLeaderFuture = mkTicket({
+    id: 'wo-overdue-ldr-future',
+    woNumber: 'WO-LDR-FUTURE',
+    appointmentDate: '2026-11-25',
+    customerName: 'Pelanggan Overdue Leader'
+  });
+  const woOverdueForConcurrent = mkTicket({
+    id: 'wo-overdue-race',
+    woNumber: 'WO-RACE-OVERDUE',
+    appointmentDate: '2026-11-25',
+    customerName: 'Pelanggan Race Guard'
+  });
+  const woOverdueForRollback = mkTicket({
+    id: 'wo-overdue-rollback',
+    woNumber: 'WO-ROLLBACK-TEST',
+    appointmentDate: '2026-11-25',
+    customerName: 'Pelanggan Rollback Guard'
   });
   const woTomorrowA = mkTicket({
     id: 'wo-tomorrow-a',
@@ -228,6 +256,9 @@ test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SS
   db.tickets.push(
     woTodayA,
     woYesterdayOverdueA,
+    woOverdueForLeaderFuture,
+    woOverdueForConcurrent,
+    woOverdueForRollback,
     woTomorrowA,
     woOtherInstallerToday,
     woActiveCheckInPast,
@@ -383,16 +414,27 @@ test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SS
       assert.equal(woYesterdayOverdueA.appointmentDate, '2026-11-26', 'Failed save must preserve old date');
     }
 
-    // 5. Reschedule Overdue WO -> Today WIB by Dispatch + capture SSE realtime broadcast + verify reclassification + Installer visibility
+    // Same appointment date as old WO -> 400 SAME_APPOINTMENT_DATE
+    const sameDateRes = await reqJson(`/api/work-orders/${encodeURIComponent(woYesterdayOverdueA.id)}/reschedule-appointment`, dispToken, {
+      method: 'POST',
+      body: JSON.stringify({ appointmentDate: '2026-11-26' })
+    });
+    assert.equal(sameDateRes.status, 400);
+    const sameDateBody = await sameDateRes.json();
+    assert.equal(sameDateBody.code, 'SAME_APPOINTMENT_DATE');
+
+    // 5. Reschedule Overdue WO -> Creates NEW WO without Installer + Preserves Old WO as History + SSE INSERT & UPDATE
     const emittedEvents: any[] = [];
     const onBusChange = (evt: any) => emittedEvents.push(evt);
     backendRealtimeBus.on('change', onBusChange);
+    let createdNewWoFromA: any = null;
     try {
       const reschedTodayRes = await reqJson(`/api/work-orders/${encodeURIComponent(woYesterdayOverdueA.id)}/reschedule-appointment`, dispToken, {
         method: 'POST',
         body: JSON.stringify({
           appointmentDate: '2026-11-27',
-          reason: 'Pelanggan minta kunjungan ulang hari ini WIB'
+          reason: 'Pelanggan minta kunjungan ulang hari ini WIB',
+          idempotencyKey: 'idem-overdue-a-1'
         })
       });
       assert.equal(reschedTodayRes.status, 200);
@@ -400,90 +442,217 @@ test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SS
       assert.equal(reschedTodayBody.success, true);
       assert.equal(reschedTodayBody.oldAppointmentDate, '2026-11-26');
       assert.equal(reschedTodayBody.newAppointmentDate, '2026-11-27');
-      assert.equal(reschedTodayBody.ticket?.appointmentDate, '2026-11-27');
-      assert.equal(reschedTodayBody.ticket?.woClassification, 'TODAY');
 
-      // Non-date fields strictly preserved
-      assert.equal(reschedTodayBody.ticket?.woNumber, woYesterdayOverdueA.woNumber);
-      assert.equal(reschedTodayBody.ticket?.customerName, woYesterdayOverdueA.customerName);
-      assert.equal(reschedTodayBody.ticket?.idCustomer, woYesterdayOverdueA.idCustomer);
-      assert.equal(reschedTodayBody.ticket?.installerId, woYesterdayOverdueA.installerId);
-      assert.equal(reschedTodayBody.ticket?.installerName, woYesterdayOverdueA.installerName);
-      assert.equal(reschedTodayBody.ticket?.statusWOAgent, 'Pending');
-      assert.equal(reschedTodayBody.ticket?.statusWOInstaller, 'Assigned');
+      createdNewWoFromA = reschedTodayBody.newTicket || reschedTodayBody.ticket;
+      const updatedOldWoFromA = reschedTodayBody.oldTicket;
+      assert.ok(createdNewWoFromA && updatedOldWoFromA, 'Response must return both newTicket and oldTicket');
 
-      // SSE realtime event emitted with updated record
+      // New WO identity, appointment date, classification
+      assert.notEqual(createdNewWoFromA.id, woYesterdayOverdueA.id, 'New WO MUST have a brand new primary ID');
+      assert.notEqual(createdNewWoFromA.woNumber, woYesterdayOverdueA.woNumber, 'New WO MUST have a brand new WO Number');
+      assert.equal(createdNewWoFromA.woNumber, 'WO-OVERDUE-A-RS1');
+      assert.equal(createdNewWoFromA.appointmentDate, '2026-11-27');
+      assert.equal(createdNewWoFromA.woClassification, 'TODAY');
+
+      // New WO MUST have ZERO Installer assignment
+      assert.equal(createdNewWoFromA.installerId, undefined);
+      assert.equal(createdNewWoFromA.installerUid, undefined);
+      assert.equal(createdNewWoFromA.assignedTo, undefined);
+      assert.equal(createdNewWoFromA.assignedToUid, undefined);
+      assert.equal(createdNewWoFromA.installerName, undefined);
+      assert.equal(createdNewWoFromA.statusWOInstaller, 'Unassigned');
+      assert.equal(createdNewWoFromA.statusWOAgent, 'Pending');
+      assert.deepEqual(createdNewWoFromA.assignmentHistory, []);
+
+      // New WO MUST inherit Leader Contractor/Area distribution
+      assert.equal(createdNewWoFromA.leaderName, leaderSame.name);
+      assert.equal(createdNewWoFromA.distributionStatus, 'distributed');
+
+      // Business / Customer / Technical fields MUST be copied
+      assert.equal(createdNewWoFromA.customerName, woYesterdayOverdueA.customerName);
+      assert.equal(createdNewWoFromA.idCustomer, woYesterdayOverdueA.idCustomer);
+      assert.equal(createdNewWoFromA.address, woYesterdayOverdueA.address);
+      assert.equal(createdNewWoFromA.slotTime, woYesterdayOverdueA.slotTime);
+      assert.equal(createdNewWoFromA.oltCode, 'OLT-JKT-01');
+      assert.equal(createdNewWoFromA.fatCode, 'FAT-KM-09');
+      assert.equal(createdNewWoFromA.plan, 'MyGamer 250Mbps');
+      assert.equal(createdNewWoFromA.contactorName, 'PT Mitra A');
+      assert.equal(createdNewWoFromA.area, 'Jakarta Selatan');
+
+      // Old execution, report, evidence, approval histories MUST NOT be copied
+      assert.deepEqual(createdNewWoFromA.progressReports, []);
+      assert.deepEqual(createdNewWoFromA.kendalaReports, []);
+      assert.equal(createdNewWoFromA.technicalReport, undefined);
+      assert.equal(createdNewWoFromA.photoEvidenceCount, 0);
+      assert.equal(createdNewWoFromA.rosetRedamanDbm, undefined);
+      assert.equal(createdNewWoFromA.approvalStatus, 'NONE');
+      assert.equal(createdNewWoFromA.rejectionReason, undefined);
+      assert.equal(createdNewWoFromA.checkInAt, undefined);
+      assert.equal(createdNewWoFromA.checkOutAt, undefined);
+      assert.equal(createdNewWoFromA.workSessionStatus, 'Belum Check-in');
+
+      // Lineage metadata on New WO
+      assert.equal(createdNewWoFromA.rescheduledFromWoId, woYesterdayOverdueA.id);
+      assert.equal(createdNewWoFromA.rescheduledFromWoNumber, woYesterdayOverdueA.woNumber);
+      assert.equal(createdNewWoFromA.originalWoId, woYesterdayOverdueA.id);
+      assert.equal(createdNewWoFromA.isRescheduledReplacement, true);
+
+      // Old WO MUST stay preserved as non-deleted history
+      assert.equal(updatedOldWoFromA.id, woYesterdayOverdueA.id);
+      assert.equal(updatedOldWoFromA.woNumber, woYesterdayOverdueA.woNumber);
+      assert.equal(updatedOldWoFromA.appointmentDate, '2026-11-26', 'Old appointmentDate must remain intact');
+      assert.equal(updatedOldWoFromA.installerName, installerA.name, 'Old installer must stay on Old WO history');
+      assert.equal(updatedOldWoFromA.progressReports.length, 1, 'Old progressReports must stay on Old WO history');
+      assert.equal(updatedOldWoFromA.isDeleted, false);
+      assert.equal(updatedOldWoFromA.statusWOAgent, 'Reschedule');
+      assert.equal(updatedOldWoFromA.ticketResult, 'Closed');
+      assert.equal(updatedOldWoFromA.rescheduledToWoId, createdNewWoFromA.id);
+      assert.equal(updatedOldWoFromA.rescheduledToWoNumber, createdNewWoFromA.woNumber);
+      assert.equal(updatedOldWoFromA.isRescheduledSuperseded, true);
+
+      // SSE realtime events emitted for both INSERT (new WO) and UPDATE (old WO)
+      const sseInsertEvt = emittedEvents.find(
+        e => e.table === 'work_orders' && e.eventType === 'INSERT' && e.record?.id === createdNewWoFromA.id
+      );
       const sseUpdateEvt = emittedEvents.find(
         e => e.table === 'work_orders' && e.eventType === 'UPDATE' && e.record?.id === woYesterdayOverdueA.id
       );
-      assert.ok(sseUpdateEvt, 'Realtime SSE work_orders UPDATE event must be broadcast');
-      assert.equal(sseUpdateEvt.record.appointmentDate, '2026-11-27');
+      assert.ok(sseInsertEvt, 'Realtime SSE work_orders INSERT event for NEW WO must be broadcast');
+      assert.ok(sseUpdateEvt, 'Realtime SSE work_orders UPDATE event for OLD WO must be broadcast');
+      assert.equal(sseInsertEvt.record.installerName, undefined);
+      assert.equal(sseUpdateEvt.record.rescheduledToWoNumber, createdNewWoFromA.woNumber);
     } finally {
       backendRealtimeBus.off('change', onBusChange);
     }
 
-    // Verify Overdue WO list no longer contains woYesterdayOverdueA
+    // Verify Old WO exited Overdue list AND New WO is NOT in Overdue list
     const overdueAfterTodayRes = await reqJson('/api/work-orders/overdue', dispToken);
     assert.equal(overdueAfterTodayRes.status, 200);
     const overdueAfterTodayBody = await overdueAfterTodayRes.json();
     assert.equal(
       (overdueAfterTodayBody.tickets || []).some((t: any) => t.id === woYesterdayOverdueA.id),
       false,
-      'Rescheduled-to-today WO must exit Overdue WO list immediately'
+      'Superseded Old WO must exit Overdue WO list immediately'
+    );
+    assert.equal(
+      (overdueAfterTodayBody.tickets || []).some((t: any) => t.id === createdNewWoFromA.id),
+      false,
+      'New WO scheduled for Today must NOT appear in Overdue WO list'
     );
 
-    // Verify Installer now sees woYesterdayOverdueA in today's tasks
+    // Verify Old Installer does NOT see either Old WO (closed/yesterday) or New WO (unassigned!)
     const instAfterReschedRes = await reqJson('/api/tickets', instAToken);
     const instAfterReschedBody = await instAfterReschedRes.json();
-    assert.ok(
-      (instAfterReschedBody.tickets || []).some((t: any) => t.id === woYesterdayOverdueA.id),
-      'Rescheduled-to-today WO assigned to Installer must immediately appear in Installer today view'
+    const instAfterIds = (instAfterReschedBody.tickets || []).map((t: any) => t.id);
+    assert.equal(instAfterIds.includes(woYesterdayOverdueA.id), false);
+    assert.equal(
+      instAfterIds.includes(createdNewWoFromA.id),
+      false,
+      'Old Installer MUST NOT automatically receive the new Unassigned WO before Leader assigns it'
     );
 
-    // Verify Audit Log recorded the schedule change
+    // Verify Leader sees New WO in Unassigned queue
+    const ldrProgRes = await reqJson('/api/work-orders/progressive?phase=full&limit=50', ldrSameToken);
+    assert.equal(ldrProgRes.status, 200);
+    const ldrProgBody = await ldrProgRes.json();
+    const foundNewForLeader = (ldrProgBody.tickets || []).find((t: any) => t.id === createdNewWoFromA.id);
+    assert.ok(foundNewForLeader, 'New Unassigned WO must appear in scoped Leader work orders');
+    assert.equal(foundNewForLeader.statusWOInstaller, 'Unassigned');
+
+    // Verify Idempotent retry with same idempotencyKey does NOT create a second WO
+    const countBeforeIdem = db.tickets.length;
+    const idemRetryRes = await reqJson(`/api/work-orders/${encodeURIComponent(woYesterdayOverdueA.id)}/reschedule-appointment`, dispToken, {
+      method: 'POST',
+      body: JSON.stringify({
+        appointmentDate: '2026-11-27',
+        idempotencyKey: 'idem-overdue-a-1'
+      })
+    });
+    assert.equal(idemRetryRes.status, 200);
+    const idemRetryBody = await idemRetryRes.json();
+    assert.equal(idemRetryBody.idempotent, true);
+    assert.equal(db.tickets.length, countBeforeIdem, 'Idempotent retry must not insert duplicate WO');
+
+    // Verify Double Reschedule on same Old WO (without idempotencyKey) -> 409 WO_ALREADY_RESCHEDULED
+    const doubleReschedRes = await reqJson(`/api/work-orders/${encodeURIComponent(woYesterdayOverdueA.id)}/reschedule-appointment`, dispToken, {
+      method: 'POST',
+      body: JSON.stringify({ appointmentDate: '2026-11-28' })
+    });
+    assert.equal(doubleReschedRes.status, 409);
+    const doubleReschedBody = await doubleReschedRes.json();
+    assert.equal(doubleReschedBody.code, 'WO_ALREADY_RESCHEDULED');
+    assert.equal(db.tickets.length, countBeforeIdem);
+
+    // Verify Audit Log mentions BOTH Old WO and New WO
     const auditResched = db.auditLogs.find(
       (a: any) =>
-        a.action === 'Appointment Date Rescheduled' &&
+        a.action === 'Overdue WO Rescheduled' &&
         (a.entityId === woYesterdayOverdueA.woNumber || a.target === woYesterdayOverdueA.woNumber)
     );
-    assert.ok(auditResched, 'Audit log for Appointment Date Rescheduled must exist');
-    assert.ok(String(auditResched.details || '').includes('2026-11-26') && String(auditResched.details || '').includes('2026-11-27'));
+    assert.ok(auditResched, 'Audit log for Overdue WO Rescheduled must exist');
+    assert.ok(String(auditResched.details || '').includes(woYesterdayOverdueA.woNumber));
+    assert.ok(String(auditResched.details || '').includes(createdNewWoFromA.woNumber));
 
-    // 6. Reschedule same WO to Future date (2026-11-29) by authorized Leader within own scope -> moves to UPCOMING & disappears from Installer today view
-    const ldrReschedFuture = await reqJson(`/api/work-orders/${encodeURIComponent(woYesterdayOverdueA.id)}/reschedule-appointment`, ldrSameToken, {
+    // 6. Concurrent double-click test (two simultaneous requests on same WO without idempotencyKey)
+    const countBeforeRace = db.tickets.length;
+    const [raceA, raceB] = await Promise.all([
+      reqJson(`/api/work-orders/${encodeURIComponent(woOverdueForConcurrent.id)}/reschedule-appointment`, dispToken, {
+        method: 'POST',
+        body: JSON.stringify({ appointmentDate: '2026-11-27' })
+      }),
+      reqJson(`/api/work-orders/${encodeURIComponent(woOverdueForConcurrent.id)}/reschedule-appointment`, dispToken, {
+        method: 'POST',
+        body: JSON.stringify({ appointmentDate: '2026-11-27' })
+      })
+    ]);
+    const raceStatuses = [raceA.status, raceB.status].sort((a, b) => a - b);
+    assert.deepEqual(raceStatuses, [200, 409], 'Concurrent reschedule race must permit exactly 1 success and reject duplicate with 409');
+    assert.equal(db.tickets.length, countBeforeRace + 1, 'Concurrent race must create at most 1 replacement WO');
+
+    // 7. Authorized Leader within own scope reschedules to Future date (2026-11-29) -> creates Unassigned UPCOMING WO
+    const ldrReschedFuture = await reqJson(`/api/work-orders/${encodeURIComponent(woOverdueForLeaderFuture.id)}/reschedule-appointment`, ldrSameToken, {
       method: 'POST',
       body: JSON.stringify({ appointmentDate: '2026-11-29' })
     });
     assert.equal(ldrReschedFuture.status, 200);
     const ldrFutureBody = await ldrReschedFuture.json();
-    assert.equal(ldrFutureBody.ticket?.woClassification, 'UPCOMING');
+    assert.equal(ldrFutureBody.newTicket?.woClassification, 'UPCOMING');
+    assert.equal(ldrFutureBody.newTicket?.installerName, undefined);
+    assert.equal(ldrFutureBody.newTicket?.statusWOInstaller, 'Unassigned');
+    assert.equal(ldrFutureBody.oldTicket?.statusWOAgent, 'Reschedule');
 
     const instAfterFutureRes = await reqJson('/api/tickets', instAToken);
     const instAfterFutureBody = await instAfterFutureRes.json();
     assert.equal(
-      (instAfterFutureBody.tickets || []).some((t: any) => t.id === woYesterdayOverdueA.id),
+      (instAfterFutureBody.tickets || []).some((t: any) => t.id === ldrFutureBody.newTicket.id),
       false,
-      'WO rescheduled to future date must immediately disappear from Installer today view'
+      'Upcoming unassigned WO must NOT appear in Installer today view'
     );
 
-    // 7. Reschedule to an older past date (< todayWIB, e.g. 2026-11-25) -> stays in OVERDUE
-    const reschedOlderPast = await reqJson(`/api/work-orders/${encodeURIComponent(woYesterdayOverdueA.id)}/reschedule-appointment`, saToken, {
-      method: 'POST',
-      body: JSON.stringify({ appointmentDate: '2026-11-25' })
-    });
-    assert.equal(reschedOlderPast.status, 200);
-    const olderPastBody = await reschedOlderPast.json();
-    assert.equal(olderPastBody.ticket?.woClassification, 'OVERDUE');
-    assert.equal(olderPastBody.ticket?.overdueDays, 2);
+    // 8. Compensating Rollback verification when step-2 Old WO update fails
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'test';
+    const countBeforeRollback = db.tickets.length;
+    try {
+      const failStep2Res = await reqJson(`/api/work-orders/${encodeURIComponent(woOverdueForRollback.id)}/reschedule-appointment`, dispToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          appointmentDate: '2026-11-27',
+          __testForceOldUpdateFailure: true
+        })
+      });
+      assert.equal(failStep2Res.status, 500);
+      assert.equal(db.tickets.length, countBeforeRollback, 'Compensating rollback must leave zero orphan replacement WOs');
+      const untouchedOrig = db.tickets.find((t: any) => t.id === woOverdueForRollback.id);
+      assert.ok(untouchedOrig);
+      assert.equal(untouchedOrig.appointmentDate, '2026-11-25');
+      assert.equal(untouchedOrig.statusWOAgent, 'Pending');
+      assert.equal(untouchedOrig.rescheduledToWoId, undefined);
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
 
-    const overdueCheckRes = await reqJson('/api/work-orders/overdue', saToken);
-    const overdueCheckBody = await overdueCheckRes.json();
-    assert.ok(
-      (overdueCheckBody.tickets || []).some((t: any) => t.id === woYesterdayOverdueA.id),
-      'WO rescheduled to date < todayWIB must remain in Overdue WO list'
-    );
-
-    // 8. Pure function sanity checks on classification & visibility
+    // 9. Pure function sanity checks on classification & visibility
     assert.equal(
       isTicketVisibleToInstallerToday({ appointmentDate: '2026-11-27' }, '2026-11-27'),
       true
@@ -497,7 +666,7 @@ test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SS
       'OVERDUE'
     );
 
-    // 9. Static UI verification: InstallerPortal has zero cross-date "Semua" / "Lihat Semua Tanggal" controls
+    // 10. Static UI verification: InstallerPortal & OverdueWorkOrdersView integrity
     const installerPortalSrc = fs.readFileSync(
       path.join(process.cwd(), 'src/components/portals/InstallerPortal.tsx'),
       'utf-8'
@@ -513,7 +682,13 @@ test('Objective A & B: Installer today-only isolation, WIB timezone rollover, SS
       path.join(process.cwd(), 'src/components/tickets/OverdueWorkOrdersView.tsx'),
       'utf-8'
     );
-    assert.ok(overdueViewSrc.includes('Ubah Schedule Appointment Date'), 'OverdueWorkOrdersView must expose Ubah Schedule Appointment Date');
+    assert.ok(overdueViewSrc.includes('Reschedule (Buat WO Baru)'), 'OverdueWorkOrdersView must expose Reschedule (Buat WO Baru)');
+    assert.ok(overdueViewSrc.includes('Konfirmasi Reschedule'), 'OverdueWorkOrdersView must expose Konfirmasi Reschedule button');
+    assert.ok(overdueViewSrc.includes('Tanpa Installer (Unassigned)'), 'OverdueWorkOrdersView must clearly state Tanpa Installer (Unassigned)');
+    assert.ok(
+      overdueViewSrc.includes('Reschedule akan membuat Work Order baru tanpa assignment Installer. WO lama tetap disimpan sebagai histori dan tidak dihapus.'),
+      'OverdueWorkOrdersView must display exact confirmation text'
+    );
   } finally {
     server.closeAllConnections?.();
     server.close();

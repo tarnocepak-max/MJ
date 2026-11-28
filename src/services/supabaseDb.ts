@@ -1291,9 +1291,11 @@ export class SupabaseRepository {
 
   async rescheduleWorkOrderAppointment(
     ticketId: string,
-    payload: { appointmentDate: string; reason?: string }
+    payload: { appointmentDate: string; reason?: string; idempotencyKey?: string }
   ): Promise<
     SupabaseResponse<Ticket> & {
+      newTicket?: Ticket;
+      oldTicket?: Ticket;
       oldAppointmentDate?: string | null;
       newAppointmentDate?: string;
       operationalDateWIB?: string;
@@ -1306,7 +1308,8 @@ export class SupabaseRepository {
           method: 'POST',
           body: JSON.stringify({
             appointmentDate: payload.appointmentDate,
-            reason: payload.reason || ''
+            reason: payload.reason || '',
+            ...(payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : {})
           })
         }
       );
@@ -1319,13 +1322,17 @@ export class SupabaseRepository {
             json,
             'UPDATE',
             'work_orders',
-            'Gagal mengubah Schedule Appointment Date Work Order'
+            'Gagal memproses reschedule Overdue Work Order'
           )
         };
       }
+      const newTicket = json.newTicket || json.ticket || json.data;
+      const oldTicket = json.oldTicket;
       return {
         success: true,
-        data: json.ticket || json.data,
+        data: newTicket,
+        newTicket,
+        oldTicket,
         oldAppointmentDate: json.oldAppointmentDate ?? null,
         newAppointmentDate: json.newAppointmentDate,
         operationalDateWIB: json.operationalDateWIB
@@ -1335,7 +1342,7 @@ export class SupabaseRepository {
         success: false,
         error: {
           code: 'NETWORK_ERROR',
-          message: err?.message || 'Koneksi jaringan gagal saat mengubah Schedule Appointment Date.'
+          message: err?.message || 'Koneksi jaringan gagal saat memproses reschedule Overdue Work Order.'
         }
       };
     }
