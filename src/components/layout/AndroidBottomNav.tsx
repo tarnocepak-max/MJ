@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useUIConfig } from '../../context/UIConfigContext';
-import { useHasOpenModal } from '../../hooks/useModalLayer';
+import { useBottomNavVisibility } from '../../hooks/useModalLayer';
 import {
   LayoutDashboard,
   Ticket as TicketIcon,
@@ -26,9 +26,14 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
   const { scopedTickets, currentUser, totalLiveChatUnreadCount } = useApp();
   const unreadMessages = totalLiveChatUnreadCount;
   const { config } = useUIConfig();
-  const hasOpenModal = useHasOpenModal();
+  const { isHidden } = useBottomNavVisibility();
+  const navRef = useRef<HTMLElement | null>(null);
 
-  if (hasOpenModal) return null;
+  useEffect(() => {
+    if (navRef.current) {
+      (navRef.current as HTMLElement & { inert?: boolean }).inert = isHidden;
+    }
+  }, [isHidden]);
 
   const totalActiveTickets = scopedTickets.filter(t => !t.isArchived && !t.isDeleted).length;
   const isSuperOrDispatch = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
@@ -43,12 +48,19 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
 
   return (
     <nav
+      ref={navRef}
       aria-label="Mobile Bottom Navigation"
+      aria-hidden={isHidden}
       data-testid="android-bottom-nav"
+      data-hidden={isHidden ? 'true' : 'false'}
       className="fixed bottom-[max(0.65rem,env(safe-area-inset-bottom))] inset-x-0 z-40 px-3 pointer-events-none select-none"
     >
       <div
-        className={`pointer-events-auto max-w-lg mx-auto mj-glass-capsule rounded-[28px] px-1.5 flex items-center justify-around gap-1 transition-all duration-200 ${touchSizeClass}`}
+        className={`max-w-lg mx-auto mj-glass-capsule rounded-[28px] px-1.5 flex items-center justify-around gap-1 transition-[transform,opacity] duration-200 ease-out ${touchSizeClass} ${
+          isHidden
+            ? 'translate-y-[calc(100%+2.5rem)] opacity-0 pointer-events-none'
+            : 'translate-y-0 opacity-100 pointer-events-auto'
+        }`}
       >
         {/* Tab 1: Dashboard */}
         <button

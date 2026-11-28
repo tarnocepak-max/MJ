@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, User, Contractor, CoverageArea, ImportHistoryRecord } from '../../types/index.ts';
 import { parseAppointmentDate } from '../../services/appointmentDateParser';
 import { DuplicateAuditReport } from '../../services/woDeduplicationService';
@@ -77,6 +78,7 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
     updateTicket
   } = useApp();
   const { toast } = useToast();
+  const { withFloatingLoading } = useAnimation();
 
   const isSuperAdmin = currentUser.role === 'super_admin';
   const canAccessDataDeletion =
@@ -100,11 +102,16 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
   const [sortState, setSortState] = useState<SortState>({ column: null, direction: null });
   const [editingTicket, setEditingTicket] = useState<Ticket | null>(null);
   const [editForm, setEditForm] = useState<Partial<Ticket>>({});
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+  const [archivingIds, setArchivingIds] = useState<Set<string>>(() => new Set());
   const [auditReport, setAuditReport] = useState<DuplicateAuditReport | null>(null);
   const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
   const [woPage, setWoPage] = useState(1);
   const [woPageSize, setWoPageSize] = useState<number | 'ALL'>(25);
   const [dbImportHistory, setDbImportHistory] = useState<ImportHistoryRecord[]>([]);
+  const saveEditInFlightRef = useRef(false);
+  const archiveInFlightRef = useRef<Set<string>>(new Set());
+  const downloadInFlightRef = useRef(false);
 
   useEffect(() => {
     if (initialSubmenu) {
@@ -134,17 +141,22 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
   }, [activeSubmenu, currentUser.role]);
 
   const handleDownloadBackup = async () => {
+    if (downloadInFlightRef.current || isDownloadingBackup) return;
+    downloadInFlightRef.current = true;
     setIsDownloadingBackup(true);
     try {
-      const res = await downloadProductionBackup();
-      if (res.success) {
-        toast.success(`Backup database (${res.size?.toLocaleString()} bytes) berhasil diverifikasi dan diunduh.`);
-      } else {
-        toast.error(res.error || 'Gagal mengunduh file backup database');
-      }
+      await withFloatingLoading('db_backup_download', 'Menyiapkan unduhan backup database...', async () => {
+        const res = await downloadProductionBackup();
+        if (res.success) {
+          toast.success(`Backup database (${res.size?.toLocaleString()} bytes) berhasil diverifikasi dan diunduh.`);
+        } else {
+          toast.error(res.error || 'Gagal mengunduh file backup database');
+        }
+      });
     } catch (err: any) {
       toast.error(err?.message || 'Terjadi kesalahan saat mengunduh backup');
     } finally {
+      downloadInFlightRef.current = false;
       setIsDownloadingBackup(false);
     }
   };
@@ -342,14 +354,62 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
     });
   };
 
-  const handleSaveEdit = () => {
-    if (!editingTicket) return;
-    const res = updateTicket(editingTicket.id, editForm, 'Pembaruan data via Database Management');
-    if (res.success) {
-      toast.success(`Tiket ${editingTicket.woNumber} berhasil diperbarui di database.`, 'Perubahan Tersimpan');
-      setEditingTicket(null);
-    } else {
-      toast.error(res.error || 'Gagal memperbarui tiket.', 'Kesalahan');
+  const handleSaveEdit = async () => {
+    if (!editingTicket || saveEditInFlightRef.current || isSavingEdit) return;
+    saveEditInFlightRef.current = true;
+    setIsSavingEdit(true);
+    try {
+      const res = updateTicket(editingTicket.id, editForm, 'Pembaruan data via Database Management');
+      if (!res.success) {
+        toast.error(res.error || 'Gagal memperbarui tiket.', 'Kesalahan');
+        return;
+      }
+      const persisted = await withFloatingLoading(`db_edit_${editingTicket.id}`, 'Menyimpan koreksi data WO...', async () => {
+        return res.promise ? await res.promise : { success: true };
+      });
+      if (persisted.success) {
+        toast.success(`Tiket ${editingTicket.woNumber} berhasil diperbarui di database.`, 'Perubahan Tersimpan');
+        setEditingTicket(null);
+      }
+    } finally {
+      saveEditInFlightRef.current = false;
+      setIsSavingEdit(false);
+    }
+  };
+
+  const handleArchiveTicket = async (ticketId: string) => {
+    if (archiveInFlightRef.current.has(ticketId)) return;
+    archiveInFlightRef.current.add(ticketId);
+    setArchivingIds(prev => new Set(prev).add(ticketId));
+    try {
+      await withFloatingLoading(`db_archive_${ticketId}`, 'Mengarsipkan Work Order...', async () => {
+        await archiveTicket(ticketId);
+      });
+    } finally {
+      archiveInFlightRef.current.delete(ticketId);
+      setArchivingIds(prev => {
+        const next = new Set(prev);
+        next.delete(ticketId);
+        return next;
+      });
+    }
+  };
+
+  const handleRestoreTicket = async (ticketId: string) => {
+    if (archiveInFlightRef.current.has(ticketId)) return;
+    archiveInFlightRef.current.add(ticketId);
+    setArchivingIds(prev => new Set(prev).add(ticketId));
+    try {
+      await withFloatingLoading(`db_restore_${ticketId}`, 'Memulihkan Work Order dari arsip...', async () => {
+        await restoreTicket(ticketId);
+      });
+    } finally {
+      archiveInFlightRef.current.delete(ticketId);
+      setArchivingIds(prev => {
+        const next = new Set(prev);
+        next.delete(ticketId);
+        return next;
+      });
     }
   };
 
@@ -405,7 +465,9 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
               type="button"
               onClick={handleDownloadBackup}
               disabled={isDownloadingBackup}
-              className="btn-3d-emerald px-4 py-2 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className={`btn-3d-emerald px-4 py-2 text-white font-bold text-xs rounded-xl flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
+                isDownloadingBackup ? 'mj-btn-loading' : ''
+              }`}
               title="Unduh arsip cadangan produksi historis (JSON)"
             >
               {isDownloadingBackup ? (
@@ -771,49 +833,60 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
                   t.isArchived
                     ? {
                         id: 'restore',
-                        label: 'Pulihkan dari Arsip',
-                        icon: <RefreshCw className="w-3.5 h-3.5" />,
-                        onClick: () => restoreTicket(t.id)
+                        label: archivingIds.has(t.id) ? 'Memulihkan...' : 'Pulihkan dari Arsip',
+                        icon: <RefreshCw className={`w-3.5 h-3.5 ${archivingIds.has(t.id) ? 'animate-spin' : ''}`} />,
+                        disabled: archivingIds.has(t.id),
+                        onClick: () => void handleRestoreTicket(t.id)
                       }
                     : {
                         id: 'archive',
-                        label: 'Arsipkan Record WO',
+                        label: archivingIds.has(t.id) ? 'Mengarsipkan...' : 'Arsipkan Record WO',
                         icon: <Archive className="w-3.5 h-3.5" />,
-                        onClick: () => archiveTicket(t.id),
+                        disabled: archivingIds.has(t.id),
+                        onClick: () => void handleArchiveTicket(t.id),
                         variant: 'danger' as const
                       }
                 ]}
-                renderDesktopActions={ticket => (
-                  <div className="flex items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(ticket)}
-                      className="btn-3d-lilac p-1.5 rounded-lg cursor-pointer"
-                      title="Koreksi Data Record"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </button>
-                    {ticket.isArchived ? (
+                renderDesktopActions={ticket => {
+                  const isRowPending = archivingIds.has(ticket.id);
+                  return (
+                    <div className="flex items-center justify-end gap-1.5">
                       <button
                         type="button"
-                        onClick={() => restoreTicket(ticket.id)}
-                        className="btn-3d-emerald px-2.5 py-1 rounded-lg text-white font-bold text-[10px] cursor-pointer"
-                        title="Pulihkan dari Arsip"
+                        onClick={() => handleOpenEdit(ticket)}
+                        className="btn-3d-lilac p-1.5 rounded-lg cursor-pointer"
+                        title="Koreksi Data Record"
                       >
-                        Pulihkan
+                        <Edit className="w-3.5 h-3.5" />
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => archiveTicket(ticket.id)}
-                        className="btn-3d-amber p-1.5 rounded-lg text-white cursor-pointer"
-                        title="Arsipkan Record WO"
-                      >
-                        <Archive className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                )}
+                      {ticket.isArchived ? (
+                        <button
+                          type="button"
+                          disabled={isRowPending}
+                          onClick={() => void handleRestoreTicket(ticket.id)}
+                          className={`btn-3d-emerald px-2.5 py-1 rounded-lg text-white font-bold text-[10px] cursor-pointer disabled:opacity-50 ${
+                            isRowPending ? 'mj-btn-loading' : ''
+                          }`}
+                          title="Pulihkan dari Arsip"
+                        >
+                          {isRowPending ? 'Memulihkan...' : 'Pulihkan'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isRowPending}
+                          onClick={() => void handleArchiveTicket(ticket.id)}
+                          className={`btn-3d-amber p-1.5 rounded-lg text-white cursor-pointer disabled:opacity-50 ${
+                            isRowPending ? 'mj-btn-loading' : ''
+                          }`}
+                          title="Arsipkan Record WO"
+                        >
+                          <Archive className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                }}
                 pagination={
                   filteredWODatabase.length > 0
                     ? {
@@ -1189,10 +1262,13 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => void restoreTicket(t.id)}
-                      className="btn-3d-emerald px-3 py-1.5 min-h-[36px] text-white font-bold rounded-lg text-xs self-start sm:self-auto shrink-0 cursor-pointer"
+                      disabled={archivingIds.has(t.id)}
+                      onClick={() => void handleRestoreTicket(t.id)}
+                      className={`btn-3d-emerald px-3 py-1.5 min-h-[36px] text-white font-bold rounded-lg text-xs self-start sm:self-auto shrink-0 cursor-pointer disabled:opacity-50 ${
+                        archivingIds.has(t.id) ? 'mj-btn-loading' : ''
+                      }`}
                     >
-                      Pulihkan dari Arsip
+                      {archivingIds.has(t.id) ? 'Memulihkan...' : 'Pulihkan dari Arsip'}
                     </button>
                   </div>
                 ))}
@@ -1239,7 +1315,10 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
       {/* Modal Edit Record WO */}
       <ResponsiveModal
         isOpen={Boolean(editingTicket)}
-        onClose={() => setEditingTicket(null)}
+        onClose={() => {
+          if (!isSavingEdit) setEditingTicket(null);
+        }}
+        closeOnBackdropClick={!isSavingEdit}
         title={
           editingTicket ? (
             <span>
@@ -1255,17 +1334,21 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
           <>
             <button
               type="button"
+              disabled={isSavingEdit}
               onClick={() => setEditingTicket(null)}
-              className="btn-3d-lilac px-4 py-2 min-h-[40px] rounded-xl font-bold text-xs cursor-pointer"
+              className="btn-3d-lilac px-4 py-2 min-h-[40px] rounded-xl font-bold text-xs cursor-pointer disabled:opacity-50"
             >
               Batal
             </button>
             <button
               type="button"
-              onClick={handleSaveEdit}
-              className="btn-3d-primary px-4 py-2 min-h-[40px] rounded-xl text-white font-bold text-xs cursor-pointer"
+              disabled={isSavingEdit}
+              onClick={() => void handleSaveEdit()}
+              className={`btn-3d-primary px-4 py-2 min-h-[40px] rounded-xl text-white font-bold text-xs cursor-pointer disabled:opacity-50 ${
+                isSavingEdit ? 'mj-btn-loading' : ''
+              }`}
             >
-              Simpan Perubahan
+              {isSavingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
             </button>
           </>
         }

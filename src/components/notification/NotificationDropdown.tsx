@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bell, CheckCheck, Maximize2, MessageSquare } from 'lucide-react';
 import {
   NotificationCategory,
@@ -9,6 +9,7 @@ import { NotificationTabs } from './NotificationTabs';
 import { NotificationFilter } from './NotificationFilter';
 import { NotificationCard } from './NotificationCard';
 import { NotificationEmptyState } from './NotificationEmptyState';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface NotificationDropdownProps {
   isOpen: boolean;
@@ -51,6 +52,32 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
   onSelectItem,
   onRetry
 }) => {
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleResize = () => setIsMobileViewport(window.innerWidth < 640);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const mobileLayerZ = useModalLayer(Boolean(isOpen && isMobileViewport), {
+    tier: 'drawer',
+    hidesBottomNav: true,
+    lockScroll: false
+  });
+
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const visibleItems = items.slice(0, 8);
@@ -72,6 +99,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
     <>
       {/* Backdrop overlay */}
       <div
+        style={isMobileViewport ? { zIndex: Math.max(40, mobileLayerZ - 2) } : undefined}
         className="fixed inset-0 z-40 bg-[#26364A]/15 dark:bg-black/35 backdrop-blur-[1px]"
         onClick={onClose}
         aria-hidden="true"
@@ -81,6 +109,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
       <div
         role="dialog"
         aria-label="Pusat Notifikasi"
+        style={isMobileViewport ? { zIndex: mobileLayerZ } : undefined}
         className="mj-notif-dropdown-enter mj-notif-glass-panel fixed sm:absolute right-3 sm:right-0 top-[68px] sm:top-auto sm:mt-3 w-[calc(100vw-1.5rem)] sm:w-[400px] max-w-[420px] rounded-[20px] z-50 overflow-hidden flex flex-col max-h-[min(78vh,620px)]"
       >
         {/* Crystal Aqua-Violet Glass Header */}

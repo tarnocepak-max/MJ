@@ -33,6 +33,7 @@ import {
   Check
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface ContactTicketDetailDrawerProps {
   ticket: Ticket;
@@ -66,6 +67,33 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
   const [rejectReason, setRejectReason] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1280 : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleResize = () => setIsNarrowViewport(window.innerWidth < 1280);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const drawerZ = useModalLayer(Boolean(isOpen && isNarrowViewport), {
+    tier: 'drawer',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
+  useEffect(() => {
+    if (!isOpen || !isNarrowViewport || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isProcessing) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isNarrowViewport, isProcessing, onClose]);
 
   useEffect(() => {
     setApprovalMode('none');
@@ -145,6 +173,7 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
     <>
       {/* Mobile / Narrow Viewport Backdrop */}
       <div
+        style={isNarrowViewport ? { zIndex: Math.max(40, drawerZ - 2) } : undefined}
         className="fixed inset-0 z-40 bg-[#26364A]/45 dark:bg-[#160D29]/60 backdrop-blur-xs xl:hidden"
         onClick={onClose}
         aria-hidden="true"
@@ -153,6 +182,7 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
       <aside
         aria-label="Detail Tiket Work Order"
         data-testid="contact-ticket-detail-drawer"
+        style={isNarrowViewport ? { zIndex: drawerZ } : undefined}
         className="fixed xl:static inset-y-0 right-0 z-50 xl:z-auto w-full max-w-[390px] xl:w-[390px] bg-white dark:bg-[#160D29] border-l border-[#DDE6F0] dark:border-[#3F2370] flex flex-col shrink-0 shadow-2xl h-full overflow-hidden"
       >
         {/* Drawer Header */}

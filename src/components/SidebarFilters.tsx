@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Search,
   Filter,
@@ -12,6 +12,7 @@ import {
   Clock,
   Sparkles
 } from 'lucide-react';
+import { useModalLayer } from '../hooks/useModalLayer';
 
 interface SidebarFiltersProps {
   searchTerm: string;
@@ -53,6 +54,21 @@ export const SidebarFilters: React.FC<SidebarFiltersProps> = ({
   totalFilteredCount
 }) => {
   const [isExpanded, setIsExpanded] = useState(true);
+  const mobileDrawerOpen = Boolean(isMobileDrawer && isOpenMobile);
+  const drawerZ = useModalLayer(mobileDrawerOpen, {
+    tier: 'drawer',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
+  useEffect(() => {
+    if (!mobileDrawerOpen || !onCloseMobile || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile();
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [mobileDrawerOpen, onCloseMobile]);
 
   const hasActiveFilters =
     searchTerm.trim().length > 0 ||
@@ -200,7 +216,8 @@ export const SidebarFilters: React.FC<SidebarFiltersProps> = ({
     if (!isOpenMobile) return null;
     return (
       <div
-        className="fixed inset-0 z-[95] bg-[#26364A]/45 dark:bg-slate-950/70 backdrop-blur-xs flex justify-end animate-in fade-in"
+        style={{ zIndex: drawerZ }}
+        className="fixed inset-0 bg-[#26364A]/45 dark:bg-slate-950/70 backdrop-blur-xs flex justify-end animate-in fade-in"
         onClick={onCloseMobile}
       >
         <div

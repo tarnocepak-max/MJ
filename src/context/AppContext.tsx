@@ -281,7 +281,7 @@ interface AppContextType {
   saveTechnicalReport: (
     ticketId: string,
     reportData: Omit<TechnicalReport, 'id' | 'ticketId' | 'submittedAt' | 'submittedBy'>
-  ) => { success: boolean; error?: string; code?: string };
+  ) => Promise<{ success: boolean; error?: string; code?: string }>;
   saveProgressReport: (
     ticketId: string,
     data: {
@@ -423,7 +423,11 @@ interface AppContextType {
   refreshActiveTickets: () => Promise<void>;
   getTicketById: (id: string) => Ticket | undefined;
   createTicket: (ticket: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>) => Ticket;
-  updateTicket: (id: string, updates: Partial<Ticket>, reason?: string) => { success: boolean; error?: string };
+  updateTicket: (
+    id: string,
+    updates: Partial<Ticket>,
+    reason?: string
+  ) => { success: boolean; error?: string; promise?: Promise<{ success: boolean; error?: string }> };
   assignTicketPersonnel: (ticketId: string, leaderName?: string, installerName?: string, installerId?: string) => Promise<AssignmentActionResult>;
   bulkAssignPersonnel: (ticketIds: string[], leaderName?: string, installerName?: string, slotTime?: string, remarks?: string, installerId?: string) => Promise<AssignmentActionResult>;
   reassignTicketPersonnel: (ticketId: string, newInstallerName: string, reason: string, newInstallerId?: string) => Promise<ReassignActionResult>;
@@ -2562,7 +2566,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               serverTickets: progressiveFullRes.tickets.length > 0 ? progressiveFullRes.tickets : ticketsRef.current
             });
             if (migRes.removedLegacyKey && migRes.localCount > 0) {
-              toast.info(migRes.message, 'Migrasi Penyimpanan Selesai');
+              console.info('[Migration] Legacy localStorage migrated:', migRes.message);
             }
           } catch (migErr) {
             console.warn('[Migration] Legacy localStorage check deferred:', migErr);
@@ -4522,10 +4526,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Technical Report Submission
-  const saveTechnicalReport = (
+  const saveTechnicalReport = async (
     ticketId: string,
     reportData: Omit<TechnicalReport, 'id' | 'ticketId' | 'submittedAt' | 'submittedBy'>
-  ) => {
+  ): Promise<{ success: boolean; error?: string; code?: string }> => {
     const ticket = getTicketById(ticketId);
     if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
 
@@ -4632,30 +4636,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true };
     }
 
-    // Persist report authoritatively to Supabase PostgreSQL (single request, with rollback on error)
+    // Persist report authoritatively to Supabase PostgreSQL (await confirmation before success feedback)
     setSyncStatus('SYNCING');
-    supabaseDb.updateWorkOrder(ticketId, updatedWithReport)
-      .then((res) => {
-        if (!res.success) {
-          setTickets(prev => prev.map(t => (t.id === ticketId ? prevTicketSnapshot : t)));
-          setSyncStatus('ERROR');
-          toast.error('Gagal menyimpan laporan teknis ke Supabase PostgreSQL: ' + (res.error?.message || 'Error'), 'Penyimpanan Gagal');
-          return;
-        }
-        if (res.data && res.data.id) {
-          setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
-        }
-        setSyncStatus('SAVED');
-        setLastSyncTime(new Date().toISOString());
-        toast.success(`Laporan teknis lapangan untuk WO ${ticket.woNumber} berhasil disimpan (BUTUH APPROVAL).`, 'Laporan Teknis Tersimpan');
-      })
-      .catch(err => {
+    try {
+      const res = await supabaseDb.updateWorkOrder(ticketId, updatedWithReport);
+      if (!res.success) {
+        const errMsg = res.error?.message || 'Error';
         setTickets(prev => prev.map(t => (t.id === ticketId ? prevTicketSnapshot : t)));
         setSyncStatus('ERROR');
-        toast.error('Gagal menyimpan laporan teknis ke Supabase PostgreSQL: ' + (err?.message || err), 'Penyimpanan Gagal');
-      });
-
-    return { success: true };
+        toast.error('Gagal menyimpan laporan teknis ke Supabase PostgreSQL: ' + errMsg, 'Penyimpanan Gagal');
+        return { success: false, error: errMsg };
+      }
+      if (res.data && res.data.id) {
+        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
+      }
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      toast.success(`Laporan teknis lapangan untuk WO ${ticket.woNumber} berhasil disimpan (BUTUH APPROVAL).`, 'Laporan Teknis Tersimpan');
+      return { success: true };
+    } catch (err: any) {
+      const errMsg = err?.message || String(err);
+      setTickets(prev => prev.map(t => (t.id === ticketId ? prevTicketSnapshot : t)));
+      setSyncStatus('ERROR');
+      toast.error('Gagal menyimpan laporan teknis ke Supabase PostgreSQL: ' + errMsg, 'Penyimpanan Gagal');
+      return { success: false, error: errMsg };
+    }
   };
 
   const isInstallerMatch = (ticketInstaller: string | undefined, installerName: string): boolean => {
@@ -6520,7 +6525,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return processed;
   };
 
-  const updateTicket = (id: string, updates: Partial<Ticket>, reason?: string): { success: boolean; error?: string } => {
+  const updateTicket = (
+    id: string,
+    updates: Partial<Ticket>,
+    reason?: string
+  ): { success: boolean; error?: string; promise?: Promise<{ success: boolean; error?: string }> } => {
     const existing = getTicketById(id);
     if (!existing) return { success: false, error: 'Tiket tidak ditemukan.' };
     if (existing.isDeleted) {
@@ -6590,8 +6599,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTickets(prev => prev.map(t => (t.id === id ? mergedTicket : t)));
 
     setSyncStatus('SYNCING');
-    supabaseDb.updateWorkOrder(mergedTicket.id, updates)
-      .then((res) => {
+    const persistPromise: Promise<{ success: boolean; error?: string }> = supabaseDb
+      .updateWorkOrder(mergedTicket.id, updates)
+      .then((res): { success: boolean; error?: string } => {
         if (!res.success) throw new Error(res.error?.message || 'Gagal memperbarui tiket');
         if (res.data && res.data.id) {
           setTickets(prev => prev.map(t => (t.id === id ? { ...t, ...res.data } : t)));
@@ -6599,15 +6609,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSyncStatus('SAVED');
         setLastSyncTime(new Date().toISOString());
         addAuditLog('Ticket Updated', 'ticket', id, `Updated fields on ticket: ${reason || Object.keys(updates).join(', ')}`);
+        return { success: true };
       })
       .catch(e => {
         console.warn('[Supabase] Error updating ticket:', e);
         setTickets(prev => prev.map(t => (t.id === id ? existing : t)));
         setSyncStatus('ERROR');
-        toast.error('Gagal memperbarui Work Order di Supabase PostgreSQL: ' + (e?.message || e), 'Pembaruan Gagal');
+        const msg = e?.message || String(e || 'Pembaruan gagal');
+        toast.error('Gagal memperbarui Work Order di Supabase PostgreSQL: ' + msg, 'Pembaruan Gagal');
+        return { success: false, error: msg };
       });
 
-    return { success: true };
+    return { success: true, promise: persistPromise };
   };
 
   const rescheduleOverdueAppointment = async (

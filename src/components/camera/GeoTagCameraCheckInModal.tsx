@@ -42,6 +42,7 @@ import {
 import { formatJakartaTimeOnly } from '../../services/workSessionService.ts';
 import { WorkOrderAddressBlock } from '../portals/WorkOrderAddressBlock';
 import { formatWorkOrderAddress } from '../../utils/addressFormatter.ts';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface GeoTagCameraCheckInModalProps {
   isOpen: boolean;
@@ -100,6 +101,31 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
   const [fieldNotes, setFieldNotes] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitStepLabel, setSubmitStepLabel] = useState<string>('');
+  const cameraZ = useModalLayer(isOpen, {
+    tier: 'nested',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (showHelpTip) {
+        setShowHelpTip(false);
+        return;
+      }
+      if (isNotesSheetOpen) {
+        setIsNotesSheetOpen(false);
+        return;
+      }
+      if (!isSubmitting) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, showHelpTip, isNotesSheetOpen, isSubmitting, onClose]);
 
   const registeredCoords = useMemo(() => getTicketRegisteredCoordinates(ticket), [ticket]);
 
@@ -600,7 +626,8 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
 
   return (
     <div
-      className="fixed inset-0 z-[110] bg-[#141121] text-[#e6dff7] flex flex-col overflow-hidden select-none"
+      style={{ zIndex: cameraZ }}
+      className="fixed inset-0 bg-[#141121] text-[#e6dff7] flex flex-col overflow-hidden select-none"
       role="dialog"
       aria-modal="true"
       aria-label={`Check-In Foto Rumah WO ${ticket.woNumber}`}

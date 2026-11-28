@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface NotificationModalProps {
   isOpen: boolean;
@@ -31,6 +32,12 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   footer,
   maxWidthClass = 'max-w-md'
 }) => {
+  const modalZ = useModalLayer(isOpen, {
+    tier: 'confirm',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
   useEffect(() => {
     if (!isOpen) return;
     const onEsc = (e: KeyboardEvent) => {
@@ -44,7 +51,8 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#26364A]/35 dark:bg-black/70 backdrop-blur-[4px]"
+      style={{ zIndex: modalZ }}
+      className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#26364A]/35 dark:bg-black/70 backdrop-blur-[4px]"
       onClick={onClose}
     >
       <div

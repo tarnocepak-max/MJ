@@ -291,7 +291,6 @@ export const ReportDataWOView: React.FC = () => {
     setDateEnd('');
     setSortState({ column: null, direction: null });
     setCurrentPage(1);
-    toast.info('Semua filter kolom dan pencarian telah di-reset.', 'Filter Dikosongkan');
   };
 
   // Copy Data to Clipboard (TSV)

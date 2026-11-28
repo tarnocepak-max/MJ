@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Ticket } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useMoraJawsSound } from '../../context/SoundContext';
 import { useToast } from '../../context/ToastContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { getSafePreviewUrl } from '../../services/storageCompatibility';
 import { supabaseDb } from '../../services/supabaseDb';
 import { TactileAlertBanner } from '../common/TactileAlertBanner';
@@ -17,7 +18,8 @@ import {
   Maximize2,
   SlidersHorizontal,
   Radio,
-  Package
+  Package,
+  Loader2
 } from 'lucide-react';
 
 interface TechnicalReportFormProps {
@@ -39,6 +41,7 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
   } = useApp();
   const { playReportSavedSound, playErrorSound } = useMoraJawsSound();
   const { toast } = useToast();
+  const { withFloatingLoading } = useAnimation();
 
   const existingReport = ticket.technicalReport;
   const requiresCheckIn = currentUser.role === 'installer' && !ticket.checkInAt;
@@ -74,6 +77,8 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
 
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [uploadingTarget, setUploadingTarget] = useState<'before' | 'after' | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submitInFlightRef = useRef(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const lightboxZ = useModalLayer(Boolean(zoomImage), { tier: 'nested' });
 
@@ -136,8 +141,9 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitInFlightRef.current || isSubmitting) return;
 
     if (requiresCheckIn) {
       playErrorSound();
@@ -165,33 +171,42 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
       return;
     }
 
-    const result = saveTechnicalReport(ticket.id, {
-      workResult,
-      technicalDescription: technicalDescription.trim(),
-      correctiveAction: correctiveAction.trim(),
-      opticalPowerDbm: opticalPowerDbm.trim(),
-      deviceSerialNumber: deviceSerialNumber.trim(),
-      usedMaterials: usedMaterials.trim(),
-      photoBeforeUrl,
-      photoAfterUrl,
-      photos: existingReport?.photos,
-      photoSlots: existingReport?.photoSlots,
-      additionalNotes: additionalNotes.trim()
-    });
+    submitInFlightRef.current = true;
+    setIsSubmitting(true);
+    try {
+      const result = await withFloatingLoading(
+        `tech_report_${ticket.id}`,
+        'Menyimpan laporan teknis...',
+        () =>
+          saveTechnicalReport(ticket.id, {
+            workResult,
+            technicalDescription: technicalDescription.trim(),
+            correctiveAction: correctiveAction.trim(),
+            opticalPowerDbm: opticalPowerDbm.trim(),
+            deviceSerialNumber: deviceSerialNumber.trim(),
+            usedMaterials: usedMaterials.trim(),
+            photoBeforeUrl,
+            photoAfterUrl,
+            photos: existingReport?.photos,
+            photoSlots: existingReport?.photoSlots,
+            additionalNotes: additionalNotes.trim()
+          })
+      );
 
-    if (result.success) {
-      playReportSavedSound();
-      setIsEditing(false);
-      setNotice({ type: 'success', text: 'Laporan teknis pekerjaan berhasil disimpan!' });
-      toast.success('Laporan teknis berhasil disimpan & Check-out tercatat.', 'Laporan Tersimpan', {
-        withSound: true
-      });
-      setTimeout(() => setNotice(null), 3500);
-      onSuccess?.();
-    } else {
-      playErrorSound();
-      setNotice({ type: 'error', text: result.error || 'Gagal menyimpan laporan.' });
-      setTimeout(() => setNotice(null), 3500);
+      if (result.success) {
+        playReportSavedSound();
+        setIsEditing(false);
+        setNotice({ type: 'success', text: 'Laporan teknis pekerjaan berhasil disimpan!' });
+        setTimeout(() => setNotice(null), 3500);
+        onSuccess?.();
+      } else {
+        playErrorSound();
+        setNotice({ type: 'error', text: result.error || 'Gagal menyimpan laporan.' });
+        setTimeout(() => setNotice(null), 3500);
+      }
+    } finally {
+      submitInFlightRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -540,12 +555,23 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#DDE6F0] dark:border-slate-800">
             <button
               type="submit"
-              disabled={requiresCheckIn}
+              disabled={requiresCheckIn || isSubmitting || uploadingTarget !== null}
               title={requiresCheckIn ? 'Kirim pesan LiveChat kategori PROGRESS terlebih dahulu untuk Check-in' : 'Simpan Laporan Teknis & Check-out'}
-              className="btn-3d-primary w-full sm:w-auto px-5 py-2.5 min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              className={`btn-3d-primary w-full sm:w-auto px-5 py-2.5 min-h-[44px] disabled:opacity-50 disabled:cursor-not-allowed rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer ${
+                isSubmitting ? 'mj-btn-loading' : ''
+              }`}
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Simpan Laporan &amp; Selesaikan Tugas Lapangan</span>
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Menyimpan Laporan...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Simpan Laporan &amp; Selesaikan Tugas Lapangan</span>
+                </>
+              )}
             </button>
           </div>
         </form>

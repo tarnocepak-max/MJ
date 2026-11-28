@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { BarChart3, UserCheck, ArrowRightLeft, FileText, MapPin } from 'lucide-react';
-import { useHasOpenModal } from '../../hooks/useModalLayer';
+import { useBottomNavVisibility } from '../../hooks/useModalLayer';
 
 export type LeaderTabType =
   | 'progress_dashboard'
@@ -20,8 +20,14 @@ export const LeaderBottomNav: React.FC<LeaderBottomNavProps> = ({
   onTabChange,
   unassignedCount = 0
 }) => {
-  const hasOpenModal = useHasOpenModal();
-  if (hasOpenModal) return null;
+  const { isHidden } = useBottomNavVisibility();
+  const navRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (navRef.current) {
+      (navRef.current as HTMLElement & { inert?: boolean }).inert = isHidden;
+    }
+  }, [isHidden]);
 
   const tabs: {
     id: LeaderTabType;
@@ -69,10 +75,20 @@ export const LeaderBottomNav: React.FC<LeaderBottomNavProps> = ({
 
   return (
     <nav
+      ref={navRef}
       aria-label="Navigasi Utama Leader"
+      aria-hidden={isHidden}
+      data-testid="leader-bottom-nav"
+      data-hidden={isHidden ? 'true' : 'false'}
       className="fixed bottom-[max(0.65rem,env(safe-area-inset-bottom))] inset-x-0 z-40 px-3 sm:px-4 pointer-events-none select-none"
     >
-      <div className="pointer-events-auto max-w-xl mx-auto mj-glass-capsule rounded-[28px] p-1.5 grid grid-cols-5 gap-1">
+      <div
+        className={`max-w-xl mx-auto mj-glass-capsule rounded-[28px] p-1.5 grid grid-cols-5 gap-1 transition-[transform,opacity] duration-200 ease-out ${
+          isHidden
+            ? 'translate-y-[calc(100%+2.5rem)] opacity-0 pointer-events-none'
+            : 'translate-y-0 opacity-100 pointer-events-auto'
+        }`}
+      >
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;

@@ -16,6 +16,7 @@ import { MAX_PASSWORD_LENGTH, validateStrongPasswordClient } from '../../utils/p
 import { changePasswordWithRotation } from '../../services/authService';
 import { MoraJawsLogo } from '../common/MoraJawsLogo';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface ForcePasswordChangeModalProps {
   user: User;
@@ -44,6 +45,11 @@ export const ForcePasswordChangeModal: React.FC<ForcePasswordChangeModalProps> =
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const vv = useVisualViewportModal(true);
+  const modalZ = useModalLayer(true, {
+    tier: 'critical',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
 
   const policy = useMemo(
     () =>
@@ -122,7 +128,8 @@ export const ForcePasswordChangeModal: React.FC<ForcePasswordChangeModalProps> =
 
   return (
     <div
-      className="fixed inset-0 z-[120] bg-slate-900/50 dark:bg-[#160D29]/90 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
+      style={{ zIndex: modalZ }}
+      className="fixed inset-0 bg-slate-900/50 dark:bg-[#160D29]/90 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="force-password-change-title"

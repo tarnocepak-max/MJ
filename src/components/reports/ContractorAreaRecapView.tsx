@@ -128,7 +128,6 @@ export const ContractorAreaRecapView: React.FC = () => {
     setEndDate(todayWIB);
     setSearchQuery('');
     setSortState({ column: null, direction: null });
-    toast.info('Filter dikembalikan ke pengaturan default (Hari ini WIB).', 'Filter Direset');
   };
 
   const handleSort = (columnKey: string) => {

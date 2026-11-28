@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { Ticket, User, TicketStatusWOInstaller } from '../../types/index.ts';
 import { StatusAgentBadge, StatusInstallerBadge, StatusWhatsAppBadge, StatusBadge } from '../common/Badge';
@@ -192,6 +193,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
   const { isCompactUI } = useResponsiveViewport();
+  const { withFloatingLoading } = useAnimation();
+  const assignInFlightRef = useRef(false);
+  const bulkReassignInFlightRef = useRef(false);
 
   // Navigation tab in portal: Dedicated tabs for Dashboard Leader, Assign WO, Reassign WO, Pendaftaran Akun Teknisi, Dashboard Progress WO, Quota, and Rekap Area
   const [internalTab, setInternalTab] = useState<LeaderPortalTab>(
@@ -573,15 +577,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       toast.error('Hanya akun dengan peran Leader yang berwenang melakukan reassign teknisi.', 'Akses Ditolak');
       return;
     }
-    if (reassignModalState.isSubmitting) return;
+    if (assignInFlightRef.current || reassignModalState.isSubmitting) return;
 
+    assignInFlightRef.current = true;
     setReassignModalState(prev => ({ ...prev, isSubmitting: true }));
     try {
-      const result = await reassignTicketPersonnel(
-        payload.ticket.id,
-        payload.targetInstallerName,
-        payload.reason.trim(),
-        payload.targetInstallerId
+      const result = await withFloatingLoading(`leader_reassign_${payload.ticket.id}`, 'Menyimpan pengalihan teknisi...', () =>
+        reassignTicketPersonnel(
+          payload.ticket.id,
+          payload.targetInstallerName,
+          payload.reason.trim(),
+          payload.targetInstallerId
+        )
       );
 
       if (!result.success) {
@@ -624,6 +631,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       }
       await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]).catch(() => {});
     } finally {
+      assignInFlightRef.current = false;
       setReassignModalState(prev => ({ ...prev, isSubmitting: false }));
     }
   };
@@ -1295,7 +1303,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       toast.error('Hanya akun dengan peran Leader yang berwenang melakukan assign teknisi.', 'Akses Ditolak');
       return;
     }
-    if (!installerName || isSubmittingAssign) return;
+    if (!installerName || assignInFlightRef.current || isSubmittingAssign) return;
 
     const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const installerUser = myInstallers.find(
@@ -1331,9 +1339,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       }
     }
 
+    assignInFlightRef.current = true;
     setIsSubmittingAssign(true);
     try {
-      const res = await assignTicketPersonnel(ticket.id, currentUser.name, installerUser.name, installerUser.id);
+      const res = await withFloatingLoading(`leader_assign_${ticket.id}`, 'Menugaskan teknisi...', () =>
+        assignTicketPersonnel(ticket.id, currentUser.name, installerUser.name, installerUser.id)
+      );
       if (!res.success) {
         triggerNotice('error', res.error || `Gagal menugaskan WO ${ticket.woNumber} ke ${installerName}.`);
         return;
@@ -1355,6 +1366,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         });
       }
     } finally {
+      assignInFlightRef.current = false;
       setIsSubmittingAssign(false);
     }
   };
@@ -1365,7 +1377,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       toast.error('Hanya akun dengan peran Leader yang berwenang melakukan bulk assign teknisi.', 'Akses Ditolak');
       return;
     }
-    if (isSubmittingAssign) return;
+    if (assignInFlightRef.current || isSubmittingAssign) return;
     if (!bulkTargetInstaller) {
       toast.error('Pilih teknisi tujuan penugasan.', 'Validasi Gagal');
       return;
@@ -1399,15 +1411,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
     const targetIdsSnapshot = [...selectedTicketIds];
 
+    assignInFlightRef.current = true;
     setIsSubmittingAssign(true);
     try {
-      const res = await bulkAssignPersonnel(
-        targetIdsSnapshot,
-        currentUser.name,
-        targetInst.name,
-        bulkSlotTime || undefined,
-        undefined,
-        targetInst.id
+      const res = await withFloatingLoading('leader_bulk_assign', `Menugaskan ${targetIdsSnapshot.length} WO...`, () =>
+        bulkAssignPersonnel(
+          targetIdsSnapshot,
+          currentUser.name,
+          targetInst.name,
+          bulkSlotTime || undefined,
+          undefined,
+          targetInst.id
+        )
       );
       if (!res.success) {
         if ((res.count || 0) > 0) {
@@ -1443,6 +1458,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         }
       }
     } finally {
+      assignInFlightRef.current = false;
       setIsSubmittingAssign(false);
     }
   };
@@ -1453,7 +1469,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       toast.error('Akses Ditolak: Hanya Leader yang berwenang menugaskan WO.', 'Akses Ditolak');
       return;
     }
-    if (isSubmittingAssign) return;
+    if (assignInFlightRef.current || isSubmittingAssign) return;
     if (!bulkQuickInstaller) {
       toast.warning('Pilih teknisi tujuan dari dropdown terlebih dahulu.', 'Pilih Teknisi');
       return;
@@ -1472,15 +1488,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       return;
     }
 
+    assignInFlightRef.current = true;
     setIsSubmittingAssign(true);
     try {
-      const res = await bulkAssignPersonnel(
-        selectedTicketIds,
-        currentUser.name,
-        bulkQuickInstaller,
-        undefined,
-        undefined,
-        tech?.installer.id
+      const res = await withFloatingLoading('leader_quick_assign', 'Menyimpan penugasan cepat...', () =>
+        bulkAssignPersonnel(
+          selectedTicketIds,
+          currentUser.name,
+          bulkQuickInstaller,
+          undefined,
+          undefined,
+          tech?.installer.id
+        )
       );
       if (!res.success) {
         triggerNotice('error', res.error || 'Penugasan massal gagal disimpan ke server.');
@@ -1490,23 +1509,27 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       setBulkQuickInstaller('');
       triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke ${bulkQuickInstaller}.`);
     } finally {
+      assignInFlightRef.current = false;
       setIsSubmittingAssign(false);
     }
   };
 
   // Direct Assign from Right Sidebar Technician Card
   const handleDirectAssignToTechnician = async (installer: User) => {
-    if (!isLeaderRole || isSubmittingAssign) return;
+    if (!isLeaderRole || assignInFlightRef.current || isSubmittingAssign) return;
     if (selectedTicketIds.length > 0) {
+      assignInFlightRef.current = true;
       setIsSubmittingAssign(true);
       try {
-        const res = await bulkAssignPersonnel(
-          selectedTicketIds,
-          currentUser.name,
-          installer.name,
-          undefined,
-          undefined,
-          installer.id
+        const res = await withFloatingLoading(`leader_direct_assign_${installer.id}`, `Menugaskan WO ke ${installer.name}...`, () =>
+          bulkAssignPersonnel(
+            selectedTicketIds,
+            currentUser.name,
+            installer.name,
+            undefined,
+            undefined,
+            installer.id
+          )
         );
         if (!res.success) {
           triggerNotice('error', res.error || `Gagal menugaskan WO ke ${installer.name}.`);
@@ -1515,6 +1538,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         setSelectedTicketIds([]);
         triggerNotice('success', `${res.count} WO terpilih berhasil ditugaskan langsung ke ${installer.name}.`);
       } finally {
+        assignInFlightRef.current = false;
         setIsSubmittingAssign(false);
       }
       return;
@@ -1533,39 +1557,46 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     targetInstaller: User;
     reason: string;
   }) => {
-    if (!isLeaderRole) return;
+    if (!isLeaderRole || bulkReassignInFlightRef.current || isSubmittingBulkReassign) return;
+    bulkReassignInFlightRef.current = true;
     setIsSubmittingBulkReassign(true);
-    const res = await executeBulkReassignApi({
-      ticketIds: payload.ticketIds,
-      newInstallerName: payload.targetInstaller.name,
-      newInstallerId: payload.targetInstaller.id,
-      reason: payload.reason
-    });
-    setIsSubmittingBulkReassign(false);
+    try {
+      const res = await withFloatingLoading('leader_bulk_reassign', `Mengalihkan ${payload.ticketIds.length} WO...`, () =>
+        executeBulkReassignApi({
+          ticketIds: payload.ticketIds,
+          newInstallerName: payload.targetInstaller.name,
+          newInstallerId: payload.targetInstaller.id,
+          reason: payload.reason
+        })
+      );
 
-    if (!res.success) {
-      if (res.partialSuccess || ((res.count || 0) > 0 && (res.failed?.length || 0) > 0)) {
-        await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]);
-        const failedSummary = (res.failed || [])
-          .slice(0, 3)
-          .map(f => `${f.id}: ${f.error}`)
-          .join('; ');
-        const partialMsg =
-          res.message ||
-          `Sebagian Bulk Reassign selesai: ${res.count || 0} berhasil, ${res.failedCount || res.failed?.length || 0} gagal.${failedSummary ? ` (${failedSummary})` : ''}`;
-        triggerNotice('warning', partialMsg);
-        toast.warning(partialMsg, 'Bulk Reassign Selesai Sebagian');
+      if (!res.success) {
+        if (res.partialSuccess || ((res.count || 0) > 0 && (res.failed?.length || 0) > 0)) {
+          await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]);
+          const failedSummary = (res.failed || [])
+            .slice(0, 3)
+            .map(f => `${f.id}: ${f.error}`)
+            .join('; ');
+          const partialMsg =
+            res.message ||
+            `Sebagian Bulk Reassign selesai: ${res.count || 0} berhasil, ${res.failedCount || res.failed?.length || 0} gagal.${failedSummary ? ` (${failedSummary})` : ''}`;
+          triggerNotice('warning', partialMsg);
+          toast.warning(partialMsg, 'Bulk Reassign Selesai Sebagian');
+          return;
+        }
+        toast.error(res.error || 'Gagal menjalankan Bulk Reassign.', 'Bulk Reassign Gagal');
         return;
       }
-      toast.error(res.error || 'Gagal menjalankan Bulk Reassign.', 'Bulk Reassign Gagal');
-      return;
-    }
 
-    setIsBulkReassignModalOpen(false);
-    setSelectedTicketIds([]);
-    await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]);
-    triggerNotice('success', res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`);
-    toast.success(res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`, 'Bulk Reassign Sukses');
+      setIsBulkReassignModalOpen(false);
+      setSelectedTicketIds([]);
+      await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]);
+      triggerNotice('success', res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`);
+      toast.success(res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`, 'Bulk Reassign Sukses');
+    } finally {
+      bulkReassignInFlightRef.current = false;
+      setIsSubmittingBulkReassign(false);
+    }
   };
 
   // Export handlers (Copy, CSV, Excel, Print)
@@ -1662,7 +1693,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     setAppliedDateStart(customDateStart);
     setAppliedDateEnd(customDateEnd);
     setCurrentPage(1);
-    toast.info(`Menampilkan Work Order tanggal ${customDateStart} s/d ${customDateEnd}.`, 'Filter Tanggal');
   };
 
   const handleResetDateToday = () => {
@@ -1671,7 +1701,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     setAppliedDateStart(todayWIB);
     setAppliedDateEnd(todayWIB);
     setCurrentPage(1);
-    toast.info(`Menampilkan Work Order hari ini (${todayWIB}).`, 'Filter Hari Ini');
   };
 
   // Check if column is visible and get ordered visible columns
@@ -3324,7 +3353,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   type="button"
                   disabled={!bulkTargetInstaller || isSubmittingAssign}
                   onClick={() => void handleExecuteBulkAssignModal()}
-                  className="mj-btn-leader-primary px-5 py-2 text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className={`mj-btn-leader-primary px-5 py-2 text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    isSubmittingAssign ? 'mj-btn-loading' : ''
+                  }`}
                 >
                   <Check className="w-4 h-4" />
                   <span>{isSubmittingAssign ? 'Menyimpan...' : 'Konfirmasi Penugasan'}</span>
@@ -3468,7 +3499,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => {
-                  toast.success('Pesan WhatsApp dibuka di tab baru.', 'WhatsApp Terkirim');
                   setAssignmentNoticeModal(null);
                 }}
                 className="mj-btn-leader-success px-5 py-2 text-xs flex items-center justify-center gap-1.5"
@@ -3547,7 +3577,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   setQuotaWarningModal(null);
                   void handleAssignTicket(ticket, installerName, slotTime, true);
                 }}
-                className="mj-btn-leader-warning px-4 py-2 text-xs cursor-pointer disabled:opacity-50"
+                className={`mj-btn-leader-warning px-4 py-2 text-xs cursor-pointer disabled:opacity-50 ${
+                  isSubmittingAssign ? 'mj-btn-loading' : ''
+                }`}
               >
                 {isSubmittingAssign ? 'Menyimpan...' : 'Tetap Tugaskan'}
               </button>
@@ -3593,23 +3625,27 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             toast.error('Hanya akun dengan peran Leader yang berwenang melakukan assign teknisi.', 'Akses Ditolak');
             return;
           }
-          if (isSubmittingAssign) return;
+          if (assignInFlightRef.current || isSubmittingAssign) return;
+          assignInFlightRef.current = true;
           setIsSubmittingAssign(true);
           try {
-            let okCount = 0;
-            let failCount = 0;
-            for (const a of assignments) {
-              const inst = myInstallers.find(u => u.name.toLowerCase().trim() === a.installerName.toLowerCase().trim());
-              const r = await assignTicketPersonnel(a.ticketId, currentUser.name, a.installerName, inst?.id);
-              if (r.success) okCount += r.count || 1;
-              else failCount += 1;
-            }
-            if (failCount === 0 && okCount > 0) {
-              triggerNotice('success', `Berhasil menyimpan penugasan untuk ${okCount} Work Order.`);
-            } else if (failCount > 0) {
-              triggerNotice('error', `${okCount} WO berhasil disimpan, ${failCount} gagal disimpan ke server.`);
-            }
+            await withFloatingLoading('leader_upload_assign', 'Menyimpan penugasan dari unggahan...', async () => {
+              let okCount = 0;
+              let failCount = 0;
+              for (const a of assignments) {
+                const inst = myInstallers.find(u => u.name.toLowerCase().trim() === a.installerName.toLowerCase().trim());
+                const r = await assignTicketPersonnel(a.ticketId, currentUser.name, a.installerName, inst?.id);
+                if (r.success) okCount += r.count || 1;
+                else failCount += 1;
+              }
+              if (failCount === 0 && okCount > 0) {
+                triggerNotice('success', `Berhasil menyimpan penugasan untuk ${okCount} Work Order.`);
+              } else if (failCount > 0) {
+                triggerNotice('error', `${okCount} WO berhasil disimpan, ${failCount} gagal disimpan ke server.`);
+              }
+            });
           } finally {
+            assignInFlightRef.current = false;
             setIsSubmittingAssign(false);
           }
         }}

@@ -942,7 +942,6 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
                 value={selectedCategory}
                 onChange={val => {
                   handleSelectCategory(val);
-                  toast.success(`Kategori #${val} aktif.`);
                 }}
                 ariaLabel="Kategori LiveChat"
                 placeholder="-- Pilih Kategori Chat Wajib (mis. PROGRESS) --"
@@ -965,7 +964,6 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
                       type="button"
                       onClick={() => {
                         handleSelectCategory(cat.name);
-                        toast.success(`Kategori #${cat.name} aktif.`);
                       }}
                       className={`inline-flex items-center gap-1 px-3 min-h-[38px] rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0 ${
                         isActive

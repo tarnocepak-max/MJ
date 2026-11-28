@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import {
   DeletionCategory,
@@ -209,6 +210,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
     refreshKpiSummary
   } = useApp();
   const { toast } = useToast();
+  const { withFloatingLoading } = useAnimation();
 
   const isSuperAdmin = currentUser?.role === 'super_admin';
   const canDispatchDelete = currentUser?.role === 'dispatch' && hasPermission('delete_wo_data');
@@ -314,6 +316,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
 
   const itemsReqSeq = useRef(0);
   const isSubmittingRef = useRef(false);
+  const recentAuditInFlightRef = useRef(false);
   const didAttemptMountRecoveryRef = useRef(false);
 
   // Sync deep-link context when triggered externally
@@ -728,20 +731,24 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
   }, [isSuperAdmin, applyCompletedPermOpSideEffects, loadSummary, loadItems]);
 
   const handleLoadRecentPermanentAudit = async (forceReload = false) => {
-    if (!isSuperAdmin) return;
+    if (!isSuperAdmin || recentAuditInFlightRef.current) return;
     if (recentAuditOpen && !forceReload) {
       setRecentAuditOpen(false);
       return;
     }
+    recentAuditInFlightRef.current = true;
     setRecentAuditOpen(true);
     setIsLoadingRecentAudit(true);
     try {
-      const res = await fetchRecentPermanentDeleteAudit(60);
-      setRecentAuditData(res);
-      if (!res.success && res.error) {
-        toast.error(res.error);
-      }
+      await withFloatingLoading('deletion_recent_audit', 'Memuat audit hapus permanen...', async () => {
+        const res = await fetchRecentPermanentDeleteAudit(60);
+        setRecentAuditData(res);
+        if (!res.success && res.error) {
+          toast.error(res.error);
+        }
+      });
     } finally {
+      recentAuditInFlightRef.current = false;
       setIsLoadingRecentAudit(false);
     }
   };
@@ -856,30 +863,32 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
     setActionProgressText('Memeriksa status transaksi di server & melanjutkan sisa data...');
 
     try {
-      const res = await resumeOrExecutePermanentDeleteOperation({
-        operationId: activePermOp.operationId,
-        existingOperation: activePermOp,
-        chunkSize: 5,
-        onProgress: (op, stageText) => {
-          setActivePermOp(op);
-          setActionProgressText(stageText);
+      await withFloatingLoading(`deletion_resume_${activePermOp.operationId}`, 'Melanjutkan hapus permanen...', async () => {
+        const res = await resumeOrExecutePermanentDeleteOperation({
+          operationId: activePermOp.operationId,
+          existingOperation: activePermOp,
+          chunkSize: 5,
+          onProgress: (op, stageText) => {
+            setActivePermOp(op);
+            setActionProgressText(stageText);
+          }
+        });
+        if (res.operation) {
+          setActivePermOp(res.operation);
+        }
+        if (res.needsResume) {
+          setPermOpNeedsResume(true);
+          setActionError(res.error || 'Koneksi terputus saat melanjutkan operasi.');
+          await Promise.all([loadSummary(), loadItems()]);
+          return;
+        }
+        if (res.completed && res.operation) {
+          clearSavedPermanentDeleteOpId();
+          await applyCompletedPermOpSideEffects(res.operation, true);
+        } else if (res.error) {
+          setActionError(res.error);
         }
       });
-      if (res.operation) {
-        setActivePermOp(res.operation);
-      }
-      if (res.needsResume) {
-        setPermOpNeedsResume(true);
-        setActionError(res.error || 'Koneksi terputus saat melanjutkan operasi.');
-        await Promise.all([loadSummary(), loadItems()]);
-        return;
-      }
-      if (res.completed && res.operation) {
-        clearSavedPermanentDeleteOpId();
-        await applyCompletedPermOpSideEffects(res.operation, true);
-      } else if (res.error) {
-        setActionError(res.error);
-      }
     } catch (err: any) {
       setPermOpNeedsResume(true);
       setActionError(err?.message || 'Gagal menghubungi server.');
@@ -930,7 +939,15 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
         : `Memproses soft delete ${targets.length} data...`
     );
 
+    const actionLabel =
+      mode === 'permanent_delete'
+        ? 'Menghapus data permanen...'
+        : mode === 'restore'
+        ? 'Memulihkan data...'
+        : 'Memproses soft delete...';
+
     try {
+      await withFloatingLoading(`deletion_${mode}`, actionLabel, async () => {
       if (mode === 'soft_delete') {
         const res = await executeCentralizedSoftDelete({
           targets: targets.map(t => ({
@@ -1033,6 +1050,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
         refreshActiveTickets(),
         refreshKpiSummary({ silent: true })
       ]);
+      });
     } catch (err: any) {
       setActionError(err?.message || 'Terjadi kesalahan saat memproses permintaan.');
     } finally {
@@ -2317,10 +2335,12 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                   data-testid="resume-permanent-delete-btn"
                   disabled={isSubmittingAction}
                   onClick={() => void handleResumePermanentOperation()}
-                  className="btn-3d-crimson px-4 py-2 min-h-[38px] rounded-xl text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className={`btn-3d-crimson px-4 py-2 min-h-[38px] rounded-xl text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                    isSubmittingAction ? 'mj-btn-loading' : ''
+                  }`}
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isSubmittingAction ? 'animate-spin' : ''}`} />
-                  <span>Cek Status & Lanjutkan Sisa</span>
+                  <span>{isSubmittingAction ? 'Melanjutkan...' : 'Cek Status & Lanjutkan Sisa'}</span>
                 </button>
               ) : (
                 <button
@@ -2335,7 +2355,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                   onClick={() => void handleConfirmAction()}
                   className={`px-4 py-2 min-h-[38px] rounded-xl text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
                     actionModal.mode === 'restore' ? 'btn-3d-emerald' : 'btn-3d-crimson'
-                  }`}
+                  } ${isSubmittingAction ? 'mj-btn-loading' : ''}`}
                 >
                   {isSubmittingAction ? (
                     <>

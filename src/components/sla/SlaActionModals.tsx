@@ -14,6 +14,7 @@ import {
 import type { Ticket } from '../../types/index';
 import type { SlaActionType, SlaVendorRow } from '../../types/sla';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface VendorWoDrilldownModalProps {
   isOpen: boolean;
@@ -31,7 +32,22 @@ export const VendorWoDrilldownModal: React.FC<VendorWoDrilldownModalProps> = ({
   onSelectTicket
 }) => {
   const [search, setSearch] = useState('');
-  const vv = useVisualViewportModal(isOpen && Boolean(vendor));
+  const drilldownOpen = isOpen && Boolean(vendor);
+  const vv = useVisualViewportModal(drilldownOpen);
+  const modalZ = useModalLayer(drilldownOpen, {
+    tier: 'modal',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
+  useEffect(() => {
+    if (!drilldownOpen || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [drilldownOpen, onClose]);
 
   useEffect(() => {
     if (isOpen) setSearch('');
@@ -54,8 +70,11 @@ export const VendorWoDrilldownModal: React.FC<VendorWoDrilldownModalProps> = ({
 
   return (
     <div
-      style={vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : undefined}
-      className="fixed inset-0 z-60 flex items-end sm:items-center justify-center bg-[#26364A]/45 dark:bg-[#160D29]/75 backdrop-blur-sm sm:p-4"
+      style={{
+        zIndex: modalZ,
+        ...(vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : {})
+      }}
+      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[#26364A]/45 dark:bg-[#160D29]/75 backdrop-blur-sm sm:p-4"
     >
       <div
         style={vv.isKeyboardOpen ? { maxHeight: `${Math.max(280, vv.viewportHeight - 16)}px` } : undefined}
@@ -211,6 +230,20 @@ export const SlaGovernanceActionModal: React.FC<SlaGovernanceActionModalProps> =
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const vv = useVisualViewportModal(Boolean(context));
+  const modalZ = useModalLayer(Boolean(context), {
+    tier: 'modal',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
+  useEffect(() => {
+    if (!context || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSubmitting) onClose();
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [context, isSubmitting, onClose]);
 
   useEffect(() => {
     if (context) {
@@ -258,8 +291,11 @@ export const SlaGovernanceActionModal: React.FC<SlaGovernanceActionModalProps> =
 
   return (
     <div
-      style={vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : undefined}
-      className="fixed inset-0 z-60 flex items-end sm:items-center justify-center bg-[#26364A]/45 dark:bg-[#160D29]/75 backdrop-blur-sm sm:p-4"
+      style={{
+        zIndex: modalZ,
+        ...(vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : {})
+      }}
+      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[#26364A]/45 dark:bg-[#160D29]/75 backdrop-blur-sm sm:p-4"
     >
       <div
         style={vv.isKeyboardOpen ? { maxHeight: `${Math.max(280, vv.viewportHeight - 16)}px` } : undefined}

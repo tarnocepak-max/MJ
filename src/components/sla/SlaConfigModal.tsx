@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Shield, Sliders, Scale, CheckCircle2, AlertTriangle, Loader2, RotateCcw } from 'lucide-react';
 import type { SlaThresholdConfig } from '../../types/sla';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface SlaConfigModalProps {
   isOpen: boolean;
@@ -52,6 +53,20 @@ export const SlaConfigModal: React.FC<SlaConfigModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const vv = useVisualViewportModal(isOpen);
+  const modalZ = useModalLayer(isOpen, {
+    tier: 'modal',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isSaving) onClose();
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isSaving, onClose]);
 
   useEffect(() => {
     if (isOpen) {
@@ -87,8 +102,11 @@ export const SlaConfigModal: React.FC<SlaConfigModalProps> = ({
 
   return (
     <div
-      style={vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : undefined}
-      className="fixed inset-0 z-60 flex items-end sm:items-center justify-center bg-[#26364A]/45 dark:bg-[#160D29]/75 backdrop-blur-sm sm:p-4"
+      style={{
+        zIndex: modalZ,
+        ...(vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : {})
+      }}
+      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[#26364A]/45 dark:bg-[#160D29]/75 backdrop-blur-sm sm:p-4"
     >
       <div
         style={vv.isKeyboardOpen ? { maxHeight: `${Math.max(280, vv.viewportHeight - 16)}px` } : undefined}

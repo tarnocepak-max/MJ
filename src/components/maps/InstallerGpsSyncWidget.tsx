@@ -17,11 +17,11 @@ import {
   type InstallerGpsUiSnapshot
 } from '../../services/installerGpsTrackingService';
 import { useToast } from '../../context/ToastContext';
-import { useHasOpenModal } from '../../hooks/useModalLayer';
+import { useBottomNavVisibility } from '../../hooks/useModalLayer';
 
 export const InstallerGpsSyncWidget: React.FC = () => {
   const { toast } = useToast();
-  const hasOpenModal = useHasOpenModal();
+  const { isHidden: hideForOverlayOrKeyboard } = useBottomNavVisibility();
   const [snap, setSnap] = useState<InstallerGpsUiSnapshot>(() => installerGpsTracker.getSnapshot());
   const [expanded, setExpanded] = useState(false);
 
@@ -60,7 +60,7 @@ export const InstallerGpsSyncWidget: React.FC = () => {
     };
   }, [toast]);
 
-  if (!snap.active || hasOpenModal) return null;
+  if (!snap.active) return null;
 
   const isConnected = snap.stage === 'LOCATION_CONNECTED' && snap.locationStatus === 'Location Fresh';
   const isError =
@@ -85,7 +85,12 @@ export const InstallerGpsSyncWidget: React.FC = () => {
 
   return (
     <div
-      className="fixed bottom-[76px] right-3 sm:bottom-5 sm:right-5 z-[1100] flex flex-col items-end max-w-[calc(100vw-24px)] sm:max-w-[320px]"
+      aria-hidden={hideForOverlayOrKeyboard}
+      className={`fixed bottom-[76px] right-3 sm:bottom-5 sm:right-5 z-[39] flex flex-col items-end max-w-[calc(100vw-24px)] sm:max-w-[320px] transition-[transform,opacity] duration-200 ease-out ${
+        hideForOverlayOrKeyboard
+          ? 'translate-y-6 opacity-0 pointer-events-none'
+          : 'translate-y-0 opacity-100'
+      }`}
       data-testid="installer-gps-sync-widget"
     >
       {expanded && (

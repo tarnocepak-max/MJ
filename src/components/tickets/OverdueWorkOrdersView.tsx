@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   AlertTriangle,
@@ -23,6 +23,7 @@ import {
 import { OverdueDurationBucket, Ticket } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { supabaseDb } from '../../services/supabaseDb';
 import {
@@ -210,6 +211,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number | 'ALL'>(25);
+
+  const { withFloatingLoading } = useAnimation();
+  const refreshInFlightRef = useRef(false);
+  const reassignInFlightRef = useRef(false);
+  const rescheduleInFlightRef = useRef(false);
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -520,20 +526,24 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   };
 
   const handleManualRefresh = async () => {
-    if (isSyncing) return;
+    if (refreshInFlightRef.current || isSyncing) return;
+    refreshInFlightRef.current = true;
     setIsSyncing(true);
     setServerError(null);
     try {
-      await refreshOverdueTickets();
-      const res = await supabaseDb.fetchOverdueWorkOrders();
-      if (!res.success && res.error) {
-        setServerError(res.error.message);
-      } else {
-        toast.success('Daftar Overdue WO diperbarui dari server.', 'Sinkronisasi Selesai');
-      }
+      await withFloatingLoading('overdue_refresh', 'Menyegarkan data Overdue WO...', async () => {
+        await refreshOverdueTickets();
+        const res = await supabaseDb.fetchOverdueWorkOrders();
+        if (!res.success && res.error) {
+          setServerError(res.error.message);
+        } else {
+          toast.success('Daftar Overdue WO diperbarui dari server.', 'Sinkronisasi Selesai');
+        }
+      });
     } catch (err: any) {
       setServerError(err?.message || 'Gagal memperbarui Overdue WO');
     } finally {
+      refreshInFlightRef.current = false;
       setIsSyncing(false);
     }
   };
@@ -586,20 +596,24 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     reason: string;
     prepareWhatsAppNotice: boolean;
   }) => {
-    if (isReassignSubmitting) return;
+    if (reassignInFlightRef.current || isReassignSubmitting) return;
+    reassignInFlightRef.current = true;
     setIsReassignSubmitting(true);
     try {
-      const result = await reassignTicketPersonnel(
-        payload.ticket.id,
-        payload.targetInstallerName,
-        payload.reason,
-        payload.targetInstallerId
-      );
-      if (result.success) {
-        setReassignTicket(null);
-        await refreshOverdueTickets().catch(() => {});
-      }
+      await withFloatingLoading(`overdue_reassign_${payload.ticket.id}`, 'Menyimpan pengalihan teknisi...', async () => {
+        const result = await reassignTicketPersonnel(
+          payload.ticket.id,
+          payload.targetInstallerName,
+          payload.reason,
+          payload.targetInstallerId
+        );
+        if (result.success) {
+          setReassignTicket(null);
+          await refreshOverdueTickets().catch(() => {});
+        }
+      });
     } finally {
+      reassignInFlightRef.current = false;
       setIsReassignSubmitting(false);
     }
   };
@@ -634,7 +648,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
   const handleSubmitReschedule = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!rescheduleTarget || isRescheduleSubmitting) return;
+    if (!rescheduleTarget || rescheduleInFlightRef.current || isRescheduleSubmitting) return;
     setRescheduleError(null);
 
     const parsed = parseAppointmentDate(rescheduleNewDate);
@@ -655,25 +669,29 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
       return;
     }
 
+    rescheduleInFlightRef.current = true;
     setIsRescheduleSubmitting(true);
     try {
-      const res = await rescheduleOverdueAppointment(
-        rescheduleTarget.id,
-        normalized,
-        rescheduleReason,
-        rescheduleIdempotencyKey
-      );
-      if (res.success) {
-        setRescheduleTarget(null);
-        setRescheduleNewDate('');
-        setRescheduleReason('');
-        setRescheduleError(null);
-        setRescheduleIdempotencyKey('');
-        await refreshOverdueTickets().catch(() => {});
-      } else {
-        setRescheduleError(res.error || 'Gagal memproses reschedule Overdue Work Order.');
-      }
+      await withFloatingLoading(`overdue_reschedule_${rescheduleTarget.id}`, 'Membuat WO baru hasil reschedule...', async () => {
+        const res = await rescheduleOverdueAppointment(
+          rescheduleTarget.id,
+          normalized,
+          rescheduleReason,
+          rescheduleIdempotencyKey
+        );
+        if (res.success) {
+          setRescheduleTarget(null);
+          setRescheduleNewDate('');
+          setRescheduleReason('');
+          setRescheduleError(null);
+          setRescheduleIdempotencyKey('');
+          await refreshOverdueTickets().catch(() => {});
+        } else {
+          setRescheduleError(res.error || 'Gagal memproses reschedule Overdue Work Order.');
+        }
+      });
     } finally {
+      rescheduleInFlightRef.current = false;
       setIsRescheduleSubmitting(false);
     }
   };
@@ -819,10 +837,12 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             type="button"
             onClick={handleManualRefresh}
             disabled={isSyncing}
-            className="btn-3d-secondary px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className={`btn-3d-secondary px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+              isSyncing ? 'mj-btn-loading' : ''
+            }`}
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
+            <span>{isSyncing ? 'Menyinkronkan...' : 'Refresh'}</span>
           </button>
 
           <button
@@ -845,10 +865,13 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           </div>
           <button
             type="button"
+            disabled={isSyncing}
             onClick={handleManualRefresh}
-            className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#261942] border border-[#F2CF95] dark:border-[#FCD34D] text-[11px] font-bold shrink-0 cursor-pointer"
+            className={`px-2.5 py-1 rounded-lg bg-white dark:bg-[#261942] border border-[#F2CF95] dark:border-[#FCD34D] text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50 ${
+              isSyncing ? 'mj-btn-loading' : ''
+            }`}
           >
-            Coba Lagi
+            {isSyncing ? 'Memuat...' : 'Coba Lagi'}
           </button>
         </div>
       )}
@@ -1438,7 +1461,9 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
               form="overdue-reschedule-form"
               disabled={isRescheduleSubmitting || !rescheduleNewDate}
               data-testid="overdue-reschedule-submit"
-              className="btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+              className={`btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                isRescheduleSubmitting ? 'mj-btn-loading' : ''
+              }`}
             >
               {isRescheduleSubmitting ? 'Membuat WO Baru...' : 'Konfirmasi Reschedule'}
             </button>

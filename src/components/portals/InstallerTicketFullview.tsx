@@ -199,7 +199,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   } = useApp();
   const { isOnline, isSyncing, pendingCount, setIsOfflineModalOpen } = useOfflineSync();
   const { toast } = useToast();
-  const { showGlobalError, startLoading, stopLoading } = useAnimation();
+  const { showGlobalError, startFloatingLoading, stopFloatingLoading } = useAnimation();
   const { playReportSavedSound, playErrorSound } = useMoraJawsSound();
 
   const activeTicket = useMemo(() => {
@@ -1467,10 +1467,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     setShowQcConfirmSheet(false);
     setReportError(null);
     setIsSubmittingReport(true);
-    startLoading({
-      title: 'MENYIMPAN REPORT & CHECK-OUT...',
-      subtitle: 'Menyimpan laporan Status WO → Reason WO, telemetri teknis, bukti foto & Check-Out ke database'
-    });
+    const floatingCheckoutKey = `checkout_${activeTicket.id}`;
+    startFloatingLoading(floatingCheckoutKey, 'Menyimpan report & Check-Out...');
 
     try {
       const normalizedOpm = opmDbm.trim()
@@ -1589,7 +1587,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     } finally {
       submitReportInFlightRef.current = false;
       setIsSubmittingReport(false);
-      stopLoading();
+      stopFloatingLoading(floatingCheckoutKey);
     }
   };
 

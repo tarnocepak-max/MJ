@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { LayoutDashboard, ClipboardList, MessageSquare, MessageCircle } from 'lucide-react';
-import { useHasOpenModal } from '../../hooks/useModalLayer';
+import { useBottomNavVisibility } from '../../hooks/useModalLayer';
 
 interface InstallerBottomNavProps {
   activeTab: string;
@@ -17,8 +17,14 @@ export const InstallerBottomNav: React.FC<InstallerBottomNavProps> = ({
   unreadMessagesCount = 0,
   waPendingCount = 0
 }) => {
-  const hasOpenModal = useHasOpenModal();
-  if (hasOpenModal) return null;
+  const { isHidden } = useBottomNavVisibility();
+  const navRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (navRef.current) {
+      (navRef.current as HTMLElement & { inert?: boolean }).inert = isHidden;
+    }
+  }, [isHidden]);
 
   const isDashboardActive = activeTab === 'installer_dashboard';
   const isTasksActive =
@@ -69,10 +75,20 @@ export const InstallerBottomNav: React.FC<InstallerBottomNavProps> = ({
 
   return (
     <nav
+      ref={navRef}
       aria-label="Navigasi Bawah Teknisi"
+      aria-hidden={isHidden}
+      data-testid="installer-bottom-nav"
+      data-hidden={isHidden ? 'true' : 'false'}
       className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md pointer-events-none select-none"
     >
-      <div className="pointer-events-auto h-16 px-1.5 rounded-full mj-glass-capsule grid grid-cols-4 items-center gap-1 transition-all">
+      <div
+        className={`h-16 px-1.5 rounded-full mj-glass-capsule grid grid-cols-4 items-center gap-1 transition-[transform,opacity] duration-200 ease-out ${
+          isHidden
+            ? 'translate-y-[calc(100%+2.5rem)] opacity-0 pointer-events-none'
+            : 'translate-y-0 opacity-100 pointer-events-auto'
+        }`}
+      >
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = tab.isActive;

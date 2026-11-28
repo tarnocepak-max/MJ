@@ -201,18 +201,12 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         }
       });
       previewSound('live_chat');
-      toast.success('Notifikasi suara Live Chat diaktifkan.', 'Suara Chat Aktif', {
-        withSound: false
-      });
     } else {
       await updateSoundSettings({
         categories: {
           ...soundSettings.categories,
           live_chat: false
         }
-      });
-      toast.info('Notifikasi suara Live Chat dimatikan untuk perangkat ini.', 'Suara Chat Senyap', {
-        withSound: false
       });
     }
   };
@@ -221,9 +215,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     const state = await unlockAudio();
     if (state === 'running' || state === 'idle') {
       previewSound('live_chat');
-      toast.success('Audio browser siap memutar notifikasi Live Chat.', 'Audio Aktif', {
-        withSound: false
-      });
     }
   };
 

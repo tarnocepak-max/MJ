@@ -25,6 +25,7 @@ import { formatCoordinates, isValidCoordinatePair } from '../../services/mapsSer
 import { GeoLocationMiniMap } from '../maps/GeoLocationMiniMap.tsx';
 import { TechnicalPhotoSlotKey } from '../../types/index.ts';
 import { formatJakartaTimeOnly } from '../../services/workSessionService.ts';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 export interface CapturedPhotoPayload {
   slotKey: TechnicalPhotoSlotKey;
@@ -88,6 +89,22 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
 
   const [includeWatermark, setIncludeWatermark] = useState(true);
   const [isConfirming, setIsConfirming] = useState(false);
+  const cameraZ = useModalLayer(isOpen, {
+    tier: 'nested',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isConfirming) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isConfirming, onClose]);
 
   const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
@@ -438,7 +455,13 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     : '';
 
   return (
-    <div className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Ambil foto ${slotTitle}`}
+      style={{ zIndex: cameraZ }}
+      className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+    >
       <div className="w-full sm:max-w-lg max-h-[94dvh] bg-[#0B1222] text-white sm:rounded-2xl rounded-t-2xl border border-slate-700/80 shadow-2xl flex flex-col overflow-hidden">
         {/* Top Bar */}
         <div className="px-4 py-3 bg-[#0F172A] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">

@@ -1,5 +1,6 @@
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAnimation } from '../../context/AnimationContext';
 import {
   parseWorkOrderText,
   parseWorkOrderFile,
@@ -111,6 +112,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   } = useApp();
 
   const { showToast } = useToast();
+  const { withFloatingLoading } = useAnimation();
 
   const [isPullingFromSheets, setIsPullingFromSheets] = useState(false);
   const [rawText, setRawText] = useState('');
@@ -154,6 +156,8 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const fileInputRef = useRef<HTMLInputElement>(null);
   const batchConfirmSectionRef = useRef<HTMLDivElement>(null);
   const postImportPanelRef = useRef<HTMLDivElement>(null);
+  const importInFlightRef = useRef(false);
+  const purgeInFlightRef = useRef(false);
 
   // Top Tab Switcher: Import vs Export vs Riwayat & Hapus
   const [mainTab, setMainTab] = useState<'import' | 'export' | 'history_delete'>('import');
@@ -3007,14 +3011,21 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     type="button"
                     disabled={isExecutingImport}
                     onClick={async () => {
+                      if (importInFlightRef.current || isExecutingImport) return;
+                      importInFlightRef.current = true;
                       setIsExecutingImport(true);
                       try {
-                        await handleExecuteImport();
+                        await withFloatingLoading('importer_confirm', 'Mengimpor Work Order ke database...', () =>
+                          handleExecuteImport()
+                        );
                       } finally {
+                        importInFlightRef.current = false;
                         setIsExecutingImport(false);
                       }
                     }}
-                    className="btn-3d-emerald px-5 py-2.5 rounded-xl font-bold flex items-center justify-center gap-2 cursor-pointer text-xs disabled:opacity-60 disabled:cursor-not-allowed min-h-[38px]"
+                    className={`btn-3d-emerald px-5 py-2.5 rounded-xl font-bold flex items-center justify-center gap-2 cursor-pointer text-xs disabled:opacity-60 disabled:cursor-not-allowed min-h-[38px] ${
+                      isExecutingImport ? 'mj-btn-loading' : ''
+                    }`}
                   >
                     {isExecutingImport ? (
                       <>
@@ -3453,19 +3464,25 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                 type="button"
                 disabled={isPurging || !purgeReason.trim() || purgeReason.trim().length < 5 || purgeConfirmPhrase.trim() !== 'HAPUS IMPORT'}
                 onClick={async () => {
-                  if (!dateToPurge || isPurging) return;
+                  if (!dateToPurge || purgeInFlightRef.current || isPurging) return;
+                  purgeInFlightRef.current = true;
                   setIsPurging(true);
                   try {
-                    const res = await deleteImportedTicketsByDate(dateToPurge, purgeReason.trim());
+                    const res = await withFloatingLoading(`importer_purge_${dateToPurge}`, 'Menghapus data import...', () =>
+                      deleteImportedTicketsByDate(dateToPurge, purgeReason.trim())
+                    );
                     if (res.success) {
                       setShowPurgeModal(false);
                       setDateToPurge(null);
                     }
                   } finally {
+                    purgeInFlightRef.current = false;
                     setIsPurging(false);
                   }
                 }}
-                className="btn-3d-crimson px-4 py-2 disabled:opacity-40 font-bold rounded-xl flex items-center gap-1.5 text-xs cursor-pointer"
+                className={`btn-3d-crimson px-4 py-2 disabled:opacity-40 font-bold rounded-xl flex items-center gap-1.5 text-xs cursor-pointer ${
+                  isPurging ? 'mj-btn-loading' : ''
+                }`}
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{isPurging ? 'Menghapus di Database...' : `Ya, Hapus Data Import (${purgeCount} WO)`}</span>

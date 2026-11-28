@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useUIConfig } from '../../context/UIConfigContext';
 import { useToast } from '../../context/ToastContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { NavCategoryConfig, StandaloneMenuItem, NavSubmenuItem } from '../../types';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import {
@@ -133,14 +134,16 @@ export const NavigationConfigView: React.FC = () => {
     navDocVersion
   } = useUIConfig();
   const { toast } = useToast();
+  const { withFloatingLoading } = useAnimation();
 
   const isSuperadmin = currentUser?.role === 'super_admin';
 
   // Active section tab in configuration
   const [activeConfigTab, setActiveConfigTab] = useState<'categories' | 'standalone' | 'submenus'>('categories');
 
-  // Saving & Resetting status
+  // Saving, Reloading & Resetting status
   const [isSaving, setIsSaving] = useState(false);
+  const [isReloading, setIsReloading] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   // Category Edit / Add State
@@ -308,13 +311,18 @@ export const NavigationConfigView: React.FC = () => {
 
   // Handle Save to Supabase PostgreSQL
   const handleSaveToCloud = async () => {
+    if (isSaving || isReloading) return;
     if (!isSuperadmin) {
       toast.error('Akses ditolak: hanya Super Admin yang diizinkan menyimpan konfigurasi navigasi.', 'Akses Ditolak');
       return;
     }
     setIsSaving(true);
     try {
-      const result = await saveNavigationConfig(currentUser?.name || currentUser?.username || 'Super Admin');
+      const result = await withFloatingLoading(
+        'nav_config_save',
+        'Menyimpan konfigurasi navigasi...',
+        () => saveNavigationConfig(currentUser?.name || currentUser?.username || 'Super Admin')
+      );
       if (result.success) {
         toast.success(
           'Konfigurasi navigasi MoraJaws berhasil disimpan permanen ke Supabase PostgreSQL (app_settings / navigation_doc).',
@@ -340,13 +348,18 @@ export const NavigationConfigView: React.FC = () => {
 
   // Handle Reset to Defaults
   const handleConfirmReset = async () => {
+    if (isSaving || isReloading) return;
     if (!isSuperadmin) {
       toast.error('Akses ditolak: hanya Super Admin yang diizinkan mereset konfigurasi navigasi.', 'Akses Ditolak');
       return;
     }
     setIsSaving(true);
     try {
-      const res = await resetNavigationConfig(currentUser?.name || currentUser?.username || 'Super Admin');
+      const res = await withFloatingLoading(
+        'nav_config_reset',
+        'Mereset konfigurasi navigasi...',
+        () => resetNavigationConfig(currentUser?.name || currentUser?.username || 'Super Admin')
+      );
       if (res.success) {
         toast.success('Konfigurasi navigasi telah dikembalikan ke default canonical MoraJaws dan tersimpan di Supabase PostgreSQL.', 'Reset Berhasil');
         setShowResetConfirm(false);
@@ -362,11 +375,21 @@ export const NavigationConfigView: React.FC = () => {
 
   // Handle Reload from Supabase
   const handleReloadFromCloud = async () => {
-    const res = await reloadNavigationFromSupabase();
-    if (res.success) {
-      toast.success('Konfigurasi navigasi terbaru berhasil dimuat dari Supabase PostgreSQL.', 'Sinkronisasi Berhasil');
-    } else {
-      toast.error(res.error || 'Gagal memuat konfigurasi dari Supabase PostgreSQL.', 'Gagal Muat Ulang');
+    if (isReloading || isSaving || isCloudSyncing) return;
+    setIsReloading(true);
+    try {
+      const res = await withFloatingLoading(
+        'nav_config_reload',
+        'Memuat ulang konfigurasi navigasi...',
+        () => reloadNavigationFromSupabase()
+      );
+      if (res.success) {
+        toast.success('Konfigurasi navigasi terbaru berhasil dimuat dari Supabase PostgreSQL.', 'Sinkronisasi Berhasil');
+      } else {
+        toast.error(res.error || 'Gagal memuat konfigurasi dari Supabase PostgreSQL.', 'Gagal Muat Ulang');
+      }
+    } finally {
+      setIsReloading(false);
     }
   };
 
@@ -380,7 +403,6 @@ export const NavigationConfigView: React.FC = () => {
     const sourceIndex = sortedCategories.findIndex(c => c.id === draggedItem.id);
     if (sourceIndex !== -1 && sourceIndex !== targetIndex) {
       reorderCategories(sourceIndex, targetIndex);
-      toast.info('Urutan kategori diperbarui.');
     }
     setDraggedItem(null);
   };
@@ -390,7 +412,6 @@ export const NavigationConfigView: React.FC = () => {
     const sourceIndex = sortedStandaloneMenus.findIndex(m => m.id === draggedItem.id);
     if (sourceIndex !== -1 && sourceIndex !== targetIndex) {
       reorderStandaloneMenus(sourceIndex, targetIndex);
-      toast.info('Urutan menu mandiri diperbarui.');
     }
     setDraggedItem(null);
   };
@@ -405,12 +426,10 @@ export const NavigationConfigView: React.FC = () => {
       const sourceIndex = catSubmenus.findIndex(s => s.id === submenuId);
       if (sourceIndex !== -1 && sourceIndex !== targetIndex) {
         reorderSubmenus(targetCategoryId, sourceIndex, targetIndex);
-        toast.info('Urutan submenu diperbarui.');
       }
     } else {
       // Move to another category
       moveSubmenuToCategory(submenuId, targetCategoryId);
-      toast.success(`Submenu dipindahkan ke kategori "${targetCategoryId}".`);
     }
     setDraggedItem(null);
   };
@@ -591,8 +610,10 @@ export const NavigationConfigView: React.FC = () => {
             <button
               type="button"
               onClick={handleReloadFromCloud}
-              disabled={isCloudSyncing || isSaving}
-              className="mj-btn-icon-3d-leader w-8 h-8 cursor-pointer disabled:opacity-50"
+              disabled={isCloudSyncing || isSaving || isReloading}
+              className={`mj-btn-icon-3d-leader w-8 h-8 cursor-pointer disabled:opacity-50 ${
+                isReloading || isCloudSyncing ? 'mj-btn-loading' : ''
+              }`}
               title="Muat ulang konfigurasi dari Supabase PostgreSQL"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />

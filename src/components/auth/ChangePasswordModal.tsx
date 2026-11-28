@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   KeyRound,
@@ -14,6 +14,7 @@ import type { User } from '../../types/index.ts';
 import { MAX_PASSWORD_LENGTH, validateStrongPasswordClient } from '../../utils/passwordPolicy';
 import { changePasswordWithRotation } from '../../services/authService';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -57,6 +58,22 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
 
   const vv = useVisualViewportModal(isOpen);
+  const modalZ = useModalLayer(isOpen, {
+    tier: 'critical',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, submitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -140,7 +157,8 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[130] bg-slate-900/45 dark:bg-[#160D29]/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-auto"
+      style={{ zIndex: modalZ }}
+      className="fixed inset-0 bg-slate-900/45 dark:bg-[#160D29]/75 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 pointer-events-auto"
       role="dialog"
       aria-modal="true"
       aria-labelledby="change-password-modal-title"

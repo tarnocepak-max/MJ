@@ -74,6 +74,10 @@ interface TimerTrack {
   paused: boolean;
 }
 
+export function normalizeToastMessage(message: string): string {
+  return String(message || '').trim().replace(/\s+/g, ' ');
+}
+
 function normalizeOptions(durationOrOptions?: DurationOrOptions): ToastOptions {
   if (typeof durationOrOptions === 'number') {
     return { duration: durationOrOptions };
@@ -212,22 +216,26 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       title?: string,
       durationOrOptions?: DurationOrOptions
     ): string => {
-      const normalizedMsg = message.trim();
+      const normalizedMsg = normalizeToastMessage(message);
+      if (!normalizedMsg) return '';
       const now = Date.now();
 
       if (
         lastToastRef.current &&
         lastToastRef.current.message === normalizedMsg &&
         lastToastRef.current.type === type &&
-        now - lastToastRef.current.timestamp < 1500
+        now - lastToastRef.current.timestamp < 1800
       ) {
         return '';
       }
 
       const alreadyVisibleOrQueued =
         activeToastsRef.current.some(
-          t => !t.exiting && t.message === normalizedMsg && t.type === type
-        ) || queueRef.current.some(t => t.message === normalizedMsg && t.type === type);
+          t => !t.exiting && normalizeToastMessage(t.message) === normalizedMsg && t.type === type
+        ) ||
+        queueRef.current.some(
+          t => normalizeToastMessage(t.message) === normalizedMsg && t.type === type
+        );
 
       if (alreadyVisibleOrQueued) {
         return '';
@@ -243,7 +251,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         id,
         type,
         title,
-        message: normalizedMsg,
+        message: message.trim(),
         duration,
         createdAt: now,
         timeLabel: formatNowTime(),

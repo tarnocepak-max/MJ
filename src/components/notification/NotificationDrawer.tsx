@@ -11,6 +11,7 @@ import { NotificationFilter } from './NotificationFilter';
 import { NotificationCard } from './NotificationCard';
 import { NotificationEmptyState } from './NotificationEmptyState';
 import { NotificationSettings } from './NotificationSettings';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface NotificationDrawerProps {
   isOpen: boolean;
@@ -56,6 +57,11 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
   onOpenSoundSettings
 }) => {
   const [showSettings, setShowSettings] = useState(false);
+  const drawerZ = useModalLayer(isOpen, {
+    tier: 'drawer',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -87,7 +93,7 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({
     filters.search.trim().length > 0;
 
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex justify-end">
+    <div style={{ zIndex: drawerZ }} className="fixed inset-0 flex justify-end">
       {/* Backdrop overlay */}
       <div
         className="fixed inset-0 bg-[#26364A]/35 dark:bg-black/60 backdrop-blur-[3px] transition-opacity"

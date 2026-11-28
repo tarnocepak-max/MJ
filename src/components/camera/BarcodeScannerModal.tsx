@@ -15,6 +15,7 @@ import {
   X
 } from 'lucide-react';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 export interface ParsedBarcodePayload {
   serialNumber: string;
@@ -237,6 +238,11 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scanHandledRef = useRef(false);
   const vv = useVisualViewportModal(isOpen);
+  const scannerZ = useModalLayer(isOpen, {
+    tier: 'nested',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraState, setCameraState] = useState<'initializing' | 'scanning' | 'detected' | 'error'>(
@@ -497,6 +503,18 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isDecodingImage) {
+        stopScannerResources();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isDecodingImage, stopScannerResources, onClose]);
+
   if (!isOpen) return null;
 
   return (
@@ -504,8 +522,11 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="barcode-scanner-modal-title"
-      style={vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : undefined}
-      className="fixed inset-0 z-[105] flex items-end sm:items-center justify-center bg-[#0B0617]/90 backdrop-blur-sm p-0 sm:p-4 animate-in fade-in duration-150"
+      style={{
+        zIndex: scannerZ,
+        ...(vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : {})
+      }}
+      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[#0B0617]/90 backdrop-blur-sm p-0 sm:p-4 animate-in fade-in duration-150"
     >
       <div
         style={vv.isKeyboardOpen ? { maxHeight: `${Math.max(280, vv.viewportHeight - 16)}px` } : undefined}

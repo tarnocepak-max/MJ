@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Ticket } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { renderWhatsAppMessage, buildWhatsAppClickToChatUrl, normalizePhoneNumber, isValidPhoneNumber } from '../../services/whatsappService';
 import {
   MessageSquare,
@@ -20,6 +21,7 @@ interface WhatsAppSendModalProps {
 
 export const WhatsAppSendModal: React.FC<WhatsAppSendModalProps> = ({ ticket, isOpen, onClose }) => {
   const { templates, recordWhatsAppOpened, recordWhatsAppConfirmed, recordWhatsAppReschedule, recordWhatsAppUnreachable } = useApp();
+  const { withFloatingLoading } = useAnimation();
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(() => {
     const defaultTpl = templates.find(t => t.isDefault) || templates[0];
@@ -36,6 +38,17 @@ export const WhatsAppSendModal: React.FC<WhatsAppSendModalProps> = ({ ticket, is
   const [rescheduleNotes, setRescheduleNotes] = useState('');
   const [showUnreachableConfirm, setShowUnreachableConfirm] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const inFlightRef = useRef(false);
+  const statusTimerRef = useRef<number | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    };
+  }, []);
 
   // Update rendered message when template or ticket changes
   useEffect(() => {
@@ -59,7 +72,8 @@ export const WhatsAppSendModal: React.FC<WhatsAppSendModalProps> = ({ ticket, is
     // Log event and update status to opened_in_whatsapp
     recordWhatsAppOpened(ticket.id, url, messageText);
     setStatusMessage('WhatsApp Click-to-Chat dibuka! Status diperbarui menjadi "Opened in WA".');
-    setTimeout(() => setStatusMessage(null), 4000);
+    if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = window.setTimeout(() => setStatusMessage(null), 4000);
   };
 
   const handleCopyUrl = async () => {
@@ -83,39 +97,72 @@ export const WhatsAppSendModal: React.FC<WhatsAppSendModalProps> = ({ ticket, is
     }
   };
 
-  const handleVerifyConfirmation = () => {
+  const handleVerifyConfirmation = async () => {
+    if (inFlightRef.current || isSubmitting) return;
     if (!confirmNotes.trim()) {
       setStatusMessage('Mohon cantumkan catatan verifikasi (misal: "Pelanggan membalas WA setuju jadwal").');
       return;
     }
-    recordWhatsAppConfirmed(ticket.id, confirmNotes);
-    setShowConfirmForm(false);
-    setStatusMessage('Konfirmasi berhasil dicatat & diverifikasi.');
-    setTimeout(() => {
-      setStatusMessage(null);
-      onClose();
-    }, 1500);
-  };
-
-  const handleConfirmReschedule = () => {
-    if (rescheduleNotes.trim()) {
-      recordWhatsAppReschedule(ticket.id, rescheduleNotes.trim());
-      setShowRescheduleForm(false);
-      setRescheduleNotes('');
-      onClose();
+    inFlightRef.current = true;
+    setIsSubmitting(true);
+    try {
+      await withFloatingLoading(`wa_confirm_${ticket.id}`, 'Menyimpan konfirmasi WhatsApp...', async () => {
+        await Promise.resolve(recordWhatsAppConfirmed(ticket.id, confirmNotes.trim()));
+      });
+      setShowConfirmForm(false);
+      setStatusMessage('Konfirmasi berhasil dicatat & diverifikasi.');
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = window.setTimeout(() => {
+        setStatusMessage(null);
+        onClose();
+      }, 900);
+    } finally {
+      inFlightRef.current = false;
+      setIsSubmitting(false);
     }
   };
 
-  const handleConfirmUnreachable = () => {
-    recordWhatsAppUnreachable(ticket.id, 'Pelanggan tidak merespon chat atau nomor tidak aktif.');
-    setShowUnreachableConfirm(false);
-    onClose();
+  const handleConfirmReschedule = async () => {
+    if (inFlightRef.current || isSubmitting) return;
+    if (!rescheduleNotes.trim()) return;
+    inFlightRef.current = true;
+    setIsSubmitting(true);
+    try {
+      await withFloatingLoading(`wa_reschedule_${ticket.id}`, 'Mencatat permintaan reschedule...', async () => {
+        await Promise.resolve(recordWhatsAppReschedule(ticket.id, rescheduleNotes.trim()));
+      });
+      setShowRescheduleForm(false);
+      setRescheduleNotes('');
+      onClose();
+    } finally {
+      inFlightRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleConfirmUnreachable = async () => {
+    if (inFlightRef.current || isSubmitting) return;
+    inFlightRef.current = true;
+    setIsSubmitting(true);
+    try {
+      await withFloatingLoading(`wa_unreachable_${ticket.id}`, 'Menandai pelanggan unreachable...', async () => {
+        await Promise.resolve(recordWhatsAppUnreachable(ticket.id, 'Pelanggan tidak merespon chat atau nomor tidak aktif.'));
+      });
+      setShowUnreachableConfirm(false);
+      onClose();
+    } finally {
+      inFlightRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
   return (
     <ResponsiveModal
       isOpen={isOpen && Boolean(ticket)}
-      onClose={onClose}
+      onClose={() => {
+        if (!isSubmitting) onClose();
+      }}
+      closeOnBackdropClick={!isSubmitting}
       size="md"
       mobileVariant="sheet"
       zIndexClass="z-60"
@@ -130,8 +177,9 @@ export const WhatsAppSendModal: React.FC<WhatsAppSendModalProps> = ({ ticket, is
         <div className="w-full flex flex-col-reverse sm:flex-row items-center justify-between gap-2.5">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="btn-3d-ceramic w-full sm:w-auto px-4 py-2 text-xs font-bold rounded-xl min-h-[40px] text-center cursor-pointer"
+            className="btn-3d-ceramic w-full sm:w-auto px-4 py-2 text-xs font-bold rounded-xl min-h-[40px] text-center cursor-pointer disabled:opacity-50"
           >
             Tutup
           </button>
@@ -289,15 +337,19 @@ export const WhatsAppSendModal: React.FC<WhatsAppSendModalProps> = ({ ticket, is
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={handleVerifyConfirmation}
-                className="btn-3d-emerald px-3 py-1.5 rounded-lg font-bold text-xs min-h-[36px] cursor-pointer"
+                disabled={isSubmitting}
+                onClick={() => void handleVerifyConfirmation()}
+                className={`btn-3d-emerald px-3 py-1.5 rounded-lg font-bold text-xs min-h-[36px] cursor-pointer disabled:opacity-50 ${
+                  isSubmitting ? 'mj-btn-loading' : ''
+                }`}
               >
-                Simpan Status Terkonfirmasi
+                {isSubmitting ? 'Menyimpan...' : 'Simpan Status Terkonfirmasi'}
               </button>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setShowConfirmForm(false)}
-                className="btn-3d-ceramic px-3 py-1.5 rounded-lg text-xs font-bold min-h-[36px] cursor-pointer"
+                className="btn-3d-ceramic px-3 py-1.5 rounded-lg text-xs font-bold min-h-[36px] cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>
@@ -313,21 +365,25 @@ export const WhatsAppSendModal: React.FC<WhatsAppSendModalProps> = ({ ticket, is
               placeholder="Alasan / Jadwal baru yang diinginkan pelanggan..."
               value={rescheduleNotes}
               onChange={e => setRescheduleNotes(e.target.value)}
+              disabled={isSubmitting}
               className="tactile-debossed-input w-full px-2.5 py-1.5 rounded-lg text-[#26364A] dark:text-white text-xs"
             />
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleConfirmReschedule}
-                disabled={!rescheduleNotes.trim()}
-                className="btn-3d-primary px-3 py-1.5 disabled:opacity-40 rounded-lg font-bold text-xs min-h-[36px] cursor-pointer"
+                onClick={() => void handleConfirmReschedule()}
+                disabled={isSubmitting || !rescheduleNotes.trim()}
+                className={`btn-3d-primary px-3 py-1.5 disabled:opacity-40 rounded-lg font-bold text-xs min-h-[36px] cursor-pointer ${
+                  isSubmitting ? 'mj-btn-loading' : ''
+                }`}
               >
-                Simpan Jadwal Ulang
+                {isSubmitting ? 'Menyimpan...' : 'Simpan Jadwal Ulang'}
               </button>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setShowRescheduleForm(false)}
-                className="btn-3d-ceramic px-3 py-1.5 rounded-lg text-xs font-bold min-h-[36px] cursor-pointer"
+                className="btn-3d-ceramic px-3 py-1.5 rounded-lg text-xs font-bold min-h-[36px] cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>
@@ -341,15 +397,19 @@ export const WhatsAppSendModal: React.FC<WhatsAppSendModalProps> = ({ ticket, is
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleConfirmUnreachable}
-                className="btn-3d-crimson px-3 py-1.5 rounded-lg font-bold text-xs min-h-[36px] cursor-pointer"
+                disabled={isSubmitting}
+                onClick={() => void handleConfirmUnreachable()}
+                className={`btn-3d-crimson px-3 py-1.5 rounded-lg font-bold text-xs min-h-[36px] cursor-pointer disabled:opacity-50 ${
+                  isSubmitting ? 'mj-btn-loading' : ''
+                }`}
               >
-                Ya, Tandai Unreachable
+                {isSubmitting ? 'Menyimpan...' : 'Ya, Tandai Unreachable'}
               </button>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => setShowUnreachableConfirm(false)}
-                className="btn-3d-ceramic px-3 py-1.5 rounded-lg text-xs font-bold min-h-[36px] cursor-pointer"
+                className="btn-3d-ceramic px-3 py-1.5 rounded-lg text-xs font-bold min-h-[36px] cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>

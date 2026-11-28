@@ -39,6 +39,7 @@ import {
   ToggleRight
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
@@ -393,6 +394,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
     refreshDatabaseData
   } = useApp();
   const { toast } = useToast();
+  const { withFloatingLoading } = useAnimation();
   const { isCompactUI } = useResponsiveViewport();
 
   const tableContainerRef = useRef<HTMLDivElement>(null);
@@ -413,6 +415,13 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
   const [userToDelete, setUserToDelete] = useState<UserType | null>(null);
   const [revokeModalUser, setRevokeModalUser] = useState<UserType | null>(null);
   const [isRevoking, setIsRevoking] = useState(false);
+  const [updatingStatusIds, setUpdatingStatusIds] = useState<Set<string>>(() => new Set());
+  const statusInFlightRef = useRef<Set<string>>(new Set());
+  const createInFlightRef = useRef(false);
+  const editInFlightRef = useRef(false);
+  const resetInFlightRef = useRef(false);
+  const revokeInFlightRef = useRef(false);
+  const tokenInFlightRef = useRef(false);
 
   // Edit User Modal State
   const [editingUser, setEditingUser] = useState<UserType | null>(null);
@@ -640,7 +649,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
 
   const handleSaveEditUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingUser) return;
+    if (!editingUser || editInFlightRef.current || isUpdating) return;
 
     const trimmedName = editName.trim();
     const cleanUsername = editUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
@@ -673,43 +682,47 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
     const nextContractor = hideScopeFields ? '' : editContractor.trim();
     const nextArea = hideScopeFields ? '' : editArea.trim();
 
+    editInFlightRef.current = true;
     setIsUpdating(true);
     try {
-      const apiRes = await adminUpdateUser(editingUser.id, {
-        name: trimmedName,
-        username: cleanUsername,
-        role: editRole,
-        contractor: nextContractor || undefined,
-        area: nextArea || undefined,
-        phone: editPhone.trim() || undefined,
-        email: editEmail.trim() || undefined,
-        active: editActive
-      });
+      await withFloatingLoading(`user_edit_${editingUser.id}`, 'Menyimpan profil pengguna...', async () => {
+        const apiRes = await adminUpdateUser(editingUser.id, {
+          name: trimmedName,
+          username: cleanUsername,
+          role: editRole,
+          contractor: nextContractor || undefined,
+          area: nextArea || undefined,
+          phone: editPhone.trim() || undefined,
+          email: editEmail.trim() || undefined,
+          active: editActive
+        });
 
-      await updateUser(editingUser.id, {
-        name: trimmedName,
-        username: cleanUsername,
-        role: editRole,
-        contractor: nextContractor || undefined,
-        area: nextArea || undefined,
-        phone: editPhone.trim() || undefined,
-        email: editEmail.trim() || undefined,
-        active: editActive
-      });
+        await updateUser(editingUser.id, {
+          name: trimmedName,
+          username: cleanUsername,
+          role: editRole,
+          contractor: nextContractor || undefined,
+          area: nextArea || undefined,
+          phone: editPhone.trim() || undefined,
+          email: editEmail.trim() || undefined,
+          active: editActive
+        });
 
-      if (apiRes.ok || apiRes.status === 200) {
-        toast.success(`Data akun ${trimmedName} berhasil diperbarui di Supabase PostgreSQL.`, 'Perubahan Tersimpan');
-        triggerNotice('success', `Profil pengguna ${trimmedName} (@${cleanUsername}) berhasil diperbarui.`);
-        setEditingUser(null);
-        await refreshDatabaseData?.();
-      } else {
-        const msg = apiRes.data?.error || 'Gagal memperbarui profil pengguna.';
-        toast.error(msg, 'Gagal Update');
-        triggerNotice('error', msg);
-      }
+        if (apiRes.ok || apiRes.status === 200) {
+          toast.success(`Data akun ${trimmedName} berhasil diperbarui di Supabase PostgreSQL.`, 'Perubahan Tersimpan');
+          triggerNotice('success', `Profil pengguna ${trimmedName} (@${cleanUsername}) berhasil diperbarui.`);
+          setEditingUser(null);
+          await refreshDatabaseData?.();
+        } else {
+          const msg = apiRes.data?.error || 'Gagal memperbarui profil pengguna.';
+          toast.error(msg, 'Gagal Update');
+          triggerNotice('error', msg);
+        }
+      });
     } catch (err: any) {
       toast.error(err.message || 'Gagal update user', 'Error');
     } finally {
+      editInFlightRef.current = false;
       setIsUpdating(false);
     }
   };
@@ -725,34 +738,38 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
   };
 
   const handleIssueOneTimeResetToken = async () => {
-    if (!resetModalUser || issuingOneTimeToken) return;
+    if (!resetModalUser || tokenInFlightRef.current || issuingOneTimeToken) return;
+    tokenInFlightRef.current = true;
     setIssuingOneTimeToken(true);
     setResetModalError(null);
     try {
-      const res = await adminIssueSingleUseResetToken(resetModalUser.id, 24);
-      if (res.ok && res.data?.success && res.data?.oneTimeToken) {
-        setIssuedTokenResult({
-          token: res.data.oneTimeToken,
-          expiresAt: res.data.expiresAt
-        });
-        toast.success(
-          `Token reset satu-kali diterbitkan untuk ${resetModalUser.name}. Sesi aktif dicabut & wajib ganti sandi diaktifkan.`,
-          'Token Diterbitkan'
-        );
-        await refreshDatabaseData?.();
-      } else {
-        setResetModalError(res.data?.error || 'Gagal menerbitkan token pemulihan satu-kali.');
-      }
+      await withFloatingLoading(`user_token_${resetModalUser.id}`, 'Menerbitkan token reset...', async () => {
+        const res = await adminIssueSingleUseResetToken(resetModalUser.id, 24);
+        if (res.ok && res.data?.success && res.data?.oneTimeToken) {
+          setIssuedTokenResult({
+            token: res.data.oneTimeToken,
+            expiresAt: res.data.expiresAt
+          });
+          toast.success(
+            `Token reset satu-kali diterbitkan untuk ${resetModalUser.name}. Sesi aktif dicabut & wajib ganti sandi diaktifkan.`,
+            'Token Diterbitkan'
+          );
+          await refreshDatabaseData?.();
+        } else {
+          setResetModalError(res.data?.error || 'Gagal menerbitkan token pemulihan satu-kali.');
+        }
+      });
     } catch (err: any) {
       setResetModalError(err?.message || 'Kesalahan jaringan saat menerbitkan token.');
     } finally {
+      tokenInFlightRef.current = false;
       setIssuingOneTimeToken(false);
     }
   };
 
   const handleResetPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetModalUser) return;
+    if (!resetModalUser || resetInFlightRef.current || isResetting) return;
     setResetModalError(null);
 
     const strength = validateStrongPasswordClient(newPassword, {
@@ -769,61 +786,81 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
       return;
     }
 
+    resetInFlightRef.current = true;
     setIsResetting(true);
     try {
-      const res = await adminResetPassword(resetModalUser.id, newPassword, confirmPassword);
-      if (res.ok && res.data?.success) {
-        toast.success(`Kata sandi akun ${resetModalUser.name} berhasil diatur ulang. Seluruh sesi aktif dibatalkan.`, 'Reset Berhasil');
-        triggerNotice('success', `Kata sandi untuk ${resetModalUser.name} (@${resetModalUser.username}) berhasil diatur ulang dengan aman.`);
-        setResetModalUser(null);
-        setNewPassword('');
-        setConfirmPassword('');
-        await refreshDatabaseData?.();
-      } else {
-        const msg = res.data?.error || 'Gagal mengatur ulang kata sandi.';
-        setResetModalError(msg);
-        toast.error(msg, 'Reset Gagal');
-      }
+      await withFloatingLoading(`user_reset_${resetModalUser.id}`, 'Mereset kata sandi...', async () => {
+        const res = await adminResetPassword(resetModalUser.id, newPassword, confirmPassword);
+        if (res.ok && res.data?.success) {
+          toast.success(`Kata sandi akun ${resetModalUser.name} berhasil diatur ulang. Seluruh sesi aktif dibatalkan.`, 'Reset Berhasil');
+          triggerNotice('success', `Kata sandi untuk ${resetModalUser.name} (@${resetModalUser.username}) berhasil diatur ulang dengan aman.`);
+          setResetModalUser(null);
+          setNewPassword('');
+          setConfirmPassword('');
+          await refreshDatabaseData?.();
+        } else {
+          const msg = res.data?.error || 'Gagal mengatur ulang kata sandi.';
+          setResetModalError(msg);
+          toast.error(msg, 'Reset Gagal');
+        }
+      });
     } catch (err: any) {
       setResetModalError(err.message || 'Terjadi kesalahan sistem.');
     } finally {
+      resetInFlightRef.current = false;
       setIsResetting(false);
     }
   };
 
   const handleConfirmRevokeSessions = async () => {
-    if (!revokeModalUser || isRevoking) return;
+    if (!revokeModalUser || revokeInFlightRef.current || isRevoking) return;
+    revokeInFlightRef.current = true;
     setIsRevoking(true);
     try {
-      const res = await adminRevokeSessions(revokeModalUser.id);
-      if (res.ok && res.data?.success) {
-        toast.success(`Seluruh sesi aktif untuk ${revokeModalUser.name} berhasil diakhiri.`, 'Sesi Dicabut');
-        triggerNotice('success', `Seluruh sesi aktif untuk pengguna ${revokeModalUser.name} (@${revokeModalUser.username}) telah dibatalkan.`);
-        setRevokeModalUser(null);
-        await refreshDatabaseData?.();
-      } else {
-        toast.error(res.data?.error || 'Gagal mengakhiri sesi pengguna.', 'Gagal');
-      }
+      await withFloatingLoading(`user_revoke_${revokeModalUser.id}`, 'Mengakhiri sesi aktif...', async () => {
+        const res = await adminRevokeSessions(revokeModalUser.id);
+        if (res.ok && res.data?.success) {
+          toast.success(`Seluruh sesi aktif untuk ${revokeModalUser.name} berhasil diakhiri.`, 'Sesi Dicabut');
+          triggerNotice('success', `Seluruh sesi aktif untuk pengguna ${revokeModalUser.name} (@${revokeModalUser.username}) telah dibatalkan.`);
+          setRevokeModalUser(null);
+          await refreshDatabaseData?.();
+        } else {
+          toast.error(res.data?.error || 'Gagal mengakhiri sesi pengguna.', 'Gagal');
+        }
+      });
     } catch (err: any) {
       toast.error(err.message || 'Kesalahan jaringan.', 'Gagal');
     } finally {
+      revokeInFlightRef.current = false;
       setIsRevoking(false);
     }
   };
 
   const handleToggleStatus = async (user: UserType, targetStatus?: 'active' | 'inactive' | 'unlocked') => {
+    if (statusInFlightRef.current.has(user.id)) return;
+    statusInFlightRef.current.add(user.id);
+    setUpdatingStatusIds(prev => new Set(prev).add(user.id));
     const nextStatus = targetStatus || (user.active ? 'inactive' : 'active');
     try {
-      const res = await adminUpdateUserStatus(user.id, nextStatus, 'Diubah oleh Superadmin di Management User');
-      if (res.ok && res.data?.success) {
-        toast.success(`Status akun ${user.name} diubah menjadi "${nextStatus}".`, 'Status Diperbarui');
-        triggerNotice('success', `Status akun ${user.name} berhasil diperbarui ke: ${nextStatus}`);
-        await refreshDatabaseData?.();
-      } else {
-        toast.error(res.data?.error || 'Gagal memperbarui status akun.', 'Gagal');
-      }
+      await withFloatingLoading(`user_status_${user.id}`, 'Memperbarui status akun...', async () => {
+        const res = await adminUpdateUserStatus(user.id, nextStatus, 'Diubah oleh Superadmin di Management User');
+        if (res.ok && res.data?.success) {
+          toast.success(`Status akun ${user.name} diubah menjadi "${nextStatus}".`, 'Status Diperbarui');
+          triggerNotice('success', `Status akun ${user.name} berhasil diperbarui ke: ${nextStatus}`);
+          await refreshDatabaseData?.();
+        } else {
+          toast.error(res.data?.error || 'Gagal memperbarui status akun.', 'Gagal');
+        }
+      });
     } catch (err: any) {
       toast.error(err.message || 'Kesalahan jaringan.', 'Gagal');
+    } finally {
+      statusInFlightRef.current.delete(user.id);
+      setUpdatingStatusIds(prev => {
+        const next = new Set(prev);
+        next.delete(user.id);
+        return next;
+      });
     }
   };
 
@@ -921,47 +958,52 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
       return;
     }
 
+    if (createInFlightRef.current || isCreatingUser) return;
+    createInFlightRef.current = true;
     setIsCreatingUser(true);
     try {
-      const res = await adminCreateUser({
-        name: cleanName,
-        username: cleanUsername,
-        email: cleanEmail,
-        altEmail: createAltEmail.trim() || undefined,
-        phone: createPhone.trim() || undefined,
-        role: createRole,
-        contractor: hideScopeFields ? undefined : createContractor.trim() || undefined,
-        contractorId: matchedContractor?.id,
-        area: hideScopeFields ? undefined : createArea.trim() || undefined,
-        password: createPassword
-      });
+      await withFloatingLoading('user_create', 'Mendaftarkan akun pengguna baru...', async () => {
+        const res = await adminCreateUser({
+          name: cleanName,
+          username: cleanUsername,
+          email: cleanEmail,
+          altEmail: createAltEmail.trim() || undefined,
+          phone: createPhone.trim() || undefined,
+          role: createRole,
+          contractor: hideScopeFields ? undefined : createContractor.trim() || undefined,
+          contractorId: matchedContractor?.id,
+          area: hideScopeFields ? undefined : createArea.trim() || undefined,
+          password: createPassword
+        });
 
-      if (res.ok && res.data?.success) {
-        const createdUserId = res.data?.user?.id;
-        if (createInitialStatus === 'inactive' && createdUserId) {
-          await adminUpdateUserStatus(createdUserId, 'inactive', 'Status awal ditahan oleh Superadmin saat pendaftaran');
+        if (res.ok && res.data?.success) {
+          const createdUserId = res.data?.user?.id;
+          if (createInitialStatus === 'inactive' && createdUserId) {
+            await adminUpdateUserStatus(createdUserId, 'inactive', 'Status awal ditahan oleh Superadmin saat pendaftaran');
+          }
+          toast.success(
+            `Akun ${cleanName} (${createRole}) berhasil dibuat di Supabase PostgreSQL!`,
+            'Pendaftaran Sukses'
+          );
+          triggerNotice(
+            'success',
+            `Akun baru ${cleanName} (@${cleanUsername}) berhasil didaftarkan ke Supabase PostgreSQL (${
+              createInitialStatus === 'inactive' ? 'Status: Nonaktif' : 'Status: Aktif'
+            }).`
+          );
+          resetCreateForm();
+          setIsCreateModalOpen(false);
+          await refreshDatabaseData?.();
+        } else {
+          const msg = res.data?.error || 'Gagal membuat akun pengguna.';
+          setCreateError(msg);
+          toast.error(msg, 'Pendaftaran Gagal');
         }
-        toast.success(
-          `Akun ${cleanName} (${createRole}) berhasil dibuat di Supabase PostgreSQL!`,
-          'Pendaftaran Sukses'
-        );
-        triggerNotice(
-          'success',
-          `Akun baru ${cleanName} (@${cleanUsername}) berhasil didaftarkan ke Supabase PostgreSQL (${
-            createInitialStatus === 'inactive' ? 'Status: Nonaktif' : 'Status: Aktif'
-          }).`
-        );
-        resetCreateForm();
-        setIsCreateModalOpen(false);
-        await refreshDatabaseData?.();
-      } else {
-        const msg = res.data?.error || 'Gagal membuat akun pengguna.';
-        setCreateError(msg);
-        toast.error(msg, 'Pendaftaran Gagal');
-      }
+      });
     } catch (err: any) {
       setCreateError(err.message || 'Terjadi kesalahan sistem.');
     } finally {
+      createInFlightRef.current = false;
       setIsCreatingUser(false);
     }
   };
@@ -1759,11 +1801,19 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                 ];
 
                 if (u.id !== currentUser.id) {
+                  const isStatusPending = updatingStatusIds.has(u.id);
                   actions.push({
                     id: 'status',
-                    label: locked ? 'Buka Kunci Akun' : u.active ? 'Nonaktifkan Akun' : 'Aktifkan Akun',
+                    label: isStatusPending
+                      ? 'Memperbarui Status...'
+                      : locked
+                      ? 'Buka Kunci Akun'
+                      : u.active
+                      ? 'Nonaktifkan Akun'
+                      : 'Aktifkan Akun',
                     icon: locked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />,
-                    onClick: () => handleToggleStatus(u, locked ? 'unlocked' : undefined)
+                    disabled: isStatusPending,
+                    onClick: () => void handleToggleStatus(u, locked ? 'unlocked' : undefined)
                   });
                   actions.push({
                     id: 'revoke',
@@ -1785,6 +1835,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
               desktopActionHeader="Aksi"
               renderDesktopActions={u => {
                 const locked = isUserLocked(u);
+                const isStatusPending = updatingStatusIds.has(u.id);
                 return (
                   <div className="flex items-center justify-end gap-1.5 flex-wrap">
                     <button
@@ -1812,25 +1863,29 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                         {locked ? (
                           <button
                             type="button"
-                            onClick={() => handleToggleStatus(u, 'unlocked')}
-                            className="btn-3d-amber px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            disabled={isStatusPending}
+                            onClick={() => void handleToggleStatus(u, 'unlocked')}
+                            className={`btn-3d-amber px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                              isStatusPending ? 'mj-btn-loading' : ''
+                            }`}
                             title="Buka Kunci Akun"
                           >
                             <Unlock className="w-3 h-3" />
-                            <span>Buka</span>
+                            <span>{isStatusPending ? 'Memproses...' : 'Buka'}</span>
                           </button>
                         ) : (
                           <button
                             type="button"
-                            onClick={() => handleToggleStatus(u)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            disabled={isStatusPending}
+                            onClick={() => void handleToggleStatus(u)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
                               u.active
                                 ? 'btn-3d-ceramic text-[#BA1A1A] dark:text-rose-300'
                                 : 'btn-3d-emerald'
-                            }`}
+                            } ${isStatusPending ? 'mj-btn-loading' : ''}`}
                             title={u.active ? 'Nonaktifkan Akun' : 'Aktifkan Akun'}
                           >
-                            {u.active ? 'Nonaktifkan' : 'Aktifkan'}
+                            {isStatusPending ? 'Memproses...' : u.active ? 'Nonaktifkan' : 'Aktifkan'}
                           </button>
                         )}
 
@@ -2593,7 +2648,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                   type="submit"
                   form="addUserStitchForm"
                   disabled={isCreatingUser}
-                  className="btn-3d-darkpurple w-full sm:w-auto px-5 py-2 min-h-[44px] sm:min-h-[40px] rounded-xl text-xs font-extrabold tracking-wide flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className={`btn-3d-darkpurple w-full sm:w-auto px-5 py-2 min-h-[44px] sm:min-h-[40px] rounded-xl text-xs font-extrabold tracking-wide flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
+                    isCreatingUser ? 'mj-btn-loading' : ''
+                  }`}
                 >
                   <UserPlus className="w-4 h-4 text-[#EAE8FF] dark:text-[#DAB9FF]" />
                   <span>
@@ -2637,7 +2694,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
               type="button"
               disabled={isRevoking}
               onClick={handleConfirmRevokeSessions}
-              className="btn-3d-crimson min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              className={`btn-3d-crimson min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                isRevoking ? 'mj-btn-loading' : ''
+              }`}
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>{isRevoking ? 'Mencabut Sesi...' : 'Ya, Akhiri Seluruh Sesi'}</span>
@@ -2824,7 +2883,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                 <button
                   type="submit"
                   disabled={isResetting}
-                  className="btn-3d-amber min-h-[40px] sm:min-h-[36px] px-5 py-2 disabled:opacity-50 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer"
+                  className={`btn-3d-amber min-h-[40px] sm:min-h-[36px] px-5 py-2 disabled:opacity-50 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer ${
+                    isResetting ? 'mj-btn-loading' : ''
+                  }`}
                 >
                   <KeyRound className="w-4 h-4" />
                   <span>{isResetting ? 'Mereset...' : 'Simpan Kata Sandi Baru'}</span>
@@ -2978,7 +3039,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
               <button
                 type="submit"
                 disabled={isUpdating}
-                className="btn-3d-primary min-h-[40px] sm:min-h-[36px] px-5 py-2 disabled:opacity-50 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer"
+                className={`btn-3d-primary min-h-[40px] sm:min-h-[36px] px-5 py-2 disabled:opacity-50 rounded-xl font-bold flex items-center gap-1.5 cursor-pointer ${
+                  isUpdating ? 'mj-btn-loading' : ''
+                }`}
               >
                 <Check className="w-4 h-4" />
                 <span>{isUpdating ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
