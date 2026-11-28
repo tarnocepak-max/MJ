@@ -21,7 +21,7 @@ export const SidebarCollapseButton: React.FC<SidebarCollapseButtonProps> = ({
       <button
         type="button"
         onClick={onCloseDrawer}
-        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl mj-sb-collapse-btn dark:bg-[#22123F]/80 dark:border dark:border-white/[0.12] dark:text-[#CEC0E8] dark:hover:text-white dark:hover:bg-[#35105E] transition-all duration-200 cursor-pointer shrink-0"
+        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl mj-sb-collapse-btn dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B9A5D8] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] transition-all duration-200 cursor-pointer shrink-0"
         title="Tutup Menu"
         aria-label="Tutup Menu"
       >
@@ -35,7 +35,7 @@ export const SidebarCollapseButton: React.FC<SidebarCollapseButtonProps> = ({
       <button
         type="button"
         onClick={onExpand}
-        className="w-9 h-8 flex items-center justify-center rounded-xl mj-sb-collapse-btn dark:bg-[#22123F]/80 dark:border dark:border-white/[0.12] dark:text-[#A78BFA] dark:hover:text-white dark:hover:bg-[#35105E] transition-all duration-200 cursor-pointer shrink-0"
+        className="w-9 h-8 flex items-center justify-center rounded-xl mj-sb-collapse-btn dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] transition-all duration-200 cursor-pointer shrink-0"
         title="Perluas Sidebar"
         aria-label="Perluas Sidebar"
       >
@@ -48,7 +48,7 @@ export const SidebarCollapseButton: React.FC<SidebarCollapseButtonProps> = ({
     <button
       type="button"
       onClick={onCollapse}
-      className="w-8 h-8 flex items-center justify-center rounded-xl mj-sb-collapse-btn dark:bg-[#22123F]/80 dark:border dark:border-white/[0.12] dark:text-[#A78BFA] dark:hover:text-white dark:hover:bg-[#35105E] transition-all duration-200 cursor-pointer shrink-0"
+      className="w-8 h-8 flex items-center justify-center rounded-xl mj-sb-collapse-btn dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] transition-all duration-200 cursor-pointer shrink-0"
       title="Mode Ikon Ringkas (76px)"
       aria-label="Mode Ikon Ringkas"
     >

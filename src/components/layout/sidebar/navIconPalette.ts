@@ -46,7 +46,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#A78BFA',
     activeStrokeTo: '#38BDF8',
     chipClass:
-      'bg-gradient-to-br from-[#EDE9FE] via-[#F5F3FF] to-[#DBEAFE] border border-[#C4B5FD]/70 dark:from-[#5B21B6]/35 dark:via-[#4C1D95]/25 dark:to-[#1D4ED8]/35 dark:border-[#8B5CF6]/40',
+      'bg-gradient-to-br from-[#EDE9FE] via-[#F5F3FF] to-[#DBEAFE] border border-[#C4B5FD]/70 dark:bg-none dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
       'bg-gradient-to-br from-[#7C3AED] via-[#6D28D9] to-[#2563EB] border border-white/35 dark:from-[#8B5CF6] dark:to-[#38BDF8]',
     activeRowClass:
@@ -70,7 +70,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#60A5FA',
     activeStrokeTo: '#22D3EE',
     chipClass:
-      'bg-gradient-to-br from-[#DBEAFE] via-[#EFF6FF] to-[#CFFAFE] border border-[#93C5FD]/75 dark:from-[#1D4ED8]/35 dark:to-[#0891B2]/35 dark:border-[#38BDF8]/40',
+      'bg-gradient-to-br from-[#DBEAFE] via-[#EFF6FF] to-[#CFFAFE] border border-[#93C5FD]/75 dark:bg-none dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
       'bg-gradient-to-br from-[#2563EB] via-[#0284C7] to-[#06B6D4] border border-white/35 dark:from-[#3B82F6] dark:to-[#22D3EE]',
     activeRowClass:
@@ -94,7 +94,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#C084FC',
     activeStrokeTo: '#F472B6',
     chipClass:
-      'bg-gradient-to-br from-[#F3E8FF] via-[#FDF4FF] to-[#FCE7F3] border border-[#F0ABFC]/70 dark:from-[#7E22CE]/35 dark:to-[#BE185D]/35 dark:border-[#EC4899]/40',
+      'bg-gradient-to-br from-[#F3E8FF] via-[#FDF4FF] to-[#FCE7F3] border border-[#F0ABFC]/70 dark:bg-none dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
       'bg-gradient-to-br from-[#8B5CF6] via-[#C026D3] to-[#EC4899] border border-white/35 dark:from-[#A855F7] dark:to-[#F472B6]',
     activeRowClass:
@@ -118,7 +118,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#FB7185',
     activeStrokeTo: '#FB923C',
     chipClass:
-      'bg-gradient-to-br from-[#FFE4E6] via-[#FFF1F2] to-[#FFEDD5] border border-[#FDA4AF]/75 dark:from-[#BE123C]/35 dark:to-[#C2410C]/35 dark:border-[#FB7185]/40',
+      'bg-gradient-to-br from-[#FFE4E6] via-[#FFF1F2] to-[#FFEDD5] border border-[#FDA4AF]/75 dark:bg-none dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
       'bg-gradient-to-br from-[#E11D48] via-[#EA580C] to-[#F97316] border border-white/35 dark:from-[#F43F5E] dark:to-[#FB923C]',
     activeRowClass:
@@ -142,7 +142,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#A78BFA',
     activeStrokeTo: '#60A5FA',
     chipClass:
-      'bg-gradient-to-br from-[#EDE9FE] via-[#F5F3FF] to-[#DBEAFE] border border-[#A5B4FC]/70 dark:from-[#6D28D9]/35 dark:to-[#1D4ED8]/35 dark:border-[#818CF8]/40',
+      'bg-gradient-to-br from-[#EDE9FE] via-[#F5F3FF] to-[#DBEAFE] border border-[#A5B4FC]/70 dark:bg-none dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
       'bg-gradient-to-br from-[#7C3AED] via-[#4F46E5] to-[#3B82F6] border border-white/35 dark:from-[#8B5CF6] dark:to-[#60A5FA]',
     activeRowClass:
@@ -166,7 +166,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#34D399',
     activeStrokeTo: '#2DD4BF',
     chipClass:
-      'bg-gradient-to-br from-[#D1FAE5] via-[#ECFDF5] to-[#CCFBF1] border border-[#6EE7B7]/75 dark:from-[#047857]/35 dark:to-[#0F766E]/35 dark:border-[#34D399]/40',
+      'bg-gradient-to-br from-[#D1FAE5] via-[#ECFDF5] to-[#CCFBF1] border border-[#6EE7B7]/75 dark:bg-none dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
       'bg-gradient-to-br from-[#059669] via-[#10B981] to-[#0D9488] border border-white/35 dark:from-[#10B981] dark:to-[#2DD4BF]',
     activeRowClass:
@@ -190,7 +190,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#60A5FA',
     activeStrokeTo: '#818CF8',
     chipClass:
-      'bg-gradient-to-br from-[#DBEAFE] via-[#EFF6FF] to-[#E0E7FF] border border-[#93C5FD]/75 dark:from-[#1D4ED8]/35 dark:to-[#4338CA]/35 dark:border-[#818CF8]/40',
+      'bg-gradient-to-br from-[#DBEAFE] via-[#EFF6FF] to-[#E0E7FF] border border-[#93C5FD]/75 dark:bg-none dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
       'bg-gradient-to-br from-[#2563EB] via-[#3B82F6] to-[#4F46E5] border border-white/35 dark:from-[#3B82F6] dark:to-[#818CF8]',
     activeRowClass:
@@ -214,7 +214,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#C084FC',
     activeStrokeTo: '#DDD6FE',
     chipClass:
-      'bg-gradient-to-br from-[#F0EAFE] via-[#F8F5FF] to-[#E9D5FF] border border-[#D8B4FE]/75 dark:from-[#581C87]/38 dark:to-[#6D28D9]/35 dark:border-[#C084FC]/40',
+      'bg-gradient-to-br from-[#F0EAFE] via-[#F8F5FF] to-[#E9D5FF] border border-[#D8B4FE]/75 dark:bg-none dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
       'bg-gradient-to-br from-[#7135B5] via-[#8B5CF6] to-[#A380FE] border border-white/35 dark:from-[#9333EA] dark:to-[#C084FC]',
     activeRowClass:
@@ -238,7 +238,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#A78BFA',
     activeStrokeTo: '#C4B5FD',
     chipClass:
-      'bg-[#F0EAFE] border border-[#E8DDF7] dark:bg-[#2A174B]/90 dark:border-[#58289C]/55',
+      'bg-[#F0EAFE] border border-[#E8DDF7] dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
       'bg-[#F0EAFE] border border-[#D8C5F4] dark:bg-[#58149C] dark:border-[#A380FE]/55',
     activeRowClass:

@@ -674,7 +674,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onFocus={e => handleTooltipShow(e, 'Cari menu & No. WO (Ctrl+K)')}
             onMouseLeave={handleTooltipHide}
             onBlur={handleTooltipHide}
-            className="w-11 h-10 rounded-[14px] mj-sb-item bg-[#FDFBFF] dark:bg-[#22123F] dark:hover:bg-[#35105E] text-[#7135B5] dark:text-[#A78BFA] flex items-center justify-center border border-[#E8DDF7] dark:border-[#35105E] cursor-pointer"
+            className="w-11 h-10 rounded-[14px] mj-sb-item bg-[#FDFBFF] dark:bg-[#281744] dark:hover:bg-[#35105E] text-[#7135B5] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] flex items-center justify-center border border-[#E8DDF7] dark:border-[rgba(185,154,255,0.18)] cursor-pointer"
             aria-label="Cari di Sidebar"
           >
             <Search className="w-4 h-4" />
@@ -683,7 +683,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ) : (
         <div className="px-3.5 py-2.5 border-b border-[#E8DDF7]/90 dark:border-white/[0.12] shrink-0">
           <div className="relative flex items-center w-full">
-            <Search className="w-3.5 h-3.5 text-[#81758F] dark:text-[#A78BFA] absolute left-3 pointer-events-none shrink-0" />
+            <Search className="w-3.5 h-3.5 text-[#81758F] dark:text-[#B9A5D8] absolute left-3 pointer-events-none shrink-0" />
             <input
               ref={searchInputRef}
               type="text"

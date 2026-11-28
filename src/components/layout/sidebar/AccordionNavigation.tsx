@@ -73,11 +73,21 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                 )}
                 <div className="flex items-center gap-2 min-w-0">
                   {isSystemAdmin ? (
-                    <span className="w-5 h-5 rounded-[6.5px] flex items-center justify-center shrink-0 bg-[#FDFBFF] border border-[#E8DDF7] dark:bg-[#2A174B] dark:border-[#58289C]/60">
+                    <span
+                      className={`w-5 h-5 rounded-[6.5px] flex items-center justify-center shrink-0 bg-[#FDFBFF] border border-[#E8DDF7] transition-colors duration-200 ${
+                        isOpen || hasActiveChild
+                          ? 'dark:bg-[#2A174B] dark:border-[#58289C]/60'
+                          : 'dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]'
+                      }`}
+                    >
                       <CatIcon
                         aria-hidden="true"
                         strokeWidth={2.1}
-                        className="w-[12.5px] h-[12.5px] text-[#7135B5] dark:text-[#D8B4FE]"
+                        className={`w-[12.5px] h-[12.5px] text-[#7135B5] transition-colors duration-200 ${
+                          isOpen || hasActiveChild
+                            ? 'dark:text-[#D8B4FE]'
+                            : 'dark:text-[#B99AFF] dark:group-hover:text-[#DCC5FF]'
+                        }`}
                       />
                     </span>
                   ) : (

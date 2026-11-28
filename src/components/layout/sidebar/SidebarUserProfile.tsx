@@ -70,7 +70,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           onFocus={e => onTooltipShow?.(e, 'Ganti Password')}
           onMouseLeave={() => onTooltipHide?.()}
           onBlur={() => onTooltipHide?.()}
-          className="w-11 h-9 rounded-xl mj-sb-item text-[#7135B5] dark:text-[#D8B4FE] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
+          className="w-11 h-9 rounded-xl mj-sb-item text-[#7135B5] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
           aria-label="Ganti Password"
         >
           <KeyRound className="w-4 h-4" />
@@ -84,7 +84,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
             onFocus={e => onTooltipShow?.(e, 'Kelola Sesi Staf')}
             onMouseLeave={() => onTooltipHide?.()}
             onBlur={() => onTooltipHide?.()}
-            className="w-11 h-9 rounded-xl mj-sb-item text-[#7135B5] dark:text-[#D8B4FE] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
+            className="w-11 h-9 rounded-xl mj-sb-item text-[#7135B5] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
             aria-label="Kelola Sesi Staf"
           >
             <Shield className="w-4 h-4" />
@@ -139,7 +139,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           } rounded-xl bg-[#FDFBFF] hover:bg-[#F0EAFE] text-[#261442] border border-[#E8DDF7] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(38,20,66,0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
           title="Ganti Password Akun"
         >
-          <KeyRound className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#D8B4FE] shrink-0" />
+          <KeyRound className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#B99AFF] shrink-0" />
           <span>Password</span>
         </button>
 

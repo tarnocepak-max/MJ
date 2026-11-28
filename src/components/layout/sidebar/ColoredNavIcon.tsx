@@ -105,12 +105,20 @@ export const ColoredNavIcon: React.FC<ColoredNavIconProps> = ({
 
   const isLuminous = isActive || isHighlighted;
   const isCleanSolidAdmin = palette.key === 'admin';
+  const isSubordinateVariant = variant === 'submenu' || variant === 'search';
+  const darkIdleStrokeClass = isHighlighted
+    ? 'text-[#DCC5FF]'
+    : isSubordinateVariant
+    ? 'text-[#B9A5D8] group-hover:text-[#DCC5FF]'
+    : 'text-[#B99AFF] group-hover:text-[#DCC5FF]';
 
   if (isCleanSolidAdmin) {
     return (
       <span
         className={`relative ${dims.chip} flex items-center justify-center shrink-0 transition-colors duration-150 ${
-          isActive ? palette.activeChipClass : palette.chipClass
+          isActive
+            ? palette.activeChipClass
+            : `${palette.chipClass} dark:shadow-[0_2px_6px_-2px_rgba(12,6,26,0.55),inset_0_1px_0_rgba(185,154,255,0.06)]`
         }`}
       >
         <Icon
@@ -121,9 +129,11 @@ export const ColoredNavIcon: React.FC<ColoredNavIconProps> = ({
         />
         <Icon
           aria-hidden="true"
-          stroke={isActive ? '#FFFFFF' : '#D8B4FE'}
+          stroke={isActive ? '#FFFFFF' : 'currentColor'}
           strokeWidth={isActive ? dims.activeStrokeWidth : dims.strokeWidth}
-          className={`${dims.icon} relative z-10 hidden dark:block`}
+          className={`${dims.icon} relative z-10 hidden dark:block transition-colors duration-150 ${
+            isActive ? 'text-white' : darkIdleStrokeClass
+          }`}
         />
       </span>
     );
@@ -135,8 +145,8 @@ export const ColoredNavIcon: React.FC<ColoredNavIconProps> = ({
         isActive
           ? `${palette.activeChipClass} scale-[1.03]`
           : isHighlighted
-          ? `${palette.chipClass} ring-1 ring-current/15`
-          : `${palette.chipClass} group-hover:scale-[1.05] shadow-[inset_0_1px_0_rgba(255,255,255,0.78)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]`
+          ? `${palette.chipClass} ring-1 ring-current/15 dark:ring-[rgba(185,154,255,0.28)] dark:shadow-[0_2px_8px_-2px_rgba(12,6,26,0.55)]`
+          : `${palette.chipClass} group-hover:scale-[1.05] shadow-[inset_0_1px_0_rgba(255,255,255,0.78)] dark:shadow-[0_2px_6px_-2px_rgba(12,6,26,0.55),inset_0_1px_0_rgba(185,154,255,0.06)]`
       }`}
       style={isActive ? { boxShadow: palette.activeChipShadow } : undefined}
     >
@@ -165,9 +175,9 @@ export const ColoredNavIcon: React.FC<ColoredNavIconProps> = ({
           />
           <Icon
             aria-hidden="true"
-            stroke={`url(#${palette.activeGradId})`}
+            stroke="currentColor"
             strokeWidth={isLuminous ? dims.activeStrokeWidth : dims.strokeWidth}
-            className={`${dims.icon} relative z-10 hidden dark:block`}
+            className={`${dims.icon} relative z-10 hidden dark:block transition-colors duration-200 ${darkIdleStrokeClass}`}
           />
         </>
       )}

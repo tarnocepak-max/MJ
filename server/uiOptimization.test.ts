@@ -252,3 +252,50 @@ test('UI optimization invariants are wired across BottomNav, camera/drawer overl
   assert.match(read('src/components/textToTable/TextToTableImporter.tsx'), /importInFlightRef/);
   assert.match(read('src/components/portals/InstallerTicketFullview.tsx'), /startFloatingLoading/);
 });
+
+test('Dark Mode sidebar normal icon refinement preserves Light Mode, active/expanded states, and removes cyan/glossy idle dark chips', async () => {
+  const { NAV_CATEGORY_PALETTES } = await import('../src/components/layout/sidebar/navIconPalette.ts');
+  const root = process.cwd();
+  const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf8');
+
+  // All 9 categories use unified #281744 Dark Mode idle container & subtle lavender border without cyan/teal/dark gradients
+  for (const [key, palette] of Object.entries(NAV_CATEGORY_PALETTES)) {
+    assert.match(palette.chipClass, /dark:bg-\[#281744\]/, `${key} idle chipClass must use #281744 in Dark Mode`);
+    assert.match(
+      palette.chipClass,
+      /dark:border-\[rgba\(185,154,255,0\.18\)\]/,
+      `${key} idle chipClass must use rgba(185,154,255,0.18) border in Dark Mode`
+    );
+    assert.equal(
+      /dark:(?:from|to|via)-/.test(palette.chipClass),
+      false,
+      `${key} idle chipClass must not use multi-hue dark gradients`
+    );
+    if (key !== 'admin') {
+      assert.match(palette.chipClass, /dark:bg-none/, `${key} idle chipClass must clear light gradient in Dark Mode`);
+      assert.match(palette.chipClass, /bg-gradient-to-br/, `${key} Light Mode gradient must remain intact`);
+      assert.match(palette.activeChipClass, /bg-gradient-to-br/, `${key} activeChipClass must remain intact`);
+    }
+    assert.ok(palette.activeRowClass.length > 0, `${key} activeRowClass must remain intact`);
+  }
+
+  const coloredIconSrc = read('src/components/layout/sidebar/ColoredNavIcon.tsx');
+  // Light Mode SVG gradient stroke and active white stroke preserved
+  assert.match(coloredIconSrc, /stroke=\{`url\(#\$\{palette\.gradId\}\)`\}/);
+  assert.match(coloredIconSrc, /stroke="#FFFFFF"/);
+  // Dark Mode idle hierarchy (#B99AFF main/category vs #B9A5D8 submenu/search -> #DCC5FF hover)
+  assert.match(coloredIconSrc, /text-\[#B99AFF\]/);
+  assert.match(coloredIconSrc, /text-\[#B9A5D8\]/);
+  assert.match(coloredIconSrc, /group-hover:text-\[#DCC5FF\]/);
+  // White glossy dark inset shadow removed from idle chips
+  assert.equal(coloredIconSrc.includes('dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'), false);
+
+  const accordionSrc = read('src/components/layout/sidebar/AccordionNavigation.tsx');
+  assert.match(accordionSrc, /isOpen \|\| hasActiveChild/);
+  assert.match(accordionSrc, /dark:text-\[#B99AFF\]/);
+
+  const brandSrc = read('src/components/layout/sidebar/SidebarBrand.tsx');
+  assert.match(brandSrc, /dark:bg-\[#281744\]/);
+  assert.match(brandSrc, /dark:from-transparent/);
+});
+
