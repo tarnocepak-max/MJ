@@ -66,6 +66,12 @@ import {
   mergeProgressiveHydration,
   reconcileFullTicketSnapshot
 } from '../services/woSyncEngine';
+import {
+  DebouncedDomainSyncCoordinator,
+  deriveGlobalSyncStatus,
+  GlobalSyncVisualStatus,
+  SequenceGuard
+} from '../services/globalRealtimeSyncService';
 
 import {
   INITIAL_SAMPLE_TICKETS,
@@ -235,6 +241,7 @@ interface AppContextType {
   isDatabaseReady: boolean;
   realtimeConnectionState: RealtimeConnectionState;
   realtimeStatusInfo: RealtimeStatusInfo;
+  globalSyncStatus: GlobalSyncVisualStatus;
   reconnectRealtimeNow: () => void;
 
   // Requirement F: Real-time Cloud Sync Status Management
@@ -719,6 +726,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [syncStatus, setSyncStatus] = useState<DataSyncStatus>(navigator.onLine ? 'LOADING' : 'OFFLINE');
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
   // Global Super Admin Configs: Dynamic RBAC & 409 OCC Conflict State
   const [rolePermissions, setRolePermissions] = useState<Record<UserRole, string[]>>(() => getRolePermissionsSnapshot());
@@ -1111,16 +1121,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let isCancelled = false;
 
     const handleOnline = () => {
+      setIsBrowserOnline(true);
       cancelPendingDeltaRetry();
       setSyncStatus('SYNCING');
       setDatabaseStatus('connecting');
       if (ticketsRef.current.length > 0) {
         runDeltaSync({ force: true }).catch(() => {});
+        scheduleKpiRefreshRef.current?.();
       } else {
         refreshDatabaseData().catch(() => {});
       }
     };
     const handleOffline = () => {
+      setIsBrowserOnline(false);
       cancelPendingDeltaRetry();
       if (deltaSyncAbortRef.current) {
         deltaSyncAbortRef.current.abort();
@@ -1139,10 +1152,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (shouldThrottleViewRevalidation('window:focus', 10_000)) return;
       if (ticketsRef.current.length > 0) {
         runDeltaSync().catch(() => {});
+        scheduleKpiRefreshRef.current?.();
       } else {
         loadCentralData().catch(() => {});
       }
     };
+
+    const domainCoordinator = new DebouncedDomainSyncCoordinator({
+      debounceMs: 380,
+      onFlush: async (domains) => {
+        if (isCancelled || !hasActiveAuthSession()) return;
+        const tasks: Promise<any>[] = [];
+
+        if (domains.has('operational_date')) {
+          tasks.push(loadCentralData().catch(() => {}));
+        } else if (domains.has('work_orders')) {
+          if (ticketsRef.current.length > 0) {
+            tasks.push(runDeltaSync().catch(() => {}));
+          } else {
+            tasks.push(refreshDatabaseData().catch(() => {}));
+          }
+        }
+
+        if (domains.has('kpi') || domains.has('work_orders') || domains.has('operational_date')) {
+          tasks.push(refreshKpiSummary({ silent: true }).catch(() => {}));
+        }
+
+        if (domains.has('users')) {
+          tasks.push(
+            supabaseDb.getUsers().then((res) => {
+              if (!isCancelled && res.success && Array.isArray(res.data)) {
+                setUsers(res.data);
+              }
+            }).catch(() => {})
+          );
+        }
+
+        if (domains.has('roles')) {
+          tasks.push(
+            getRolePermissionsFromServer()
+              .then((res) => {
+                if (isCancelled) return;
+                setDynamicRolePermissions(res.rolePermissions);
+                setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...res.rolePermissions } as Record<UserRole, string[]>);
+                setRolePermissionsVersion(res.version || 1);
+              })
+              .catch(() => {})
+          );
+        }
+
+        if (domains.has('master_data')) {
+          tasks.push(
+            supabaseDb.getContractors().then((res) => {
+              if (!isCancelled && res.success && Array.isArray(res.data)) {
+                setContractors(deduplicateContractors(res.data));
+              }
+            }).catch(() => {}),
+            supabaseDb.getCoverageAreas().then((res) => {
+              if (!isCancelled && res.success && Array.isArray(res.data)) {
+                setCoverageAreas(res.data);
+              }
+            }).catch(() => {})
+          );
+        }
+
+        await Promise.allSettled(tasks);
+      }
+    });
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -1313,8 +1389,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   .catch(() => {});
               }
             } else {
-              refreshDatabaseData().catch(() => {});
-              scheduleKpiRefreshRef.current?.();
+              domainCoordinator.schedule(['work_orders', 'kpi']);
             }
           },
           onError: () => {}
@@ -1476,11 +1551,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           table: 'users',
           onPayload: () => {
             if (isCancelled) return;
-            supabaseDb.getUsers().then((res) => {
-              if (!isCancelled && res.success && Array.isArray(res.data)) {
-                setUsers(res.data);
-              }
-            }).catch(() => {});
+            domainCoordinator.schedule('users');
           }
         });
 
@@ -1515,6 +1586,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setTodayWIB(nextDate);
             setOperationalDateState(nextDate);
             safeLocalStorageSet('morajaws_operational_date', nextDate);
+            domainCoordinator.schedule('kpi');
           } else if (evt.key === 'role_permissions' && val && typeof val === 'object') {
             setDynamicRolePermissions(val);
             setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...val });
@@ -1528,14 +1600,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           table: 'roles',
           onPayload: () => {
             if (isCancelled) return;
-            getRolePermissionsFromServer()
-              .then((res) => {
-                if (isCancelled) return;
-                setDynamicRolePermissions(res.rolePermissions);
-                setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...res.rolePermissions } as Record<UserRole, string[]>);
-                setRolePermissionsVersion(res.version || 1);
-              })
-              .catch(() => {});
+            domainCoordinator.schedule('roles');
           }
         });
 
@@ -1543,11 +1608,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           table: 'contractors',
           onPayload: () => {
             if (isCancelled) return;
-            supabaseDb.getContractors().then((res) => {
-              if (!isCancelled && res.success && Array.isArray(res.data)) {
-                setContractors(deduplicateContractors(res.data));
-              }
-            }).catch(() => {});
+            domainCoordinator.schedule(['master_data', 'kpi']);
           }
         });
 
@@ -1555,11 +1616,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           table: 'coverage_areas',
           onPayload: () => {
             if (isCancelled) return;
-            supabaseDb.getCoverageAreas().then((res) => {
-              if (!isCancelled && res.success && Array.isArray(res.data)) {
-                setCoverageAreas(res.data);
-              }
-            }).catch(() => {});
+            domainCoordinator.schedule(['master_data', 'kpi']);
           }
         });
 
@@ -1574,7 +1631,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setTodayWIB(nextWIB);
             setOperationalDateState(nextWIB);
             safeLocalStorageSet('morajaws_operational_date', nextWIB);
-            loadCentralData().catch(() => {});
+            domainCoordinator.schedule('operational_date');
           }
         });
 
@@ -1594,7 +1651,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 return prev;
               });
             }
-            scheduleKpiRefreshRef.current?.();
+            domainCoordinator.schedule('kpi');
           }
         });
       } catch (sseErr) {
@@ -1651,6 +1708,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       isCancelled = true;
+      domainCoordinator.dispose();
       cancelPendingDeltaRetry();
       if (deltaPollTimer) {
         clearTimeout(deltaPollTimer);
@@ -3054,30 +3112,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const kpiRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const kpiAbortRef = useRef<AbortController | null>(null);
+  const syncSeqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
 
   const refreshKpiSummary = React.useCallback(
     async (opts?: { date?: string; contractor?: string; area?: string; silent?: boolean }) => {
       if (!hasActiveAuthSession()) return;
+      const seq = syncSeqGuardRef.current.next('kpi');
+      if (kpiAbortRef.current) {
+        kpiAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      kpiAbortRef.current = controller;
+
       if (!opts?.silent) {
         setIsKpiLoading(true);
       }
       setKpiError(null);
       try {
-        const res = await supabaseDb.fetchDashboardKpiSummary({
-          date: opts?.date || todayWIB,
-          contractor: opts?.contractor ?? kpiContractorFilter,
-          area: opts?.area ?? kpiAreaFilter
-        });
+        const res = await supabaseDb.fetchDashboardKpiSummary(
+          {
+            date: opts?.date || todayWIB,
+            contractor: opts?.contractor ?? kpiContractorFilter,
+            area: opts?.area ?? kpiAreaFilter
+          },
+          { signal: controller.signal }
+        );
+        if (res.aborted || !syncSeqGuardRef.current.isLatest('kpi', seq)) {
+          return;
+        }
         if (res.success && res.data) {
           setKpiSummary(res.data);
           setLastKpiUpdatedAt(new Date().toISOString());
         } else if (res.error) {
+          // Preserve last valid kpiSummary on error (never reset KPIs to 0)
           setKpiError(res.error.message || 'Gagal memuat ringkasan KPI');
         }
       } catch (err: any) {
+        if (err?.name === 'AbortError' || !syncSeqGuardRef.current.isLatest('kpi', seq)) {
+          return;
+        }
         setKpiError(err?.message || 'Gagal memuat ringkasan KPI');
       } finally {
-        if (!opts?.silent) {
+        if (kpiAbortRef.current === controller) {
+          kpiAbortRef.current = null;
+        }
+        if (!opts?.silent && syncSeqGuardRef.current.isLatest('kpi', seq)) {
           setIsKpiLoading(false);
         }
       }
@@ -3097,7 +3177,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isLoggedIn) {
       refreshKpiSummary().catch(() => {});
     }
+    return () => {
+      if (kpiRefreshTimerRef.current) {
+        clearTimeout(kpiRefreshTimerRef.current);
+      }
+      if (kpiAbortRef.current) {
+        kpiAbortRef.current.abort();
+      }
+    };
   }, [isLoggedIn, todayWIB, kpiContractorFilter, kpiAreaFilter, refreshKpiSummary]);
+
+  const globalSyncStatus = React.useMemo(
+    () =>
+      deriveGlobalSyncStatus({
+        isOnline: isBrowserOnline,
+        syncStatus,
+        isRefreshing: false,
+        isProgressiveHydrating,
+        realtimeConnectionState: realtimeStatusInfo.state,
+        realtimeStatusInfo,
+        lastSyncTime,
+        lastKpiUpdatedAt,
+        syncError
+      }),
+    [
+      isBrowserOnline,
+      syncStatus,
+      isProgressiveHydrating,
+      realtimeStatusInfo,
+      lastSyncTime,
+      lastKpiUpdatedAt,
+      syncError
+    ]
+  );
 
   const setOperationalDate = async (
     date: string,
@@ -8996,6 +9108,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isDatabaseReady,
         realtimeConnectionState: realtimeStatusInfo.state,
         realtimeStatusInfo,
+        globalSyncStatus,
         reconnectRealtimeNow,
         syncStatus,
         lastSyncTime,

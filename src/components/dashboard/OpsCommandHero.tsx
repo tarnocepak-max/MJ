@@ -19,6 +19,7 @@ import { DropdownActionItem } from '../common/ActionDropdownMenu';
 import { StitchOpsCommandCenter } from './StitchOpsCommandCenter';
 import { StitchDispatchWorkspace } from './StitchDispatchWorkspace';
 import { DispatchVerificationDesk } from './DispatchVerificationDesk';
+import { AnimatedCount } from '../common/AnimatedCount';
 
 export type OpsCommandViewTab = 'overview' | 'verification' | 'queue';
 
@@ -45,8 +46,10 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     currentUser,
     scopedTickets,
     kpiSummary,
+    isKpiLoading,
+    isDataLoading,
     todayWIB,
-    databaseStatus,
+    globalSyncStatus,
     refreshDatabaseData,
     kpiContractorFilter,
     kpiAreaFilter,
@@ -54,6 +57,8 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     setKpiContractorFilter,
     setKpiAreaFilter
   } = useApp();
+
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
 
   const [isSyncingNow, setIsSyncingNow] = useState(false);
 
@@ -233,7 +238,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               <span>Antrean Verifikasi QC</span>
               {counts.butuhApproval > 0 && (
                 <span className="px-1.5 py-0.5 rounded bg-[#D45B66] dark:bg-[#DC4C5A] text-white font-mono text-[10px] tabular-nums">
-                  {counts.butuhApproval}
+                  <AnimatedCount value={counts.butuhApproval} isLoading={showLoadingPlaceholder} />
                 </span>
               )}
             </button>
@@ -253,7 +258,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
             <Layers className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#dab9ff]" />
             <span>Live Queue &amp; Dispatch</span>
             <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105e] text-[#5145A6] dark:text-[#dab9ff] font-mono text-[10px] tabular-nums">
-              {counts.totalToday}
+              <AnimatedCount value={counts.totalToday} isLoading={showLoadingPlaceholder} />
             </span>
           </button>
         </div>
@@ -313,11 +318,11 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     TODAY OPERATIONAL VOLUME
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white font-mono tabular-nums mt-0.5">
-                    {counts.totalToday} WO
+                    <AnimatedCount value={counts.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
                 <span className="px-2 py-0.5 rounded-md bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 font-mono text-[10px] font-bold tabular-nums">
-                  {completionPct}% Done
+                  <AnimatedCount value={completionPct} suffix="% Done" isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
 
@@ -344,7 +349,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="hover:underline hover:text-[#5145A6] dark:hover:text-[#DAB9FF] cursor-pointer"
                 >
-                  Assigned: {counts.assigned}
+                  Assigned: <AnimatedCount value={counts.assigned} isLoading={showLoadingPlaceholder} />
                 </button>
                 <button
                   type="button"
@@ -354,7 +359,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="hover:underline hover:text-[#5145A6] dark:hover:text-[#DAB9FF] cursor-pointer"
                 >
-                  Belum Assign: {counts.unassigned}
+                  Belum Assign: <AnimatedCount value={counts.unassigned} isLoading={showLoadingPlaceholder} />
                 </button>
               </div>
             </div>
@@ -378,7 +383,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     DISPATCH APPROVAL FUNNEL
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white font-mono tabular-nums mt-0.5">
-                    {counts.butuhApproval} Antrean
+                    <AnimatedCount value={counts.butuhApproval} suffix=" Antrean" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
                 <span className="p-2 rounded-xl bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff]">
@@ -390,7 +395,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                 <div className="flex items-center justify-between text-[11px] font-semibold">
                   <span className="text-[#52647A] dark:text-[#cabde8]">Done / Closed Dispatch</span>
                   <span className="font-mono font-bold text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
-                    {completedCount} Done · {counts.closed} Closed / {counts.totalToday}
+                    <AnimatedCount value={completedCount} suffix=" Done" isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={counts.closed} suffix=" Closed" isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={counts.totalToday} isLoading={showLoadingPlaceholder} />
                   </span>
                 </div>
                 <div className="mj-tactile-well h-2.5 w-full overflow-hidden p-0.5">
@@ -410,7 +415,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="text-[#218A63] dark:text-emerald-300 hover:underline cursor-pointer"
                 >
-                  Approved: {counts.approved} ({approvalPct}%)
+                  Approved: <AnimatedCount value={counts.approved} isLoading={showLoadingPlaceholder} /> (<AnimatedCount value={approvalPct} suffix="%" isLoading={showLoadingPlaceholder} />)
                 </button>
                 <button
                   type="button"
@@ -420,7 +425,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   }}
                   className="text-[#9B2C37] dark:text-rose-300 hover:underline cursor-pointer"
                 >
-                  Revisi: {counts.revisionRejected}
+                  Revisi: <AnimatedCount value={counts.revisionRejected} isLoading={showLoadingPlaceholder} />
                 </button>
               </div>
             </div>
@@ -444,12 +449,21 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     FIELD EXECUTION &amp; SYNC
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white font-mono tabular-nums mt-0.5">
-                    {counts.checkedInProgress} On-Site
+                    <AnimatedCount value={counts.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#DDF4F4] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] font-mono text-[10px] font-bold">
+                <span
+                  title={globalSyncStatus.detailLabel}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] font-bold ${
+                    globalSyncStatus.state === 'connected'
+                      ? 'bg-[#DDF4F4] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff]'
+                      : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                      ? 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300'
+                      : 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300'
+                  }`}
+                >
                   <Database className="w-3 h-3" />
-                  <span>{databaseStatus === 'connected' ? 'LIVE' : databaseStatus.toUpperCase()}</span>
+                  <span>{globalSyncStatus.label.toUpperCase()}</span>
                 </span>
               </div>
 
@@ -462,7 +476,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                 className="mj-tactile-well w-full p-2.5 flex items-center justify-between text-[11px] font-mono tabular-nums hover:ring-1 hover:ring-[#C88735]/40 cursor-pointer text-left"
               >
                 <span className="text-[#52647A] dark:text-[#cabde8]">Belum Check-in:</span>
-                <span className="font-bold text-[#9D661F] dark:text-amber-300">{counts.notCheckedIn} WO</span>
+                <span className="font-bold text-[#9D661F] dark:text-amber-300">
+                  <AnimatedCount value={counts.notCheckedIn} suffix=" WO" isLoading={showLoadingPlaceholder} />
+                </span>
               </button>
 
               <div className="flex items-center gap-2 pt-1">

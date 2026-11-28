@@ -1151,18 +1151,23 @@ export class SupabaseRepository {
   // WO LIFECYCLE: KPI SUMMARY, DISPATCH APPROVAL / REVISION, PROGRESS HISTORY
   // ---------------------------------------------------------------------------
 
-  async fetchDashboardKpiSummary(params?: {
-    date?: string;
-    contractor?: string;
-    area?: string;
-  }): Promise<SupabaseResponse<WOKpiSummary>> {
+  async fetchDashboardKpiSummary(
+    params?: {
+      date?: string;
+      contractor?: string;
+      area?: string;
+    },
+    options?: { signal?: AbortSignal }
+  ): Promise<SupabaseResponse<WOKpiSummary> & { aborted?: boolean }> {
     try {
       const search = new URLSearchParams();
       if (params?.date) search.set('date', params.date);
       if (params?.contractor) search.set('contractor', params.contractor);
       if (params?.area) search.set('area', params.area);
       const qs = search.toString();
-      const res = await authenticatedFetch(`/api/dashboard/kpi-summary${qs ? `?${qs}` : ''}`);
+      const res = await authenticatedFetch(`/api/dashboard/kpi-summary${qs ? `?${qs}` : ''}`, {
+        signal: options?.signal
+      });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json || json.success !== true) {
         return {
@@ -1172,6 +1177,12 @@ export class SupabaseRepository {
       }
       return { success: true, data: json.summary || json.data };
     } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        return {
+          success: false,
+          aborted: true
+        };
+      }
       return {
         success: false,
         error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghubungi server KPI dashboard' }

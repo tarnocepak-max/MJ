@@ -986,33 +986,6 @@ function resolveLeaderForWorkOrder(ticket, users = [], contractors = []) {
     contactorName: canonicalContractorName
   };
 }
-function isProgressCategoryOnly(category) {
-  return String(category || "").trim().toUpperCase() === "PROGRESS";
-}
-function hasUserSentProgressMessage(messages, ticketOrId, userId) {
-  const cleanUid = String(userId || "").trim();
-  if (!cleanUid || !Array.isArray(messages) || messages.length === 0) return false;
-  const targetId = typeof ticketOrId === "string" ? ticketOrId.trim() : String(ticketOrId?.id || "").trim();
-  const targetWo = typeof ticketOrId === "string" ? "" : String(ticketOrId?.woNumber || "").trim().toUpperCase();
-  return messages.some((m) => {
-    if (!m || !m.id) return false;
-    const msgId = String(m.id).trim();
-    if (!msgId || msgId.startsWith("temp_") || msgId.startsWith("pending_") || msgId.startsWith("local_offline_")) {
-      return false;
-    }
-    if (m._offlineSyncStatus === "pending" || m.status === "failed" || m.status === "pending") {
-      return false;
-    }
-    const msgTicketId = String(m.ticketId || m.ticket_id || "").trim();
-    const msgWo = String(m.woNumber || m.wo_number || "").trim().toUpperCase();
-    const woMatches = targetId && msgTicketId === targetId || targetWo && msgWo === targetWo || targetId && msgWo === targetId.toUpperCase();
-    if (!woMatches) return false;
-    const senderId = String(m.senderId || m.sender_id || "").trim();
-    if (!senderId || senderId !== cleanUid) return false;
-    const category = m.category ?? m.payload?.category;
-    return isProgressCategoryOnly(category);
-  });
-}
 function mapSupabaseMessageToModel(row) {
   if (!row) return null;
   const payload = row.payload && typeof row.payload === "object" ? row.payload : {};
@@ -1634,6 +1607,12 @@ function ticketToPostgresRow(ticket) {
     distributedAt: ticket.distributedAt || null,
     distributedBy: ticket.distributedBy || null,
     closedById: ticket.closedById || null,
+    approvalHistory: Array.isArray(ticket.approvalHistory) ? ticket.approvalHistory : [],
+    reopenedAt: ticket.reopenedAt || null,
+    reopenedBy: ticket.reopenedBy || null,
+    reopenedById: ticket.reopenedById || null,
+    reopenCount: typeof ticket.reopenCount === "number" ? ticket.reopenCount : 0,
+    reopenHistory: Array.isArray(ticket.reopenHistory) ? ticket.reopenHistory : [],
     houseLocation: ticket.houseLocation || null,
     fatLocation: ticket.fatLocation || null,
     ...ticket.payload && typeof ticket.payload === "object" ? ticket.payload : {}
@@ -1920,7 +1899,13 @@ function postgresRowToTicket(row) {
     closedBy: row.closed_by || void 0,
     closedById: payload.closedById || row.closed_by_id || void 0,
     closeNotes: row.close_notes || void 0,
-    reopenReason: row.reopen_reason || void 0,
+    reopenReason: row.reopen_reason || payload.reopenReason || void 0,
+    reopenedAt: payload.reopenedAt || void 0,
+    reopenedBy: payload.reopenedBy || void 0,
+    reopenedById: payload.reopenedById || void 0,
+    reopenCount: typeof payload.reopenCount === "number" ? payload.reopenCount : void 0,
+    reopenHistory: Array.isArray(payload.reopenHistory) ? payload.reopenHistory : [],
+    approvalHistory: Array.isArray(payload.approvalHistory) ? payload.approvalHistory : [],
     technicalReport: row.technical_report || void 0,
     rosetRedamanDbm: payload.rosetRedamanDbm ?? void 0,
     fatRedamanDbm: payload.fatRedamanDbm ?? void 0,
@@ -2620,6 +2605,61 @@ async function getWorkOrdersFromSupabasePaginated(options = {}) {
         totalPages
       }
     };
+  } catch (err) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
+}
+async function getWorkOrdersByImportJobFromSupabase(jobId, options = {}) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." } };
+  }
+  const cleanJobId = String(jobId || "").trim();
+  if (!cleanJobId) {
+    return { success: false, error: { code: "INVALID_JOB_ID", message: "Job ID import tidak valid." } };
+  }
+  const maxRows = Math.min(5e3, Math.max(1, Number(options.limit || 3e3) || 3e3));
+  const safePrefix = sanitizePostgrestIlikeTerm(`${cleanJobId}_b`);
+  const chunkSize = 1e3;
+  const collected = [];
+  let forceWildcardSelect = false;
+  try {
+    let offset = 0;
+    while (collected.length < maxRows) {
+      const fetchSize = Math.min(chunkSize, maxRows - collected.length);
+      let pageData = null;
+      let pageError = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const selectCols = forceWildcardSelect ? "*" : getCompatWorkOrderListColumns();
+        let query = client.from("work_orders").select(selectCols).eq("is_deleted", false).eq("is_archived", false);
+        if (!missingWorkOrderColumnsCache.has("import_batch_id")) {
+          query = query.ilike("import_batch_id", `${safePrefix}%`);
+        } else {
+          query = query.ilike("payload->>importBatchId", `${safePrefix}%`);
+        }
+        const res = await query.order("updated_at", { ascending: false }).order("id", { ascending: true }).range(offset, offset + fetchSize - 1);
+        pageData = res.data;
+        pageError = res.error;
+        if (!pageError || !isMissingSchemaObjectError(pageError)) {
+          break;
+        }
+        const recorded = recordMissingWorkOrderColumn(pageError);
+        if (!recorded) {
+          if (forceWildcardSelect) break;
+          forceWildcardSelect = true;
+        }
+      }
+      if (pageError) {
+        return { success: false, error: classifySupabaseError(pageError) };
+      }
+      const rows = Array.isArray(pageData) ? pageData : [];
+      collected.push(...rows.map(postgresRowToTicket));
+      if (rows.length < fetchSize) {
+        break;
+      }
+      offset += rows.length;
+    }
+    return { success: true, data: collected };
   } catch (err) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -3419,6 +3459,13 @@ async function updateWorkOrderInSupabase(id, updates) {
     if (updates.distributedAt !== void 0) mergedPayload.distributedAt = updates.distributedAt;
     if (updates.distributedBy !== void 0) mergedPayload.distributedBy = updates.distributedBy;
     if (updates.closedById !== void 0) mergedPayload.closedById = updates.closedById;
+    if (updates.approvalHistory !== void 0) mergedPayload.approvalHistory = updates.approvalHistory;
+    if (updates.reopenReason !== void 0) mergedPayload.reopenReason = updates.reopenReason;
+    if (updates.reopenedAt !== void 0) mergedPayload.reopenedAt = updates.reopenedAt;
+    if (updates.reopenedBy !== void 0) mergedPayload.reopenedBy = updates.reopenedBy;
+    if (updates.reopenedById !== void 0) mergedPayload.reopenedById = updates.reopenedById;
+    if (updates.reopenCount !== void 0) mergedPayload.reopenCount = updates.reopenCount;
+    if (updates.reopenHistory !== void 0) mergedPayload.reopenHistory = updates.reopenHistory;
     if (updates.rosetRedamanDbm !== void 0) mergedPayload.rosetRedamanDbm = updates.rosetRedamanDbm;
     if (updates.fatRedamanDbm !== void 0) mergedPayload.fatRedamanDbm = updates.fatRedamanDbm;
     if (updates.dropcoreLengthMeter !== void 0) mergedPayload.dropcoreLengthMeter = updates.dropcoreLengthMeter;
@@ -8451,6 +8498,13 @@ function evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState) {
     verifiedByKey
   };
 }
+var MIN_COMPLETED_PHOTO_EVIDENCE = 3;
+var MIN_UNSUCCESS_PHOTO_EVIDENCE = 4;
+function isUnsuccessCanonicalStatus(rawStatus) {
+  const s = String(rawStatus || "").trim().toUpperCase();
+  if (!s) return false;
+  return s === "PENDING" || s === "RESCHEDULE" || s === "CANCEL" || s.includes("PENDING") || s.includes("RESCHEDULE") || s.includes("RESCH") || s.includes("CANCEL") || s.includes("BATAL") || s.includes("TERTUNDA") || s.includes("KENDALA") || s.includes("FAILED");
+}
 function buildPhotoEvidenceIncompleteErrorMessage(evaluation) {
   if (evaluation.isMandatoryComplete) {
     return "";
@@ -8459,6 +8513,412 @@ function buildPhotoEvidenceIncompleteErrorMessage(evaluation) {
   const extraHint = evaluation.optionalCount > 0 ? " Catatan: foto tambahan (slot #4-#7) tidak dapat menggantikan slot foto wajib." : "";
   return `Check-Out ditolak: Wajib mengunggah 3 foto bukti wajib (${missingText} belum terunggah & terverifikasi di server; saat ini Wajib ${evaluation.mandatoryCount}/3, Total ${evaluation.verifiedTotalCount}/7).${extraHint}`;
 }
+function buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation) {
+  if (evaluation.isMandatoryComplete && evaluation.verifiedTotalCount >= MIN_UNSUCCESS_PHOTO_EVIDENCE) {
+    return "";
+  }
+  const baseMessage = "Laporan Unsuccess membutuhkan minimal 4 foto evidence, termasuk seluruh foto wajib.";
+  if (!evaluation.isMandatoryComplete) {
+    const missingText = evaluation.missingMandatorySummary || "Foto Wajib #1, #2, dan #3";
+    return `${baseMessage} Kurang foto wajib: ${missingText} (Wajib ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7).`;
+  }
+  return `${baseMessage} Lengkapi minimal 1 foto tambahan pada slot #4-#7 (Foto Valid: ${evaluation.verifiedTotalCount}/7).`;
+}
+function evaluateReportPhotoEvidenceRequirement(slotsInput, reportStatus, runtimeUploadState) {
+  const evaluation = evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState);
+  const isUnsuccess = isUnsuccessCanonicalStatus(reportStatus);
+  const requiredTotalCount = isUnsuccess ? MIN_UNSUCCESS_PHOTO_EVIDENCE : MIN_COMPLETED_PHOTO_EVIDENCE;
+  const isReady = isUnsuccess ? evaluation.isMandatoryComplete && evaluation.verifiedTotalCount >= MIN_UNSUCCESS_PHOTO_EVIDENCE : evaluation.isMandatoryComplete;
+  const errorMessage = isReady ? "" : isUnsuccess ? buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation) : buildPhotoEvidenceIncompleteErrorMessage(evaluation);
+  return {
+    isReady,
+    isUnsuccess,
+    requiredTotalCount,
+    evaluation,
+    errorMessage
+  };
+}
+
+// src/utils/hierarchicalValidation.ts
+function validateHierarchicalDroplistSelection(input) {
+  const statuses = Array.isArray(input.statuses) ? input.statuses : [];
+  const rawStatusId = String(input.reportStatusId || "").trim();
+  const rawStatusLabel = String(input.reportStatusLabel || "").trim();
+  const rawReasonId = String(input.reasonReportId || "").trim();
+  const rawReasonLabel = String(input.reasonReportLabel || "").trim();
+  if (!rawStatusId && !rawStatusLabel) {
+    return {
+      valid: false,
+      code: "STATUS_REQUIRED",
+      error: "Status WO (Level 1) wajib dipilih."
+    };
+  }
+  if (!rawReasonId && !rawReasonLabel) {
+    return {
+      valid: false,
+      code: "REASON_REQUIRED",
+      error: "Reason WO (Level 2) wajib dipilih."
+    };
+  }
+  let matchedStatus;
+  if (rawStatusId) {
+    matchedStatus = statuses.find((s) => s && String(s.id || "").trim() === rawStatusId);
+  }
+  if (!matchedStatus && rawStatusLabel && !rawStatusId) {
+    const normStatus = rawStatusLabel.toLowerCase();
+    matchedStatus = statuses.find(
+      (s) => s && (String(s.name || "").trim().toLowerCase() === normStatus || s.code && String(s.code).trim().toLowerCase() === normStatus)
+    );
+  }
+  if (!matchedStatus) {
+    return {
+      valid: false,
+      code: "INVALID_REPORT_STATUS",
+      error: `Validasi Gagal: Status WO "${rawStatusLabel || rawStatusId}" tidak terdaftar dalam konfigurasi Setting Droplist.`
+    };
+  }
+  const isStatusActive = matchedStatus.active !== false && matchedStatus.isActive !== false;
+  if (!isStatusActive) {
+    return {
+      valid: false,
+      code: "INACTIVE_REPORT_STATUS",
+      error: `Validasi Gagal: Status WO "${matchedStatus.name}" sedang dinonaktifkan oleh Admin.`
+    };
+  }
+  const childReasons = Array.isArray(matchedStatus.reasons) ? matchedStatus.reasons : [];
+  let matchedReason;
+  if (rawReasonId) {
+    matchedReason = childReasons.find((r) => r && String(r.id || "").trim() === rawReasonId);
+  }
+  if (!matchedReason && rawReasonLabel && !rawReasonId) {
+    const normReason = rawReasonLabel.toLowerCase();
+    matchedReason = childReasons.find(
+      (r) => r && (String(r.name || "").trim().toLowerCase() === normReason || r.code && String(r.code).trim().toLowerCase() === normReason)
+    );
+  }
+  if (!matchedReason) {
+    return {
+      valid: false,
+      code: "INVALID_REASON_PARENT_CHILD",
+      error: `Validasi Gagal: Reason WO "${rawReasonLabel || rawReasonId}" tidak valid atau bukan turunan sah dari Status "${matchedStatus.name}".`
+    };
+  }
+  const isReasonActive = matchedReason.active !== false && matchedReason.isActive !== false;
+  if (!isReasonActive) {
+    return {
+      valid: false,
+      code: "INACTIVE_REASON",
+      error: `Validasi Gagal: Reason WO "${matchedReason.name}" sedang dinonaktifkan oleh Admin.`
+    };
+  }
+  return {
+    valid: true,
+    matchedStatus,
+    matchedReason
+  };
+}
+
+// src/constants/hierarchicalDroplists.ts
+var INITIAL_HIERARCHICAL_DROPLISTS = [
+  {
+    id: "hs-complete",
+    name: "COMPLETE",
+    code: "COMPLETE",
+    color: "#10B981",
+    order: 1,
+    active: true,
+    reasons: [
+      {
+        id: "hr-c1",
+        statusId: "hs-complete",
+        name: "Ganti Drop Wire Baru",
+        order: 1,
+        active: true,
+        remarks: [
+          { id: "hrm-c1-1", reasonId: "hr-c1", name: "Ter tabrak Truk", order: 1, active: true },
+          { id: "hrm-c1-2", reasonId: "hr-c1", name: "Tergigit Tikus / Hewan", order: 2, active: true },
+          { id: "hrm-c1-3", reasonId: "hr-c1", name: "Kabel Lapuk / Usia", order: 3, active: true },
+          { id: "hrm-1793539959739", reasonId: "hr-c1", name: "Kabel Bending", text: "Kabel Bending", order: 4, active: true, isActive: true },
+          { id: "hrm-1793540022430", reasonId: "hr-c1", name: "Kabel Digigit Hewan", text: "Kabel Digigit Hewan", order: 5, active: true, isActive: true }
+        ]
+      },
+      {
+        id: "hr-c2",
+        statusId: "hs-complete",
+        name: "Ganti Precon Baru",
+        order: 2,
+        active: true,
+        remarks: [
+          { id: "hrm-c2-1", reasonId: "hr-c2", name: "Ter tabrak Truk", order: 1, active: true },
+          { id: "hrm-c2-2", reasonId: "hr-c2", name: "Konektor SC Rusak / Kotor", order: 2, active: true },
+          { id: "hrm-c2-3", reasonId: "hr-c2", name: "Macro Bend Jalur Tiang", order: 3, active: true },
+          { id: "hrm-1793540054485", reasonId: "hr-c2", name: "Precone Di Gigit Hewan", text: "Precone Di Gigit Hewan", order: 4, active: true, isActive: true }
+        ]
+      },
+      {
+        id: "hr-1793540108354",
+        statusId: "hs-complete",
+        name: "Replace ONT",
+        code: "REP_ONT",
+        order: 3,
+        active: true,
+        isActive: true,
+        remarks: [
+          { id: "hrm-1793540131976", reasonId: "hr-1793540108354", name: "ONT BAD", text: "ONT BAD", order: 1, active: true, isActive: true },
+          { id: "hrm-1793540165269", reasonId: "hr-1793540108354", name: "ONT SLOW SPEED", text: "ONT SLOW SPEED", order: 2, active: true, isActive: true },
+          { id: "hrm-1793540181440", reasonId: "hr-1793540108354", name: "ONT MATI TOTAL", text: "ONT MATI TOTAL", order: 3, active: true, isActive: true },
+          { id: "hrm-1793540203825", reasonId: "hr-1793540108354", name: "SN/MAC TIDAK TERDAFTAR", text: "SN/MAC TIDAK TERDAFTAR", order: 4, active: true, isActive: true }
+        ]
+      },
+      {
+        id: "hr-1793540232023",
+        statusId: "hs-complete",
+        name: "Ganti Pigtail",
+        code: "REP_PIG",
+        order: 4,
+        active: true,
+        isActive: true,
+        remarks: [
+          { id: "hrm-1793540265068", reasonId: "hr-1793540232023", name: "PIGTAIL RUSAK", text: "PIGTAIL RUSAK", order: 1, active: true, isActive: true },
+          { id: "hrm-1793540274510", reasonId: "hr-1793540232023", name: "PIGTAIL PUTUS", text: "PIGTAIL PUTUS", order: 2, active: true, isActive: true },
+          { id: "hrm-1793540294558", reasonId: "hr-1793540232023", name: "PIGTAIL BENDING", text: "PIGTAIL BENDING", order: 3, active: true, isActive: true }
+        ]
+      },
+      {
+        id: "hr-1793540322448",
+        statusId: "hs-complete",
+        name: "Ganti Barrel SC",
+        code: "REp_sc",
+        order: 5,
+        active: true,
+        isActive: true,
+        remarks: [
+          { id: "hrm-1793540343037", reasonId: "hr-1793540322448", name: "CONNECTOR RUSAK", text: "CONNECTOR RUSAK", order: 1, active: true, isActive: true },
+          { id: "hrm-1793540364679", reasonId: "hr-1793540322448", name: "CONNECTOR TIDAK SESUAI", text: "CONNECTOR TIDAK SESUAI", order: 2, active: true, isActive: true }
+        ]
+      },
+      {
+        id: "hr-1793540421975",
+        statusId: "hs-complete",
+        name: "Re-splice Kabel",
+        code: "Rsplic",
+        order: 6,
+        active: true,
+        isActive: true,
+        remarks: [
+          { id: "hrm-1793540434825", reasonId: "hr-1793540421975", name: "KABEL PUTUS", text: "KABEL PUTUS", order: 1, active: true, isActive: true },
+          { id: "hrm-1793540511910", reasonId: "hr-1793540421975", name: "HASIL SPLICE BAD", text: "HASIL SPLICE BAD", order: 2, active: true, isActive: true }
+        ]
+      }
+    ]
+  },
+  {
+    id: "hs-cancel",
+    name: "CANCEL",
+    code: "CANCEL",
+    color: "#EF4444",
+    order: 2,
+    active: true,
+    reasons: [
+      {
+        id: "hr-can1",
+        statusId: "hs-cancel",
+        name: "Pelanggan Berhenti Berlangganan",
+        order: 1,
+        active: true,
+        remarks: [
+          { id: "hrm-can1-1", reasonId: "hr-can1", name: "Pelanggan Berhenti Berlangganan", order: 1, active: true },
+          { id: "hrm-can1-2", reasonId: "hr-can1", name: "Pindah Domisili / Lokasi", order: 2, active: true }
+        ]
+      },
+      {
+        id: "hr-can2",
+        statusId: "hs-cancel",
+        name: "Re-Visit Berulang",
+        order: 2,
+        active: true,
+        remarks: [
+          { id: "hrm-can2-1", reasonId: "hr-can2", name: "Re-Visit Berulang (tidak bertemu Customer)", order: 1, active: true },
+          { id: "hrm-can2-2", reasonId: "hr-can2", name: "Kontak Tidak Dapat Dihubungi", order: 2, active: true }
+        ]
+      },
+      {
+        id: "hr-can3",
+        statusId: "hs-cancel",
+        name: "Pembatalan Request Upgrade",
+        order: 3,
+        active: true,
+        remarks: [{ id: "hrm-can3-1", reasonId: "hr-can3", name: "Pembatalan Request Upgrade", order: 1, active: true }]
+      },
+      {
+        id: "hr-can4",
+        statusId: "hs-cancel",
+        name: "Pembatalan Request Downgrade",
+        order: 4,
+        active: true,
+        remarks: [{ id: "hrm-can4-1", reasonId: "hr-can4", name: "Pembatalan Request Downgrade", order: 1, active: true }]
+      },
+      {
+        id: "hr-can5",
+        statusId: "hs-cancel",
+        name: "Dibatalkan Pelanggan Saat Kunjungan",
+        order: 5,
+        active: true,
+        remarks: [
+          { id: "hrm-can5-1", reasonId: "hr-can5", name: "Pelanggan Menolak Biaya Pemasangan", order: 1, active: true },
+          { id: "hrm-can5-2", reasonId: "hr-can5", name: "Menolak Jalur Tarikan Kabel Rumah", order: 2, active: true }
+        ]
+      }
+    ]
+  },
+  {
+    id: "hs-pending",
+    name: "PENDING",
+    code: "PENDING",
+    color: "#F59E0B",
+    order: 3,
+    active: true,
+    reasons: [
+      {
+        id: "hr-p1",
+        statusId: "hs-pending",
+        name: "Kendala Redaman Tinggi / LOS",
+        order: 1,
+        active: true,
+        remarks: [
+          { id: "hrm-p1-1", reasonId: "hr-p1", name: "Loss Signal dari FAT / ODP", order: 1, active: true },
+          { id: "hrm-p1-2", reasonId: "hr-p1", name: "Kabel Dropcore Putus di Jalur Utama", order: 2, active: true }
+        ]
+      },
+      {
+        id: "hr-p3",
+        statusId: "hs-pending",
+        name: "Akses Rumah / Lokasi Terkendala",
+        order: 3,
+        active: true,
+        remarks: [
+          { id: "hrm-p3-1", reasonId: "hr-p3", name: "Portal Komplek / Cluster Terkunci", order: 1, active: true },
+          { id: "hrm-p3-2", reasonId: "hr-p3", name: "Izin Pengelola Gedung Belum Terbit", order: 2, active: true }
+        ]
+      },
+      {
+        id: "hr-p4",
+        statusId: "hs-pending",
+        name: "Menunggu Material / Tim Tambahan",
+        order: 4,
+        active: true,
+        remarks: [
+          { id: "hrm-p4-1", reasonId: "hr-p4", name: "Butuh Dropcore Panjang >150 Meter", order: 1, active: true },
+          { id: "hrm-p4-2", reasonId: "hr-p4", name: "Memerlukan Tiang Sisipan Tambahan", order: 2, active: true }
+        ]
+      },
+      {
+        id: "hr-1793540563196",
+        statusId: "hs-pending",
+        name: "Power Fat Unstandart",
+        code: "POWER_FAT_UNSTANDART",
+        order: 4,
+        active: true,
+        isActive: true,
+        remarks: [{ id: "hrm-1793540596369", reasonId: "hr-1793540563196", name: "Fat Loss", text: "Fat Loss", order: 1, active: true, isActive: true }]
+      },
+      {
+        id: "hr-1793540611146",
+        statusId: "hs-pending",
+        name: "Fat Loss",
+        code: "FAT_LOSS",
+        order: 5,
+        active: true,
+        isActive: true,
+        remarks: []
+      }
+    ]
+  },
+  {
+    id: "hs-enroute",
+    name: "RESCHEDULE",
+    code: "RESCH",
+    color: "#3B82F6",
+    order: 4,
+    active: true,
+    reasons: [
+      {
+        id: "hr-er1",
+        statusId: "hs-enroute",
+        name: "Teknisi Sedang Menuju Lokasi",
+        order: 1,
+        active: true,
+        remarks: [
+          { id: "hrm-er1-1", reasonId: "hr-er1", name: "Estimasi Tiba Sesuai Slot Waktu", order: 1, active: true },
+          { id: "hrm-er1-2", reasonId: "hr-er1", name: "Kendala Lalu Lintas / Cuaca Hujan", order: 2, active: true }
+        ]
+      }
+    ]
+  },
+  {
+    id: "hs-onsite",
+    name: "ON SITE",
+    code: "ON_SITE",
+    color: "#8B5CF6",
+    order: 5,
+    active: false,
+    isActive: false,
+    reasons: [
+      {
+        id: "hr-os1",
+        statusId: "hs-onsite",
+        name: "Pemeriksaan Lapangan Berlangsung",
+        order: 1,
+        active: true,
+        remarks: [
+          { id: "hrm-os1-1", reasonId: "hr-os1", name: "Pengecekan Jalur FAT & Penarikan Kabel", order: 1, active: true },
+          { id: "hrm-os1-2", reasonId: "hr-os1", name: "Pemasangan Roset & Uji Redaman OPM", order: 2, active: true }
+        ]
+      }
+    ]
+  },
+  {
+    id: "hs-installed",
+    name: "INSTALLED",
+    code: "INSTALLED",
+    color: "#059669",
+    order: 6,
+    active: false,
+    isActive: false,
+    reasons: [
+      {
+        id: "hr-inst1",
+        statusId: "hs-installed",
+        name: "Perangkat Baru Terpasang & Aktif",
+        order: 1,
+        active: true,
+        remarks: [
+          { id: "hrm-inst1-1", reasonId: "hr-inst1", name: "ONT & WiFi Berfungsi Normal", order: 1, active: true },
+          { id: "hrm-inst1-2", reasonId: "hr-inst1", name: "Speedtest Sesuai Paket Layanan", order: 2, active: true }
+        ]
+      }
+    ]
+  },
+  {
+    id: "hs-assigned",
+    name: "ASSIGNED",
+    code: "ASSIGNED",
+    color: "#6366F1",
+    order: 7,
+    active: false,
+    isActive: false,
+    reasons: [
+      {
+        id: "hr-as1",
+        statusId: "hs-assigned",
+        name: "Menunggu Keberangkatan Teknisi",
+        order: 1,
+        active: true,
+        remarks: [{ id: "hrm-as1-1", reasonId: "hr-as1", name: "Jadwal Sesuai Slot Waktu Pelanggan", order: 1, active: true }]
+      }
+    ]
+  }
+];
 
 // server/woLifecycleService.ts
 function normalizeDispatchWoAgentStatus(rawValue) {
@@ -9110,7 +9570,7 @@ function classifySlaTier(slaRate, config) {
   if (slaRate >= config.warningMin) return "WARNING";
   return "CRITICAL";
 }
-function evaluateTicket(ticket, woDate, contractorId, contractorName, nowMs, config, progressMsgTicketIds) {
+function evaluateTicket(ticket, woDate, contractorId, contractorName, nowMs, config) {
   const { slot, endHour, endMinute } = matchCanonicalSlot(ticket.slotTime);
   const hh = String(Math.min(23, Math.max(0, endHour))).padStart(2, "0");
   const mm = String(Math.min(59, Math.max(0, endMinute))).padStart(2, "0");
@@ -9151,7 +9611,7 @@ function evaluateTicket(ticket, woDate, contractorId, contractorName, nowMs, con
   const hasFtrSample = hasReport || isCompleted || hasReworkHistory || instStatus === "Failed / Cancelled";
   const isFtrPass = hasFtrSample && !hasReworkHistory && !isCancelled;
   const hasCheckIn = Boolean(
-    ticket.checkInAt || ticket.workStartedAt || ticket.workSessions && ticket.workSessions.length > 0 || progressMsgTicketIds.has(ticket.id) || progressMsgTicketIds.has(ticket.woNumber)
+    ticket.checkInAt || ticket.workStartedAt || ticket.workSessions && ticket.workSessions.length > 0
   );
   const dispatchStartMs = parseTimestampMs(ticket.assignedAt) || parseTimestampMs(ticket.dateAssignTechnician) || parseTimestampMs(ticket.dateAssignAgent) || parseTimestampMs(ticket.createdAt);
   const ackMs = parseTimestampMs(ticket.checkInAt) || parseTimestampMs(ticket.workStartedAt) || (ticket.workSessions && ticket.workSessions[0]?.checkInAt ? parseTimestampMs(ticket.workSessions[0].checkInAt) : null);
@@ -9222,13 +9682,6 @@ function computeSlaTelemetryPayload(input) {
   const activeAreas = (coverageAreas || []).filter((a) => a && a.active !== false);
   const activeInstallers = (users || []).filter((u) => u && u.role === "installer" && !u.isDeleted && u.active !== false);
   const activeLeaders = (users || []).filter((u) => u && u.role === "leader" && !u.isDeleted && u.active !== false);
-  const progressMsgTicketIds = /* @__PURE__ */ new Set();
-  for (const m of ticketMessages) {
-    if (String(m.category || "").toUpperCase() === "PROGRESS") {
-      if (m.ticketId) progressMsgTicketIds.add(String(m.ticketId));
-      if (m.woNumber) progressMsgTicketIds.add(String(m.woNumber));
-    }
-  }
   const resolveContractorForTicket = (t) => {
     const rawId = String(t.contractorId || "").trim();
     const rawName = String(t.contractorName || t.contactorName || t.vendorName || "").trim();
@@ -9258,7 +9711,7 @@ function computeSlaTelemetryPayload(input) {
       const matchesFilter = targetC ? resolvedContractor.id === targetC.id || isContractorMatch(resolvedContractor.name, targetC.name) : resolvedContractor.id === contractorFilter || isContractorMatch(resolvedContractor.name, contractorFilter);
       if (!matchesFilter) continue;
     }
-    periodTickets.push(evaluateTicket(t, woDate, resolvedContractor.id, resolvedContractor.name, nowMs, config, progressMsgTicketIds));
+    periodTickets.push(evaluateTicket(t, woDate, resolvedContractor.id, resolvedContractor.name, nowMs, config));
   }
   const nonCancelled = periodTickets.filter((e) => !e.isCancelled);
   const okCount = nonCancelled.filter((e) => e.isCompleted && e.isOnTime).length;
@@ -9459,8 +9912,8 @@ function computeSlaTelemetryPayload(input) {
     },
     {
       id: "livechat_checkin",
-      title: "2. Check-in WhatsApp & LiveChat Progress Real-time",
-      subtitle: `${checkInPass}/${nonCancelled.length} WO aktif memiliki validasi Check-in PROGRESS`,
+      title: "2. Check-in Kamera & GPS Geotag Real-time",
+      subtitle: `${checkInPass}/${nonCancelled.length} WO aktif memiliki validasi Check-in Kamera + GPS`,
       complianceRate: checkInRate,
       passedCount: checkInPass,
       totalCount: nonCancelled.length,
@@ -9494,7 +9947,7 @@ function computeSlaTelemetryPayload(input) {
     const lastAction = governanceLogs.find(
       (g) => g.ticketId && g.ticketId === t.id || g.woNumber && g.woNumber === t.woNumber
     ) || null;
-    const issueSummary = t.remarksWOInstaller || t.remarksAgent || t.remarks || t.distributionNotes || (b.hasCheckIn ? "Dalam pengerjaan lapangan \u2014 mendekati deadline SLA" : "Menunggu Check-in LiveChat PROGRESS");
+    const issueSummary = t.remarksWOInstaller || t.remarksAgent || t.remarks || t.distributionNotes || (b.hasCheckIn ? "Dalam pengerjaan lapangan \u2014 mendekati deadline SLA" : "Menunggu Check-in Kamera & GPS");
     return {
       ticketId: t.id,
       woNumber: t.woNumber,
@@ -27724,28 +28177,11 @@ async function createExpressApp(options) {
       ticket = await hydrateTicketPhotoEvidenceFromSupabase(ticket);
     }
     if (req.user.role === "installer") {
-      let woMsgs = [];
-      if (isSupabaseMode()) {
-        const msgRes = await getTicketMessagesFromSupabase(ticket.id);
-        if (msgRes.success && Array.isArray(msgRes.data)) {
-          woMsgs = msgRes.data;
-        } else if (!isLocalJsonModeAllowed()) {
-          return res.status(503).json({
-            success: false,
-            error: "Gagal memverifikasi riwayat LiveChat PROGRESS dari database.",
-            code: "DATABASE_UNAVAILABLE"
-          });
-        }
-      }
-      if (woMsgs.length === 0 && isLocalJsonModeAllowed()) {
-        woMsgs = db.ticketMessages || [];
-      }
-      const hasProgressMsg = hasUserSentProgressMessage(woMsgs, ticket, req.user.id);
-      if (!ticket.checkInAt || !hasProgressMsg) {
+      if (!ticket.checkInAt) {
         return res.status(400).json({
           success: false,
           code: "CHECK_IN_REQUIRED",
-          error: "Anda wajib Check-in terlebih dahulu dengan mengirim pesan kategori PROGRESS di LiveChat sebelum menyimpan laporan."
+          error: "Anda wajib melakukan Check-In Foto Rumah + GPS terlebih dahulu sebelum menyimpan laporan."
         });
       }
       const evidenceEval = evaluateServerTicketPhotoEvidence(ticket);
@@ -27877,6 +28313,230 @@ async function createExpressApp(options) {
     if (Math.abs(lat) < 1e-6 && Math.abs(lng) < 1e-6) return false;
     return true;
   }
+  app.post("/api/tickets/:id/check-in", requireAuth, async (req, res) => {
+    const cleanId = (req.params.id || "").trim();
+    const {
+      latitude,
+      longitude,
+      gpsAccuracyMeters,
+      altitudeMeters,
+      headingDeg,
+      speedMps,
+      locationSource,
+      permissionStatus,
+      clientCaptureId,
+      photoSlotId,
+      fieldNotes
+    } = req.body || {};
+    if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+      return res.status(503).json({
+        success: false,
+        code: "SUPABASE_NOT_CONFIGURED",
+        error: "Database authoritative tidak tersedia."
+      });
+    }
+    if (req.user.role !== "installer") {
+      return res.status(403).json({
+        success: false,
+        code: "FORBIDDEN_ROLE",
+        error: "Akses Ditolak: Hanya akun Installer yang berhak melakukan Check-In pekerjaan lapangan."
+      });
+    }
+    let ticket = null;
+    if (isSupabaseMode()) {
+      const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
+      if (supaGet.success && supaGet.data) {
+        ticket = supaGet.data;
+      } else {
+        const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
+        if (supaByWo.success && supaByWo.data) ticket = supaByWo.data;
+      }
+    }
+    if (!ticket && isLocalJsonModeAllowed()) {
+      ticket = db.tickets.find((t) => t.id === cleanId || t.woNumber === cleanId);
+    }
+    if (!ticket) {
+      return res.status(404).json({ success: false, code: "WO_NOT_FOUND", error: "Work Order tidak ditemukan." });
+    }
+    if (ticket.isDeleted) {
+      return res.status(409).json({
+        success: false,
+        code: "WO_SOFT_DELETED",
+        error: "Work Order ini telah dihapus (soft delete)."
+      });
+    }
+    if (isSupabaseMode()) {
+      ticket = await hydrateTicketPhotoEvidenceFromSupabase(ticket);
+    }
+    if (!checkTicketAccess(ticket, req.user)) {
+      return res.status(403).json({
+        success: false,
+        code: "FORBIDDEN_WO_ACCESS",
+        error: "Akses Ditolak: Work Order ini bukan merupakan penugasan akun Installer Anda."
+      });
+    }
+    if (!checkOperationalTicketAccess(ticket, req.user, getJakartaDateStringServer2(getNow()))) {
+      return res.status(403).json({
+        success: false,
+        code: "FORBIDDEN_CROSS_DATE_ACCESS",
+        error: "Akses Ditolak: Check-In hanya diizinkan pada Work Order yang dijadwalkan untuk hari ini."
+      });
+    }
+    if (isTicketClosed(ticket)) {
+      return res.status(409).json({
+        success: false,
+        code: "WO_CLOSED",
+        error: "Work Order sudah berstatus CLOSED dan tidak dapat dilakukan Check-In ulang."
+      });
+    }
+    const existingSlots = Array.isArray(ticket.technicalReport?.photoSlots) ? ticket.technicalReport.photoSlots : [];
+    const houseSlot = existingSlots.find((s) => s && s.slotKey === "customer_house");
+    const cleanCaptureId = typeof clientCaptureId === "string" && clientCaptureId.trim() ? clientCaptureId.trim() : void 0;
+    const cleanPhotoSlotId = typeof photoSlotId === "string" && photoSlotId.trim() ? photoSlotId.trim() : void 0;
+    const existingSessions = Array.isArray(ticket.workSessions) ? [...ticket.workSessions] : [];
+    const hasActiveSession = Boolean(
+      ticket.checkInAt && (ticket.workSessionStatus === "Sedang Dikerjakan" || !ticket.checkOutAt)
+    );
+    if (hasActiveSession) {
+      const sameCapture = Boolean(
+        cleanCaptureId && (houseSlot?.clientCaptureId === cleanCaptureId || existingSessions.some((s) => s?.clientCaptureId === cleanCaptureId)) || cleanPhotoSlotId && (houseSlot?.id === cleanPhotoSlotId || ticket.houseLocation?.photoId === cleanPhotoSlotId)
+      );
+      if (sameCapture) {
+        return res.json({
+          success: true,
+          deduplicated: true,
+          checkInAt: ticket.checkInAt,
+          workSessionStatus: ticket.workSessionStatus || "Sedang Dikerjakan",
+          workSessions: existingSessions,
+          ticket
+        });
+      }
+      return res.status(409).json({
+        success: false,
+        code: "CHECK_IN_ALREADY_ACTIVE",
+        error: "Work Order ini sudah memiliki sesi Check-In aktif yang sedang berjalan.",
+        ticket
+      });
+    }
+    if (!houseSlot || !isPersistedStoragePhotoUrl(houseSlot.url) || houseSlot.uploadStatus === "failed") {
+      return res.status(400).json({
+        success: false,
+        code: "CHECKIN_PHOTO_REQUIRED",
+        error: "Foto Rumah (#01) wajib diambil melalui kamera langsung dan tersimpan di backend sebelum Check-In."
+      });
+    }
+    if (houseSlot.captureMethod === "gallery") {
+      return res.status(400).json({
+        success: false,
+        code: "GALLERY_FORBIDDEN_FOR_CHECKIN",
+        error: "Check-In Foto Rumah GPS wajib diambil langsung dari kamera perangkat (anti-galeri)."
+      });
+    }
+    const candidateLat = latitude !== void 0 && latitude !== null && latitude !== "" ? Number(latitude) : houseSlot.latitude !== void 0 ? Number(houseSlot.latitude) : Number(ticket.houseLocation?.latitude);
+    const candidateLng = longitude !== void 0 && longitude !== null && longitude !== "" ? Number(longitude) : houseSlot.longitude !== void 0 ? Number(houseSlot.longitude) : Number(ticket.houseLocation?.longitude);
+    if (!isValidServerGeoCoord(candidateLat, candidateLng)) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_GEOTAG",
+        error: "Koordinat GPS/Geotag valid wajib disertakan untuk menyelesaikan Check-In."
+      });
+    }
+    const parsedLat = Number(candidateLat.toFixed(7));
+    const parsedLng = Number(candidateLng.toFixed(7));
+    let parsedAccuracy = gpsAccuracyMeters !== void 0 && gpsAccuracyMeters !== null && gpsAccuracyMeters !== "" ? Number(gpsAccuracyMeters) : typeof houseSlot.gpsAccuracyMeters === "number" ? houseSlot.gpsAccuracyMeters : void 0;
+    if (parsedAccuracy !== void 0) {
+      if (!Number.isFinite(parsedAccuracy) || parsedAccuracy < 0 || parsedAccuracy > 1e5) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_GPS_ACCURACY",
+          error: "Nilai akurasi GPS tidak valid."
+        });
+      }
+      parsedAccuracy = Math.round(parsedAccuracy);
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const prevSnapshot = { ...ticket };
+    const newSession = {
+      sessionId: `ws_${Date.now()}`,
+      checkInAt: nowIso,
+      status: "Sedang Dikerjakan",
+      technicianId: req.user.id,
+      technicianName: req.user.name,
+      latitude: parsedLat,
+      longitude: parsedLng,
+      ...parsedAccuracy !== void 0 ? { accuracyMeters: parsedAccuracy } : {},
+      ...cleanCaptureId ? { clientCaptureId: cleanCaptureId } : {}
+    };
+    const nextSessions = [...existingSessions, newSession];
+    const cleanNotes = typeof fieldNotes === "string" && fieldNotes.trim() ? fieldNotes.trim().slice(0, 300) : void 0;
+    const updates = {
+      checkInAt: nowIso,
+      workStartedAt: ticket.workStartedAt || nowIso,
+      workSessionStatus: "Sedang Dikerjakan",
+      workSessions: nextSessions,
+      statusWOInstaller: ticket.statusWOInstaller !== "Completed" && ticket.statusWOInstaller !== "Installed" ? "On Site" : ticket.statusWOInstaller,
+      houseLocation: {
+        ...ticket.houseLocation || {},
+        latitude: parsedLat,
+        longitude: parsedLng,
+        ...parsedAccuracy !== void 0 ? { accuracyMeters: parsedAccuracy } : {},
+        ...typeof altitudeMeters === "number" && Number.isFinite(altitudeMeters) ? { altitudeMeters } : {},
+        ...typeof headingDeg === "number" && Number.isFinite(headingDeg) ? { headingDeg } : {},
+        ...typeof speedMps === "number" && Number.isFinite(speedMps) ? { speedMps } : {},
+        locationSource: typeof locationSource === "string" ? locationSource : houseSlot.locationSource || "device_gps_high_accuracy",
+        ...typeof permissionStatus === "string" ? { permissionStatus } : {},
+        capturedAt: houseSlot.capturedAtIso || ticket.houseLocation?.capturedAt || nowIso,
+        uploadedAt: houseSlot.uploadedAt || nowIso,
+        photoUrl: houseSlot.url,
+        storagePath: houseSlot.storagePath,
+        photoId: houseSlot.id,
+        slotKey: "customer_house",
+        technicianId: req.user.id,
+        technicianName: req.user.name,
+        geotagStatus: parsedAccuracy !== void 0 && parsedAccuracy > 50 ? "weak" : "valid",
+        ...cleanNotes ? { fieldNotes: cleanNotes } : {}
+      },
+      updatedAt: nowIso,
+      updatedBy: req.user.name
+    };
+    let updatedTicket = { ...ticket, ...updates };
+    if (isSupabaseMode()) {
+      const supaRes = await updateWorkOrderInSupabase(ticket.id, updates);
+      if (!supaRes.success && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          code: "DATABASE_UNAVAILABLE",
+          error: "Gagal menyimpan sesi Check-In ke database authoritative Supabase."
+        });
+      }
+      if (supaRes.success && supaRes.data) {
+        updatedTicket = supaRes.data;
+      }
+    }
+    if (isLocalJsonModeAllowed()) {
+      const idx = db.tickets.findIndex((t) => t.id === ticket.id || t.woNumber === ticket.woNumber);
+      if (idx !== -1) {
+        db.tickets[idx] = updatedTicket;
+      }
+      saveDatabaseToDisk();
+    }
+    broadcastSupabaseChange("work_orders", "UPDATE", updatedTicket, { previousRecord: prevSnapshot });
+    await logServerAuditAsync(
+      "Installer Check-in Recorded",
+      "ticket",
+      ticket.woNumber || ticket.id,
+      `Teknisi ${req.user.name} melakukan Check-In Kamera + GPS pada WO ${ticket.woNumber} (${parsedLat}, ${parsedLng})`,
+      req.user
+    );
+    return res.json({
+      success: true,
+      deduplicated: false,
+      checkInAt: nowIso,
+      workSessionStatus: "Sedang Dikerjakan",
+      workSessions: nextSessions,
+      ticket: updatedTicket
+    });
+  });
   app.post("/api/tickets/:id/photo-evidence", requireAuth, async (req, res) => {
     const cleanId = (req.params.id || "").trim();
     const {
@@ -28461,53 +29121,71 @@ async function createExpressApp(options) {
         error: "Akses Ditolak: Anda hanya berwenang menyimpan laporan untuk tiket yang di-assign kepada Anda."
       });
     }
-    if (req.user.role === "installer") {
-      let woMsgs = [];
-      if (isSupabaseMode()) {
-        const msgRes = await getTicketMessagesFromSupabase(ticket.id);
-        if (msgRes.success && Array.isArray(msgRes.data)) {
-          woMsgs = msgRes.data;
-        } else if (!isLocalJsonModeAllowed()) {
-          return res.status(503).json({
-            success: false,
-            error: "Gagal memverifikasi riwayat LiveChat PROGRESS dari database.",
-            code: "DATABASE_UNAVAILABLE"
-          });
+    let activeHierarchicalStatuses = INITIAL_HIERARCHICAL_DROPLISTS;
+    try {
+      const hierRead = await readGlobalConfigUnified("hierarchical_droplists");
+      if (hierRead.success && hierRead.value) {
+        const list = Array.isArray(hierRead.value) ? hierRead.value : Array.isArray(hierRead.value?.statuses) ? hierRead.value.statuses : null;
+        if (list && list.length > 0) {
+          activeHierarchicalStatuses = list;
         }
       }
-      if (woMsgs.length === 0 && isLocalJsonModeAllowed()) {
-        woMsgs = db.ticketMessages || [];
-      }
-      const hasProgressMsg = hasUserSentProgressMessage(woMsgs, ticket, req.user.id);
-      if (!ticket.checkInAt || !hasProgressMsg) {
+    } catch {
+      activeHierarchicalStatuses = INITIAL_HIERARCHICAL_DROPLISTS;
+    }
+    const rawIncomingStatusLabel = reportStatusLabel || entry?.reportStatusLabel || entry?.reportStatus || status || "";
+    const rawIncomingStatusId = reportStatusId || entry?.reportStatusId || "";
+    const rawIncomingReasonLabel = reasonReportLabel || entry?.reasonReportLabel || entry?.reasonReport || "";
+    const rawIncomingReasonId = reasonReportId || entry?.reasonReportId || "";
+    const hierarchyCheck = validateHierarchicalDroplistSelection({
+      statuses: activeHierarchicalStatuses,
+      reportStatusId: rawIncomingStatusId,
+      reportStatusLabel: rawIncomingStatusLabel,
+      reasonReportId: rawIncomingReasonId,
+      reasonReportLabel: rawIncomingReasonLabel
+    });
+    if ("code" in hierarchyCheck) {
+      return res.status(400).json({
+        success: false,
+        code: hierarchyCheck.code,
+        error: hierarchyCheck.error
+      });
+    }
+    const validatedStatusObj = hierarchyCheck.matchedStatus;
+    const validatedReasonObj = hierarchyCheck.matchedReason;
+    const rawReportStatus = validatedStatusObj.name || rawIncomingStatusLabel || "COMPLETE";
+    const canonicalRepStatus = normalizeCanonicalReportStatus(validatedStatusObj.code || rawReportStatus);
+    const finalReportStatusLabel = canonicalRepStatus !== "NONE" ? canonicalRepStatus : String(rawReportStatus).trim().toUpperCase();
+    if (req.user.role === "installer") {
+      if (!ticket.checkInAt) {
         return res.status(400).json({
           success: false,
           code: "CHECK_IN_REQUIRED",
-          error: "Anda wajib Check-in terlebih dahulu dengan mengirim pesan kategori PROGRESS di LiveChat sebelum menyimpan laporan."
+          error: "Anda wajib melakukan Check-In Foto Rumah + GPS terlebih dahulu sebelum menyimpan laporan."
         });
       }
-      const evidenceEval = evaluateServerTicketPhotoEvidence(ticket);
-      if (!evidenceEval.isMandatoryComplete) {
+      const serverSlots = Array.isArray(ticket?.technicalReport?.photoSlots) ? ticket.technicalReport.photoSlots : [];
+      const evidenceReq = evaluateReportPhotoEvidenceRequirement(serverSlots, finalReportStatusLabel);
+      if (!evidenceReq.isReady) {
         return res.status(400).json({
           success: false,
           code: "PHOTO_EVIDENCE_INCOMPLETE",
-          requiredCount: MIN_CHECKOUT_PHOTO_EVIDENCE,
-          uploadedCount: evidenceEval.mandatoryCount,
-          mandatoryCount: evidenceEval.mandatoryCount,
-          verifiedTotalCount: evidenceEval.verifiedTotalCount,
-          missingMandatorySlots: evidenceEval.missingMandatorySlots,
-          error: buildPhotoEvidenceIncompleteErrorMessage(evidenceEval)
+          requiredCount: evidenceReq.requiredTotalCount,
+          uploadedCount: evidenceReq.evaluation.verifiedTotalCount,
+          mandatoryCount: evidenceReq.evaluation.mandatoryCount,
+          verifiedTotalCount: evidenceReq.evaluation.verifiedTotalCount,
+          missingMandatorySlots: evidenceReq.evaluation.missingMandatorySlots,
+          error: evidenceReq.errorMessage
         });
       }
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
     const existingReports = Array.isArray(ticket.progressReports) ? [...ticket.progressReports] : [];
-    const rawReportStatus = reportStatusLabel || entry?.reportStatusLabel || entry?.reportStatus || status || "COMPLETE";
-    const canonicalRepStatus = normalizeCanonicalReportStatus(rawReportStatus);
-    const finalReportStatusLabel = canonicalRepStatus !== "NONE" ? canonicalRepStatus : String(rawReportStatus).trim().toUpperCase();
     const nextVersionNumber = existingReports.length + 1;
-    const resolvedReasonLabel = reasonReportLabel || entry?.reasonReportLabel || entry?.reasonReport || "";
+    const resolvedReasonLabel = validatedReasonObj.name || rawIncomingReasonLabel || "";
     const resolvedRootcauseLabel = rootcauseLabel || entry?.rootcauseLabel || entry?.rootCause || void 0;
+    const resolvedStatusId = validatedStatusObj.id;
+    const resolvedReasonId = validatedReasonObj.id;
     const cleanIdempotencyKey = typeof idempotencyKey === "string" && idempotencyKey.trim() ? idempotencyKey.trim() : typeof entry?.idempotencyKey === "string" && entry.idempotencyKey.trim() ? entry.idempotencyKey.trim() : void 0;
     const resolvedRemarks = remarks || entry?.remarksReport || resolvedReasonLabel || "-";
     const duplicateReport = existingReports.find((r) => {
@@ -28539,10 +29217,10 @@ async function createExpressApp(options) {
       userRole: req.user.role,
       installerName: entry?.installerName || ticket.installerName || req.user.name,
       reportStatus: finalReportStatusLabel,
-      reportStatusId: reportStatusId || entry?.reportStatusId,
+      reportStatusId: resolvedStatusId,
       reportStatusLabel: finalReportStatusLabel,
       reasonReport: resolvedReasonLabel,
-      reasonReportId: reasonReportId || entry?.reasonReportId,
+      reasonReportId: resolvedReasonId,
       reasonReportLabel: resolvedReasonLabel,
       ...resolvedRootcauseLabel ? { rootCause: resolvedRootcauseLabel, rootcauseLabel: resolvedRootcauseLabel } : {},
       ...rootcauseId || entry?.rootcauseId ? { rootcauseId: rootcauseId || entry?.rootcauseId } : {},
@@ -28603,9 +29281,9 @@ async function createExpressApp(options) {
       statusWOInstaller: status || mappedInstallerStatus,
       statusWOAgent: isTicketClosed(ticket) ? ticket.statusWOAgent || "Done" : "In Progress",
       approvalStatus: "BUTUH APPROVAL",
-      reportStatusId: reportStatusId || reportEntry.reportStatusId,
+      reportStatusId: resolvedStatusId,
       reportStatusLabel: finalReportStatusLabel,
-      reasonReportId: reasonReportId || reportEntry.reasonReportId,
+      reasonReportId: resolvedReasonId,
       reasonReportLabel: reportEntry.reasonReportLabel,
       rootcauseId: rootcauseId || reportEntry.rootcauseId,
       rootcauseLabel: reportEntry.rootcauseLabel,
@@ -29210,6 +29888,20 @@ async function createExpressApp(options) {
         approvalNotes: notes || p.approvalNotes || ""
       } : p
     );
+    const prevApprovalHistory = Array.isArray(ticket.approvalHistory) ? [...ticket.approvalHistory] : [];
+    const approvalHistoryEntry = {
+      id: `app_${ticket.id}_${Date.now()}`,
+      timestamp: now,
+      approvedBy: user.name,
+      approvedById: user.id,
+      approvalStatus: "APPROVED",
+      dispatchApprovalStatus: dispatchApprovalLabel,
+      woAgentStatus: resolvedWoAgentStatus,
+      ticketResult: "Closed",
+      approvalNotes: notes || "",
+      reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
+      reportVersionNumber: existingReports.length || 1
+    };
     const approvalUpdates = {
       approvalStatus: "APPROVED",
       dispatchApprovalStatus: dispatchApprovalLabel,
@@ -29218,6 +29910,7 @@ async function createExpressApp(options) {
       approvedAt: now,
       approvedBy: user.name,
       approvedById: user.id,
+      approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
       ...remarksAgentInput !== void 0 ? { remarksAgent: remarksAgentInput } : {},
       progressReports: updatedReports,
       // Pertahankan Report Status asli (PENDING / COMPLETE / RESCHEDULE / CANCEL) sebagai catatan historis
@@ -29453,6 +30146,281 @@ async function createExpressApp(options) {
       ticket: updatedTicket,
       message: `Permintaan revisi untuk WO ${ticket.woNumber} berhasil dikirim ke teknisi.`
     });
+  });
+  const reopenInFlightTicketIds = /* @__PURE__ */ new Set();
+  app.post("/api/work-orders/:id/reopen", requireAuth, async (req, res) => {
+    const user = req.user;
+    if (user.role !== "dispatch" && user.role !== "super_admin") {
+      await logServerAuditAsync(
+        "Access Denied: Re-open Ticket Restricted",
+        "rbac",
+        req.params.id,
+        `User ${user.name} (${user.role}) mencoba melakukan Re-open ticket WO ${req.params.id}`,
+        user
+      );
+      return res.status(403).json({
+        success: false,
+        code: "REQUIRE_DISPATCH_ROLE",
+        error: "Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang membuka kembali ticket."
+      });
+    }
+    const cleanId = String(req.params.id || "").trim();
+    const rawReason = req.body?.reason;
+    const trimmedReason = typeof rawReason === "string" ? rawReason.trim() : "";
+    if (!trimmedReason || trimmedReason.length < 10) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_REOPEN_REASON",
+        error: "Alasan pembukaan kembali ticket (Reason for Re-open) wajib diisi minimal 10 karakter (tidak boleh hanya spasi)."
+      });
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS2.has(cleanId)) {
+      return res.status(403).json({
+        success: false,
+        code: "PROTECTED_RECORD",
+        error: "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah."
+      });
+    }
+    if (reopenInFlightTicketIds.has(cleanId)) {
+      return res.status(409).json({
+        success: false,
+        code: "REOPEN_IN_PROGRESS",
+        error: "Proses Re-open untuk ticket ini sedang berjalan. Mohon tunggu beberapa saat."
+      });
+    }
+    reopenInFlightTicketIds.add(cleanId);
+    let resolvedTicketLockId = null;
+    try {
+      let ticket = null;
+      if (isSupabaseMode()) {
+        const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
+        if (supaGet.success && supaGet.data) ticket = supaGet.data;
+        else {
+          const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
+          if (supaByWo.success && supaByWo.data) ticket = supaByWo.data;
+        }
+      }
+      if (!ticket && isLocalJsonModeAllowed()) {
+        ticket = db.tickets.find((t) => t.id === cleanId || t.woNumber === cleanId) || null;
+      }
+      if (!ticket) {
+        return res.status(404).json({
+          success: false,
+          code: "NOT_FOUND",
+          error: "Work Order tidak ditemukan."
+        });
+      }
+      if (PROTECTED_PRODUCTION_WO_IDS2.has(ticket.id) || PROTECTED_PRODUCTION_WO_IDS2.has(ticket.woNumber)) {
+        return res.status(403).json({
+          success: false,
+          code: "PROTECTED_RECORD",
+          error: "Record WO produksi yang telah di-soft-delete dilindungi secara mutlak."
+        });
+      }
+      if (ticket.isDeleted) {
+        return res.status(409).json({
+          success: false,
+          code: "WO_SOFT_DELETED",
+          error: "Work Order ini telah dihapus (soft delete) dan tidak dapat di-reopen."
+        });
+      }
+      if (ticket.id !== cleanId) {
+        if (reopenInFlightTicketIds.has(ticket.id)) {
+          return res.status(409).json({
+            success: false,
+            code: "REOPEN_IN_PROGRESS",
+            error: "Proses Re-open untuk ticket ini sedang berjalan."
+          });
+        }
+        reopenInFlightTicketIds.add(ticket.id);
+        resolvedTicketLockId = ticket.id;
+      }
+      const currentApproval = getTicketCanonicalApprovalStatus(ticket);
+      const isTicketResultClosed = String(ticket.ticketResult || "").trim().toLowerCase() === "closed";
+      const hasPriorReopen = Boolean(ticket.reopenedAt) || Array.isArray(ticket.reopenHistory) && ticket.reopenHistory.length > 0;
+      if (currentApproval !== "APPROVED" && !isTicketResultClosed) {
+        if (hasPriorReopen) {
+          return res.status(409).json({
+            success: false,
+            code: "ALREADY_REOPENED",
+            error: `Ticket WO ${ticket.woNumber} sudah di-reopen sebelumnya dan saat ini aktif kembali di alur operasional.`
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          code: "REOPEN_NOT_ELIGIBLE",
+          error: "Validasi Gagal: Hanya ticket dengan status Approved / Closed dari Dispatch yang dapat di-reopen."
+        });
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const existingReports = Array.isArray(ticket.progressReports) ? [...ticket.progressReports] : [];
+      const latestReport = existingReports[0] || {};
+      const hasReport = existingReports.length > 0 || Boolean(ticket.technicalReport);
+      const nextApprovalStatus = hasReport ? "BUTUH APPROVAL" : "NONE";
+      const prevApprovalHistory = Array.isArray(ticket.approvalHistory) ? [...ticket.approvalHistory] : [];
+      const existingAppTs = ticket.approvedAt || ticket.closedAt || ticket.updatedAt || now;
+      const alreadySnapshotted = prevApprovalHistory.some(
+        (entry) => entry && entry.timestamp === existingAppTs && entry.approvedBy === (ticket.approvedBy || ticket.closedBy || "Dispatch")
+      );
+      if (!alreadySnapshotted) {
+        const inferredOutcome = normalizeDispatchWoAgentStatus(ticket.statusWOAgent) || normalizeDispatchWoAgentStatus(ticket.dispatchApprovalStatus) || "Done";
+        prevApprovalHistory.unshift({
+          id: `app_snap_${ticket.id}_${Date.now()}`,
+          timestamp: existingAppTs,
+          approvedBy: ticket.approvedBy || ticket.closedBy || "Dispatch",
+          approvedById: ticket.approvedById || ticket.closedById || void 0,
+          approvalStatus: "APPROVED",
+          dispatchApprovalStatus: ticket.dispatchApprovalStatus || getDispatchApprovalOutcomeLabel(inferredOutcome),
+          woAgentStatus: ticket.statusWOAgent || inferredOutcome,
+          ticketResult: ticket.ticketResult || "Closed",
+          approvalNotes: ticket.approvalNotes || ticket.closeNotes || "",
+          reportStatusLabel: ticket.reportStatusLabel || latestReport.reportStatusLabel || latestReport.reportStatus,
+          reportVersionNumber: existingReports.length || 1
+        });
+      }
+      const prevReopenHistory = Array.isArray(ticket.reopenHistory) ? [...ticket.reopenHistory] : [];
+      const reopenEntry = {
+        id: `reopen_${ticket.id}_${Date.now()}`,
+        timestamp: now,
+        performedBy: user.name,
+        performedById: user.id,
+        performedByRole: user.role,
+        reason: trimmedReason,
+        previousApprovalStatus: ticket.approvalStatus || "APPROVED",
+        previousDispatchApprovalStatus: ticket.dispatchApprovalStatus || "",
+        previousWoAgentStatus: ticket.statusWOAgent || "",
+        previousTicketResult: ticket.ticketResult || "Closed",
+        previousApprovedAt: ticket.approvedAt || ticket.closedAt || "",
+        previousApprovedBy: ticket.approvedBy || ticket.closedBy || "",
+        previousApprovalNotes: ticket.approvalNotes || ticket.closeNotes || "",
+        newApprovalStatus: nextApprovalStatus,
+        newWoAgentStatus: "In Progress",
+        newTicketResult: "Open"
+      };
+      const rawInstallerStatus = String(ticket.statusWOInstaller || "").trim().toLowerCase();
+      const isCompletedInstallerState = [
+        "completed",
+        "installed",
+        "failed / cancelled",
+        "cancel",
+        "cancelled"
+      ].includes(rawInstallerStatus);
+      const nextInstallerStatus = isCompletedInstallerState ? ticket.checkInAt || ticket.workStartedAt ? "In Progress" : ticket.installerName || ticket.installerId ? "Assigned" : "Unassigned" : ticket.statusWOInstaller;
+      const reopenUpdates = {
+        statusWOAgent: "In Progress",
+        statusWOInstaller: nextInstallerStatus,
+        ticketResult: "Open",
+        approvalStatus: nextApprovalStatus,
+        dispatchApprovalStatus: null,
+        closedAt: null,
+        closedBy: null,
+        closedById: null,
+        closeNotes: null,
+        reopenReason: trimmedReason,
+        reopenedAt: now,
+        reopenedBy: user.name,
+        reopenedById: user.id,
+        reopenCount: prevReopenHistory.length + 1,
+        reopenHistory: [reopenEntry, ...prevReopenHistory],
+        approvalHistory: prevApprovalHistory,
+        updatedAt: now,
+        updatedBy: user.name
+      };
+      let updatedTicket = { ...ticket, ...reopenUpdates };
+      if (isSupabaseMode()) {
+        const supaRes = await updateWorkOrderInSupabase(ticket.id, reopenUpdates);
+        if (!supaRes.success && !isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            code: "DATABASE_UNAVAILABLE",
+            error: supaRes.error?.message || "Gagal menyimpan status Re-open ke Supabase."
+          });
+        }
+        if (supaRes.success && supaRes.data) {
+          updatedTicket = supaRes.data;
+        }
+        const preservedReportStatus = normalizeCanonicalReportStatus(
+          ticket.reportStatusLabel || latestReport.reportStatusLabel || latestReport.reportStatus || ticket.statusWOInstaller
+        );
+        await appendProgressReportHistoryToSupabase({
+          id: `hist_reopen_${ticket.id}_${Date.now()}`,
+          ticketId: ticket.id,
+          woNumber: ticket.woNumber,
+          eventType: "DISPATCH_REVISION_REQUESTED",
+          versionNumber: existingReports.length || 1,
+          contractorId: ticket.contractorId,
+          contractorName: ticket.contactorName || ticket.contractorName,
+          area: ticket.area,
+          leaderName: ticket.leaderName,
+          installerId: ticket.installerId,
+          installerName: ticket.installerName || latestReport.installerName || "-",
+          reportStatus: preservedReportStatus !== "NONE" ? preservedReportStatus : "COMPLETE",
+          reasonReport: ticket.reasonReportLabel || latestReport.reasonReport,
+          rootcause: ticket.rootcauseLabel || latestReport.rootCause,
+          remarks: latestReport.remarksReport || ticket.remarksWOInstaller || "-",
+          reportSubmittedAt: latestReport.timestamp || ticket.updatedAt || now,
+          reportSubmittedBy: latestReport.submittedBy || ticket.installerName || "-",
+          reportSubmittedById: latestReport.submittedById,
+          approvalStatus: "RE-OPENED",
+          approvalDecisionAt: now,
+          dispatchApproverId: user.id,
+          dispatchApproverName: user.name,
+          revisionReason: `[RE-OPEN TICKET] ${trimmedReason}`,
+          finalWoStatus: "In Progress",
+          isCheckOutTriggered: Boolean(ticket.checkOutAt),
+          payload: {
+            eventSubtype: "TICKET_REOPENED",
+            reopenReason: trimmedReason,
+            previousApprovalStatus: ticket.approvalStatus,
+            previousDispatchApprovalStatus: ticket.dispatchApprovalStatus,
+            previousWoAgentStatus: ticket.statusWOAgent,
+            previousApprovedAt: ticket.approvedAt,
+            previousApprovedBy: ticket.approvedBy
+          }
+        });
+      }
+      if (isLocalJsonModeAllowed()) {
+        const localIdx = db.tickets.findIndex((t) => t.id === ticket.id || t.woNumber === ticket.woNumber);
+        if (localIdx !== -1) {
+          db.tickets[localIdx] = updatedTicket;
+        }
+        saveDatabaseToDisk();
+      }
+      const todayWIB = getJakartaDateStringServer2(getNow());
+      const enrichedUpdated = attachClassificationMetadata(updatedTicket, todayWIB);
+      broadcastSupabaseChange("work_orders", "UPDATE", enrichedUpdated, { previousRecord: ticket });
+      broadcastSupabaseChange(
+        "progress_reports",
+        "UPDATE",
+        {
+          ticketId: ticket.id,
+          woNumber: ticket.woNumber,
+          approvalStatus: nextApprovalStatus,
+          ticketResult: "Open",
+          reopenedAt: now,
+          reopenedBy: user.name
+        },
+        { scopeTicket: enrichedUpdated }
+      );
+      await logServerAuditAsync(
+        "Ticket Reopened",
+        "work_order",
+        ticket.woNumber,
+        `User ${user.name} (${user.role}) membuka kembali ticket WO ${ticket.woNumber} dari status ${ticket.dispatchApprovalStatus || ticket.approvalStatus || "APPROVED"}. Alasan: "${trimmedReason}"`,
+        user,
+        { level: "critical" }
+      );
+      return res.json({
+        success: true,
+        ticket: enrichedUpdated,
+        message: `Ticket WO ${ticket.woNumber} berhasil dibuka kembali (Re-opened) ke status ${nextApprovalStatus === "BUTUH APPROVAL" ? "Antrean Verifikasi QC" : "In Progress"}.`
+      });
+    } finally {
+      reopenInFlightTicketIds.delete(cleanId);
+      if (resolvedTicketLockId) {
+        reopenInFlightTicketIds.delete(resolvedTicketLockId);
+      }
+    }
   });
   app.get("/api/dashboard/kpi-summary", requireAuth, async (req, res) => {
     try {
@@ -33305,7 +34273,7 @@ async function createExpressApp(options) {
           code: "CHECK_IN_REQUIRED",
           error: {
             code: "CHECK_IN_REQUIRED",
-            message: "Anda wajib Check-in terlebih dahulu dengan mengirim pesan kategori PROGRESS di LiveChat sebelum menyimpan laporan."
+            message: "Anda wajib melakukan Check-In Foto Rumah + GPS terlebih dahulu sebelum menyimpan laporan."
           }
         });
       }
@@ -34141,6 +35109,43 @@ async function createExpressApp(options) {
       return res.json({ success: true, data: errors });
     } catch (err) {
       return handleImportRouteError(res, err, "GET_JOB_ERRORS_FAILED", "Gagal mengambil laporan error impor.");
+    }
+  });
+  app.get("/api/imports/jobs/:jobId/work-orders", requireImportPermission, async (req, res) => {
+    try {
+      if (!ensureImportDbAvailable(res)) return;
+      const user = req.user;
+      const jobId = String(req.params.jobId || "").trim();
+      if (!isValidImportJobId(jobId)) {
+        return res.status(400).json({ success: false, error: { code: "INVALID_JOB_ID", message: "Format Job ID tidak valid." } });
+      }
+      const job = await enterpriseImportEngine.getImportJobDetail(jobId);
+      if (!job) {
+        return res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Import job tidak ditemukan." } });
+      }
+      const limit = Math.min(5e3, Math.max(1, Number(req.query.limit) || 3e3));
+      const woRes = await getWorkOrdersByImportJobFromSupabase(jobId, { limit });
+      if (!woRes.success) {
+        return res.status(503).json({
+          success: false,
+          error: {
+            code: woRes.error?.code || "BATCH_WO_QUERY_FAILED",
+            message: woRes.error?.message || "Gagal mengambil daftar WO hasil import dari database."
+          }
+        });
+      }
+      const todayWIB = getJakartaDateStringServer2();
+      const scoped = scopeTicketsForUser(woRes.data || [], user, todayWIB);
+      return res.json({
+        success: true,
+        data: {
+          job,
+          tickets: scoped,
+          total: scoped.length
+        }
+      });
+    } catch (err) {
+      return handleImportRouteError(res, err, "GET_JOB_WORK_ORDERS_FAILED", "Gagal mengambil WO hasil impor.");
     }
   });
   app.get("/api/imports/history", requireImportPermission, async (req, res) => {
@@ -37838,20 +38843,18 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
             before: rawBefore
           });
           if (pageRes.success && pageRes.data) {
-            const hasProgressTrigger2 = req.user.role === "installer" && hasUserSentProgressMessage(pageRes.data.messages, ticketObj || id, req.user.id);
             return res.json({
               success: true,
               messages: pageRes.data.messages,
               hasMore: pageRes.data.hasMore,
               nextCursor: pageRes.data.nextCursor,
-              hasProgressTrigger: hasProgressTrigger2
+              hasProgressTrigger: false
             });
           }
         } else {
           const msgRes = await getTicketMessagesFromSupabase(lookupKey);
           if (msgRes.success && msgRes.data) {
-            const hasProgressTrigger2 = req.user.role === "installer" && hasUserSentProgressMessage(msgRes.data, ticketObj || id, req.user.id);
-            return res.json({ success: true, messages: msgRes.data, hasMore: false, nextCursor: null, hasProgressTrigger: hasProgressTrigger2 });
+            return res.json({ success: true, messages: msgRes.data, hasMore: false, nextCursor: null, hasProgressTrigger: false });
           }
         }
         if (!isLocalJsonModeAllowed()) {
@@ -37894,8 +38897,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         nextCursor = msgs[0]?.timestamp || null;
       }
     }
-    const hasProgressTrigger = req.user.role === "installer" && hasUserSentProgressMessage(msgs, ticket || id, req.user.id);
-    res.json({ success: true, messages: msgs, hasMore, nextCursor, hasProgressTrigger });
+    res.json({ success: true, messages: msgs, hasMore, nextCursor, hasProgressTrigger: false });
   });
   app.post("/api/tickets/:id/messages", requireAuth, async (req, res) => {
     const { id } = req.params;
@@ -37957,7 +38959,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         });
       }
     }
-    const isInstallerProgressCheckIn = isInstallerRole && Boolean(selectedCategory && isProgressCategoryOnly(selectedCategory));
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const msgSnippet = cleanText || (safeAttachments.length > 0 ? `[Foto: ${safeAttachments[0]?.fileName || "Lampiran"}]` : "");
     if (isSupabaseMode()) {
@@ -37982,9 +38983,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           }
         }
         const prevTicketSnapshot = ticketData ? { ...ticketData } : void 0;
-        const triggeredCheckIn2 = Boolean(
-          ticketData && isInstallerProgressCheckIn && (!ticketData.checkInAt || ticketData.workSessionStatus === "Belum Check-in")
-        );
+        const triggeredCheckIn2 = false;
         const newMsgId = "msg_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
         const insertRes = await insertTicketMessageToSupabase({
           id: newMsgId,
@@ -37996,7 +38995,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           senderRole: user.role,
           messageText: cleanText,
           category: selectedCategory,
-          isCheckIn: triggeredCheckIn2,
+          isCheckIn: false,
           attachments: safeAttachments
         });
         if (!insertRes.success && !isLocalJsonModeAllowed()) {
@@ -38018,22 +39017,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
           ticketUpdates.lastMessageSnippet = msgSnippet;
           ticketUpdates.updatedAt = nowIso;
           ticketUpdates.updatedBy = user.name;
-        }
-        if (ticketData && !isDeduplicated && triggeredCheckIn2) {
-          const existingSessions = Array.isArray(ticketData.workSessions) ? [...ticketData.workSessions] : [];
-          if (!existingSessions.some((s) => s.status === "Sedang Dikerjakan")) {
-            existingSessions.push({
-              sessionId: "ws_" + Date.now(),
-              checkInAt: nowIso,
-              status: "Sedang Dikerjakan"
-            });
-          }
-          ticketUpdates.checkInAt = nowIso;
-          ticketUpdates.workSessionStatus = "Sedang Dikerjakan";
-          ticketUpdates.workSessions = existingSessions;
-          if (ticketData.statusWOInstaller !== "Completed" && ticketData.statusWOInstaller !== "Installed") {
-            ticketUpdates.statusWOInstaller = "On Site";
-          }
         }
         if (ticketData && Object.keys(ticketUpdates).length > 0 && insertRes.success) {
           await updateWorkOrderInSupabase(ticketData.id, ticketUpdates);
@@ -38061,18 +39044,15 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         if (insertRes.success && !isDeduplicated) {
           broadcastSupabaseChange("ticket_messages", "INSERT", newMsg2, { scopeTicket: ticketData });
         }
-        const hasProgressTrigger2 = Boolean(
-          insertRes.success && isInstallerRole && selectedCategory && isProgressCategoryOnly(selectedCategory) && String(newMsg2.senderId || "") === String(user.id || "")
-        );
         if (!isLocalJsonModeAllowed()) {
           return res.json({
             success: true,
             deduplicated: isDeduplicated,
             message: newMsg2,
             ticket: ticketData,
-            checkInTriggered: !isDeduplicated && triggeredCheckIn2,
-            checkedIn: !isDeduplicated && triggeredCheckIn2,
-            hasProgressTrigger: hasProgressTrigger2
+            checkInTriggered: false,
+            checkedIn: false,
+            hasProgressTrigger: false
           });
         }
       } catch (err) {
@@ -38117,8 +39097,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       }
     }
     clearTypingEntryForUser(String(ticket ? ticket.id : id), user.id, true);
-    const prevLocalTicket = ticket ? { ...ticket } : void 0;
-    let triggeredCheckIn = false;
+    const triggeredCheckIn = false;
     if (ticket) {
       if (selectedCategory) {
         ticket.chatCategory = selectedCategory;
@@ -38128,26 +39107,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       ticket.lastMessageSnippet = msgSnippet;
       ticket.updatedAt = nowIso;
       ticket.updatedBy = user.name;
-    }
-    if (ticket && isInstallerProgressCheckIn && (!ticket.checkInAt || ticket.workSessionStatus === "Belum Check-in")) {
-      triggeredCheckIn = true;
-      ticket.checkInAt = nowIso;
-      ticket.workSessionStatus = "Sedang Dikerjakan";
-      if (ticket.statusWOInstaller !== "Completed" && ticket.statusWOInstaller !== "Installed") {
-        ticket.statusWOInstaller = "On Site";
-      }
-      if (!Array.isArray(ticket.workSessions)) {
-        ticket.workSessions = [];
-      }
-      const hasActiveSession = ticket.workSessions.some((s) => s.status === "Sedang Dikerjakan");
-      if (!hasActiveSession) {
-        ticket.workSessions.push({
-          sessionId: "ws_" + Date.now(),
-          checkInAt: nowIso,
-          status: "Sedang Dikerjakan"
-        });
-      }
-      broadcastSupabaseChange("work_orders", "UPDATE", ticket, { previousRecord: prevLocalTicket });
     }
     const newMsg = {
       id: "msg_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
@@ -38165,23 +39124,19 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       deliveredAt: { [user.id]: nowIso },
       readBy: [user.id],
       readAt: { [user.id]: nowIso },
-      isCheckIn: triggeredCheckIn
+      isCheckIn: false
     };
     db.ticketMessages.push(newMsg);
     saveDatabaseToDisk();
     broadcastSupabaseChange("ticket_messages", "INSERT", newMsg, { scopeTicket: ticket });
-    const localMsgs = db.ticketMessages.filter(
-      (m) => m.ticketId === (ticket ? ticket.id : id) || m.woNumber === (ticket ? ticket.woNumber : id)
-    );
-    const hasProgressTrigger = isInstallerRole && hasUserSentProgressMessage(localMsgs, ticket || id, user.id);
     res.json({
       success: true,
       deduplicated: false,
       message: newMsg,
       ticket,
-      checkInTriggered: triggeredCheckIn,
-      checkedIn: triggeredCheckIn,
-      hasProgressTrigger
+      checkInTriggered: false,
+      checkedIn: false,
+      hasProgressTrigger: false
     });
   });
   app.get("/api/livechat/unread-summary", requireAuth, async (req, res) => {

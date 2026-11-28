@@ -12,6 +12,7 @@ import {
 } from '../common/SearchableInstallerSelect';
 import { DashboardKpiSummaryCards } from '../dashboard/DashboardKpiSummaryCards';
 import { matchesKpiFilter, KPI_FILTER_LABELS } from '../../services/woLifecycleService';
+import { AnimatedCount } from '../common/AnimatedCount';
 import { renderWhatsAppMessage, buildWhatsAppClickToChatUrl, isValidPhoneNumber } from '../../services/whatsappService';
 import {
   formatAppointmentDateDisplay,
@@ -177,6 +178,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     toast,
     contractorsList,
     areasList,
+    kpiSummary,
+    isKpiLoading,
+    globalSyncStatus,
     databaseStatus,
     syncStatus,
     isDataLoading,
@@ -185,6 +189,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     setActiveKpiDrilldown,
     markTicketEditing
   } = useApp();
+
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
   const { isCompactUI } = useResponsiveViewport();
 
   // Navigation tab in portal: Dedicated tabs for Dashboard Leader, Assign WO, Reassign WO, Pendaftaran Akun Teknisi, Dashboard Progress WO, Quota, and Rekap Area
@@ -2388,13 +2394,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   }, [todayContractorTickets]);
 
   const realtimeBadgeLabel =
-    databaseStatus === 'connected' && syncStatus === 'SAVED'
-      ? `Realtime SSE Aktif${quotaApiLatencyMs ? ` (${quotaApiLatencyMs}ms)` : ''}`
-      : syncStatus === 'SYNCING' || syncStatus === 'LOADING'
-      ? 'Sinkronisasi Database...'
-      : databaseStatus === 'offline'
-      ? 'Mode Offline'
-      : 'Menghubungkan SSE...';
+    globalSyncStatus.state === 'connected'
+      ? `${globalSyncStatus.label}${quotaApiLatencyMs ? ` (${quotaApiLatencyMs}ms)` : ''}`
+      : globalSyncStatus.label;
 
   const isStandaloneFocusedTab =
     activeTab === 'dashboard' ||
@@ -2417,15 +2419,22 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   ANTREAN LAPANGAN
                 </span>
                 <span
+                  title={globalSyncStatus.detailLabel}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    databaseStatus === 'connected'
+                    globalSyncStatus.state === 'connected'
                       ? 'bg-[#dcfce7] dark:bg-emerald-950/60 text-[#15803d] dark:text-emerald-300'
-                      : 'bg-[#fef3c7] dark:bg-amber-950/60 text-[#b45309] dark:text-amber-300'
+                      : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                      ? 'bg-[#fef3c7] dark:bg-amber-950/60 text-[#b45309] dark:text-amber-300'
+                      : 'bg-[#fee2e2] dark:bg-rose-950/60 text-[#b91c1c] dark:text-rose-300'
                   }`}
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      databaseStatus === 'connected' ? 'bg-[#16A36A] animate-pulse' : 'bg-[#d97706]'
+                      globalSyncStatus.state === 'connected'
+                        ? 'bg-[#16A36A] animate-pulse'
+                        : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                        ? 'bg-[#d97706] animate-pulse'
+                        : 'bg-[#dc2626]'
                     }`}
                   />
                   <span>{realtimeBadgeLabel}</span>
@@ -2525,7 +2534,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   className="text-xl sm:text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  {summaryMetrics.unassigned}
+                  <AnimatedCount value={summaryMetrics.unassigned} isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[10.5px] font-bold text-[#ba1a1a] dark:text-rose-400">WO</span>
               </div>
@@ -2551,10 +2560,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   className="text-xl sm:text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  {summaryMetrics.activeInstallers}
+                  <AnimatedCount value={summaryMetrics.activeInstallers} isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0] tabular-nums">
-                  / {myInstallers.length}
+                  / <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
               <div className="mt-2 w-full h-1.5 bg-[#E4ECF5] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
@@ -2576,7 +2585,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   className="text-xl sm:text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  {avgAssignSlaMinutes}
+                  <AnimatedCount value={avgAssignSlaMinutes} isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">mnt</span>
               </div>
@@ -2604,7 +2613,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-1">
                     <span className="text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums">
-                      {summaryMetrics.total}
+                      <AnimatedCount value={summaryMetrics.total} isLoading={showLoadingPlaceholder} />
                     </span>
                     <span className="text-[11px] font-semibold text-[#8492A5]">Hari Ini</span>
                   </div>
@@ -2625,14 +2634,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-1.5">
                     <span className="text-2xl font-extrabold text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
-                      {summaryMetrics.assigned}
+                      <AnimatedCount value={summaryMetrics.assigned} isLoading={showLoadingPlaceholder} />
                     </span>
                     <span className="text-[11px] font-bold text-[#16A36A] tabular-nums">
-                      {summaryMetrics.total > 0 ? Math.round((summaryMetrics.assigned / summaryMetrics.total) * 100) : 0}%
+                      <AnimatedCount value={summaryMetrics.total > 0 ? Math.round((summaryMetrics.assigned / summaryMetrics.total) * 100) : 0} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
                   </div>
                   <div className="text-[10.5px] text-[#8492A5] mt-1 truncate">
-                    Ke {assignedTechnicianCount} Teknisi
+                    Ke <AnimatedCount value={assignedTechnicianCount} isLoading={showLoadingPlaceholder} /> Teknisi
                   </div>
                 </div>
 
@@ -2648,7 +2657,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   </div>
                   <div className="mt-1.5">
                     <span className="text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums">
-                      {quotaUtilizationPct}%
+                      <AnimatedCount value={quotaUtilizationPct} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
                   </div>
                   <div className="mt-2 w-full h-1.5 bg-[#EAE8FF] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
@@ -2705,7 +2714,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                         : 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]'
                     }`}
                   >
-                    {item.badge}
+                    <AnimatedCount value={item.badge} isLoading={showLoadingPlaceholder} />
                   </span>
                 )}
               </button>
@@ -2726,7 +2735,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             <Layers className="w-3.5 h-3.5" />
             <span>Assign WO</span>
             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
-              {summaryMetrics.unassigned}
+              <AnimatedCount value={summaryMetrics.unassigned} isLoading={showLoadingPlaceholder} />
             </span>
           </button>
           <button
@@ -2741,7 +2750,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             <ArrowRightLeft className="w-3.5 h-3.5" />
             <span>Reassign WO</span>
             <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
-              {activeAssignedEligibleForReassign.length}
+              <AnimatedCount value={activeAssignedEligibleForReassign.length} isLoading={showLoadingPlaceholder} />
             </span>
           </button>
         </div>

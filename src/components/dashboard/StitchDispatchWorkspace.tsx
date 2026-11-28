@@ -32,6 +32,7 @@ import {
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
 import { StatusApprovalBadge, StatusInstallerBadge, StatusWhatsAppBadge } from '../common/Badge';
+import { AnimatedCount } from '../common/AnimatedCount';
 
 interface StitchDispatchWorkspaceProps {
   onNavigate: (tab: string) => void;
@@ -60,6 +61,8 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
     currentUser,
     scopedTickets,
     kpiSummary,
+    isKpiLoading,
+    isDataLoading,
     overdueSummary,
     users,
     todayWIB,
@@ -67,8 +70,11 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
     kpiAreaFilter,
     refreshDatabaseData,
     refreshKpiSummary,
+    globalSyncStatus,
     toast
   } = useApp();
+
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
 
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedSlot, setSelectedSlot] = useState<string>('ALL');
@@ -244,9 +250,30 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
           </div>
 
           <div className="flex items-center gap-2 text-[11px] font-mono text-[#52647A] dark:text-[#cabde8] tabular-nums shrink-0">
+            <span
+              title={globalSyncStatus.detailLabel}
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                globalSyncStatus.state === 'connected'
+                  ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                  ? 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/15 dark:text-amber-300'
+                  : 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-500/15 dark:text-rose-300'
+              }`}
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  globalSyncStatus.state === 'connected'
+                    ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
+                    : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                    ? 'bg-[#C88735] animate-pulse'
+                    : 'bg-[#D45B66]'
+                }`}
+              />
+              <span>{globalSyncStatus.label}</span>
+            </span>
             <span>WIB: {todayWIB}</span>
             <span aria-hidden="true">·</span>
-            <span>Overdue Alert: <strong className="text-[#9B2C37] dark:text-rose-300">{overdueSummary.totalOverdue}</strong></span>
+            <span>Overdue Alert: <strong className="text-[#9B2C37] dark:text-rose-300"><AnimatedCount value={overdueSummary.totalOverdue} isLoading={showLoadingPlaceholder} /></strong></span>
           </div>
         </div>
       </div>
@@ -262,7 +289,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 <span>CRITICAL BREACH RISK</span>
               </div>
               <span className="px-2 py-0.5 rounded-md bg-[#FCE9EB] dark:bg-rose-950/70 text-[#9B2C37] dark:text-rose-200 text-[10px] font-extrabold tabular-nums">
-                {overdueSummary.totalOverdue} Tiket
+                <AnimatedCount value={overdueSummary.totalOverdue} suffix=" Tiket" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
             <h2 className="font-display text-base font-extrabold text-[#26364A] dark:text-white">
@@ -291,7 +318,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 <span>PHOTO QC STREAM</span>
               </div>
               <span className="px-2 py-0.5 rounded-md bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff] text-[10px] font-extrabold tabular-nums">
-                {c.butuhApproval} Queue
+                <AnimatedCount value={c.butuhApproval} suffix=" Queue" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
             <h2 className="font-display text-base font-extrabold text-[#26364A] dark:text-white">
@@ -352,7 +379,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 <span>OUTREACH CENTER</span>
               </div>
               <span className="px-2 py-0.5 rounded-md bg-[#E4F5EC] dark:bg-emerald-950/70 text-[#218A63] dark:text-emerald-200 text-[10px] font-extrabold tabular-nums">
-                {waQueueCount} Ready
+                <AnimatedCount value={waQueueCount} suffix=" Ready" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
             <h2 className="font-display text-base font-extrabold text-[#26364A] dark:text-white">
@@ -393,7 +420,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                     : 'bg-[#EAE8FF] dark:bg-[#2a194b] text-[#5145A6] dark:text-[#dab9ff] hover:bg-[#DCE3F2]'
                 }`}
               >
-                All Active ({baseTodayTickets.length})
+                All Active (<AnimatedCount value={baseTodayTickets.length} isLoading={showLoadingPlaceholder} />)
               </button>
               {categoryStats.map(([cat, count]) => (
                 <button
@@ -407,7 +434,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                   }`}
                   title={cat}
                 >
-                  {cat} ({count})
+                  {cat} (<AnimatedCount value={count} isLoading={showLoadingPlaceholder} />)
                 </button>
               ))}
             </div>
@@ -726,7 +753,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#35105e] hover:border-[#6657C8]/60 transition-colors cursor-pointer"
               >
                 <div className="font-display text-lg font-extrabold text-[#26364A] dark:text-white tabular-nums">
-                  {primaryVendor ? primaryVendor.total : c.totalToday}
+                  <AnimatedCount value={primaryVendor ? primaryVendor.total : c.totalToday} isLoading={showLoadingPlaceholder} />
                 </div>
                 <div className="text-[10px] font-semibold text-[#8492A5]">Active WO</div>
               </button>
@@ -736,7 +763,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#35105e] hover:border-[#6657C8]/60 transition-colors cursor-pointer"
               >
                 <div className="font-display text-lg font-extrabold text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
-                  {effectiveSummary.byLeader.length}
+                  <AnimatedCount value={effectiveSummary.byLeader.length} isLoading={showLoadingPlaceholder} />
                 </div>
                 <div className="text-[10px] font-semibold text-[#8492A5]">Leaders Duty</div>
               </button>
@@ -746,7 +773,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                 className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#35105e] hover:border-[#6657C8]/60 transition-colors cursor-pointer"
               >
                 <div className="font-display text-lg font-extrabold text-[#26364A] dark:text-white tabular-nums">
-                  {activeTechCount}
+                  <AnimatedCount value={activeTechCount} isLoading={showLoadingPlaceholder} />
                 </div>
                 <div className="text-[10px] font-semibold text-[#8492A5]">Techs Active</div>
               </button>
@@ -785,10 +812,10 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                     </div>
                     <div className="text-right shrink-0 tabular-nums">
                       <div className="text-xs font-extrabold text-[#26364A] dark:text-white">
-                        {ld.total} Tiket
+                        <AnimatedCount value={ld.total} suffix=" Tiket" isLoading={showLoadingPlaceholder} />
                       </div>
                       <div className="text-[10px] font-bold text-[#5145A6] dark:text-[#dab9ff]">
-                        {ld.assigned} Assigned
+                        <AnimatedCount value={ld.assigned} suffix=" Assigned" isLoading={showLoadingPlaceholder} />
                       </div>
                     </div>
                   </button>
@@ -803,8 +830,8 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
               <span>Auto-Distribution Policy</span>
             </div>
             <p className="text-[11px] text-[#52647A] dark:text-[#cabde8] leading-relaxed tabular-nums">
-              <strong>{mappedCount}</strong> dari <strong>{c.totalToday}</strong> WO hari ini telah terdistribusi
-              otomatis ke Vendor &amp; Area Leader. Gunakan eskalasi apabila masih terdapat {c.unassigned} WO belum
+              <strong><AnimatedCount value={mappedCount} isLoading={showLoadingPlaceholder} /></strong> dari <strong><AnimatedCount value={c.totalToday} isLoading={showLoadingPlaceholder} /></strong> WO hari ini telah terdistribusi
+              otomatis ke Vendor &amp; Area Leader. Gunakan eskalasi apabila masih terdapat <AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} /> WO belum
               ditugaskan ke teknisi.
             </p>
           </div>
@@ -823,7 +850,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                   SECTOR COVERAGE
                 </div>
                 <div className="text-xs font-extrabold text-white truncate">
-                  Buka GIS Monitoring Maps ({c.checkedInProgress} On-Site)
+                  Buka GIS Monitoring Maps (<AnimatedCount value={c.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />)
                 </div>
               </div>
             </div>
@@ -849,49 +876,56 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
               step: 1,
               tag: '01. Import / Sameday',
               title: 'Auto Intake',
-              sub: `${c.totalToday} System Queue`,
+              subValue: c.totalToday,
+              subSuffix: ' System Queue',
               filter: 'total_today' as WOKpiFilterKey
             },
             {
               step: 2,
               tag: '02. Auto Router',
               title: 'Vendor Allocation',
-              sub: `${mappedCount} Mapped`,
+              subValue: mappedCount,
+              subSuffix: ' Mapped',
               filter: 'unmapped_distribution' as WOKpiFilterKey
             },
             {
               step: 3,
               tag: '03. Leader Action',
               title: 'Teknisi Assignment',
-              sub: `${c.unassigned} Pending Dispatch`,
+              subValue: c.unassigned,
+              subSuffix: ' Pending Dispatch',
               filter: 'unassigned' as WOKpiFilterKey
             },
             {
               step: 4,
               tag: '04. En-Route & Geo',
               title: 'Tech Check-in',
-              sub: `${c.checkedInProgress} On-Site`,
+              subValue: c.checkedInProgress,
+              subSuffix: ' On-Site',
               filter: 'checked_in_progress' as WOKpiFilterKey
             },
             {
               step: 5,
               tag: '05. Fiber Splice/Repair',
               title: 'Physical Action',
-              sub: `${c.reportComplete} Complete Report`,
+              subValue: c.reportComplete,
+              subSuffix: ' Complete Report',
               filter: 'report_complete' as WOKpiFilterKey
             },
             {
               step: 6,
               tag: '06. Dispatch QA',
               title: 'Photo & OTP Review',
-              sub: `${c.butuhApproval} Pending Queue`,
+              subValue: c.butuhApproval,
+              subSuffix: ' Pending Queue',
               filter: 'butuh_approval' as WOKpiFilterKey
             },
             {
               step: 7,
               tag: '07. Terminal State',
               title: 'Closed & Synced',
-              sub: `${c.closed} Closed`,
+              subValue: c.closed,
+              subSuffix: ' Closed',
               filter: 'closed' as WOKpiFilterKey
             }
           ].map(stage => {
@@ -922,7 +956,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                     isHighlighted ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#8492A5] dark:text-[#cabde8]'
                   }`}
                 >
-                  {stage.sub}
+                  <AnimatedCount value={stage.subValue} suffix={stage.subSuffix} isLoading={showLoadingPlaceholder} />
                 </div>
               </button>
             );

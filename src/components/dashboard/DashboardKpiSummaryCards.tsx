@@ -28,6 +28,7 @@ import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { StatusApprovalBadge, StatusBadge, StatusInstallerBadge } from '../common/Badge';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
+import { AnimatedCount } from '../common/AnimatedCount';
 
 interface DashboardKpiSummaryCardsProps {
   onDrillDown: (
@@ -70,6 +71,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     todayWIB,
     kpiSummary,
     isKpiLoading,
+    isDataLoading,
     kpiError,
     kpiContractorFilter,
     kpiAreaFilter,
@@ -78,9 +80,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     refreshKpiSummary,
     contractorsList,
     areasList,
-    realtimeConnectionState,
+    globalSyncStatus,
     lastKpiUpdatedAt
   } = useApp();
+
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
 
   const lastKpiWibLabel = useMemo(() => {
     if (!lastKpiUpdatedAt) return '';
@@ -475,7 +479,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         </div>
         <div className="mt-2 flex items-baseline justify-between gap-2">
           <span className="text-2xl font-extrabold tracking-tight text-[#26364A] dark:text-white font-mono tabular-nums">
-            {card.value}
+            <AnimatedCount value={card.value} isLoading={showLoadingPlaceholder} />
           </span>
           <span className="text-[10px] font-bold text-[#5145A6] dark:text-[#D8B4FE] opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center">
             Detail <ChevronRight className="w-3 h-3" />
@@ -515,7 +519,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         </div>
         <div className="mt-1.5 flex items-baseline justify-between gap-1">
           <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[#261442] dark:text-white font-mono tabular-nums leading-none">
-            {card.value}
+            <AnimatedCount value={card.value} isLoading={showLoadingPlaceholder} />
           </span>
           <ChevronRight className="w-3 h-3 text-[#7135B5] dark:text-[#D8B4FE] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
         </div>
@@ -527,7 +531,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase tracking-wider">
         <span>
-          Antrean Terbaru Butuh Approval ({approvalPreviewQueue.length} dari {c.butuhApproval})
+          Antrean Terbaru Butuh Approval (<AnimatedCount value={approvalPreviewQueue.length} isLoading={showLoadingPlaceholder} /> dari <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} />)
         </span>
         <span className="font-mono text-[#7135B5] dark:text-[#D8B4FE]">WIB {todayWIB}</span>
       </div>
@@ -715,7 +719,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('total_today', { contractor: row.contractorName })}
                       className="font-bold hover:underline cursor-pointer"
                     >
-                      {row.total}
+                      <AnimatedCount value={row.total} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -732,7 +736,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('unassigned', { contractor: row.contractorName })}
                       className="hover:underline cursor-pointer"
                     >
-                      {row.unassigned}
+                      <AnimatedCount value={row.unassigned} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -749,7 +753,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('checked_in_progress', { contractor: row.contractorName })}
                       className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
                     >
-                      {row.checkedInProgress}
+                      <AnimatedCount value={row.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -766,7 +770,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('report_pending', { contractor: row.contractorName })}
                       className="text-[#9D661F] dark:text-amber-300 font-semibold hover:underline cursor-pointer"
                     >
-                      {row.reportPending}
+                      <AnimatedCount value={row.reportPending} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -783,7 +787,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('report_complete', { contractor: row.contractorName })}
                       className="text-[#218A63] dark:text-emerald-300 font-semibold hover:underline cursor-pointer"
                     >
-                      {row.reportComplete}
+                      <AnimatedCount value={row.reportComplete} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -800,7 +804,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('report_reschedule', { contractor: row.contractorName })}
                       className="text-[#3E81C6] dark:text-[#38BDF8] font-semibold hover:underline cursor-pointer"
                     >
-                      {row.reportReschedule}
+                      <AnimatedCount value={row.reportReschedule} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -817,7 +821,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('report_cancel', { contractor: row.contractorName })}
                       className="text-[#9B2C37] dark:text-rose-300 font-semibold hover:underline cursor-pointer"
                     >
-                      {row.reportCancel}
+                      <AnimatedCount value={row.reportCancel} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -834,7 +838,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('butuh_approval', { contractor: row.contractorName })}
                       className="text-[#C88735] dark:text-orange-300 font-bold hover:underline cursor-pointer"
                     >
-                      {row.butuhApproval}
+                      <AnimatedCount value={row.butuhApproval} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -851,7 +855,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('approved', { contractor: row.contractorName })}
                       className="text-[#218A63] dark:text-emerald-300 font-semibold hover:underline cursor-pointer"
                     >
-                      {row.approved}
+                      <AnimatedCount value={row.approved} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -868,7 +872,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('revision_rejected', { contractor: row.contractorName })}
                       className="text-[#9B2C37] dark:text-rose-300 font-semibold hover:underline cursor-pointer"
                     >
-                      {row.revisionRejected}
+                      <AnimatedCount value={row.revisionRejected} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -885,7 +889,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       onClick={() => onDrillDown('closed', { contractor: row.contractorName })}
                       className="font-bold hover:underline cursor-pointer"
                     >
-                      {row.closed}
+                      <AnimatedCount value={row.closed} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 }
@@ -973,7 +977,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="font-bold hover:underline cursor-pointer"
                     >
-                      {a.total}
+                      <AnimatedCount value={a.total} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -993,7 +997,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="hover:underline cursor-pointer"
                     >
-                      {a.unassigned}
+                      <AnimatedCount value={a.unassigned} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1013,7 +1017,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
                     >
-                      {a.checkedInProgress}
+                      <AnimatedCount value={a.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1033,7 +1037,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#C88735] dark:text-orange-300 font-bold hover:underline cursor-pointer"
                     >
-                      {a.butuhApproval}
+                      <AnimatedCount value={a.butuhApproval} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1053,7 +1057,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#218A63] dark:text-emerald-300 font-semibold hover:underline cursor-pointer"
                     >
-                      {a.approved}
+                      <AnimatedCount value={a.approved} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1073,7 +1077,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="font-bold hover:underline cursor-pointer"
                     >
-                      {a.closed}
+                      <AnimatedCount value={a.closed} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 }
@@ -1193,7 +1197,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="font-bold hover:underline cursor-pointer"
                     >
-                      {l.total}
+                      <AnimatedCount value={l.total} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1216,7 +1220,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="hover:underline cursor-pointer"
                     >
-                      {l.unassigned}
+                      <AnimatedCount value={l.unassigned} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1239,7 +1243,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#5145A6] dark:text-[#D8B4FE] hover:underline cursor-pointer"
                     >
-                      {l.assigned}
+                      <AnimatedCount value={l.assigned} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1262,7 +1266,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
                     >
-                      {l.checkedInProgress}
+                      <AnimatedCount value={l.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1285,7 +1289,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#C88735] dark:text-orange-300 font-bold hover:underline cursor-pointer"
                     >
-                      {l.butuhApproval}
+                      <AnimatedCount value={l.butuhApproval} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1308,7 +1312,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="font-bold hover:underline cursor-pointer"
                     >
-                      {l.closed}
+                      <AnimatedCount value={l.closed} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 }
@@ -1454,7 +1458,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="font-bold hover:underline cursor-pointer"
                     >
-                      {inst.total}
+                      <AnimatedCount value={inst.total} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1478,7 +1482,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
                     >
-                      {inst.checkedInProgress}
+                      <AnimatedCount value={inst.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1502,7 +1506,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#C88735] dark:text-orange-300 font-bold hover:underline cursor-pointer"
                     >
-                      {inst.butuhApproval}
+                      <AnimatedCount value={inst.butuhApproval} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1526,7 +1530,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#218A63] dark:text-emerald-300 font-semibold hover:underline cursor-pointer"
                     >
-                      {inst.approved}
+                      <AnimatedCount value={inst.approved} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1550,7 +1554,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       }}
                       className="text-[#9B2C37] dark:text-rose-300 font-semibold hover:underline cursor-pointer"
                     >
-                      {inst.revisionRejected}
+                      <AnimatedCount value={inst.revisionRejected} isLoading={showLoadingPlaceholder} />
                     </button>
                   )
                 },
@@ -1575,7 +1579,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       className="inline-flex items-center gap-1.5 hover:underline cursor-pointer"
                     >
                       <StatusBadge status={inst.closed > 0 ? 'CLOSED' : 'PROGRESS'} size="xs" />
-                      <strong>{inst.closed}</strong>
+                      <strong><AnimatedCount value={inst.closed} isLoading={showLoadingPlaceholder} /></strong>
                     </button>
                   )
                 }
@@ -1611,34 +1615,29 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       WIB: {todayWIB}
                     </span>
                     <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
-                      Approval: {c.approvalRatePct}% · Done: {c.completionRatePct}%
+                      Approval: <AnimatedCount value={c.approvalRatePct} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={c.completionRatePct} suffix="%" isLoading={showLoadingPlaceholder} />
                     </span>
                     <span
+                      title={globalSyncStatus.detailLabel}
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${
-                        realtimeConnectionState === 'connected'
+                        globalSyncStatus.state === 'connected'
                           ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-500/15 dark:text-emerald-300'
-                          : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
+                          : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
                           ? 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/15 dark:text-amber-300'
                           : 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-500/15 dark:text-rose-300'
                       }`}
                     >
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
-                          realtimeConnectionState === 'connected'
+                          globalSyncStatus.state === 'connected'
                             ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
-                            : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
+                            : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
                             ? 'bg-[#C88735] animate-pulse'
                             : 'bg-[#D45B66]'
                         }`}
                       />
                       <span>
-                        {realtimeConnectionState === 'connected'
-                          ? 'Live SSE'
-                          : realtimeConnectionState === 'reconnecting'
-                          ? 'Reconnecting'
-                          : realtimeConnectionState === 'connecting'
-                          ? 'Connecting'
-                          : 'Terputus'}
+                        {globalSyncStatus.label}
                         {lastKpiWibLabel ? ` · Update ${lastKpiWibLabel} WIB` : ''}
                       </span>
                     </span>
@@ -1780,7 +1779,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   </div>
                   <div>
                     <p className="text-xs font-bold text-[#9D661F] dark:text-orange-200">
-                      {c.unmappedDistribution} Work Order Belum Terdistribusi ke Leader
+                      <AnimatedCount value={c.unmappedDistribution} isLoading={showLoadingPlaceholder} /> Work Order Belum Terdistribusi ke Leader
                     </p>
                     <p className="text-[11px] text-[#9D661F]/90 dark:text-orange-300">
                       Mapping Vendor + Area belum menemukan Leader aktif. Klik untuk meninjau &amp; mendistribusikan manual.
@@ -1817,7 +1816,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     </h3>
                   </div>
                   <span className="px-2 py-0.5 rounded-md bg-[#F0EAFE] dark:bg-[#2E1459] border border-[#E8DDF7] dark:border-[#5B35B1]/70 text-[10.5px] font-mono font-bold text-[#7135B5] dark:text-[#D8B4FE] tabular-nums">
-                    Total Hari Ini: {c.totalToday} WO
+                    Total Hari Ini: <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
                   </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 xl:grid-cols-9 gap-2">
@@ -1843,7 +1842,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           : 'bg-[#E4F5EC] text-[#218A63] border border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
                       }`}
                     >
-                      {c.butuhApproval} Menunggu Approval
+                      <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> Menunggu Approval
                     </span>
                   </div>
 
@@ -1946,7 +1945,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                             : 'bg-[#E4F5EC] text-[#218A63] border border-[#B7E4CC] dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
                         }`}
                       >
-                        {c.butuhApproval} Menunggu Approval
+                        <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> Menunggu Approval
                       </span>
                     </div>
                     <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] mt-0.5">

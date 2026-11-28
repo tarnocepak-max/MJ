@@ -35,6 +35,8 @@ import { useMoraJawsSound } from '../../context/SoundContext';
 import { formatIndonesianWODate } from '../../services/woDateFilterEngine';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { getAuthHeaders } from '../../services/authService';
+import { deriveGlobalSyncStatus } from '../../services/globalRealtimeSyncService';
+import { AnimatedCount } from '../common/AnimatedCount';
 
 interface HeaderProps {
   activeTab: string;
@@ -328,57 +330,31 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
   };
 
   const sseVisualState = useMemo(() => {
-    if (!isOnline || syncStatus === 'OFFLINE') {
-      return {
-        label: isSimulatedOffline ? 'SIMULASI OFFLINE' : 'OFFLINE',
-        shortLabel: 'Offline',
-        dotClass: 'bg-[#D45B66] dark:bg-rose-500',
-        textClass: 'text-[#9B2C37] dark:text-rose-300',
-        pillClass:
-          'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-500/15 dark:text-rose-300 border border-[#D45B66]/30 dark:border-rose-500/25'
-      };
-    }
-    const isDeltaPolling = realtimeStatusInfo.transport === 'delta_polling';
-    if (realtimeConnectionState === 'connected') {
-      return {
-        label: isDeltaPolling ? 'Delta Sync: Live' : 'SSE: Live Sync',
-        shortLabel: isDeltaPolling ? 'DELTA LIVE' : 'LIVE',
-        dotClass: 'bg-[#218A63] dark:bg-emerald-400 animate-pulse',
-        textClass: 'text-[#218A63] dark:text-emerald-300',
-        pillClass:
-          'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-500/12 dark:text-emerald-300 border border-[#218A63]/25 dark:border-emerald-500/20'
-      };
-    }
-    if (realtimeConnectionState === 'reconnecting') {
-      const attempt = realtimeStatusInfo.reconnectAttempt || 1;
-      return {
-        label: isDeltaPolling ? `Sync Retry (${attempt})` : `Reconnect (${attempt})`,
-        shortLabel: `RETRY ${attempt}`,
-        dotClass: 'bg-[#C88735] dark:bg-amber-400 animate-pulse',
-        textClass: 'text-[#9D661F] dark:text-amber-300',
-        pillClass:
-          'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/15 dark:text-amber-300 border border-[#C88735]/30 dark:border-amber-500/25'
-      };
-    }
-    if (realtimeConnectionState === 'connecting') {
-      return {
-        label: 'Connecting...',
-        shortLabel: 'CONNECTING',
-        dotClass: 'bg-[#3E81C6] dark:bg-sky-400 animate-pulse',
-        textClass: 'text-[#3E81C6] dark:text-sky-300',
-        pillClass:
-          'bg-[#E7F1FB] text-[#3E81C6] dark:bg-sky-500/15 dark:text-sky-300 border border-[#3E81C6]/30 dark:border-sky-500/25'
-      };
-    }
-    return {
-      label: isDeltaPolling ? 'Sync Terputus' : 'SSE Terputus',
-      shortLabel: 'TERPUTUS',
-      dotClass: 'bg-[#D45B66] dark:bg-rose-500',
-      textClass: 'text-[#9B2C37] dark:text-rose-300',
-      pillClass:
-        'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-500/15 dark:text-rose-300 border border-[#D45B66]/30 dark:border-rose-500/25'
-    };
-  }, [isOnline, syncStatus, isSimulatedOffline, realtimeConnectionState, realtimeStatusInfo.reconnectAttempt, realtimeStatusInfo.transport]);
+    return deriveGlobalSyncStatus({
+      isOnline,
+      isSimulatedOffline,
+      syncStatus,
+      isRefreshing: isRefreshing || isSyncing,
+      isProgressiveHydrating,
+      realtimeConnectionState,
+      realtimeStatusInfo,
+      lastSyncTime,
+      lastKpiUpdatedAt,
+      syncError
+    });
+  }, [
+    isOnline,
+    isSimulatedOffline,
+    syncStatus,
+    isRefreshing,
+    isSyncing,
+    isProgressiveHydrating,
+    realtimeConnectionState,
+    realtimeStatusInfo,
+    lastSyncTime,
+    lastKpiUpdatedAt,
+    syncError
+  ]);
 
   const renderConnectionMonitorPopover = () => (
     <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 max-w-[calc(100vw-1.5rem)] bg-white/95 dark:bg-[#1A0E2E]/95 backdrop-blur-2xl rounded-2xl shadow-2xl border border-[#DDE6F0] dark:border-white/15 p-3.5 z-50 text-xs space-y-3 pointer-events-auto">
@@ -850,23 +826,28 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               <div className="hidden 2xl:flex items-center gap-3 pl-1 text-xs shrink-0">
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10.5px] font-semibold text-[#8492A5] dark:text-[#CEC0E8]/80 uppercase">Open:</span>
-                  <span className="font-display font-bold text-[#26364A] dark:text-white tabular-nums">
-                    {headerTelemetry.openCount}
-                  </span>
+                  <AnimatedCount
+                    value={headerTelemetry.openCount}
+                    isLoading={syncStatus === 'LOADING' && tickets.length === 0}
+                    className="font-display font-bold text-[#26364A] dark:text-white"
+                  />
                 </div>
                 <span className="w-1 h-3 bg-[#DDE6F0] dark:bg-white/20 rounded-full" />
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10.5px] font-semibold text-[#8492A5] dark:text-[#CEC0E8]/80 uppercase">Techs:</span>
                   <span className="font-display font-bold text-[#5145A6] dark:text-[#D8B4FE] tabular-nums">
-                    {headerTelemetry.activeTechs}/{headerTelemetry.totalTechs}
+                    <AnimatedCount value={headerTelemetry.activeTechs} />/<AnimatedCount value={headerTelemetry.totalTechs} />
                   </span>
                 </div>
                 <span className="w-1 h-3 bg-[#DDE6F0] dark:bg-white/20 rounded-full" />
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10.5px] font-semibold text-[#8492A5] dark:text-[#CEC0E8]/80 uppercase">Done:</span>
-                  <span className="font-display font-bold text-[#218A63] dark:text-emerald-300 tabular-nums">
-                    {headerTelemetry.slaPct}%
-                  </span>
+                  <AnimatedCount
+                    value={headerTelemetry.slaPct}
+                    suffix="%"
+                    isLoading={syncStatus === 'LOADING' && tickets.length === 0}
+                    className="font-display font-bold text-[#218A63] dark:text-emerald-300"
+                  />
                 </div>
               </div>
             </>
@@ -1048,7 +1029,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               {!isOnline || syncStatus === 'OFFLINE'
                 ? `Offline${formattedLastSyncWIB ? ` · ${formattedLastSyncWIB}` : ''}`
                 : syncStatus === 'ERROR'
-                ? 'Sync Failed'
+                ? 'Sync Error'
                 : isRefreshing || syncStatus === 'SYNCING' || syncStatus === 'LOADING' || isProgressiveHydrating
                 ? `Syncing${isProgressiveHydrating && syncStage !== 'complete' ? '...' : ''}`
                 : `Synced${formattedLastSyncWIB ? ` · ${formattedLastSyncWIB}` : ''}`}

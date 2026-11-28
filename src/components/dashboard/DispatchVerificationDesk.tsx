@@ -65,6 +65,7 @@ import { StatusAgentBadge, StatusApprovalBadge, StatusInstallerBadge } from '../
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { computeHotdeskModalViewportStyle } from '../../utils/uiLayoutHelpers';
+import { AnimatedCount } from '../common/AnimatedCount';
 
 interface DispatchVerificationDeskProps {
   onNavigate: (tab: string) => void;
@@ -208,8 +209,9 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     currentUser,
     scopedTickets,
     kpiSummary,
+    isKpiLoading,
     todayWIB,
-    databaseStatus,
+    globalSyncStatus,
     isDataLoading,
     refreshDatabaseData,
     refreshKpiSummary,
@@ -219,6 +221,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     getMessagesForTicket,
     toast
   } = useApp();
+
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
 
   const [queueFilter, setQueueFilter] = useState<QueueFilterTab>('all');
   const [criticalOnlyToggle, setCriticalOnlyToggle] = useState(false);
@@ -284,14 +288,22 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     return Array.from(new Set([...defaults, ...dynamic]));
   }, [scopedTickets]);
 
-  // Real 10-second auto-refresh interval when toggled on
+  const isAutoRefreshingRef = useRef(false);
+
+  // Real 10-second auto-refresh interval when toggled on (visibility + online + overlap guarded)
   useEffect(() => {
     if (!autoRefreshEnabled) return;
     const timer = window.setInterval(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (isAutoRefreshingRef.current) return;
+      isAutoRefreshingRef.current = true;
       try {
         await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
       } catch {
         // Handled silently by AppContext sync state
+      } finally {
+        isAutoRefreshingRef.current = false;
       }
     }, 10000);
     return () => window.clearInterval(timer);
@@ -818,20 +830,25 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               QC Audit Desk • Stage 04
             </span>
             <span
+              title={globalSyncStatus.detailLabel}
               className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                databaseStatus === 'connected'
+                globalSyncStatus.state === 'connected'
                   ? 'bg-[#E4F5EC] dark:bg-emerald-500/10 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent'
-                  : 'bg-[#FFF2D9] dark:bg-amber-500/15 text-[#9D661F] dark:text-amber-300 border border-[#F2CF95] dark:border-transparent'
+                  : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                  ? 'bg-[#FFF2D9] dark:bg-amber-500/15 text-[#9D661F] dark:text-amber-300 border border-[#F2CF95] dark:border-transparent'
+                  : 'bg-[#FCE9EB] dark:bg-rose-500/15 text-[#9B2C37] dark:text-rose-300 border border-[#F3C5CA] dark:border-transparent'
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  databaseStatus === 'connected' ? 'bg-[#218A63] dark:bg-emerald-500 animate-pulse' : 'bg-[#C88735] dark:bg-amber-500'
+                  globalSyncStatus.state === 'connected'
+                    ? 'bg-[#218A63] dark:bg-emerald-500 animate-pulse'
+                    : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                    ? 'bg-[#C88735] dark:bg-amber-500 animate-pulse'
+                    : 'bg-[#D45B66] dark:bg-rose-500'
                 }`}
               />
-              <span>
-                {databaseStatus === 'connected' ? 'Ingest Engine Active' : `DB ${databaseStatus}`}
-              </span>
+              <span>{globalSyncStatus.label}</span>
             </span>
             <span className="px-2 py-0.5 rounded-full bg-[#DDF4F4] dark:bg-[#261447] text-[#2E7D8B] dark:text-[#dab9ff] border border-[#BDE4E8] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
               WIB: {todayWIB}
@@ -898,7 +915,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             className="btn-3d-primary px-4 py-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
             <Zap className="w-4 h-4 text-[#EAE8FF] dark:text-[#eedbff]" />
-            <span>Buka Hot Desk Verifikasi ({queueBuckets.pendingList.length})</span>
+            <span>Buka Hot Desk Verifikasi (<AnimatedCount value={queueBuckets.pendingList.length} isLoading={showLoadingPlaceholder} />)</span>
           </button>
         </div>
       </div>
@@ -933,7 +950,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#26364A] dark:text-white tabular-nums">
-                {counts.butuhApproval}
+                <AnimatedCount value={counts.butuhApproval} isLoading={showLoadingPlaceholder} />
               </span>
               <span className="text-sm font-bold text-[#5145A6] dark:text-[#dab9ff]">WO</span>
             </div>
@@ -962,12 +979,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#26364A] dark:text-white tabular-nums">
-                {telemetryStats.verifiedTodayTotal}
+                <AnimatedCount value={telemetryStats.verifiedTodayTotal} isLoading={showLoadingPlaceholder} />
               </span>
               <span className="text-sm font-bold text-[#52647A] dark:text-[#cabde8]">WO</span>
             </div>
             <p className="text-[11.5px] text-[#52647A] dark:text-[#cabde8] mt-1.5 tabular-nums">
-              {telemetryStats.approvedToday} Disetujui • {telemetryStats.revisionToday} Diminta Revisi
+              <AnimatedCount value={telemetryStats.approvedToday} isLoading={showLoadingPlaceholder} /> Disetujui • <AnimatedCount value={telemetryStats.revisionToday} isLoading={showLoadingPlaceholder} /> Diminta Revisi
             </p>
           </div>
           <div className="w-full bg-[#EDF3F8] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden flex">
@@ -991,7 +1008,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#26364A] dark:text-white tabular-nums">
-                {counts.checkedInProgress}
+                <AnimatedCount value={counts.checkedInProgress} isLoading={showLoadingPlaceholder} />
               </span>
               <span className="text-sm font-bold text-[#52647A] dark:text-[#cabde8]">WO</span>
             </div>
@@ -1014,12 +1031,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#26364A] dark:text-white tabular-nums">
-                {telemetryStats.geotagValidToday}
+                <AnimatedCount value={telemetryStats.geotagValidToday} isLoading={showLoadingPlaceholder} />
               </span>
               <span className="text-sm font-bold text-[#52647A] dark:text-[#cabde8]">WO</span>
             </div>
             <p className="text-[11.5px] text-[#52647A] dark:text-[#cabde8] mt-1.5 tabular-nums">
-              {telemetryStats.geotagValidPct}% matched optical geotag
+              <AnimatedCount value={telemetryStats.geotagValidPct} suffix="%" isLoading={showLoadingPlaceholder} /> matched optical geotag
             </p>
           </div>
           <div className="flex items-center gap-1 text-[#218A63] dark:text-emerald-300 text-[11px] font-semibold">
@@ -1044,7 +1061,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
               <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#9D661F] dark:text-amber-300 tabular-nums">
-                {String(counts.revisionRejected).padStart(2, '0')}
+                <AnimatedCount value={counts.revisionRejected} padStart={2} isLoading={showLoadingPlaceholder} />
               </span>
               <span className="text-sm font-bold text-[#52647A] dark:text-[#cabde8]">WO</span>
             </div>
@@ -1062,13 +1079,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       {/* 2B. Role Dispatch Canonical KPI Breakdown Strip (7 Outcome & Rate KPIs) */}
       <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5 p-3 rounded-xl bg-white/85 dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78] shadow-sm backdrop-blur-md">
         {[
-          { label: 'Total Ticket', value: `${counts.totalToday}`, sub: `WIB ${todayWIB}`, tone: 'text-[#26364A] dark:text-white' },
-          { label: 'Done', value: `${counts.approvedDone}`, sub: 'Approved - Done', tone: 'text-[#218A63] dark:text-emerald-300' },
-          { label: 'Pending', value: `${counts.approvedPending}`, sub: 'Approved - Pending', tone: 'text-[#C88735] dark:text-amber-200' },
-          { label: 'Reschedule', value: `${counts.approvedReschedule}`, sub: 'Approved - Resched', tone: 'text-[#6657C8] dark:text-[#dab9ff]' },
-          { label: 'Cancel', value: `${counts.approvedCancel}`, sub: 'Approved - Cancel', tone: 'text-[#9B2C37] dark:text-rose-300' },
-          { label: 'Approval Rate', value: `${counts.approvalRatePct}%`, sub: `${counts.approved}/${counts.totalToday} Closed`, tone: 'text-[#5145A6] dark:text-[#dab9ff]' },
-          { label: 'Completion Rate', value: `${counts.completionRatePct}%`, sub: `${counts.approvedDone}/${counts.totalToday} Done`, tone: 'text-[#218A63] dark:text-emerald-300' }
+          { label: 'Total Ticket', numValue: counts.totalToday, suffix: '', sub: `WIB ${todayWIB}`, tone: 'text-[#26364A] dark:text-white' },
+          { label: 'Done', numValue: counts.approvedDone, suffix: '', sub: 'Approved - Done', tone: 'text-[#218A63] dark:text-emerald-300' },
+          { label: 'Pending', numValue: counts.approvedPending, suffix: '', sub: 'Approved - Pending', tone: 'text-[#C88735] dark:text-amber-200' },
+          { label: 'Reschedule', numValue: counts.approvedReschedule, suffix: '', sub: 'Approved - Resched', tone: 'text-[#6657C8] dark:text-[#dab9ff]' },
+          { label: 'Cancel', numValue: counts.approvedCancel, suffix: '', sub: 'Approved - Cancel', tone: 'text-[#9B2C37] dark:text-rose-300' },
+          { label: 'Approval Rate', numValue: counts.approvalRatePct, suffix: '%', sub: `${counts.approved}/${counts.totalToday} Closed`, tone: 'text-[#5145A6] dark:text-[#dab9ff]' },
+          { label: 'Completion Rate', numValue: counts.completionRatePct, suffix: '%', sub: `${counts.approvedDone}/${counts.totalToday} Done`, tone: 'text-[#218A63] dark:text-emerald-300' }
         ].map(item => (
           <div
             key={item.label}
@@ -1078,7 +1095,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               {item.label}
             </div>
             <div className={`font-display text-xl font-extrabold tabular-nums mt-0.5 ${item.tone}`}>
-              {item.value}
+              <AnimatedCount value={item.numValue} suffix={item.suffix} isLoading={showLoadingPlaceholder} />
             </div>
             <div className="text-[10px] text-[#8492A5] dark:text-[#cabde8]/80 truncate">
               {item.sub}
@@ -1101,7 +1118,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 </span>
               </div>
               <span className="px-2.5 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#35105e] text-[#5145A6] dark:text-[#dab9ff] font-mono text-[11px] font-bold shrink-0 tabular-nums">
-                {displayedQueue.length} Aktif
+                <AnimatedCount value={displayedQueue.length} suffix=" Aktif" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
 
@@ -1142,7 +1159,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     : 'text-[#52647A] dark:text-[#cabde8] hover:text-[#26364A] dark:hover:text-white'
                 }`}
               >
-                Semua ({queueBuckets.allQueue.length})
+                Semua (<AnimatedCount value={queueBuckets.allQueue.length} isLoading={showLoadingPlaceholder} />)
               </button>
               <button
                 type="button"
@@ -1156,7 +1173,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     : 'text-[#52647A] dark:text-[#cabde8] hover:text-[#26364A] dark:hover:text-white'
                 }`}
               >
-                Kritis SLA ({queueBuckets.criticalQueue.length})
+                Kritis SLA (<AnimatedCount value={queueBuckets.criticalQueue.length} isLoading={showLoadingPlaceholder} />)
               </button>
               <button
                 type="button"
@@ -1170,7 +1187,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     : 'text-[#52647A] dark:text-[#cabde8] hover:text-[#26364A] dark:hover:text-white'
                 }`}
               >
-                Revisi Baru ({queueBuckets.revisionList.length})
+                Revisi Baru (<AnimatedCount value={queueBuckets.revisionList.length} isLoading={showLoadingPlaceholder} />)
               </button>
             </div>
           </div>
@@ -2264,13 +2281,17 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               </div>
 
               <div className="pt-1 flex items-center justify-between text-[11px] text-[#52647A] dark:text-[#cabde8]">
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5" title={globalSyncStatus.detailLabel}>
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      databaseStatus === 'connected' ? 'bg-[#218A63] dark:bg-emerald-500' : 'bg-[#C88735] dark:bg-amber-500'
+                      globalSyncStatus.state === 'connected'
+                        ? 'bg-[#218A63] dark:bg-emerald-500'
+                        : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                        ? 'bg-[#C88735] dark:bg-amber-500'
+                        : 'bg-[#D45B66] dark:bg-rose-500'
                     }`}
                   />
-                  <span>Supabase Sync: {databaseStatus}</span>
+                  <span>Sync: {globalSyncStatus.label}</span>
                 </span>
                 <span className="text-[#5145A6] dark:text-[#dab9ff] font-semibold">
                   {counts.totalToday} WO Today

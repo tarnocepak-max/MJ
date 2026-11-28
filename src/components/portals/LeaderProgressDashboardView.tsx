@@ -49,6 +49,7 @@ import { StatusBadge } from '../common/Badge';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { PaginationBar } from '../common/PaginationBar';
 import { matchesKpiFilter, KPI_FILTER_LABELS } from '../../services/woLifecycleService';
+import { AnimatedCount } from '../common/AnimatedCount';
 import {
   HeaderCategoryDropdown,
   HeaderSearchPopover,
@@ -91,11 +92,17 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     currentUser,
     contractorsList,
     todayWIB,
+    kpiSummary,
+    isKpiLoading,
+    isDataLoading,
+    globalSyncStatus,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
     refreshDatabaseData
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
+
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
 
   const [searchQuery, setSearchQuery] = useState('');
   const [woSearch, setWoSearch] = useState('');
@@ -590,11 +597,21 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             className={`mj-btn-leader-neutral inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#26364A] dark:text-purple-100 cursor-pointer ${
               isSyncing ? 'mj-btn-loading' : ''
             }`}
-            title="Sinkronkan progres lapangan terbaru dari server"
+            title={`Sinkronkan progres lapangan terbaru dari server (${globalSyncStatus.label})`}
           >
-            <span className={`w-2 h-2 rounded-full ${isSyncing ? 'bg-amber-500 animate-ping' : 'bg-emerald-500'}`} />
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isSyncing || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                  ? 'bg-amber-500 animate-ping'
+                  : globalSyncStatus.state === 'connected'
+                  ? 'bg-emerald-500 animate-pulse'
+                  : globalSyncStatus.state === 'polling'
+                  ? 'bg-amber-500'
+                  : 'bg-rose-500'
+              }`}
+            />
             <RefreshCw className={`w-3.5 h-3.5 text-[#5145A6] dark:text-[#d0bcff] ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Sinkron...' : 'Auto-Sync'}</span>
+            <span>{isSyncing ? 'Sinkron...' : globalSyncStatus.label}</span>
           </button>
 
           <button
@@ -640,7 +657,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
             </span>
             <span className="font-mono font-bold text-[#5145A6] dark:text-[#E9D5FF] tabular-nums">
-              ({displayTickets.length} WO ditemukan)
+              (<AnimatedCount value={displayTickets.length} suffix=" WO ditemukan" isLoading={showLoadingPlaceholder} />)
             </span>
           </div>
           <button
@@ -740,10 +757,10 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               </div>
               <div className="mt-2 flex items-baseline justify-between gap-1">
                 <span className="text-xl sm:text-2xl font-bold font-mono text-[#26364A] dark:text-white tabular-nums">
-                  {tile.count}
+                  <AnimatedCount value={tile.count} isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className={`text-[10px] font-mono font-bold ${tile.badgeColor}`}>
-                  {pct}%
+                  <AnimatedCount value={pct} suffix="%" isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
               <div className="mt-2 h-1 w-full rounded-full bg-[#EDF3F8] dark:bg-purple-950 overflow-hidden">
@@ -773,7 +790,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                   : 'mj-btn-leader-neutral mj-btn-xs'
               }`}
             >
-              Semua Status ({statCounts.total})
+              Semua Status (<AnimatedCount value={statCounts.total} isLoading={showLoadingPlaceholder} />)
             </button>
           </div>
 

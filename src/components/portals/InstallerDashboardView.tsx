@@ -15,6 +15,7 @@ import { buildTicketAddressSearchHaystack } from '../../utils/addressFormatter';
 import { StatusInstallerBadge, StatusApprovalBadge, StatusBadge } from '../common/Badge';
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
 import { ResponsiveModal } from '../common/ResponsiveModal';
+import { AnimatedCount } from '../common/AnimatedCount';
 import {
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus,
@@ -116,7 +117,9 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     todayWIB,
     kpiSummary,
     isKpiLoading,
+    isDataLoading,
     kpiError,
+    globalSyncStatus,
     refreshKpiSummary,
     setActiveKpiDrilldown,
     sendTicketMessage,
@@ -545,11 +548,11 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 Target Hari Ini
               </span>
               <span className="font-mono text-[10px] font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
-                {summary.progressPct}%
+                <AnimatedCount value={summary.progressPct} suffix="%" isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />
               </span>
             </div>
             <div className="font-display font-extrabold text-sm sm:text-base text-[#26364A] dark:text-[#f5eeff] tabular-nums">
-              {summary.selesai}/{summary.totalToday} <span className="text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">WO</span>
+              <AnimatedCount value={summary.selesai} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />/<AnimatedCount value={summary.totalToday} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /> <span className="text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">WO</span>
             </div>
             <div className="w-full h-1.5 rounded-full bg-[#EDF3F8] dark:bg-[#2A194B] overflow-hidden">
               <div
@@ -806,26 +809,42 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               <h2 className="font-display font-extrabold text-sm sm:text-base text-[#26364A] dark:text-[#f5eeff] leading-tight">
                 Field Dispatch
               </h2>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider border ${
-                  !isOnline
-                    ? 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700/60'
-                    : isKpiLoading
-                    ? 'bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border-[#DCE3F2] dark:border-[#4B386B]'
-                    : 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    !isOnline
-                      ? 'bg-[#D4933E] dark:bg-[#B45309]'
-                      : isKpiLoading
-                      ? 'bg-[#6657C8] dark:bg-[#DAB9FF] animate-pulse'
-                      : 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
-                  }`}
-                />
-                <span>{!isOnline ? 'Offline' : isKpiLoading ? 'Syncing' : 'Live'}</span>
-              </span>
+              {(() => {
+                const effectiveTone = !isOnline
+                  ? 'offline'
+                  : isKpiLoading
+                  ? 'syncing'
+                  : globalSyncStatus.state;
+                const effectiveLabel = !isOnline
+                  ? 'Offline'
+                  : isKpiLoading
+                  ? 'Syncing'
+                  : globalSyncStatus.label;
+
+                return (
+                  <span
+                    title={globalSyncStatus.detailLabel}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider border ${
+                      effectiveTone === 'offline' || effectiveTone === 'error'
+                        ? 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700/60'
+                        : effectiveTone === 'syncing' || effectiveTone === 'polling' || effectiveTone === 'reconnecting'
+                        ? 'bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border-[#DCE3F2] dark:border-[#4B386B]'
+                        : 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        effectiveTone === 'offline' || effectiveTone === 'error'
+                          ? 'bg-[#D4933E] dark:bg-[#B45309]'
+                          : effectiveTone === 'syncing' || effectiveTone === 'polling' || effectiveTone === 'reconnecting'
+                          ? 'bg-[#6657C8] dark:bg-[#DAB9FF] animate-pulse'
+                          : 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
+                      }`}
+                    />
+                    <span>{effectiveLabel}</span>
+                  </span>
+                );
+              })()}
             </div>
             <p className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] mt-0.5">
               Matriks 6 Status Work Order · {shortTodayLabel}
@@ -930,7 +949,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             }
           ].map(card => {
             const IconComp = card.icon;
-            const showSkeleton = isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0;
+            const showSkeleton = !kpiSummary && (isKpiLoading || (isDataLoading && myAllAssignedTickets.length === 0));
             return (
               <button
                 key={card.key}
@@ -953,15 +972,17 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 </div>
 
                 <div className="flex items-baseline justify-between gap-1.5">
-                  {showSkeleton ? (
-                    <span className="inline-block h-7 w-10 rounded-lg bg-[#EDF3F8] dark:bg-[#2A194B] animate-pulse" />
-                  ) : (
-                    <span
-                      className={`font-display text-2xl sm:text-[26px] font-extrabold tabular-nums leading-none ${card.accentText}`}
-                    >
-                      {card.value}
-                    </span>
-                  )}
+                  <span
+                    className={`font-display text-2xl sm:text-[26px] font-extrabold tabular-nums leading-none ${card.accentText}`}
+                  >
+                    <AnimatedCount
+                      value={card.value}
+                      isLoading={showSkeleton}
+                      loadingPlaceholder={
+                        <span className="inline-block h-7 w-10 rounded-lg bg-[#EDF3F8] dark:bg-[#2A194B] animate-pulse" />
+                      }
+                    />
+                  </span>
                   <span className="text-[10px] font-semibold text-[#8492A5] dark:text-[#A79BC0] truncate">
                     WO
                   </span>
@@ -990,7 +1011,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               Tugas Baru
             </span>
             <span className="font-display text-lg font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
-              {summary.tugasBaru}
+              <AnimatedCount value={summary.tugasBaru} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />
             </span>
           </button>
 
@@ -1003,7 +1024,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               Dalam Proses
             </span>
             <span className="font-display text-lg font-extrabold text-[#9D661F] dark:text-amber-300 tabular-nums">
-              {summary.dalamProses}
+              <AnimatedCount value={summary.dalamProses} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />
             </span>
           </button>
 
@@ -1016,15 +1037,15 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               WO Selesai
             </span>
             <span className="font-display text-lg font-extrabold text-[#218A63] dark:text-emerald-400 tabular-nums">
-              {summary.totalSelesaiAll}
+              <AnimatedCount value={summary.totalSelesaiAll} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />
             </span>
           </button>
         </div>
 
         <div className="flex items-center justify-between gap-2 text-[11px] text-[#52647A] dark:text-[#C4B5D6] flex-wrap pt-0.5">
           <span>
-            Appointment Hari Ini: <strong className="text-[#26364A] dark:text-[#f5eeff]">{summary.totalToday}</strong> · Check-In Foto:{' '}
-            <strong className="text-[#26364A] dark:text-[#f5eeff]">{fieldDispatchCounts.checkIn}</strong>
+            Appointment Hari Ini: <strong className="text-[#26364A] dark:text-[#f5eeff]"><AnimatedCount value={summary.totalToday} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /></strong> · Check-In Foto:{' '}
+            <strong className="text-[#26364A] dark:text-[#f5eeff]"><AnimatedCount value={fieldDispatchCounts.checkIn} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /></strong>
           </span>
           {summary.awaitingApproval > 0 && (
             <button
@@ -1032,7 +1053,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               onClick={() => handleNavigateBucket('selesai')}
               className="font-bold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
             >
-              {summary.awaitingApproval} Menunggu QC Dispatch →
+              <AnimatedCount value={summary.awaitingApproval} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /> Menunggu QC Dispatch →
             </button>
           )}
         </div>

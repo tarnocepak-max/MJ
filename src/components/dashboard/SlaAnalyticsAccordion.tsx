@@ -6,6 +6,7 @@ import {
   SlaTelemetryDashboardView,
   SlaTelemetryMetaSummary
 } from '../sla/SlaTelemetryDashboardView';
+import { AnimatedCount } from '../common/AnimatedCount';
 
 interface SlaAnalyticsAccordionProps {
   isOpen: boolean;
@@ -22,38 +23,22 @@ export const SlaAnalyticsAccordion: React.FC<SlaAnalyticsAccordionProps> = ({
   onNavigate,
   onSelectTicket
 }) => {
-  const { realtimeConnectionState, databaseStatus } = useApp();
+  const { globalSyncStatus } = useApp();
   const [meta, setMeta] = useState<SlaTelemetryMetaSummary | null>(null);
-
-  const isLiveSse = realtimeConnectionState === 'connected';
-  const isReconnecting =
-    realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting';
 
   const statusTone = !meta?.autoSync && meta !== null
     ? 'bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60'
-    : isLiveSse
-    ? 'bg-[#E4F5EC] text-[#218A63] border-[#B7E4CC] dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60'
-    : isReconnecting
-    ? 'bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60'
-    : 'bg-[#FCE9EB] text-[#9B2C37] border-[#F3C5CA] dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60';
+    : globalSyncStatus.pillClass;
 
   const dotTone = !meta?.autoSync && meta !== null
     ? 'bg-[#C88735]'
-    : isLiveSse
-    ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
-    : isReconnecting
-    ? 'bg-[#C88735] animate-pulse'
-    : 'bg-[#D45B66]';
+    : globalSyncStatus.dotClass;
 
   const statusLabel = !meta?.autoSync && meta !== null
     ? 'Auto-Sync Paused'
-    : isLiveSse
+    : globalSyncStatus.isLiveSse
     ? 'Live Telemetry'
-    : isReconnecting
-    ? 'Syncing'
-    : databaseStatus === 'connected'
-    ? 'Polling Mode'
-    : 'Disconnected';
+    : globalSyncStatus.label;
 
   return (
     <section
@@ -97,9 +82,11 @@ export const SlaAnalyticsAccordion: React.FC<SlaAnalyticsAccordionProps> = ({
                 <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   SLA{' '}
-                  {meta.globalComplianceRate !== null
-                    ? `${meta.globalComplianceRate.toFixed(1)}%`
-                    : '0.0%'}
+                  <AnimatedCount
+                    value={meta.globalComplianceRate !== null ? meta.globalComplianceRate : 0}
+                    decimals={1}
+                    suffix="%"
+                  />
                   <span className="text-[#52647A] dark:text-[#CABDE8] font-normal">
                     {' '}
                     / {meta.globalTarget.toFixed(0)}%
@@ -109,7 +96,7 @@ export const SlaAnalyticsAccordion: React.FC<SlaAnalyticsAccordionProps> = ({
               {meta.criticalBreachCount > 0 && (
                 <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800/70 text-[11px] font-mono font-bold text-[#9B2C37] dark:text-rose-300 tabular-nums whitespace-nowrap">
                   <AlertTriangle className="w-3 h-3 shrink-0" />
-                  <span>{meta.criticalBreachCount} Kritis</span>
+                  <AnimatedCount value={meta.criticalBreachCount} suffix=" Kritis" />
                 </span>
               )}
             </div>

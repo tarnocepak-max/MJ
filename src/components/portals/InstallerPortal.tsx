@@ -12,6 +12,7 @@ import { TactileAlertBanner } from '../common/TactileAlertBanner';
 import { KendalaReportModal } from '../tickets/KendalaReportModal';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
+import { AnimatedCount } from '../common/AnimatedCount';
 import {
   matchesKpiFilter,
   KPI_FILTER_LABELS,
@@ -289,11 +290,15 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
     refreshKpiSummary,
     getTicketUnreadCount,
     setTicketChatCategory,
-    realtimeConnectionState,
+    kpiSummary,
+    isKpiLoading,
+    isDataLoading,
+    globalSyncStatus,
     reconnectRealtimeNow,
-    syncStatus,
     refreshActiveTickets
   } = useApp();
+
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
   const { toast } = useToast();
   const { isOnline, pendingCount, syncNow, isSyncing, setIsOfflineModalOpen } = useOfflineSync();
 
@@ -638,13 +643,13 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
             <div className="flex items-center gap-2 flex-wrap">
               <span
                 className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#DDF4F4] dark:bg-gradient-to-r dark:from-[#160D29] dark:to-[#35105E] text-[#2E7D8B] dark:text-[#EEDBFF] font-mono text-[10px] font-bold border border-[#BDE4E8] dark:border-[#58149C]/40"
-                title={`Status SSE: ${realtimeConnectionState}`}
+                title={globalSyncStatus.detailLabel}
               >
                 <span
                   className={`w-1.5 h-1.5 rounded-full ${
-                    realtimeConnectionState === 'connected'
+                    globalSyncStatus.state === 'connected'
                       ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
-                      : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
+                      : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
                       ? 'bg-amber-500 animate-pulse'
                       : 'bg-rose-500'
                   }`}
@@ -686,33 +691,31 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
             </div>
 
             {(() => {
-              const isLiveConnected = isOnline && syncStatus !== 'ERROR' && realtimeConnectionState === 'connected';
-              const isPollingFallback = isOnline && syncStatus === 'SAVED' && realtimeConnectionState === 'disconnected';
-              const isReconnecting = isOnline && (realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting' || syncStatus === 'SYNCING');
-              const label = !isOnline
-                ? 'Offline (Data Tersimpan)'
-                : isLiveConnected
-                ? 'Realtime Live'
-                : isPollingFallback
-                ? 'Sync Berkala'
-                : isReconnecting
-                ? 'Menghubungkan...'
-                : 'Koneksi Terputus';
-              const toneClass = !isOnline || (!isLiveConnected && !isPollingFallback && !isReconnecting)
-                ? 'bg-[#FCE9EB] dark:bg-rose-950/50 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800/60'
-                : isLiveConnected
-                ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
-                : 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700/60';
-              const dotClass = !isOnline || (!isLiveConnected && !isPollingFallback && !isReconnecting)
-                ? 'bg-rose-500'
-                : isLiveConnected
-                ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
-                : 'bg-amber-500 animate-pulse';
+              const isLiveConnected = isOnline && globalSyncStatus.state === 'connected';
+              const isPollingOrSyncing =
+                isOnline &&
+                (globalSyncStatus.state === 'polling' ||
+                  globalSyncStatus.state === 'syncing' ||
+                  globalSyncStatus.state === 'reconnecting');
+              const label = !isOnline ? 'Offline (Data Tersimpan)' : globalSyncStatus.label;
+              const toneClass =
+                !isOnline || (!isLiveConnected && !isPollingOrSyncing)
+                  ? 'bg-[#FCE9EB] dark:bg-rose-950/50 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800/60'
+                  : isLiveConnected
+                  ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
+                  : 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700/60';
+              const dotClass =
+                !isOnline || (!isLiveConnected && !isPollingOrSyncing)
+                  ? 'bg-rose-500'
+                  : isLiveConnected
+                  ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
+                  : 'bg-amber-500 animate-pulse';
 
               return (
                 <div className="inline-flex items-center gap-1.5">
                   <span
                     data-testid="installer-realtime-status"
+                    title={globalSyncStatus.detailLabel}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold ${toneClass}`}
                   >
                     <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
@@ -787,7 +790,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                 <span
                   className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums border ${tab.badgeCls}`}
                 >
-                  {tab.count}
+                  <AnimatedCount value={tab.count} isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
             );
@@ -833,7 +836,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                     isChipActive ? 'text-[#DDF4F4] dark:text-[#DAB9FF]' : 'text-[#5145A6] dark:text-[#DAB9FF]'
                   }`}
                 >
-                  {chip.count}
+                  <AnimatedCount value={chip.count} isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
             );

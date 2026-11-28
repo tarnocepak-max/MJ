@@ -68,6 +68,7 @@ import {
   SearchableInstallerSelect,
   type SearchableInstallerOption
 } from '../common/SearchableInstallerSelect';
+import { AnimatedCount } from '../common/AnimatedCount';
 
 export interface StitchLeaderCommandHubProps {
   onNavigate: (tab: string) => void;
@@ -273,11 +274,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     todayWIB,
     contractorsList,
     areasList,
-    databaseStatus,
+    kpiSummary,
+    isKpiLoading,
     syncStatus,
     isDataLoading,
     lastSyncTime,
     realtimeConnectionState,
+    globalSyncStatus,
     refreshActiveTickets,
     refreshDatabaseData,
     assignTicketPersonnel,
@@ -286,6 +289,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     setKpiContractorFilter,
     setKpiAreaFilter
   } = useApp();
+
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
   const { toast } = useToast();
   const { isCompactUI } = useResponsiveViewport();
 
@@ -329,12 +334,23 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     };
   }, [currentUser.role, leaderContractor, displayContractor]);
 
+  const isPollingFeedRef = useRef(false);
+
   // Fallback 15-second Live Feed polling ONLY when SSE is not connected and tab is visible
   useEffect(() => {
     if (!autoRefresh15s || realtimeConnectionState === 'connected') return;
-    const id = window.setInterval(() => {
+    const id = window.setInterval(async () => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      refreshActiveTickets().catch(() => {});
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (isPollingFeedRef.current) return;
+      isPollingFeedRef.current = true;
+      try {
+        await refreshActiveTickets();
+      } catch {
+        // Handled silently by AppContext
+      } finally {
+        isPollingFeedRef.current = false;
+      }
     }, 15000);
     return () => window.clearInterval(id);
   }, [autoRefresh15s, realtimeConnectionState, refreshActiveTickets]);
@@ -1075,23 +1091,19 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 <span className="text-[10.5px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]">
                   LEADER COMMAND HUB
                 </span>
-                <span className="text-xs text-[#52647A] dark:text-[#CEC0E8] flex items-center gap-1.5 font-medium">
+                <span className="text-xs text-[#52647A] dark:text-[#CEC0E8] flex items-center gap-1.5 font-medium" title={globalSyncStatus.detailLabel}>
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      realtimeConnectionState === 'connected'
+                      globalSyncStatus.state === 'connected'
                         ? 'bg-emerald-500 animate-pulse'
-                        : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
+                        : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
                         ? 'bg-amber-500 animate-pulse'
                         : 'bg-rose-500'
                     }`}
                   />
-                  {realtimeConnectionState === 'connected'
+                  {globalSyncStatus.state === 'connected'
                     ? 'Live Geofence & SSE Telemetry'
-                    : realtimeConnectionState === 'reconnecting'
-                    ? 'Menghubungkan Ulang SSE...'
-                    : realtimeConnectionState === 'connecting'
-                    ? 'Menyambung SSE...'
-                    : 'SSE Terputus'}
+                    : globalSyncStatus.label}
                 </span>
                 <span className="text-[11px] font-mono text-[#8492A5] dark:text-[#A78BFA] hidden sm:inline">
                   · {formatAppointmentDateDisplay(todayWIB)}
@@ -1117,7 +1129,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <Plus className="w-4 h-4" />
               <span>Disposisi Instan WO</span>
               <span className="ml-0.5 px-1.5 py-0.5 bg-white/20 rounded-full text-[10.5px] font-mono tabular-nums">
-                {metrics.unassignedTickets.length} New
+                <AnimatedCount value={metrics.unassignedTickets.length} suffix=" New" isLoading={showLoadingPlaceholder} />
               </span>
             </button>
 
@@ -1147,10 +1159,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             <span className="flex items-center gap-1.5">
               <Users2 className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
               <strong className="text-[#26364A] dark:text-white tabular-nums">
-                {myInstallers.length} Teknisi Bertugas
+                <AnimatedCount value={myInstallers.length} suffix=" Teknisi Bertugas" isLoading={showLoadingPlaceholder} />
               </strong>
               <span className="text-[11px] text-[#8492A5] dark:text-[#A78BFA]">
-                ({metrics.houseValidCount} Check-In Foto Valid)
+                (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} /> Check-In Foto Valid)
               </span>
             </span>
 
@@ -1161,11 +1173,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <span>
                 Kuota Sektor:{' '}
                 <strong className="text-[#26364A] dark:text-white tabular-nums">
-                  {metrics.assignedCount} / {metrics.totalDailyCapacity} WO
+                  <AnimatedCount value={metrics.assignedCount} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} />
                 </strong>
               </span>
               <span className="px-1.5 py-0.5 text-[10.5px] rounded bg-[#DDF4F4] dark:bg-[#35105E] text-[#2E7D8B] dark:text-[#dab9ff] font-bold tabular-nums">
-                {metrics.capacityFillPct}% Terisi
+                <AnimatedCount value={metrics.capacityFillPct} suffix="% Terisi" isLoading={showLoadingPlaceholder} />
               </span>
             </span>
 
@@ -1215,12 +1227,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               className="text-2xl font-extrabold text-[#26364A] dark:text-white leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              {String(metrics.total).padStart(2, '0')}{' '}
+              <AnimatedCount value={metrics.total} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
               <span className="text-xs font-medium text-[#8492A5] dark:text-[#A78BFA]">WO</span>
             </div>
             <div className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1 mt-1.5">
               <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-              <span>Kapasitas Sektor: {metrics.totalDailyCapacity} WO</span>
+              <span>Kapasitas Sektor: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
             </div>
           </div>
           <div className="w-full bg-[#EAE8FF] dark:bg-[#2A1650] rounded-full h-1.5 overflow-hidden">
@@ -1277,7 +1289,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               }`}
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              {String(metrics.unassignedTickets.length).padStart(2, '0')}{' '}
+              <AnimatedCount value={metrics.unassignedTickets.length} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
               <span className="text-xs font-medium text-[#8492A5] dark:text-[#CEC0E8]">WO</span>
             </div>
             <div className="text-[11px] text-amber-900 dark:text-amber-200/90 font-medium flex items-center gap-1 mt-1.5">
@@ -1325,16 +1337,20 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               className="text-2xl font-extrabold text-[#26364A] dark:text-white leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              {String(metrics.progressLapanganTotal).padStart(2, '0')}{' '}
+              <AnimatedCount value={metrics.progressLapanganTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
               <span className="text-xs font-medium text-[#8492A5] dark:text-[#A78BFA]">WO</span>
             </div>
             <div className="text-[11px] text-[#2E7D8B] dark:text-[#dab9ff] flex items-center gap-1 mt-1.5 truncate">
-              <strong className="text-[#2E7D8B] dark:text-[#dab9ff]">{metrics.checkedInProgress} Check-In</strong>
-              <span className="text-[#8492A5] dark:text-[#CEC0E8]">• {metrics.otwAssigned} Assigned/OTW</span>
+              <strong className="text-[#2E7D8B] dark:text-[#dab9ff]">
+                <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-In" isLoading={showLoadingPlaceholder} />
+              </strong>
+              <span className="text-[#8492A5] dark:text-[#CEC0E8]">
+                • <AnimatedCount value={metrics.otwAssigned} suffix=" Assigned/OTW" isLoading={showLoadingPlaceholder} />
+              </span>
             </div>
           </div>
           <div className="flex items-center justify-between text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
-            <span>Foto Rumah Valid: {metrics.houseGeotagPct}%</span>
+            <span>Foto Rumah Valid: <AnimatedCount value={metrics.houseGeotagPct} suffix="%" isLoading={showLoadingPlaceholder} /></span>
             <Camera className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
           </div>
         </div>
@@ -1355,7 +1371,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               className="text-2xl font-extrabold text-[#5145A6] dark:text-[#dab9ff] leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              {String(metrics.butuhApproval).padStart(2, '0')}{' '}
+              <AnimatedCount value={metrics.butuhApproval} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
               <span className="text-xs font-medium text-[#8492A5] dark:text-[#A78BFA]">WO</span>
             </div>
             <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] mt-1.5">
@@ -1388,12 +1404,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              {String(metrics.complete).padStart(2, '0')}{' '}
+              <AnimatedCount value={metrics.complete} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
               <span className="text-xs font-medium text-emerald-800/70 dark:text-emerald-200/80">WO</span>
             </div>
             <div className="text-[11px] text-emerald-800 dark:text-emerald-200 flex items-center justify-between mt-1.5 tabular-nums">
               <span>
-                SLA: <strong>{metrics.slaPct}%</strong>
+                SLA: <strong><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
               </span>
               <span>
                 Avg: <strong>{metrics.avgDurationLabel}</strong>
@@ -1422,15 +1438,15 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               className="text-2xl font-extrabold text-rose-600 dark:text-rose-300 leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              {String(metrics.kendalaRevisiTotal).padStart(2, '0')}{' '}
+              <AnimatedCount value={metrics.kendalaRevisiTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
               <span className="text-xs font-medium text-[#8492A5] dark:text-[#CEC0E8]">WO</span>
             </div>
             <div className="text-[11px] flex flex-col gap-0.5 mt-1.5">
               <span className="text-amber-700 dark:text-amber-300 font-semibold">
-                {metrics.revisionCount} Revisi QC
+                <AnimatedCount value={metrics.revisionCount} suffix=" Revisi QC" isLoading={showLoadingPlaceholder} />
               </span>
               <span className="text-rose-700 dark:text-rose-300 font-semibold">
-                {metrics.pendingTechnicalCount} Pending / Batal
+                <AnimatedCount value={metrics.pendingTechnicalCount} suffix=" Pending / Batal" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
           </div>
@@ -1468,9 +1484,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 Kapasitas Armada
               </div>
               <div className="text-xs sm:text-sm text-[#26364A] dark:text-white font-bold tabular-nums truncate">
-                {myInstallers.length}/{allScopedInstallersIncludingInactive.length || myInstallers.length} Teknisi Aktif{' '}
+                <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={allScopedInstallersIncludingInactive.length || myInstallers.length} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
                 <span className="text-emerald-600 dark:text-emerald-300 text-[11px] font-semibold">
-                  ({metrics.availableTechsCount} Siap Slot)
+                  (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)
                 </span>
               </div>
             </div>
@@ -1489,7 +1505,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 Rata-rata Beban
               </div>
               <div className="text-xs sm:text-sm text-[#26364A] dark:text-white font-bold tabular-nums truncate">
-                {metrics.avgLoadPerTech} WO / Teknisi{' '}
+                <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={showLoadingPlaceholder} />{' '}
                 <span className="text-[#8492A5] dark:text-[#CEC0E8] text-[11px] font-normal">
                   (Maks {quotaConfig.defaultMaxDailyQuota}.0)
                 </span>
@@ -1510,9 +1526,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 Geotag Photo Rate
               </div>
               <div className="text-xs sm:text-sm text-[#5145A6] dark:text-[#dab9ff] font-bold tabular-nums truncate">
-                {metrics.houseGeotagPct}% Valid{' '}
+                <AnimatedCount value={metrics.houseGeotagPct} suffix="% Valid" isLoading={showLoadingPlaceholder} />{' '}
                 <span className="text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
-                  ({metrics.houseValidCount}/{metrics.houseEligibleCount} Rumah)
+                  (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={metrics.houseEligibleCount} isLoading={showLoadingPlaceholder} /> Rumah)
                 </span>
               </div>
             </div>
@@ -1531,7 +1547,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 Splicing 1st-Time Right
               </div>
               <div className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-300 font-bold tabular-nums truncate">
-                {metrics.ftrRatePct}%{' '}
+                <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={showLoadingPlaceholder} />{' '}
                 <span className="text-[#8492A5] dark:text-[#CEC0E8] text-[11px] font-normal">
                   ({metrics.avgRxLabel !== '-' ? `${metrics.avgRxLabel} avg` : 'OPM Standby'})
                 </span>
@@ -1590,14 +1606,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   </div>
                 </div>
                 <span className="text-base font-extrabold font-mono text-[#26364A] dark:text-white tabular-nums">
-                  {slot.total} <span className="text-[11px] font-semibold text-[#8492A5]">WO</span>
+                  <AnimatedCount value={slot.total} isLoading={showLoadingPlaceholder} /> <span className="text-[11px] font-semibold text-[#8492A5]">WO</span>
                 </span>
               </div>
 
               <div className="flex items-center justify-between text-[11px] font-bold">
                 {slot.unassigned > 0 ? (
                   <span className="text-[#BA1A1A] dark:text-rose-300">
-                    • {slot.unassigned} Belum Assign
+                    • <AnimatedCount value={slot.unassigned} suffix=" Belum Assign" isLoading={showLoadingPlaceholder} />
                   </span>
                 ) : (
                   <span className="text-[#5145A6] dark:text-[#dab9ff]">
@@ -1605,7 +1621,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   </span>
                 )}
                 <span className="font-mono text-[#26364A] dark:text-white tabular-nums">
-                  {slot.progressPct}% Terjadwal
+                  <AnimatedCount value={slot.progressPct} suffix="% Terjadwal" isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
 
@@ -1619,10 +1635,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               </div>
 
               <div className="flex items-center justify-between text-[10.5px] font-semibold tabular-nums pt-0.5">
-                <span className="text-[#5145A6] dark:text-[#dab9ff]">● {slot.inProgress} Berjalan</span>
-                <span className="text-emerald-700 dark:text-emerald-300">● {slot.done} Selesai</span>
+                <span className="text-[#5145A6] dark:text-[#dab9ff]">● <AnimatedCount value={slot.inProgress} suffix=" Berjalan" isLoading={showLoadingPlaceholder} /></span>
+                <span className="text-emerald-700 dark:text-emerald-300">● <AnimatedCount value={slot.done} suffix=" Selesai" isLoading={showLoadingPlaceholder} /></span>
                 <span className={slot.unassigned > 0 ? 'text-[#BA1A1A] dark:text-rose-300' : 'text-[#8492A5] dark:text-[#A78BFA]'}>
-                  ● {slot.unassigned} Unassigned
+                  ● <AnimatedCount value={slot.unassigned} suffix=" Unassigned" isLoading={showLoadingPlaceholder} />
                 </span>
               </div>
             </button>
@@ -1913,10 +1929,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             <div className="flex items-center gap-1.5 flex-wrap mb-3">
               {(
                 [
-                  { id: 'all', label: `Semua (${todayTickets.length})` },
-                  { id: 'checkin', label: `Check-In (${metrics.checkedInProgress})` },
-                  { id: 'issue', label: `Kendala/Revisi (${metrics.kendalaRevisiTotal})` },
-                  { id: 'complete', label: `Selesai (${metrics.complete})` }
+                  { id: 'all', label: 'Semua', count: todayTickets.length },
+                  { id: 'checkin', label: 'Check-In', count: metrics.checkedInProgress },
+                  { id: 'issue', label: 'Kendala/Revisi', count: metrics.kendalaRevisiTotal },
+                  { id: 'complete', label: 'Selesai', count: metrics.complete }
                 ] as const
               ).map(tab => (
                 <button
@@ -1929,7 +1945,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       : 'mj-btn-leader-neutral mj-btn-xs'
                   }`}
                 >
-                  {tab.label}
+                  {tab.label} (<AnimatedCount value={tab.count} isLoading={showLoadingPlaceholder} />)
                 </button>
               ))}
             </div>

@@ -48,6 +48,7 @@ import {
 } from '../common/InteractiveTableHeader';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
 import { ActionDropdownMenu, DropdownActionItem } from '../common/ActionDropdownMenu';
+import { AnimatedCount } from '../common/AnimatedCount';
 
 interface StitchOpsCommandCenterProps {
   onNavigate: (tab: string) => void;
@@ -140,6 +141,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     overdueSummary,
     auditLogs,
     isKpiLoading,
+    isDataLoading,
     todayWIB,
     kpiContractorFilter,
     kpiAreaFilter,
@@ -149,10 +151,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     refreshDatabaseData,
     databaseStatus,
     syncStatus,
-    realtimeConnectionState,
+    globalSyncStatus,
     lastKpiUpdatedAt,
     toast
   } = useApp();
+
+  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
 
   const lastKpiWib = useMemo(() => {
     if (!lastKpiUpdatedAt) return '';
@@ -642,7 +646,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               WO Distribution Mix
             </h2>
             <p className="text-[11px] text-[#52647A] dark:text-[#cabde8] tabular-nums">
-              Proporsi live dari {c.totalToday} Work Order
+              Proporsi live dari <AnimatedCount value={c.totalToday} isLoading={showLoadingPlaceholder} /> Work Order
             </p>
           </div>
           <span className="px-2 py-0.5 rounded-full bg-[#DDF4F4] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold border border-[#BDE4E8] dark:border-transparent">
@@ -672,13 +676,13 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
             <span className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white leading-none tabular-nums">
-              {c.totalToday}
+              <AnimatedCount value={c.totalToday} isLoading={showLoadingPlaceholder} />
             </span>
             <span className="text-[9.5px] font-bold text-[#8492A5] dark:text-[#cabde8] uppercase tracking-wider mt-1">
               TOTAL WO
             </span>
             <span className="text-[10px] font-bold text-[#218A63] dark:text-emerald-300 mt-0.5 tabular-nums">
-              {telemetry.completionPct}% Done
+              <AnimatedCount value={telemetry.completionPct} suffix="% Done" isLoading={showLoadingPlaceholder} />
             </span>
           </div>
         </div>
@@ -720,7 +724,9 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
                 <span className="truncate">{item.label}</span>
               </span>
-              <span className="font-bold text-[#26364A] dark:text-white tabular-nums">{item.count}</span>
+              <span className="font-bold text-[#26364A] dark:text-white tabular-nums">
+                <AnimatedCount value={item.count} isLoading={showLoadingPlaceholder} />
+              </span>
             </button>
           ))}
         </div>
@@ -736,29 +742,22 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             type="button"
             onClick={handleForceResync}
             disabled={isSyncing || isKpiLoading}
-            title={`Klik untuk sinkronisasi manual Supabase & KPI hari ini${lastKpiWib ? ` (Update: ${lastKpiWib} WIB)` : ''}`}
+            title={`Klik untuk sinkronisasi manual Supabase & KPI hari ini${lastKpiWib ? ` (Update: ${lastKpiWib} WIB)` : ''}${globalSyncStatus.detailLabel ? ` — ${globalSyncStatus.detailLabel}` : ''}`}
             className="px-3 py-1.5 rounded-lg bg-[#F8FAFD] hover:bg-white dark:bg-[#160d29] dark:hover:bg-[#2a194b] border border-[#DDE6F0] dark:border-[#3b1d78] text-[#26364A] dark:text-white text-[11px] font-bold inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-60 whitespace-nowrap"
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                realtimeConnectionState === 'connected'
+                globalSyncStatus.state === 'connected'
                   ? 'bg-emerald-500 dark:bg-emerald-400 animate-pulse'
-                  : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
+                  : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
                   ? 'bg-amber-500 dark:bg-amber-400 animate-pulse'
                   : 'bg-rose-500 dark:bg-rose-400'
               }`}
             />
             <span>
-              SSE:{' '}
               {isSyncing
-                ? 'SYNCING'
-                : realtimeConnectionState === 'connected'
-                ? 'LIVE'
-                : realtimeConnectionState === 'reconnecting'
-                ? 'RECONNECTING'
-                : realtimeConnectionState === 'connecting'
-                ? 'CONNECTING'
-                : 'TERPUTUS'}
+                ? 'SYNCING...'
+                : globalSyncStatus.label.toUpperCase()}
             </span>
           </button>
           {currentUser.role === 'super_admin' && (
@@ -849,17 +848,17 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 Geotag &amp; Optical Node Telemetry
               </span>
               <span className="px-2 py-0.5 rounded-full bg-[#E7F1FB] dark:bg-sky-950/70 text-[#3E81C6] dark:text-sky-300 text-[10px] font-bold tabular-nums">
-                Geotag {telemetry.geotagPct}%
+                Geotag <AnimatedCount value={telemetry.geotagPct} suffix="%" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
             <div className="flex items-baseline gap-2">
               <span className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums">
-                {telemetry.geotagVerifiedCount} Foto Rumah
+                <AnimatedCount value={telemetry.geotagVerifiedCount} suffix=" Foto Rumah" isLoading={showLoadingPlaceholder} />
               </span>
               <span className="text-xs font-semibold text-[#52647A] dark:text-[#cabde8]">valid GPS</span>
             </div>
             <div className="text-[11px] font-semibold text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
-              {telemetry.oltCount} OLT · {telemetry.fatCount} FAT
+              <AnimatedCount value={telemetry.oltCount} suffix=" OLT" isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={telemetry.fatCount} suffix=" FAT" isLoading={showLoadingPlaceholder} />
             </div>
           </div>
           <span className="w-10 h-10 rounded-xl bg-[#E7F1FB] dark:bg-sky-950/60 flex items-center justify-center text-[#3E81C6] dark:text-sky-400 shrink-0">
@@ -888,12 +887,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             </div>
             <div className="flex items-baseline gap-2">
               <span className="font-display text-2xl font-extrabold text-[#9B2C37] dark:text-rose-300 tabular-nums">
-                {overdueSummary.totalOverdue}
+                <AnimatedCount value={overdueSummary.totalOverdue} isLoading={showLoadingPlaceholder} />
               </span>
               <span className="text-xs font-bold text-[#9B2C37] dark:text-rose-200">WO Overdue</span>
             </div>
             <div className="text-[11px] font-bold text-[#9B2C37] dark:text-rose-300 tabular-nums">
-              Critical &gt;7h: {overdueSummary.criticalOverdueGt7Days}
+              Critical &gt;7h: <AnimatedCount value={overdueSummary.criticalOverdueGt7Days} isLoading={showLoadingPlaceholder} />
             </div>
           </div>
           <button
@@ -966,7 +965,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                     c.totalToday > 0 ? 'text-[#218A63] dark:text-emerald-300' : 'text-[#8492A5] dark:text-[#cabde8]'
                   }`}
                 >
-                  {c.totalToday} Ingested
+                  <AnimatedCount value={c.totalToday} suffix=" Ingested" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">{todayWIB}</span>
               </button>
@@ -994,10 +993,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                     telemetry.mappedCount > 0 ? 'text-[#218A63] dark:text-emerald-300' : 'text-[#8492A5] dark:text-[#cabde8]'
                   }`}
                 >
-                  {telemetry.mappedCount} Mapped
+                  <AnimatedCount value={telemetry.mappedCount} suffix=" Mapped" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">
-                  {c.unmappedDistribution > 0 ? `${c.unmappedDistribution} Unmapped` : 'Vendor Routing'}
+                  {c.unmappedDistribution > 0 ? <><AnimatedCount value={c.unmappedDistribution} isLoading={showLoadingPlaceholder} /> Unmapped</> : 'Vendor Routing'}
                 </span>
               </button>
 
@@ -1024,10 +1023,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                     c.assigned > 0 ? 'text-[#218A63] dark:text-emerald-300' : 'text-[#8492A5] dark:text-[#cabde8]'
                   }`}
                 >
-                  {c.assigned} Assigned
+                  <AnimatedCount value={c.assigned} suffix=" Assigned" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">
-                  {c.unassigned > 0 ? `${c.unassigned} Buffer` : 'Penuh'}
+                  {c.unassigned > 0 ? <><AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} /> Buffer</> : 'Penuh'}
                 </span>
               </button>
 
@@ -1053,10 +1052,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   4. Check-in &amp; Geo
                 </span>
                 <span className="text-xs text-[#26364A] dark:text-sky-200 font-bold tabular-nums">
-                  {c.checkedInProgress} On-Site
+                  <AnimatedCount value={c.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[10.5px] text-[#3E81C6] dark:text-sky-400 font-semibold mt-0.5">
-                  {telemetry.geotagVerifiedCount} Foto Rumah
+                  <AnimatedCount value={telemetry.geotagVerifiedCount} suffix=" Foto Rumah" isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
 
@@ -1079,10 +1078,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   5. Tech Report
                 </span>
                 <span className="text-xs text-[#6657C8] dark:text-[#dab9ff] font-bold tabular-nums">
-                  {telemetry.totalReported} Submitted
+                  <AnimatedCount value={telemetry.totalReported} suffix=" Submitted" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">
-                  Complete: {c.reportComplete}
+                  Complete: <AnimatedCount value={c.reportComplete} isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
 
@@ -1105,7 +1104,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   6. Verification
                 </span>
                 <span className="text-xs text-[#5145A6] dark:text-[#dab9ff] font-bold tabular-nums">
-                  {c.butuhApproval} Pending QA
+                  <AnimatedCount value={c.butuhApproval} suffix=" Pending QA" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">Dispatch Review</span>
               </button>
@@ -1123,9 +1122,11 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   7. Terminal State
                 </span>
                 <span className="text-xs text-[#5145A6] dark:text-[#dab9ff] font-bold tabular-nums">
-                  {c.approvedDone} Done
+                  <AnimatedCount value={c.approvedDone} suffix=" Done" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">Closed: {c.closed}</span>
+                <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">
+                  Closed: <AnimatedCount value={c.closed} isLoading={showLoadingPlaceholder} />
+                </span>
               </button>
             </div>
           </div>
@@ -1146,7 +1147,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               </p>
             </div>
             <span className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff] text-[10px] font-bold">
-              {effectiveSummary.byVendor.length} Mitra
+              <AnimatedCount value={effectiveSummary.byVendor.length} suffix=" Mitra" isLoading={showLoadingPlaceholder} />
             </span>
           </div>
 
@@ -1161,9 +1162,9 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             </div>
             <div className="flex items-center justify-between text-[11px] text-[#52647A] dark:text-[#cabde8] tabular-nums">
               <span>
-                Quota: {topVendorLoad && c.totalToday > 0 ? `${topVendorLoad.total} / ${c.totalToday} WO` : `${c.totalToday} WO`}
+                Quota: {topVendorLoad && c.totalToday > 0 ? <><AnimatedCount value={topVendorLoad.total} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} /></> : <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />}
               </span>
-              <span>{telemetry.fatCount} FAT Mapped</span>
+              <span><AnimatedCount value={telemetry.fatCount} suffix=" FAT Mapped" isLoading={showLoadingPlaceholder} /></span>
             </div>
             <div className="w-full bg-[#EDF3F8] dark:bg-[#2a194b] h-2 rounded-full overflow-hidden">
               <div
@@ -1187,7 +1188,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             >
               <div className="text-[10px] font-bold uppercase text-[#8492A5] dark:text-[#cabde8]">ACTIVE FATS</div>
               <div className="font-display text-xl font-extrabold text-[#26364A] dark:text-white mt-0.5 tabular-nums">
-                {telemetry.fatCount}
+                <AnimatedCount value={telemetry.fatCount} isLoading={showLoadingPlaceholder} />
               </div>
             </button>
             <button
@@ -1197,7 +1198,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             >
               <div className="text-[10px] font-bold uppercase text-[#8492A5] dark:text-[#cabde8]">OLT ACTIVE</div>
               <div className="font-display text-xl font-extrabold text-[#5145A6] dark:text-[#dab9ff] mt-0.5 tabular-nums">
-                {telemetry.oltCount}
+                <AnimatedCount value={telemetry.oltCount} isLoading={showLoadingPlaceholder} />
               </div>
             </button>
             <button
@@ -1207,14 +1208,14 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             >
               <div className="text-[10px] font-bold uppercase text-[#9B2C37] dark:text-rose-300">OVERDUE SLA</div>
               <div className="font-display text-xl font-extrabold text-[#9B2C37] dark:text-rose-300 mt-0.5 tabular-nums">
-                {overdueSummary.totalOverdue}
+                <AnimatedCount value={overdueSummary.totalOverdue} isLoading={showLoadingPlaceholder} />
               </div>
             </button>
           </div>
 
           <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105e] flex items-center justify-between text-[11px]">
             <span className="text-[#52647A] dark:text-[#cabde8] truncate">
-              Tech Aktif: {telemetry.activeInstallers}/{telemetry.totalInstallers || telemetry.activeInstallers}
+              Tech Aktif: <AnimatedCount value={telemetry.activeInstallers} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={telemetry.totalInstallers || telemetry.activeInstallers} isLoading={showLoadingPlaceholder} />
             </span>
             <button
               type="button"
@@ -1248,24 +1249,32 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
 
           <div className="space-y-2.5">
             <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] text-xs">
-              <span className="font-semibold text-[#52647A] dark:text-[#cabde8]">Realtime SSE</span>
-              <span className="inline-flex items-center gap-1.5 font-bold text-[#26364A] dark:text-white">
-                <span className={`w-2 h-2 rounded-full ${databaseStatus === 'connected' ? 'bg-[#218A63] dark:bg-emerald-500' : 'bg-[#C88735] dark:bg-amber-500'}`} />
-                <span>{databaseStatus === 'connected' ? 'Connected' : databaseStatus.toUpperCase()}</span>
+              <span className="font-semibold text-[#52647A] dark:text-[#cabde8]">Transport Sync</span>
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#26364A] dark:text-white" title={globalSyncStatus.detailLabel}>
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    globalSyncStatus.state === 'connected'
+                      ? 'bg-[#218A63] dark:bg-emerald-500 animate-pulse'
+                      : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                      ? 'bg-[#C88735] dark:bg-amber-500 animate-pulse'
+                      : 'bg-[#D45B66] dark:bg-rose-500'
+                  }`}
+                />
+                <span>{globalSyncStatus.label}</span>
               </span>
             </div>
 
             <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] text-xs">
               <span className="font-semibold text-[#52647A] dark:text-[#cabde8]">Offline Sync</span>
               <span className="font-bold text-[#26364A] dark:text-white tabular-nums">
-                {pendingCount === 0 ? 'Ready (IndexedDB)' : `${pendingCount} Pending`}
+                {pendingCount === 0 ? 'Ready (IndexedDB)' : <><AnimatedCount value={pendingCount} /> Pending</>}
               </span>
             </div>
 
             <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] text-xs">
               <span className="font-semibold text-[#52647A] dark:text-[#cabde8]">Audit Trail</span>
               <span className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#160D29] text-[#5145A6] dark:text-white border border-[#DCE3F2] dark:border-transparent font-mono text-[11px] font-bold tabular-nums">
-                {todayAuditCount} events today
+                <AnimatedCount value={todayAuditCount} suffix=" events today" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
           </div>
@@ -1323,7 +1332,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               }`}
             >
               <Filter className="w-3.5 h-3.5" />
-              <span>Unassigned ({c.unassigned})</span>
+              <span>Unassigned (<AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} />)</span>
             </button>
             <button
               type="button"
