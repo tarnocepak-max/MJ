@@ -1181,7 +1181,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const chatFileInputRef = useRef<HTMLInputElement>(null);
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
   const chatSectionRef = useRef<HTMLDivElement>(null);
-  const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
 
   useEffect(() => {
     setIsChatActive(false);
@@ -1321,8 +1321,10 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     if (e) e.preventDefault();
     if (isSendingChat || chatAttachments.some(a => a.uploadStatus === 'uploading')) return;
 
+    const isInstallerRole = currentUser?.role === 'installer';
     const cleanCat = String(chatCategory || '').trim();
-    if (!cleanCat || cleanCat.toUpperCase() === 'UNCLASSIFIED') {
+    const hasValidCat = Boolean(cleanCat && cleanCat.toUpperCase() !== 'UNCLASSIFIED');
+    if (isInstallerRole && !hasValidCat) {
       const msg = 'Pilih kategori chat wajib terlebih dahulu (mis. PROGRESS) sebelum mengirim pesan.';
       setChatError(msg);
       toast.error(msg, 'Kategori Wajib Dipilih');
@@ -1343,7 +1345,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     setChatError(null);
 
     try {
-      const res = await sendTicketMessage(activeTicket.id, text.trim(), readyAttachments, cleanCat);
+      const res = await sendTicketMessage(
+        activeTicket.id,
+        text.trim(),
+        readyAttachments,
+        hasValidCat ? cleanCat : undefined
+      );
       if (res.success) {
         setChatInputText('');
         setChatAttachments([]);

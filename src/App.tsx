@@ -1334,8 +1334,8 @@ const MainLayout: React.FC = () => {
             className={
               isFullChatMode
                 ? `flex-1 min-h-0 flex flex-col overflow-hidden p-0 pt-2 w-full ${
-                    isInstaller
-                      ? 'pb-24'
+                  isInstaller
+                      ? 'pb-[114px] sm:pb-24'
                       : currentUser.role === 'leader' && isMobileView
                       ? 'pb-24'
                       : isMobileView && config.device?.android?.showBottomNavigation !== false

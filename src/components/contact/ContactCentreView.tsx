@@ -1,16 +1,11 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
-import { Ticket, TicketMessage, ChatAttachment, UserRole, ChatCategoryConfig } from '../../types';
+import { Ticket, ChatAttachment, ChatCategoryConfig } from '../../types';
 import {
   MessageSquare,
   Search,
-  Send,
   Image as ImageIcon,
-  Camera,
-  Shield,
-  Building2,
-  Maximize2,
   X,
   AlertCircle,
   CheckCircle2,
@@ -19,36 +14,12 @@ import {
   Trash2,
   Edit2,
   PanelRightOpen,
-  PanelRightClose,
   RefreshCw,
-  Zap,
-  Bot,
-  ShieldCheck,
-  ArrowLeft,
-  ArrowDown,
-  ChevronUp,
   FileText,
-  Radio,
-  WifiOff,
-  Loader2,
   SlidersHorizontal,
   Headphones,
-  Clock,
-  MapPin,
-  ExternalLink,
-  PhoneCall,
-  MoreVertical,
-  Paperclip,
-  Calendar,
-  Router,
   Copy,
   Check,
-  BadgeCheck,
-  Phone,
-  Info,
-  Crosshair,
-  Gauge,
-  AlertTriangle,
   Volume2,
   VolumeX,
   BellRing
@@ -58,13 +29,13 @@ import { useMoraJawsSound } from '../../context/SoundContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { formatIndonesianWODate } from '../../services/woDateFilterEngine';
-import { getSafePreviewUrl, formatFileSize } from '../../services/storageCompatibility';
-import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import { ContactTicketDetailDrawer } from './ContactTicketDetailDrawer';
-import { MessageStatusReceipt } from '../chat/MessageStatusReceipt';
 import { ResponsiveModal } from '../common/ResponsiveModal';
-import { DropupSelect } from '../common/DropupSelect';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
+import { formatChatWibTime } from '../chat/liveChatHelpers';
+import { LiveChatHeader, LiveChatHeaderMenuItem } from '../chat/LiveChatHeader';
+import { LiveChatMessageStream } from '../chat/LiveChatMessageStream';
+import { LiveChatComposer, QuickReplyTemplate } from '../chat/LiveChatComposer';
 
 interface ContactCentreViewProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
@@ -72,73 +43,7 @@ interface ContactCentreViewProps {
   initialTicketId?: string;
 }
 
-const getInitials = (name?: string): string => {
-  if (!name) return 'MJ';
-  return name
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map(part => part[0].toUpperCase())
-    .join('');
-};
-
-const formatWibTime = (isoOrDate?: string): string => {
-  if (!isoOrDate) return '-';
-  try {
-    return (
-      new Date(isoOrDate).toLocaleTimeString('id-ID', {
-        timeZone: 'Asia/Jakarta',
-        hour: '2-digit',
-        minute: '2-digit'
-      }) + ' WIB'
-    );
-  } catch {
-    return '-';
-  }
-};
-
-const renderHighlightedText = (text: string, isMe: boolean): React.ReactNode => {
-  const tokenRegex = /(-?\d+(?:[.,]\d+)?\s*dBm|#[A-Za-z0-9_-]+|SN:\s*[A-Za-z0-9_-]+)/gi;
-  const parts = text.split(tokenRegex);
-  if (parts.length <= 1) return text;
-
-  return parts.map((part, idx) => {
-    if (!part) return null;
-    if (/^-?\d+(?:[.,]\d+)?\s*dBm$/i.test(part)) {
-      const numeric = parseFloat(part.replace(',', '.'));
-      const isCritical = !Number.isNaN(numeric) && numeric < -27;
-      return (
-        <span
-          key={idx}
-          className={`inline-block px-1.5 py-0.5 rounded font-mono text-[11.5px] font-bold mx-0.5 ${
-            isMe
-              ? 'bg-white/20 text-white'
-              : isCritical
-              ? 'bg-[#ffdad6] text-[#93000a] dark:bg-rose-950/80 dark:text-rose-200'
-              : 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#27104A] dark:text-[#D8B4FE]'
-          }`}
-        >
-          {part}
-        </span>
-      );
-    }
-    if (/^#[A-Za-z0-9_-]+$/i.test(part) || /^SN:\s*[A-Za-z0-9_-]+$/i.test(part)) {
-      return (
-        <span
-          key={idx}
-          className={`inline-block px-1.5 py-0.5 rounded font-mono text-[11.5px] font-bold mx-0.5 ${
-            isMe
-              ? 'bg-white/20 text-white'
-              : 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#27104A] dark:text-[#D8B4FE]'
-          }`}
-        >
-          {part}
-        </span>
-      );
-    }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
-  });
-};
+const formatWibTime = formatChatWibTime;
 
 export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   onSelectTicket,
@@ -149,7 +54,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const {
     scopedTickets,
     tickets,
-    users,
     currentUser,
     todayWIB,
     ticketMessages,
@@ -164,8 +68,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     deleteChatCategory,
     toggleChatCategoryActive,
     setTicketChatCategory,
-    databaseStatus,
-    syncStatus,
     refreshDatabaseData,
     realtimeConnectionState,
     presenceByUserId,
@@ -231,9 +133,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const [isLocating, setIsLocating] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>({});
   const [isFilterPopoverOpen, setIsFilterPopoverOpen] = useState(false);
-  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [copiedWoId, setCopiedWoId] = useState<string | null>(null);
 
   // Full Chat Mode: Detail Drawer collapsed by default for maximum chat canvas
@@ -241,10 +141,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   // Mobile view switch between queue list & chat thread
   const [mobilePane, setMobilePane] = useState<'queue' | 'chat'>('queue');
 
-  // Quick template popover state for Dispatch/Super Admin
-  const [showTemplateMenu, setShowTemplateMenu] = useState(false);
-
-  // Settings Modal State for Super Admin / Dispatch
+  // Settings Modal State
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<ChatCategoryConfig | null>(null);
   const [newCatName, setNewCatName] = useState('');
@@ -253,8 +150,9 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
-  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const filterPopoverRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const chatStreamRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
@@ -270,8 +168,27 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const userRole = currentUser?.role || 'installer';
   const isLeader = userRole === 'leader';
   const isInstaller = userRole === 'installer';
-  const hideChatCategory = userRole === 'super_admin' || userRole === 'dispatch';
   const canManageCategories = false;
+
+  useEffect(() => {
+    if (!isFilterPopoverOpen || typeof window === 'undefined') return;
+    const handleOutside = (evt: MouseEvent | TouchEvent) => {
+      const target = evt.target as Node | null;
+      if (target && filterPopoverRef.current?.contains(target)) return;
+      setIsFilterPopoverOpen(false);
+    };
+    const handleEsc = (evt: KeyboardEvent) => {
+      if (evt.key === 'Escape') setIsFilterPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside, { passive: true });
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isFilterPopoverOpen]);
 
   // Sync initialTicketId if passed externally
   useEffect(() => {
@@ -418,7 +335,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       base = approvalTickets;
     } else if (activeCategoryFilter === 'field') {
       base = fieldTickets;
-    } else if (!hideChatCategory && activeCategoryFilter !== 'all') {
+    } else if (activeCategoryFilter !== 'all') {
       const group = groupedTickets.find(g => g.category.id === activeCategoryFilter);
       base = group ? group.tickets : [];
     } else {
@@ -435,7 +352,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       return String(a.woNumber || '').localeCompare(String(b.woNumber || ''));
     });
   }, [
-    hideChatCategory,
     activeCategoryFilter,
     allUnreadTickets,
     approvalTickets,
@@ -467,18 +383,18 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     return getMessagesForTicket(activeTicket.id);
   }, [activeTicket, getMessagesForTicket, ticketMessages]);
 
-  // Installer category selection state
-  const [installerCategory, setInstallerCategory] = useState<string>('');
+  // Universal category selection state (shared across Installer required & Dispatch/Superadmin optional)
+  const [selectedCategory, setSelectedCategory] = useState<string>('');
   useEffect(() => {
     if (!activeTicket) {
-      setInstallerCategory('');
+      setSelectedCategory('');
       return;
     }
     const existing = activeTicket.chatCategory?.trim();
     if (existing && existing.toUpperCase() !== 'UNCLASSIFIED') {
-      setInstallerCategory(existing);
+      setSelectedCategory(existing);
     } else {
-      setInstallerCategory('');
+      setSelectedCategory('');
     }
   }, [activeTicket?.id, activeTicket?.chatCategory]);
 
@@ -708,7 +624,13 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         return;
       }
 
-      if (isInstaller && (!installerCategory || installerCategory.toUpperCase() === 'UNCLASSIFIED')) {
+      const hasValidSelectedCategory = Boolean(
+        selectedCategory &&
+          selectedCategory.trim() &&
+          selectedCategory.trim().toUpperCase() !== 'UNCLASSIFIED'
+      );
+
+      if (isInstaller && !hasValidSelectedCategory) {
         const msg = 'Pilih kategori chat terlebih dahulu (mis. PROGRESS) sebelum mengirim pesan.';
         setErrorMessage(msg);
         toast.error(msg, 'Kategori Wajib Dipilih');
@@ -722,7 +644,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
 
       setIsSubmitting(true);
       try {
-        const chosenCategory = isInstaller ? installerCategory : undefined;
+        const chosenCategory = hasValidSelectedCategory ? selectedCategory.trim() : undefined;
 
         const res = await sendTicketMessage(activeTicket.id, inputText.trim(), readyAttachments, chosenCategory);
 
@@ -731,7 +653,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
           setPendingAttachments([]);
           draftsByTicketRef.current.delete(activeTicket.id);
           setErrorMessage(null);
-          setShowTemplateMenu(false);
         } else {
           setErrorMessage(res.error || 'Gagal mengirim pesan.');
           toast.error(res.error || 'Gagal mengirim pesan.', 'Error');
@@ -746,7 +667,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       hasUploadingAttachment,
       isLeader,
       isInstaller,
-      installerCategory,
+      selectedCategory,
       inputText,
       readyAttachments,
       sendTicketMessage,
@@ -756,17 +677,19 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   );
 
   const handleCategoryChangeForActiveTicket = (categoryName: string) => {
-    if (!activeTicket || isLeader || hideChatCategory) return;
-    setTicketChatCategory(activeTicket.id, categoryName);
-    if (isInstaller) {
-      setInstallerCategory(categoryName);
+    if (!activeTicket || isLeader) return;
+    setSelectedCategory(categoryName);
+    setErrorMessage(null);
+    if (categoryName) {
+      setTicketChatCategory(activeTicket.id, categoryName);
+      toast.success(`Kategori chat diperbarui menjadi "${categoryName}".`, 'Kategori Diperbarui');
+    } else {
+      toast.info('Tag kategori pesan dikosongkan (Umum).');
     }
-    toast.success(`Kategori chat diperbarui menjadi "${categoryName}".`, 'Kategori Diperbarui');
   };
 
   const insertQuickReply = (text: string) => {
     setInputText(prev => (prev.trim() ? `${prev.trim()} ${text}` : text));
-    setShowTemplateMenu(false);
     setTimeout(() => {
       composerRef.current?.focus();
     }, 30);
@@ -812,38 +735,38 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
 
   const handleTriggerIssue = () => {
     if (isLeader || !activeTicket) return;
-    if (isInstaller) {
-      const issueCat = activeCategories.find(c => String(c.name).toUpperCase() === 'ISSUE')?.name || 'ISSUE';
-      handleCategoryChangeForActiveTicket(issueCat);
-    }
+    const issueCat = activeCategories.find(
+      c => String(c.name).toUpperCase() === 'ISSUE' || String(c.name).toUpperCase() === 'COMPLAINT'
+    )?.name;
+    if (issueCat) handleCategoryChangeForActiveTicket(issueCat);
     insertQuickReply(`Kendala lapangan pada ${activeTicket.woNumber} (${activeTicket.fatCode || activeTicket.area || 'lokasi'}): `);
   };
 
-  const quickReplyChips = useMemo(() => {
+  const quickReplyChips: QuickReplyTemplate[] = useMemo(() => {
     if (isInstaller) {
       return [
         {
           id: 'checkin',
           label: 'Check-in Lokasi (#PROGRESS)',
-          tone: 'emerald' as const,
+          categoryHint: 'PROGRESS',
           text: `Teknisi sudah check-in di lokasi ${activeTicket?.fatCode || 'FAT'} (${activeTicket?.woNumber || ''}). Sedang pengecekan redaman awal.`
         },
         {
           id: 'opm_ok',
           label: 'Redaman FAT Normal',
-          tone: 'lilac' as const,
+          categoryHint: 'PROGRESS',
           text: `Pengecekan redaman OPM di ${activeTicket?.fatCode || 'FAT'} normal (< -24.00 dBm). Lanjut tarik dropcore.`
         },
         {
           id: 'kendala',
           label: 'Kendala Lapangan',
-          tone: 'lilac' as const,
+          categoryHint: 'ISSUE',
           text: 'Terdapat kendala teknis di lapangan (redaman / jalur tiang), mohon arahan Dispatch & Korlap.'
         },
         {
           id: 'ready_acc',
           label: 'ONT Online & Siap ACC',
-          tone: 'violet' as const,
+          categoryHint: 'PROGRESS',
           text: `Pemasangan ONT ${activeTicket?.ontSerialNumber || ''} selesai, PON aktif stabil & speedtest normal. Siap verifikasi Berita Acara.`
         }
       ];
@@ -859,70 +782,25 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       {
         id: 'acc_redaman',
         label: 'Acc Redaman Normal',
-        tone: 'emerald' as const,
         text: `Redaman ${activeTicket?.fatCode || 'FAT'} (${opmSnippet}) APPROVED. Silakan lanjut selesaikan BA.`
       },
       {
         id: 'resend_mac',
         label: 'Kirim Ulang Foto MAC/SN',
-        tone: 'lilac' as const,
         text: 'Mohon kirim ulang foto barcode MAC Address dan SN ONT yang lebih tajam.'
       },
       {
         id: 'korlap',
         label: `Koordinasi Korlap${leaderFirst}`,
-        tone: 'lilac' as const,
         text: `Sedang saya koordinasikan dengan Korlap${leaderFirst || ' terkait'} mengenai kondisi lapangan.`
       },
       {
         id: 'verify_ba',
         label: 'Verifikasi Berita Acara Digital',
-        tone: 'violet' as const,
         text: `Status Berita Acara Digital untuk ${activeTicket?.woNumber || 'WO ini'} sudah dicek, pastikan tanda tangan pelanggan tersimpan.`
       }
     ];
   }, [isInstaller, activeTicket]);
-
-  const korlapContact = useMemo(() => {
-    if (!activeTicket) return null;
-    const leaderNameLower = (activeTicket.leaderName || '').trim().toLowerCase();
-    const contractorLower = (activeTicket.contactorName || activeTicket.contractorName || '').trim().toLowerCase();
-    const matchedLeader = (users || []).find(u => {
-      if (u.role !== 'leader') return false;
-      if (leaderNameLower && u.name.trim().toLowerCase() === leaderNameLower) return true;
-      if (contractorLower && (u.contractor || '').trim().toLowerCase() === contractorLower) return true;
-      return false;
-    });
-    if (matchedLeader?.phone) {
-      return {
-        label: `Korlap ${matchedLeader.name}`,
-        phone: matchedLeader.phone
-      };
-    }
-    if (activeTicket.installerContact) {
-      return {
-        label: `Teknisi ${activeTicket.installerName || 'Lapangan'}`,
-        phone: activeTicket.installerContact
-      };
-    }
-    return null;
-  }, [activeTicket, users]);
-
-  const handleCallKorlap = () => {
-    if (!activeTicket) return;
-    if (!korlapContact?.phone) {
-      toast.info(
-        `Nomor telepon Korlap ${activeTicket.leaderName || ''} belum terdaftar pada data user.`,
-        'Nomor Kontak Kosong'
-      );
-      return;
-    }
-    const sanitized = korlapContact.phone.replace(/[^\d+]/g, '');
-    if (typeof window !== 'undefined') {
-      window.location.href = `tel:${sanitized}`;
-    }
-    toast.success(`Menghubungi ${korlapContact.label} (${korlapContact.phone})`, 'Panggilan Lapangan');
-  };
 
   const handleCopyWoSummary = async () => {
     if (!activeTicket) return;
@@ -936,35 +814,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       setTimeout(() => setCopiedWoId(null), 1800);
     } catch {
       toast.error('Gagal menyalin ringkasan WO.');
-    }
-  };
-
-  const getRoleBadge = (role: UserRole) => {
-    switch (role) {
-      case 'dispatch':
-        return (
-          <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#27104A] text-[#5145A6] dark:text-[#D8B4FE] border border-[#C5BEEF] dark:border-[#5B35B1] font-sans text-[10px] font-bold uppercase tracking-wide whitespace-nowrap">
-            DISPATCH
-          </span>
-        );
-      case 'installer':
-        return (
-          <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-200 font-sans text-[10px] font-bold uppercase tracking-wide whitespace-nowrap">
-            TEKNISI
-          </span>
-        );
-      case 'leader':
-        return (
-          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 font-sans text-[10px] font-bold uppercase tracking-wide whitespace-nowrap">
-            KORLAP
-          </span>
-        );
-      default:
-        return (
-          <span className="px-1.5 py-0.5 rounded bg-[#5145A6] dark:bg-[#6b103b] text-white font-sans text-[10px] font-bold uppercase tracking-wide whitespace-nowrap">
-            SUPER ADMIN
-          </span>
-        );
     }
   };
 
@@ -1120,7 +969,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                 {approvalBadgeText}
               </span>
             )}
-            {!hideChatCategory && categoryLabel && (
+            {categoryLabel && (
               <span
                 className="font-mono text-[10px] font-bold truncate"
                 style={{ color: catConfig?.color || '#5145A6' }}
@@ -1198,7 +1047,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   {isLiveChatSoundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
                 </button>
 
-                {!hideChatCategory && (
+                <div ref={filterPopoverRef} className="relative">
                   <button
                     type="button"
                     onClick={() => setIsFilterPopoverOpen(prev => !prev)}
@@ -1212,58 +1061,58 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   >
                     <SlidersHorizontal className="w-4 h-4" />
                   </button>
-                )}
-              </div>
-            </div>
 
-            {/* Category Popover Menu */}
-            {!hideChatCategory && isFilterPopoverOpen && (
-              <div className="card-3d-lavender absolute right-3 top-14 z-30 w-64 rounded-xl p-2.5 space-y-1.5">
-                <div className="flex items-center justify-between px-1 pb-1 border-b border-[#E2E8F0] dark:border-[#35105E]">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#C5B3DF]">
-                    Topik Operasional
-                  </span>
-                  {canManageCategories && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsFilterPopoverOpen(false);
-                        setIsSettingsOpen(true);
-                      }}
-                      className="text-[11px] font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <Settings className="w-3 h-3" />
-                      <span>Kelola Tag</span>
-                    </button>
+                  {/* Category Popover Menu */}
+                  {isFilterPopoverOpen && (
+                    <div className="card-3d-lavender absolute right-0 top-12 z-30 w-64 rounded-xl p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between px-1 pb-1 border-b border-[#E2E8F0] dark:border-[#35105E]">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#C5B3DF]">
+                          Topik Operasional
+                        </span>
+                        {canManageCategories && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsFilterPopoverOpen(false);
+                              setIsSettingsOpen(true);
+                            }}
+                            className="text-[11px] font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE] hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <Settings className="w-3 h-3" />
+                            <span>Kelola Tag</span>
+                          </button>
+                        )}
+                      </div>
+                      <div className="max-h-48 overflow-y-auto space-y-1">
+                        {groupedTickets.map(g => {
+                          const isCatSelected = activeCategoryFilter === g.category.id;
+                          return (
+                            <button
+                              key={g.category.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveCategoryFilter(isCatSelected ? 'all' : g.category.id);
+                                setIsFilterPopoverOpen(false);
+                              }}
+                              className={`w-full flex items-center justify-between px-2.5 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                isCatSelected
+                                  ? 'bg-[#6657C8] dark:bg-[#58149C] text-white'
+                                  : 'text-[#26364A] dark:text-[#E8DDFF] hover:bg-[#EDF3F8] dark:hover:bg-[#27104A]'
+                              }`}
+                            >
+                              <span className="truncate">#{g.category.name}</span>
+                              <span className="font-mono text-[11px] opacity-80 tabular-nums">
+                                {g.tickets.length}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
-                <div className="max-h-48 overflow-y-auto space-y-1">
-                  {groupedTickets.map(g => {
-                    const isCatSelected = activeCategoryFilter === g.category.id;
-                    return (
-                      <button
-                        key={g.category.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveCategoryFilter(isCatSelected ? 'all' : g.category.id);
-                          setIsFilterPopoverOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between px-2.5 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                          isCatSelected
-                            ? 'bg-[#6657C8] dark:bg-[#58149C] text-white'
-                            : 'text-[#26364A] dark:text-[#E8DDFF] hover:bg-[#EDF3F8] dark:hover:bg-[#27104A]'
-                        }`}
-                      >
-                        <span className="truncate">#{g.category.name}</span>
-                        <span className="font-mono text-[11px] opacity-80 tabular-nums">
-                          {g.tickets.length}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
-            )}
+            </div>
 
             {/* Search Well */}
             <div className="relative w-full flex items-center">
@@ -1412,880 +1261,153 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
           </div>
         </aside>
 
-        {/* CENTER/MAIN: WAR ROOM CHAT WORKSPACE */}
+        {/* CENTER/MAIN: SHARED MODERN LIVECHAT CONVERSATION WORKSPACE */}
         <section
           className={`${
             isCompactUI && mobilePane === 'queue' ? 'hidden' : 'flex'
-          } flex-1 flex-col h-full bg-[#F3F8FC] dark:bg-[#140827] min-w-0 relative overflow-hidden`}
+          } flex-1 flex-col h-full bg-[#0B1326] min-w-0 relative overflow-hidden`}
         >
           {activeTicket ? (
-            <>
-              {/* TOP CONVERSATION HEADER + FLOATING CONTEXT STRIP */}
-              <header className="bg-white dark:bg-[#160D29] px-3.5 sm:px-5 py-2.5 z-20 flex-shrink-0 border-b border-[#DDE6F0] dark:border-[#35105E] space-y-2 shadow-2xs">
-                <div className="flex items-center justify-between gap-2">
-                  {/* Left: Back (mobile), Monogram Avatar, War Room Title & Live Status */}
-                  <div className="flex items-center gap-2 min-w-0">
-                    {isCompactUI && (
-                      <button
-                        type="button"
-                        onClick={() => setMobilePane('queue')}
-                        className="btn-3d-icon w-11 h-11 rounded-xl shrink-0 cursor-pointer"
-                        aria-label="Kembali ke daftar antrean"
-                      >
-                        <ArrowLeft className="w-4 h-4" />
-                      </button>
-                    )}
+            (() => {
+              const activeCategoryObj = (chatCategories || []).find(
+                c =>
+                  c.name.toUpperCase() === String(selectedCategory || activeTicket.chatCategory || '').toUpperCase() ||
+                  c.id.toUpperCase() === String(selectedCategory || activeTicket.chatCategory || '').toUpperCase()
+              );
 
-                    <div className="relative shrink-0">
-                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#EAE8FF] to-[#DDF4F4] dark:from-[#27104A] dark:to-[#27104A] text-[#5145A6] dark:text-[#D8B4FE] font-display font-bold text-xs flex items-center justify-center border border-[#C5BEEF] dark:border-[#5B35B1]">
-                        {getInitials(activeTicket.installerName || activeTicket.customerName)}
-                      </div>
-                      <span
-                        className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#160D29] ${
-                          activeCounterpartPresence?.status === 'online'
-                            ? 'bg-[#16A36A]'
-                            : isStreamLive
-                            ? 'bg-slate-400'
-                            : 'bg-amber-500'
-                        }`}
-                      />
-                    </div>
+              const moreMenuItems: LiveChatHeaderMenuItem[] = [
+                {
+                  id: 'toggle-drawer',
+                  label: isDetailDrawerOpen ? 'Tutup Ringkasan WO' : 'Buka Ringkasan WO',
+                  icon: <PanelRightOpen className="w-3.5 h-3.5" />,
+                  onClick: () => setIsDetailDrawerOpen(prev => !prev)
+                },
+                ...(onSelectTicket
+                  ? [
+                      {
+                        id: 'open-report',
+                        label: 'Buka Tab Laporan Teknisi',
+                        icon: <FileText className="w-3.5 h-3.5" />,
+                        onClick: () => onSelectTicket(activeTicket, 'report')
+                      }
+                    ]
+                  : []),
+                {
+                  id: 'copy-wo',
+                  label: copiedWoId === activeTicket.id ? 'Ringkasan Disalin' : 'Salin Ringkasan WO',
+                  icon:
+                    copiedWoId === activeTicket.id ? (
+                      <Check className="w-3.5 h-3.5 text-[#16A36A]" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    ),
+                  onClick: handleCopyWoSummary
+                },
+                ...(canManageCategories
+                  ? [
+                      {
+                        id: 'manage-cat',
+                        label: 'Kelola Kategori Chat',
+                        icon: <Settings className="w-3.5 h-3.5" />,
+                        onClick: () => setIsSettingsOpen(true)
+                      }
+                    ]
+                  : []),
+                {
+                  id: 'refresh-chat',
+                  label: 'Sinkronkan LiveChat',
+                  icon: <RefreshCw className="w-3.5 h-3.5" />,
+                  onClick: handleRefreshQueue
+                }
+              ];
 
-                    <div className="flex flex-col min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-display text-sm sm:text-[15px] font-bold text-[#26364A] dark:text-white truncate">
-                          Dispatch War Room Chat
-                        </span>
-                        <BadgeCheck className="w-4 h-4 text-[#6657C8] dark:text-[#D8B4FE] shrink-0" />
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[11px] text-[#8492A5] dark:text-[#C5B3DF] truncate">
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            isStreamLive
-                              ? 'bg-[#16A36A] animate-pulse'
-                              : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
-                              ? 'bg-amber-500 animate-pulse'
-                              : 'bg-rose-500'
-                          }`}
-                        />
-                        <span className="truncate font-medium">
-                          {activeTicketTypers.length > 0
-                            ? `${activeTicketTypers[0].userName} sedang mengetik...`
-                            : activeCounterpartPresence?.status === 'online'
-                            ? 'Online'
-                            : activeCounterpartPresence?.lastSeen
-                            ? `Terakhir dilihat ${formatWibTime(activeCounterpartPresence.lastSeen)}`
-                            : isStreamLive
-                            ? 'SSE Live'
-                            : realtimeConnectionState === 'reconnecting'
-                            ? 'Menghubungkan Ulang SSE...'
-                            : 'SSE Terputus'}{' '}
-                          ·{' '}
-                          <span className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE]">
-                            {activeTicket.woNumber}
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+              return (
+                <>
+                  <LiveChatHeader
+                    ticket={activeTicket}
+                    currentRole={userRole}
+                    realtimeConnectionState={realtimeConnectionState}
+                    isOnline={isOnline}
+                    counterpartPresence={activeCounterpartPresence}
+                    activeTypers={activeTicketTypers}
+                    activeCategoryName={
+                      selectedCategory && selectedCategory.toUpperCase() !== 'UNCLASSIFIED'
+                        ? selectedCategory
+                        : activeTicket.chatCategory
+                    }
+                    activeCategoryColor={activeCategoryObj?.color}
+                    isDetailActive={isDetailDrawerOpen}
+                    onBack={isCompactUI ? () => setMobilePane('queue') : undefined}
+                    onToggleDetail={() => setIsDetailDrawerOpen(prev => !prev)}
+                    onOpenTicketDetail={
+                      onSelectTicket ? t => onSelectTicket(t, 'overview') : undefined
+                    }
+                    onOpenWhatsApp={onOpenWhatsApp}
+                    moreMenuItems={moreMenuItems}
+                  />
 
-                  {/* Right: Action Icons & Detail Drawer Toggle */}
-                  <div className="flex items-center gap-1.5 flex-shrink-0 relative">
-                    <button
-                      type="button"
-                      onClick={handleCallKorlap}
-                      className="btn-3d-icon w-10 h-10 rounded-xl cursor-pointer"
-                      title={korlapContact ? `Hubungi ${korlapContact.label}: ${korlapContact.phone}` : 'Nomor Korlap belum tersedia'}
-                      aria-label="Panggilan Korlap"
-                    >
-                      <Phone className="w-4 h-4" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsDetailDrawerOpen(prev => !prev)}
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
-                        isDetailDrawerOpen
-                          ? 'bg-[#EAE8FF] text-[#5145A6] border border-[#6657C8]/40 dark:bg-[#27104A] dark:text-[#D8B4FE]'
-                          : 'btn-3d-icon'
-                      }`}
-                      title="Buka / Tutup Ringkasan WO (Shift + D)"
-                      aria-label="Toggle Ringkasan WO"
-                    >
-                      <Info className="w-4 h-4" />
-                    </button>
-
-                    {onSelectTicket && (
-                      <button
-                        type="button"
-                        onClick={() => onSelectTicket(activeTicket, 'overview')}
-                        className="btn-3d-lilac hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Detail WO</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setIsMoreMenuOpen(prev => !prev)}
-                      className="btn-3d-icon w-10 h-10 rounded-xl cursor-pointer"
-                      aria-label="Opsi lainnya"
-                      title="Opsi Lainnya"
-                    >
-                      <MoreVertical className="w-4 h-4" />
-                    </button>
-
-                    {isMoreMenuOpen && (
-                      <div className="card-3d-lavender absolute right-0 top-12 z-30 w-56 rounded-2xl p-1.5 space-y-1 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsMoreMenuOpen(false);
-                            setIsDetailDrawerOpen(prev => !prev);
-                          }}
-                          className="w-full min-h-[40px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left font-semibold text-[#26364A] dark:text-white hover:bg-[#EDF3F8] dark:hover:bg-[#27104A] cursor-pointer"
-                        >
-                          <PanelRightOpen className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE]" />
-                          <span>{isDetailDrawerOpen ? 'Tutup Ringkasan WO' : 'Buka Ringkasan WO'}</span>
-                        </button>
-                        {onSelectTicket && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsMoreMenuOpen(false);
-                              onSelectTicket(activeTicket, 'report');
-                            }}
-                            className="w-full min-h-[40px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left font-semibold text-[#26364A] dark:text-white hover:bg-[#EDF3F8] dark:hover:bg-[#27104A] cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE]" />
-                            <span>Buka Tab Laporan Teknisi</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsMoreMenuOpen(false);
-                            handleCopyWoSummary();
-                          }}
-                          className="w-full min-h-[40px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left font-semibold text-[#26364A] dark:text-white hover:bg-[#EDF3F8] dark:hover:bg-[#27104A] cursor-pointer"
-                        >
-                          {copiedWoId === activeTicket.id ? (
-                            <Check className="w-3.5 h-3.5 text-[#16A36A]" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE]" />
-                          )}
-                          <span>Salin Ringkasan WO</span>
-                        </button>
-                        {canManageCategories && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsMoreMenuOpen(false);
-                              setIsSettingsOpen(true);
-                            }}
-                            className="w-full min-h-[40px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left font-semibold text-[#26364A] dark:text-white hover:bg-[#EDF3F8] dark:hover:bg-[#27104A] cursor-pointer"
-                          >
-                            <Settings className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE]" />
-                            <span>Kelola Kategori Chat</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsMoreMenuOpen(false);
-                            handleRefreshQueue();
-                          }}
-                          className="w-full min-h-[40px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left font-semibold text-[#26364A] dark:text-white hover:bg-[#EDF3F8] dark:hover:bg-[#27104A] cursor-pointer"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE]" />
-                          <span>Sinkronkan LiveChat</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* FLOATING OPERATIONAL CONTEXT STRIP */}
-                <div className="mj-tactile-well flex flex-wrap items-center justify-between gap-2 px-3 py-2 border border-[#DDE6F0] dark:border-[#35105E] text-[11px]">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <ShieldCheck className="w-4 h-4 text-[#16A36A] shrink-0" />
-                    <span className="font-semibold text-[#26364A] dark:text-white truncate">
-                      {activeTicket.customerName}
-                    </span>
-                    <span className="hidden sm:inline text-[#8492A5] dark:text-[#A493C2]">•</span>
-                    <span className="hidden sm:inline font-medium text-[#52647A] dark:text-[#C5B3DF] truncate">
-                      {activeTicket.installerName || 'Unassigned'} · {activeTicket.area || activeTicket.clusterName || '-'}
-                    </span>
-                    {activeTicket.fatCode && (
-                      <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white dark:bg-[#27104A] border border-[#C5BEEF] dark:border-[#5B35B1] text-[#5145A6] dark:text-[#D8B4FE] shrink-0">
-                        {activeTicket.fatCode}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {onOpenWhatsApp ? (
-                      <button
-                        type="button"
-                        onClick={() => onOpenWhatsApp(activeTicket)}
-                        className="btn-3d-icon-wa px-2.5 min-h-[32px] py-1 font-bold text-[10.5px] gap-1 cursor-pointer"
-                      >
-                        <MessageSquare className="w-3 h-3" />
-                        <span>WhatsApp</span>
-                      </button>
-                    ) : activeTicket.customerPhone ? (
-                      <a
-                        href={`https://wa.me/${activeTicket.customerPhone.replace(/\D/g, '').replace(/^0/, '62')}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn-3d-icon-wa px-2.5 min-h-[32px] py-1 font-bold text-[10.5px] gap-1"
-                      >
-                        <MessageSquare className="w-3 h-3" />
-                        <span>WhatsApp</span>
-                      </a>
-                    ) : null}
-
-                    <span
-                      className={`px-2 py-1 rounded-lg font-bold text-[10.5px] uppercase tracking-wide ${
-                        activeTicket.approvalStatus === 'BUTUH APPROVAL'
-                          ? 'bg-rose-600 text-white'
-                          : activeTicket.approvalStatus === 'APPROVED'
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
-                          : 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#D8B4FE]'
-                      }`}
-                    >
-                      {activeTicket.approvalStatus === 'BUTUH APPROVAL'
-                        ? 'BUTUH ACC'
-                        : activeTicket.statusWOInstaller || 'ASSIGNED'}
-                    </span>
-                  </div>
-                </div>
-              </header>
-
-              {/* EXPANDED CHAT STREAM */}
-              <div
-                ref={chatStreamRef}
-                onScroll={handleChatStreamScroll}
-                className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 sm:px-5 lg:px-8 py-4 space-y-4 relative"
-              >
-                {activeMessages.length >= 25 && hasOlderByTicket[activeTicket.id] !== false && (
-                  <div className="flex justify-center">
-                    <button
-                      type="button"
-                      onClick={handleLoadOlderMessages}
-                      disabled={isLoadingOlder}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#3B1D78] text-[11px] font-bold text-[#5145A6] dark:text-[#D8B4FE] hover:bg-[#F4F7FB] cursor-pointer disabled:opacity-50 shadow-2xs"
-                    >
-                      {isLoadingOlder ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ChevronUp className="w-3.5 h-3.5" />}
-                      <span>{isLoadingOlder ? 'Memuat pesan...' : 'Muat pesan sebelumnya'}</span>
-                    </button>
-                  </div>
-                )}
-
-                {/* Timeline Date & Checkpoint Pill */}
-                <div className="flex items-center justify-center my-1">
-                  <div className="px-4 py-1.5 rounded-full bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#3B1D78] text-[#52647A] dark:text-[#E8DDFF] text-[11px] font-semibold flex items-center gap-1.5 shadow-2xs max-w-full">
-                    <MapPin className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE] shrink-0" />
-                    <span className="truncate">
-                      {activeTicket.checkInAt
-                        ? `${activeTicket.installerName || 'Teknisi'} tiba & Check-in (${formatJakartaTimeOnly(
-                            activeTicket.checkInAt
-                          )} WIB) • ${activeTicket.clusterName || activeTicket.area || '-'}`
-                        : `Hari Ini — ${formattedTodayLabel} • ${activeTicket.area || activeTicket.clusterName || '-'}`}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Real System Telemetry Event: Assignment / Distribution */}
-                {(activeTicket.assignedAt || activeTicket.dateAssignTechnician || activeTicket.installerName) && (
-                  <div className="flex items-start gap-2.5 max-w-3xl mx-auto w-full">
-                    <div className="w-8 h-8 rounded-full bg-[#EAE8FF] dark:bg-[#27104A] border border-[#C5BEEF] dark:border-[#5B35B1] flex items-center justify-center text-[#5145A6] dark:text-[#D8B4FE] shrink-0 mt-0.5">
-                      <Bot className="w-4 h-4" />
-                    </div>
-                    <div className="card-3d-lavender flex-1 rounded-2xl rounded-tl-sm p-3.5">
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="text-[10.5px] font-bold text-[#5145A6] dark:text-[#D8B4FE] uppercase tracking-wider">
-                          Telemetri Penugasan Work Order
-                        </span>
-                        <span className="font-mono text-[11px] text-[#8492A5] dark:text-[#A493C2] tabular-nums">
-                          {activeTicket.assignedAt
-                            ? formatWibTime(activeTicket.assignedAt)
-                            : activeTicket.dateAssignTechnician || activeTicket.slotTime || '-'}
-                        </span>
-                      </div>
-                      <p className="text-xs sm:text-[13px] text-[#26364A] dark:text-[#E8DDFF] leading-relaxed">
-                        <span className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE]">[SYSTEM]</span>{' '}
-                        {activeTicket.woNumber} terdistribusi ke mitra{' '}
-                        <strong>{activeTicket.contactorName || activeTicket.contractorName || '-'}</strong>. Teknisi{' '}
-                        <strong>{activeTicket.installerName || 'Unassigned'}</strong> ditugaskan pada{' '}
-                        {activeTicket.slotTime || 'slot aktif'}.
-                        {activeTicket.serviceType && (
-                          <span>
-                            {' '}
-                            Layanan: <em>{activeTicket.serviceType}</em>.
-                          </span>
-                        )}
-                      </p>
-                      {(activeTicket.fatCode || activeTicket.fatPort || activeTicket.area) && (
-                        <div className="mt-2 pt-2 border-t border-[#E2E8F0] dark:border-[#35105E] flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#8492A5] dark:text-[#C5B3DF] font-mono">
-                          {activeTicket.area && <span>Area: {activeTicket.area}</span>}
-                          {activeTicket.fatCode && (
-                            <span>
-                              FAT: {activeTicket.fatCode}
-                              {activeTicket.fatPort ? ` (${activeTicket.fatPort})` : ''}
-                            </span>
-                          )}
-                          {activeTicket.distributionStatus && (
-                            <span className="text-[#16A36A] dark:text-emerald-400 font-semibold uppercase">
-                              {activeTicket.distributionStatus.replace(/_/g, ' ')}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Chat Message Stream */}
-                {activeMessages.length === 0 ? (
-                  <div className="card-3d-lavender max-w-xl mx-auto my-8 p-6 rounded-2xl text-center space-y-2.5">
-                    <MessageSquare className="w-9 h-9 text-[#5145A6] dark:text-[#D8B4FE] mx-auto" />
-                    <div className="font-display font-bold text-sm text-[#26364A] dark:text-white">
-                      Belum Ada Pesan pada Channel {activeTicket.woNumber}
-                    </div>
-                    <p className="text-xs text-[#8492A5] dark:text-[#C5B3DF] leading-relaxed">
-                      {isLeader
-                        ? 'Menunggu komunikasi antara Dispatch dan Teknisi Lapangan. Anda berada dalam mode pemantauan (Read-Only).'
-                        : 'Mulai koordinasi lapangan antara Dispatch dan Teknisi. Unggah foto redaman OPM, perangkat ONT, atau kendala fisik.'}
-                    </p>
-                  </div>
-                ) : (
-                  activeMessages.map(msg => {
-                    const isMe = Boolean(
-                      currentUser?.id && msg.senderId
-                        ? msg.senderId === currentUser.id
-                        : msg.senderRole === currentUser?.role
-                    );
-                    const isTechBubble = msg.senderRole === 'installer';
-
-                    return (
-                      <div
-                        key={msg.id}
-                        className={`flex items-start gap-2.5 max-w-3xl w-full ${
-                          isMe ? 'ml-auto justify-end' : 'justify-start'
-                        }`}
-                      >
-                        {!isMe && (
-                          <div className="relative flex-shrink-0 mt-1">
-                            <div
-                              className={`w-8 h-8 rounded-full font-display text-[11px] font-bold flex items-center justify-center ${
-                                isTechBubble
-                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
-                                  : 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#27104A] dark:text-[#D8B4FE]'
-                              }`}
-                            >
-                              {getInitials(msg.senderName)}
-                            </div>
-                            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#16A36A] border-2 border-[#F3F8FC] dark:border-[#140827]" />
-                          </div>
-                        )}
-
-                        <div
-                          className={`flex flex-col gap-1 min-w-0 max-w-[85%] sm:max-w-[78%] ${
-                            isMe ? 'items-end' : 'items-start'
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs px-0.5">
-                            {isMe ? (
-                              <>
-                                <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A493C2] tabular-nums">
-                                  {formatWibTime(msg.timestamp)}
-                                </span>
-                                <span className="font-display font-bold text-[#5145A6] dark:text-[#D8B4FE]">
-                                  Anda ({msg.senderName?.split(' ')[0] || 'User'})
-                                </span>
-                              </>
-                            ) : (
-                              <>
-                                <span className="font-display font-bold text-[#26364A] dark:text-white">
-                                  {msg.senderName}
-                                </span>
-                                {getRoleBadge(msg.senderRole)}
-                                <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A493C2] tabular-nums">
-                                  {formatWibTime(msg.timestamp)}
-                                </span>
-                              </>
-                            )}
-                          </div>
-
-                          {/* Speech Bubble */}
-                          <div
-                            className={`p-3.5 rounded-2xl text-[13.5px] leading-relaxed space-y-2 ${
-                              isMe
-                                ? 'rounded-tr-sm bg-gradient-to-br from-[#6657C8] to-[#5145A6] dark:from-[#7135B5] dark:to-[#58149C] text-white shadow-[0_3px_0_#3F3588,0_6px_14px_rgba(81,69,166,0.22)] dark:shadow-[0_3px_0_#35105E,0_6px_14px_rgba(53,16,94,0.22)]'
-                                : 'rounded-tl-sm bg-white dark:bg-[#1E1238] text-[#26364A] dark:text-[#F5EEFF] border border-[#DDE6F0] dark:border-[#3B1D78] shadow-[0_2px_0_#DDE6F0] dark:shadow-[0_2px_0_#130826]'
-                            }`}
-                          >
-                            {((!hideChatCategory && msg.category && String(msg.category).toUpperCase() !== 'UNCLASSIFIED') ||
-                              (hideChatCategory && msg.isCheckIn)) && (
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
-                                    isMe
-                                      ? 'bg-white/20 text-white'
-                                      : 'bg-[#EAE8FF] dark:bg-[#27104A] text-[#5145A6] dark:text-[#D8B4FE]'
-                                  }`}
-                                >
-                                  <Radio className="w-3 h-3" />
-                                  <span>
-                                    {!hideChatCategory && msg.category && String(msg.category).toUpperCase() !== 'UNCLASSIFIED'
-                                      ? `#${msg.category}${msg.isCheckIn ? ' · CHECK-IN' : ''}`
-                                      : 'CHECK-IN'}
-                                  </span>
-                                </span>
-                                {activeTicket.fatCode && msg.isCheckIn && (
-                                  <span
-                                    className={`font-mono text-[10.5px] font-bold ${
-                                      isMe ? 'text-[#E0DEFF]' : 'text-[#5145A6] dark:text-[#D8B4FE]'
-                                    }`}
-                                  >
-                                    {activeTicket.fatCode}
-                                    {activeTicket.fatPort ? ` ${activeTicket.fatPort}` : ''}
-                                  </span>
-                                )}
-                              </div>
-                            )}
-
-                            {msg.text && (
-                              <p className="whitespace-pre-wrap break-words">
-                                {renderHighlightedText(msg.text, isMe)}
-                              </p>
-                            )}
-
-                            {msg.attachments && msg.attachments.length > 0 && (
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                                {msg.attachments.map(att => {
-                                  const previewUrl = getSafePreviewUrl(att.url);
-                                  const isBroken = Boolean(brokenImageIds[att.id]);
-                                  return (
-                                    <div
-                                      key={att.id}
-                                      className="rounded-xl overflow-hidden bg-white dark:bg-[#160D29] p-1.5 border border-[#DDE6F0] dark:border-[#4B386B] shadow-2xs"
-                                    >
-                                      {isBroken || !previewUrl ? (
-                                        <div className="h-36 rounded-lg bg-[#F4F7FB] dark:bg-[#241145] flex flex-col items-center justify-center p-3 text-center gap-1">
-                                          <ImageIcon className="w-6 h-6 text-[#5145A6] dark:text-[#D8B4FE]" />
-                                          <span className="text-[11px] font-semibold truncate max-w-full text-[#26364A] dark:text-white">
-                                            {att.fileName}
-                                          </span>
-                                        </div>
-                                      ) : (
-                                        <div
-                                          onClick={() => setZoomImage(previewUrl)}
-                                          className="relative w-full h-36 rounded-lg overflow-hidden bg-[#26364A]/10 dark:bg-[#140827] group cursor-pointer"
-                                        >
-                                          <img
-                                            src={previewUrl}
-                                            alt={att.fileName}
-                                            referrerPolicy="no-referrer"
-                                            onError={() =>
-                                              setBrokenImageIds(prev => ({ ...prev, [att.id]: true }))
-                                            }
-                                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                          />
-                                          <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-2">
-                                            <span className="px-2 py-0.5 rounded bg-[#26364A]/85 dark:bg-[#160D29]/80 text-white font-mono text-[10px] font-bold truncate">
-                                              {att.fileSize > 0 ? formatFileSize(att.fileSize) : 'Bukti Lapangan'}
-                                            </span>
-                                            <span className="px-2 py-0.5 rounded-full bg-[#16A36A] text-white text-[9.5px] font-bold shrink-0">
-                                              Terverifikasi
-                                            </span>
-                                          </div>
-                                        </div>
-                                      )}
-                                      <div className="mt-1.5 flex items-center justify-between gap-2 px-1">
-                                        <span className="text-[11px] font-medium text-[#52647A] dark:text-[#C5B3DF] truncate">
-                                          {att.fileName}
-                                        </span>
-                                        {previewUrl && !isBroken && (
-                                          <button
-                                            type="button"
-                                            onClick={() => setZoomImage(previewUrl)}
-                                            className="btn-3d-lilac px-2.5 min-h-[30px] py-0.5 rounded-lg text-[10.5px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                                          >
-                                            <Maximize2 className="w-3 h-3" />
-                                            <span>Perbesar</span>
-                                          </button>
-                                        )}
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            )}
-
-                            {isMe && (
-                              <div className="flex justify-end pt-0.5">
-                                <MessageStatusReceipt
-                                  message={msg}
-                                  senderId={currentUser?.id}
-                                  variant="onDark"
-                                  showLabel={true}
-                                  onRetry={retryTicketMessage}
-                                />
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-
-                {/* Live Device / OPM / Check-in Telemetry Terminal Card (Real Data Only) */}
-                {(activeTicket.ontSerialNumber || activeTicket.rosetRedamanDbm !== undefined) && (
-                  <div className="max-w-xl ml-auto rounded-2xl bg-gradient-to-br from-[#F0EDFF] via-white to-[#DDF4F4] dark:from-[#160D29] dark:via-[#160D29] dark:to-[#160D29] dark:bg-[#160D29] text-[#26364A] dark:text-[#F5EEFF] p-3.5 font-mono text-[11px] space-y-1.5 shadow-sm border border-[#C5BEEF] dark:border-[#4B386B]">
-                    <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-[#5145A6] dark:text-[#D8B4FE]">
-                      <span className="flex items-center gap-1.5 font-bold">
-                        <Router className="w-3.5 h-3.5" />
-                        <span>Telemetry Diagnostik Lapangan</span>
-                      </span>
-                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 font-bold">
-                        {activeTicket.checkInAt ? 'PASSED' : 'RECORDED'}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span>
-                        SN: {activeTicket.ontSerialNumber || '-'}
-                        {activeTicket.dropcoreLengthMeter || activeTicket.dropcoreLength
-                          ? ` | Dropcore: ${activeTicket.dropcoreLengthMeter || activeTicket.dropcoreLength}m`
-                          : ''}
-                      </span>
-                      {activeTicket.rosetRedamanDbm !== undefined && activeTicket.rosetRedamanDbm !== null && (
-                        <span
-                          className={`font-bold tabular-nums ${
-                            Number(activeTicket.rosetRedamanDbm) < -27 ? 'text-rose-600 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'
-                          }`}
-                        >
-                          Rx Power: {activeTicket.rosetRedamanDbm} dBm
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {activeTicketTypers.length > 0 && (
-                  <div className="max-w-3xl mx-auto flex items-center gap-2 text-xs text-[#5145A6] dark:text-[#D8B4FE] italic px-2">
-                    <span className="flex gap-0.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#6657C8] animate-bounce" />
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#6657C8] animate-bounce" style={{ animationDelay: '120ms' }} />
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#6657C8] animate-bounce" style={{ animationDelay: '240ms' }} />
-                    </span>
-                    <span>{activeTicketTypers.map(tp => tp.userName).join(', ')} sedang mengetik...</span>
-                  </div>
-                )}
-
-                <div ref={messagesEndRef} />
-              </div>
-
-              {showNewMessageJump && (
-                <div className="absolute bottom-28 right-6 z-20">
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <LiveChatMessageStream
+                    ticket={activeTicket}
+                    currentUser={currentUser}
+                    messages={activeMessages}
+                    streamRef={chatStreamRef}
+                    messagesEndRef={messagesEndRef}
+                    onScroll={handleChatStreamScroll}
+                    hasOlderMessages={hasOlderByTicket[activeTicket.id] !== false}
+                    isLoadingOlder={isLoadingOlder}
+                    onLoadOlder={handleLoadOlderMessages}
+                    showNewMessageJump={showNewMessageJump}
+                    onJumpToLatest={() => {
                       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
                       setShowNewMessageJump(false);
                       isNearBottomRef.current = true;
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#6657C8] hover:bg-[#5145A6] text-white text-xs font-bold shadow-lg cursor-pointer"
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                    <span>Pesan baru</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Error Banner */}
-              {errorMessage && (
-                <div className="mx-4 mb-2 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs flex items-center justify-between gap-2 shrink-0">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{errorMessage}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setErrorMessage(null)}
-                    className="p-1 hover:opacity-75 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-
-              {/* Pending Attachments Strip */}
-              {pendingAttachments.length > 0 && (
-                <div className="px-4 py-2 bg-[#F4F7FB] dark:bg-[#1E1238] border-t border-[#DDE6F0] dark:border-[#35105E] flex items-center gap-2.5 overflow-x-auto shrink-0">
-                  {pendingAttachments.map(att => (
-                    <div
-                      key={att.id}
-                      className={`relative w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 ${
-                        att.uploadStatus === 'failed'
-                          ? 'border-rose-500'
-                          : att.uploadStatus === 'uploading'
-                          ? 'border-amber-400'
-                          : 'border-[#6657C8] dark:border-[#7135B5]'
-                      }`}
-                    >
-                      <img src={getSafePreviewUrl(att.url)} alt={att.fileName} className="w-full h-full object-cover" />
-                      {att.uploadStatus === 'uploading' && (
-                        <div className="absolute inset-0 bg-black/50 flex items-center justify-center text-white">
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        </div>
-                      )}
-                      {att.uploadStatus === 'failed' && (
-                        <div className="absolute inset-0 bg-rose-900/75 flex items-center justify-center text-white text-[9px] font-bold">
-                          Gagal
-                        </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setPendingAttachments(prev => prev.filter(a => a.id !== att.id))}
-                        className="absolute top-1 right-1 p-0.5 bg-rose-600 text-white rounded-full cursor-pointer"
-                        aria-label="Hapus lampiran"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                  ))}
-                  <span className="text-xs font-semibold text-[#26364A] dark:text-[#E8DDFF]">
-                    {hasUploadingAttachment
-                      ? 'Mengunggah foto ke storage...'
-                      : `${readyAttachments.length} foto siap dikirim`}
-                  </span>
-                </div>
-              )}
-
-              {/* BOTTOM INTERACTION CONSOLE: Read-Only Leader OR Quick Chips + Composer */}
-              {isLeader ? (
-                <div className="p-4 bg-amber-50 dark:bg-[#1E1238] border-t border-amber-200 dark:border-[#35105E] flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 pb-safe">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
-                      <Shield className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-bold text-xs text-amber-950 dark:text-amber-300 flex items-center gap-2 flex-wrap">
-                        <span>Mode Pantau: Leader / Korlap (Read-Only)</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-200/80 text-amber-900 dark:bg-amber-950 dark:text-amber-300">
-                          Hanya Pantau Percakapan
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-amber-800 dark:text-[#C5B3DF] mt-0.5 truncate">
-                        Korlap memantau percakapan area {currentUser?.area || activeTicket.area || '-'} ·{' '}
-                        {currentUser?.contractor || activeTicket.contactorName || activeTicket.contractorName || '-'}.
-                        Pengiriman pesan dibatasi untuk Dispatch & Teknisi Lapangan.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px] font-bold text-[#16A36A]">
-                    <span className="w-2 h-2 rounded-full bg-[#16A36A]" />
-                    <span>Live Monitor</span>
-                  </div>
-                </div>
-              ) : (
-                <footer className="bg-white dark:bg-[#160D29] px-2.5 sm:px-3.5 lg:px-6 pt-2.5 pb-safe flex flex-col gap-2 shadow-sm z-20 flex-shrink-0 border-t border-[#DDE6F0] dark:border-[#35105E]">
-                  {/* QUICK ACTION CHIPS ROW */}
-                  <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar">
-                    <button
-                      type="button"
-                      onClick={handleShareGps}
-                      disabled={isLocating}
-                      className="tactile-chip inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-full text-[#5145A6] dark:text-[#D8B4FE] text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
-                    >
-                      {isLocating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Crosshair className="w-3.5 h-3.5" />}
-                      <span>Share GPS</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleInsertTelemetry}
-                      className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-full bg-amber-100 dark:bg-amber-950/60 hover:bg-amber-200 text-amber-800 dark:text-amber-300 text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 transition-colors"
-                    >
-                      <Gauge className="w-3.5 h-3.5" />
-                      <span>Telemetri OPM</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="tactile-chip inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-full text-[#5145A6] dark:text-[#D8B4FE] text-xs font-bold whitespace-nowrap cursor-pointer shrink-0"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5" />
-                      <span>Foto Bukti</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleTriggerIssue}
-                      className="inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-full bg-rose-100 dark:bg-rose-950/70 hover:brightness-95 text-rose-800 dark:text-rose-200 text-xs font-bold whitespace-nowrap cursor-pointer shrink-0 transition-colors"
-                    >
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      <span>Kendala</span>
-                    </button>
-
-                    <span className="h-4 w-px bg-[#DDE6F0] dark:bg-[#4B386B] shrink-0 mx-0.5" />
-
-                    {quickReplyChips.map(chip => (
-                      <button
-                        key={chip.id}
-                        type="button"
-                        onClick={() => insertQuickReply(chip.text)}
-                        className="tactile-chip inline-flex items-center gap-1 px-3 min-h-[38px] rounded-full text-[#52647A] dark:text-[#E8DDFF] text-xs font-semibold whitespace-nowrap cursor-pointer shrink-0"
-                      >
-                        <Zap className="w-3 h-3 text-[#6657C8] dark:text-[#D8B4FE]" />
-                        <span>{chip.label}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Hidden File Inputs */}
-                  <input
-                    ref={cameraInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/jpg"
-                    capture="environment"
-                    onChange={handleFileSelect}
-                    className="hidden"
-                  />
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/jpg"
-                    multiple
-                    onChange={handleFileSelect}
-                    className="hidden"
+                    onZoomImage={setZoomImage}
+                    onRetryMessage={retryTicketMessage}
+                    activeTypers={activeTicketTypers}
+                    todayLabel={formattedTodayLabel}
+                    showAssignmentTelemetry={true}
                   />
 
-                  {/* ERGONOMIC CHAT COMPOSER */}
-                  <form onSubmit={handleSendMessage} className="flex items-center gap-2 w-full relative">
-                    <div className="tactile-debossed-input flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0 bg-[#F4F7FB] dark:bg-[#1E1238] rounded-2xl p-1 sm:p-1.5 border border-[#DDE6F0] dark:border-[#4B386B]">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="btn-3d-icon w-10 h-10 sm:w-11 sm:h-11 rounded-xl !text-[#5145A6] dark:!text-[#D8B4FE] flex-shrink-0 cursor-pointer"
-                        title="Lampirkan Berkas Foto"
-                        aria-label="Lampirkan Berkas"
-                      >
-                        <Paperclip className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => cameraInputRef.current?.click()}
-                        className="btn-3d-icon hidden sm:flex w-11 h-11 rounded-xl !text-[#5145A6] dark:!text-[#D8B4FE] flex-shrink-0 cursor-pointer"
-                        title="Ambil Foto Lapangan"
-                        aria-label="Ambil Foto"
-                      >
-                        <Camera className="w-4 h-4" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowTemplateMenu(prev => !prev)}
-                        className="btn-3d-icon hidden md:flex w-11 h-11 rounded-xl !text-[#5145A6] dark:!text-[#D8B4FE] flex-shrink-0 cursor-pointer"
-                        title="Sisipkan Template SOP"
-                        aria-label="Template SOP"
-                      >
-                        <FileText className="w-4 h-4" />
-                      </button>
-
-                      {/* Installer Category Drop-Up (default closed, compact inline trigger) */}
-                      {isInstaller && (
-                        <DropupSelect
-                          compact
-                          value={installerCategory}
-                          onChange={val => handleCategoryChangeForActiveTicket(val)}
-                          ariaLabel="Kategori Chat"
-                          placeholder="Kategori Chat"
-                          compactPlaceholder="Kategori"
-                          menuTitle="Kategori Chat Installer"
-                          testId="installer-chat-category-dropup"
-                          triggerClassName={
-                            !installerCategory || installerCategory.toUpperCase() === 'UNCLASSIFIED'
-                              ? '!border-amber-300 dark:!border-amber-700/70 !bg-amber-50/90 dark:!bg-amber-950/50 !text-amber-800 dark:!text-amber-200'
-                              : '!border-[#C5BEEF] dark:!border-[#6A3CC7] !bg-[#EAE8FF]/90 dark:!bg-[#27104A] !text-[#5145A6] dark:!text-[#D8B4FE]'
-                          }
-                          options={activeCategories.map(cat => ({
-                            value: cat.name,
-                            label: `#${cat.name}`,
-                            description: cat.description || undefined
-                          }))}
-                        />
-                      )}
-
-                      {showTemplateMenu && (
-                        <div className="card-3d-lavender absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl p-2 z-30 space-y-1">
-                          <div className="px-2 py-1 flex items-center justify-between text-[11px] font-bold text-[#5145A6] dark:text-[#D8B4FE] border-b border-[#E2E8F0] dark:border-[#35105E]">
-                            <span>Template Cepat SOP</span>
-                            <button
-                              type="button"
-                              onClick={() => setShowTemplateMenu(false)}
-                              className="cursor-pointer p-1"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          {quickReplyChips.map(tpl => (
-                            <button
-                              key={tpl.id}
-                              type="button"
-                              onClick={() => insertQuickReply(tpl.text)}
-                              className="w-full text-left px-2.5 py-2 rounded-xl text-xs text-[#26364A] dark:text-[#E8DDFF] hover:bg-[#EDF3F8] dark:hover:bg-[#27104A] transition-colors cursor-pointer"
-                            >
-                              {tpl.text}
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      <textarea
-                        ref={composerRef}
-                        rows={1}
-                        value={inputText}
-                        onChange={e => handleComposerChange(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            handleSendMessage();
-                          }
-                        }}
-                        placeholder={
-                          isInstaller && (!installerCategory || installerCategory.toUpperCase() === 'UNCLASSIFIED')
-                            ? 'Pilih kategori lalu ketik pesan...'
-                            : `Ketik pesan koordinasi operasional ${activeTicket.woNumber}...`
-                        }
-                        className="flex-1 min-w-[72px] bg-transparent px-1.5 sm:px-2 py-2 text-xs sm:text-sm text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none resize-none"
-                      />
-
-                      <button
-                        type="submit"
-                        disabled={isSubmitting || hasUploadingAttachment || (!inputText.trim() && readyAttachments.length === 0)}
-                        className="btn-3d-primary h-10 w-10 sm:w-auto sm:h-11 sm:px-4 rounded-xl flex items-center justify-center gap-1.5 font-display text-xs sm:text-sm font-bold disabled:opacity-45 disabled:cursor-not-allowed flex-shrink-0 cursor-pointer whitespace-nowrap"
-                      >
-                        {isSubmitting ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <>
-                            <span className="hidden sm:inline">Kirim</span>
-                            <Send className="w-4 h-4" />
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </form>
-                </footer>
-              )}
-            </>
+                  <LiveChatComposer
+                    ticket={activeTicket}
+                    userRole={userRole}
+                    userArea={currentUser?.area}
+                    userContractor={currentUser?.contractor}
+                    inputText={inputText}
+                    onInputChange={handleComposerChange}
+                    onSend={handleSendMessage}
+                    isSubmitting={isSubmitting}
+                    pendingAttachments={pendingAttachments}
+                    onFileSelect={handleFileSelect}
+                    onRemoveAttachment={id => setPendingAttachments(prev => prev.filter(a => a.id !== id))}
+                    fileInputRef={fileInputRef}
+                    cameraInputRef={cameraInputRef}
+                    textareaRef={composerRef}
+                    selectedCategory={selectedCategory}
+                    activeCategories={activeCategories}
+                    onSelectCategory={handleCategoryChangeForActiveTicket}
+                    errorMessage={errorMessage}
+                    onDismissError={() => setErrorMessage(null)}
+                    onShareGps={handleShareGps}
+                    isLocating={isLocating}
+                    onInsertTelemetry={handleInsertTelemetry}
+                    onTriggerIssue={handleTriggerIssue}
+                    quickTemplates={quickReplyChips}
+                    onSelectTemplate={tpl => {
+                      if (tpl.categoryHint && isInstaller && (!selectedCategory || selectedCategory.toUpperCase() === 'UNCLASSIFIED')) {
+                        const matched = activeCategories.find(
+                          c => c.name.toUpperCase() === tpl.categoryHint?.toUpperCase()
+                        );
+                        if (matched) handleCategoryChangeForActiveTicket(matched.name);
+                      }
+                      insertQuickReply(tpl.text);
+                    }}
+                    categoryDropupTestId="contact-centre-category-dropup"
+                  />
+                </>
+              );
+            })()
           ) : (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[#8492A5] dark:text-[#C5B3DF] space-y-3">
               {isCompactUI && (
@@ -2342,8 +1464,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         )}
       </ResponsiveModal>
 
-      {/* Admin Chat Category Management Modal (hidden for Superadmin & Dispatch) */}
-      {!hideChatCategory && canManageCategories && (
+      {/* Admin Chat Category Management Modal */}
+      {canManageCategories && (
       <ResponsiveModal
         isOpen={isSettingsOpen}
         onClose={() => {

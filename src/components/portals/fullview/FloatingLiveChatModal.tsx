@@ -9,7 +9,7 @@ export interface FloatingLiveChatModalProps {
   onClose: () => void;
   chatSectionRef: React.RefObject<HTMLDivElement | null>;
   chatMessagesEndRef: React.RefObject<HTMLDivElement | null>;
-  chatInputRef: React.RefObject<HTMLInputElement | null>;
+  chatInputRef: React.RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
   chatFileInputRef: React.RefObject<HTMLInputElement | null>;
   activeTicket: Ticket;
   currentUser: User;

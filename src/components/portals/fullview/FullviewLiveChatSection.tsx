@@ -1,16 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  ArrowDown,
-  ChevronUp,
-  Loader2,
-  MessageCircle,
-  MessageSquare,
-  Paperclip,
-  Send,
-  Tag,
-  X
-} from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChatAttachment,
   ChatCategoryConfig,
@@ -19,14 +7,14 @@ import {
   User
 } from '../../../types/index.ts';
 import { useApp } from '../../../context/AppContext';
-import { getSafePreviewUrl } from '../../../services/storageCompatibility';
-import { MessageStatusReceipt } from '../../chat/MessageStatusReceipt';
-import { DropupSelect } from '../../common/DropupSelect';
+import { LiveChatHeader } from '../../chat/LiveChatHeader';
+import { LiveChatMessageStream } from '../../chat/LiveChatMessageStream';
+import { LiveChatComposer, QuickReplyTemplate } from '../../chat/LiveChatComposer';
 
 interface FullviewLiveChatSectionProps {
   chatSectionRef: React.RefObject<HTMLDivElement | null>;
   chatMessagesEndRef: React.RefObject<HTMLDivElement | null>;
-  chatInputRef: React.RefObject<HTMLInputElement | null>;
+  chatInputRef: React.RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
   chatFileInputRef: React.RefObject<HTMLInputElement | null>;
   activeTicket: Ticket;
   currentUser: User;
@@ -49,18 +37,21 @@ interface FullviewLiveChatSectionProps {
   onZoomImage: (url: string) => void;
 }
 
-const CANNED_QUICK_REPLIES = [
+const CANNED_QUICK_REPLIES: QuickReplyTemplate[] = [
   {
+    id: 'tiba_lokasi',
     label: 'Tiba di Lokasi',
     categoryHint: 'PROGRESS',
     text: 'Teknisi sudah tiba di lokasi pelanggan dan melanjutkan pengecekan instalasi.'
   },
   {
+    id: 'opm_normal',
     label: 'OPM Normal',
     categoryHint: 'PROGRESS',
     text: 'Pengukuran redaman OPM & aktivasi ONT normal sesuai SOP.'
   },
   {
+    id: 'kendala_lapangan',
     label: 'Kendala Lapangan',
     categoryHint: 'ISSUE',
     text: 'Mohon arahan Dispatch/Korlap terkait kendala teknis di lokasi.'
@@ -94,17 +85,24 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
 }) => {
   const {
     realtimeConnectionState,
+    presenceByUserId,
     typingByTicketId,
     retryTicketMessage,
     loadOlderTicketMessages
   } = useApp();
 
   const streamRef = useRef<HTMLDivElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const isNearBottomRef = useRef(true);
   const prevCountRef = useRef(messages.length);
   const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const [hasOlderMessages, setHasOlderMessages] = useState(true);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [showContextStrip, setShowContextStrip] = useState(false);
+  const [isLocating, setIsLocating] = useState(false);
+
+  const isInstaller = currentUser?.role === 'installer';
+  const isLeader = currentUser?.role === 'leader';
 
   useEffect(() => {
     setHasOlderMessages(true);
@@ -156,22 +154,83 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
     t => t.isTyping && t.userId !== currentUser?.id && Date.parse(t.expiresAt) > Date.now()
   );
 
-  const hideChatCategory = currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
-  const hasUploadingAttachment = chatAttachments.some(a => a.uploadStatus === 'uploading');
+  const counterpartId = isInstaller
+    ? messages.find(m => m.senderId && m.senderId !== currentUser?.id)?.senderId
+    : activeTicket.installerUid || activeTicket.installerId || activeTicket.assignedToUid;
+  const counterpartPresence = counterpartId ? presenceByUserId[counterpartId] : undefined;
 
-  const handleQuickReply = (chip: (typeof CANNED_QUICK_REPLIES)[number]) => {
+  const quickTemplates = useMemo(() => CANNED_QUICK_REPLIES, []);
+
+  const handleShareGps = () => {
+    if (isLeader || isLocating) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
     onActivateChat();
-    if (!hideChatCategory) {
-      const matchedCat = activeChatCategories.find(
-        c => c.name.toUpperCase() === chip.categoryHint.toUpperCase()
-      );
-      if (matchedCat) {
-        onSelectCategory(matchedCat.name);
-      }
+    setIsLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      pos => {
+        setIsLocating(false);
+        const lat = pos.coords.latitude.toFixed(6);
+        const lng = pos.coords.longitude.toFixed(6);
+        const gpsSnippet = `Lokasi teknisi terverifikasi GPS: ${lat}, ${lng} (https://maps.google.com/?q=${lat},${lng})`;
+        onChatInputChange(chatInputText.trim() ? `${chatInputText.trim()} | ${gpsSnippet}` : gpsSnippet);
+        setTimeout(() => chatInputRef.current?.focus(), 60);
+      },
+      () => {
+        setIsLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 7000 }
+    );
+  };
+
+  const handleInsertTelemetry = () => {
+    if (isLeader) return;
+    onActivateChat();
+    const parts: string[] = [];
+    if (activeTicket.fatCode) {
+      parts.push(`FAT: ${activeTicket.fatCode}${activeTicket.fatPort ? ` (${activeTicket.fatPort})` : ''}`);
     }
-    onChatInputChange(chip.text);
+    if (activeTicket.rosetRedamanDbm !== undefined && activeTicket.rosetRedamanDbm !== null) {
+      parts.push(`OPM Roset: ${activeTicket.rosetRedamanDbm} dBm`);
+    }
+    if (activeTicket.ontSerialNumber) parts.push(`SN: ${activeTicket.ontSerialNumber}`);
+    const text =
+      parts.length > 0
+        ? `Update telemetri perangkat ${activeTicket.woNumber} — ${parts.join(' | ')}.`
+        : `Update hasil pengukuran OPM ${activeTicket.fatCode || 'FAT'} untuk ${activeTicket.woNumber}: ... dBm`;
+    onChatInputChange(chatInputText.trim() ? `${chatInputText.trim()} ${text}` : text);
     setTimeout(() => chatInputRef.current?.focus(), 60);
   };
+
+  const handleTriggerIssue = () => {
+    if (isLeader) return;
+    onActivateChat();
+    const issueCat = activeChatCategories.find(
+      c => c.name.toUpperCase() === 'ISSUE' || c.name.toUpperCase() === 'COMPLAINT'
+    );
+    if (issueCat) onSelectCategory(issueCat.name);
+    if (!chatInputText.trim()) {
+      onChatInputChange(
+        `Kendala lapangan pada ${activeTicket.woNumber} (${activeTicket.fatCode || activeTicket.area || 'lokasi'}): `
+      );
+    }
+    setTimeout(() => chatInputRef.current?.focus(), 60);
+  };
+
+  const handleSelectTemplate = (tpl: QuickReplyTemplate) => {
+    onActivateChat();
+    if (tpl.categoryHint && isInstaller && (!chatCategory || chatCategory.toUpperCase() === 'UNCLASSIFIED')) {
+      const matchedCat = activeChatCategories.find(
+        c => c.name.toUpperCase() === tpl.categoryHint?.toUpperCase()
+      );
+      if (matchedCat) onSelectCategory(matchedCat.name);
+    }
+    onChatInputChange(tpl.text);
+    setTimeout(() => chatInputRef.current?.focus(), 60);
+  };
+
+  const hasValidCat = Boolean(
+    chatCategory && chatCategory.trim() && chatCategory.trim().toUpperCase() !== 'UNCLASSIFIED'
+  );
 
   return (
     <div
@@ -179,345 +238,73 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
       onClick={() => {
         if (!isChatActive) onActivateChat();
       }}
-      className="bg-white/95 dark:bg-[#1E1238] rounded-xl p-3 sm:p-4 border border-[#DDE6F0] dark:border-[#35105E] shadow-xs flex flex-col flex-1 h-full min-h-0"
+      className="flex flex-col flex-1 h-full min-h-0 rounded-xl overflow-hidden border border-[#DDE6F0] dark:border-[#1E2E4E] bg-[#0B1326] shadow-xs"
     >
-      {/* Chat Header */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-[#DDE6F0] dark:border-[#35105E] shrink-0 gap-2 flex-wrap">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center border border-[#DCE3F2] dark:border-[#4B386B] shrink-0">
-            <MessageSquare className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <h3 className="font-display font-bold text-[13.5px] text-[#26364A] dark:text-[#f5eeff] flex items-center gap-1.5">
-              <span>Live Chat Koordinasi</span>
-              {unreadChatCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border border-[#F3C5CA] dark:border-rose-800/60 tabular-nums">
-                  {unreadChatCount > 99 ? '99+' : unreadChatCount} Baru
-                </span>
-              )}
-            </h3>
-            <div className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] font-mono truncate">
-              WO: {activeTicket.woNumber}
-            </div>
-          </div>
-        </div>
+      <LiveChatHeader
+        ticket={activeTicket}
+        currentRole={currentUser?.role}
+        realtimeConnectionState={realtimeConnectionState}
+        counterpartPresence={counterpartPresence}
+        activeTypers={activeTypers}
+        unreadCount={unreadChatCount}
+        activeCategoryName={hasValidCat ? chatCategory : activeTicket.chatCategory}
+        activeCategoryColor={currentChatCategoryObj?.color}
+        showContextStrip={showContextStrip}
+        isDetailActive={showContextStrip}
+        onToggleDetail={() => setShowContextStrip(prev => !prev)}
+        compact
+      />
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {!hideChatCategory && chatCategory && (
-            <span
-              className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold text-white flex items-center gap-1"
-              style={{ backgroundColor: currentChatCategoryObj?.color || '#6657C8' }}
-            >
-              <Tag className="w-2.5 h-2.5" />
-              <span>#{chatCategory}</span>
-            </span>
-          )}
-          <span
-            className={`inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
-              realtimeConnectionState === 'connected'
-                ? 'text-[#218A63] dark:text-emerald-300 bg-[#E4F5EC] dark:bg-emerald-950/50 border-[#B7E4CC] dark:border-emerald-700/60'
-                : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
-                ? 'text-[#9D661F] dark:text-amber-300 bg-[#FFF2D9] dark:bg-amber-950/50 border-[#F2CF95] dark:border-amber-700/60'
-                : 'text-[#9B2C37] dark:text-rose-300 bg-[#FCE9EB] dark:bg-rose-950/50 border-[#F3C5CA] dark:border-rose-700/60'
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                realtimeConnectionState === 'connected'
-                  ? 'bg-[#218A63] dark:bg-emerald-500 animate-pulse'
-                  : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
-                  ? 'bg-[#C88735] animate-pulse'
-                  : 'bg-[#D45B66]'
-              }`}
-            />
-            <span>
-              {realtimeConnectionState === 'connected'
-                ? 'LIVE'
-                : realtimeConnectionState === 'reconnecting'
-                ? 'RECONNECT'
-                : realtimeConnectionState === 'connecting'
-                ? 'CONNECTING'
-                : 'TERPUTUS'}
-            </span>
-          </span>
-        </div>
-      </div>
-
-      {/* Chat Conversation Area */}
-      <div
-        ref={streamRef}
+      <LiveChatMessageStream
+        ticket={activeTicket}
+        currentUser={currentUser}
+        messages={messages}
+        streamRef={streamRef}
+        messagesEndRef={chatMessagesEndRef}
         onScroll={handleStreamScroll}
-        className="flex-1 min-h-0 p-3 my-2.5 overflow-y-auto space-y-2.5 bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl border border-[#DDE6F0] dark:border-[#35105E] relative"
-      >
-        {messages.length >= 25 && hasOlderMessages && (
-          <div className="flex justify-center">
-            <button
-              type="button"
-              onClick={handleLoadOlder}
-              disabled={isLoadingOlder}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-semibold text-[#5145A6] dark:text-[#DAB9FF] cursor-pointer disabled:opacity-50"
-            >
-              {isLoadingOlder ? <Loader2 className="w-3 h-3 animate-spin" /> : <ChevronUp className="w-3 h-3" />}
-              <span>{isLoadingOlder ? 'Memuat...' : 'Muat pesan sebelumnya'}</span>
-            </button>
-          </div>
-        )}
-        {messages.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center p-4 text-[#8492A5] dark:text-[#A79BC0] space-y-2">
-            <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#1E1238] text-[#6657C8] dark:text-[#DAB9FF] flex items-center justify-center border border-[#DDE6F0] dark:border-[#35105E]">
-              <MessageCircle className="w-4 h-4" />
-            </div>
-            <h4 className="font-bold text-[#26364A] dark:text-[#f5eeff] text-xs">
-              Belum Ada Pesan Koordinasi
-            </h4>
-            <p className="text-[11px] max-w-xs text-[#52647A] dark:text-[#C4B5D6] leading-relaxed">
-              {hideChatCategory
-                ? 'Kirim update lapangan atau lampiran foto koordinasi pada Work Order ini.'
-                : 'Pilih kategori pesan lalu kirim update lapangan atau lampiran foto ke tim Dispatch & Korlap.'}
-            </p>
-          </div>
-        ) : (
-          messages.map(msg => {
-            const isMe = Boolean(
-              currentUser?.id && msg.senderId ? msg.senderId === currentUser.id : msg.senderRole === currentUser?.role
-            );
-            const formattedTime = new Date(msg.timestamp).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit'
-            });
+        hasOlderMessages={hasOlderMessages}
+        isLoadingOlder={isLoadingOlder}
+        onLoadOlder={handleLoadOlder}
+        showNewMessageJump={showJumpToLatest}
+        onJumpToLatest={() => {
+          chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+          setShowJumpToLatest(false);
+          isNearBottomRef.current = true;
+        }}
+        onZoomImage={onZoomImage}
+        onRetryMessage={retryTicketMessage}
+        activeTypers={activeTypers}
+      />
 
-            return (
-              <div
-                key={msg.id}
-                className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} space-y-1`}
-              >
-                <div className="flex items-center gap-1.5 text-[10.5px]">
-                  <span className={`font-bold ${isMe ? 'text-[#5145A6] dark:text-[#DAB9FF]' : 'text-[#26364A] dark:text-[#f5eeff]'}`}>
-                    {isMe ? 'Anda' : msg.senderName}
-                  </span>
-                  {!hideChatCategory && msg.category && (
-                    <span className="font-mono text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-white dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DCE3F2] dark:border-[#4B386B]">
-                      #{msg.category}
-                    </span>
-                  )}
-                  <span className="text-[10px] text-[#8492A5] dark:text-[#A79BC0] font-mono tabular-nums">
-                    {formattedTime}
-                  </span>
-                </div>
-
-                <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2 space-y-1.5 text-xs shadow-2xs ${
-                    isMe
-                      ? 'bg-[#6657C8] dark:bg-[#58149c] text-white rounded-tr-xs'
-                      : 'bg-white dark:bg-[#1E1238] text-[#26364A] dark:text-[#f5eeff] border border-[#DDE6F0] dark:border-[#35105E] rounded-tl-xs'
-                  }`}
-                >
-                  {msg.text && (
-                    <p className="leading-relaxed whitespace-pre-wrap break-words">
-                      {msg.text}
-                    </p>
-                  )}
-
-                  {msg.attachments && msg.attachments.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
-                      {msg.attachments.map(att => (
-                        <button
-                          key={att.id}
-                          type="button"
-                          onClick={() => onZoomImage(att.url)}
-                          className="group relative rounded-lg overflow-hidden border border-[#DDE6F0] dark:border-[#35105E] bg-white dark:bg-[#160D29] cursor-pointer block"
-                        >
-                          <img
-                            src={getSafePreviewUrl(att.url)}
-                            alt={att.fileName}
-                            className="w-full h-24 object-cover"
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {isMe && (
-                    <div className="flex justify-end pt-0.5">
-                      <MessageStatusReceipt
-                        message={msg}
-                        senderId={currentUser.id}
-                        variant="onDark"
-                        showLabel={true}
-                        onRetry={retryTicketMessage}
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })
-        )}
-        {activeTypers.length > 0 && (
-          <div className="text-[11px] text-[#5145A6] dark:text-[#DAB9FF] italic px-1">
-            {activeTypers.map(t => t.userName).join(', ')} sedang mengetik...
-          </div>
-        )}
-        <div ref={chatMessagesEndRef} />
-      </div>
-
-      {showJumpToLatest && (
-        <div className="flex justify-end -mt-1 mb-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-              setShowJumpToLatest(false);
-              isNearBottomRef.current = true;
-            }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#6657C8] text-white text-[10.5px] font-bold shadow cursor-pointer"
-          >
-            <ArrowDown className="w-3 h-3" />
-            <span>Pesan baru</span>
-          </button>
-        </div>
-      )}
-
-      {/* Chat Error Alert */}
-      {chatError && (
-        <div className="mb-2 p-2 rounded-lg bg-[#FCE9EB] dark:bg-rose-950/50 border border-[#F3C5CA] dark:border-rose-800/60 text-[#9B2C37] dark:text-rose-300 text-xs flex items-center gap-1.5 shrink-0">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-          <span>{chatError}</span>
-        </div>
-      )}
-
-      {/* Pending Attachments Preview */}
-      {chatAttachments.length > 0 && (
-        <div className="mb-2 p-2 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl flex items-center gap-2 overflow-x-auto shrink-0">
-          {chatAttachments.map(att => (
-            <div
-              key={att.id}
-              className={`relative shrink-0 w-12 h-12 rounded-lg overflow-hidden border ${
-                att.uploadStatus === 'failed'
-                  ? 'border-rose-500'
-                  : att.uploadStatus === 'uploading'
-                  ? 'border-amber-400'
-                  : 'border-[#6657C8] dark:border-[#7135b5]'
-              }`}
-            >
-              <img src={getSafePreviewUrl(att.url)} alt={att.fileName} className="w-full h-full object-cover" />
-              {att.uploadStatus === 'uploading' && (
-                <div className="absolute inset-0 bg-black/50 flex items-center justify-center text-white">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={() => onRemoveAttachment(att.id)}
-                className="absolute top-0.5 right-0.5 p-0.5 bg-[#D45B66] dark:bg-[#ba1a1a] text-white rounded-full cursor-pointer"
-                title="Hapus lampiran"
-              >
-                <X className="w-2.5 h-2.5" />
-              </button>
-            </div>
-          ))}
-          <span className="text-[11px] text-[#5145A6] dark:text-[#DAB9FF] font-mono font-semibold">
-            {hasUploadingAttachment ? 'Mengunggah foto...' : `${chatAttachments.length} foto siap dikirim`}
-          </span>
-        </div>
-      )}
-
-      {/* Chat Input Controls */}
-      {currentUser.role === 'leader' ? (
-        <div className="p-2.5 bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-700/60 rounded-xl text-center text-xs text-[#9D661F] dark:text-amber-300 font-medium shrink-0">
-          Mode Pantau: Leader hanya dapat membaca riwayat percakapan.
-        </div>
-      ) : (
-        <form onSubmit={e => onSendMessage(e)} className="space-y-2 shrink-0">
-          {/* Quick Reply Chips */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {CANNED_QUICK_REPLIES.map(chip => (
-              <button
-                key={chip.label}
-                type="button"
-                onClick={() => handleQuickReply(chip)}
-                className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                + {chip.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex items-center gap-1 sm:gap-1.5 bg-[#F8FAFD] dark:bg-[#160D29] p-1 rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
-            <input
-              type="file"
-              ref={chatFileInputRef}
-              onChange={onFileSelect}
-              accept="image/jpeg,image/png,image/webp,image/jpg"
-              multiple
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => chatFileInputRef.current?.click()}
-              className="mj-btn-icon-3d-installer w-10 h-10 sm:w-9 sm:h-9 shrink-0 cursor-pointer"
-              title="Lampirkan foto ke chat"
-            >
-              <Paperclip className="w-4 h-4" />
-            </button>
-
-            {!hideChatCategory && (
-              <DropupSelect
-                compact
-                value={chatCategory}
-                onChange={val => onSelectCategory(val)}
-                ariaLabel="Kategori LiveChat"
-                placeholder="Kategori Chat"
-                compactPlaceholder="Kategori"
-                menuTitle="Kategori Chat Installer"
-                testId="fullview-chat-category-dropup"
-                triggerClassName={
-                  !chatCategory || chatCategory.toUpperCase() === 'UNCLASSIFIED'
-                    ? '!border-amber-300 dark:!border-amber-700/70 !bg-amber-50/90 dark:!bg-amber-950/50 !text-amber-800 dark:!text-amber-200'
-                    : '!border-[#C5BEEF] dark:!border-[#6A3CC7] !bg-[#EAE8FF]/90 dark:!bg-[#27104A] !text-[#5145A6] dark:!text-[#D8B4FE]'
-                }
-                options={activeChatCategories.map(cat => ({
-                  value: cat.name,
-                  label: `#${cat.name}`,
-                  description: cat.description || undefined
-                }))}
-              />
-            )}
-
-            <input
-              ref={chatInputRef}
-              type="text"
-              value={chatInputText}
-              onFocus={onActivateChat}
-              onChange={e => onChatInputChange(e.target.value)}
-              placeholder={
-                hideChatCategory
-                  ? 'Tulis pesan koordinasi...'
-                  : !chatCategory
-                  ? 'Pilih kategori lalu ketik...'
-                  : 'Tulis pesan koordinasi...'
-              }
-              className="flex-1 min-w-[72px] px-1.5 sm:px-2.5 py-2 bg-transparent text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none"
-            />
-
-            <button
-              type="submit"
-              disabled={
-                isSendingChat ||
-                hasUploadingAttachment ||
-                (!hideChatCategory && (!chatCategory || chatCategory.toUpperCase() === 'UNCLASSIFIED')) ||
-                (!chatInputText.trim() && chatAttachments.filter(a => a.uploadStatus !== 'failed').length === 0)
-              }
-              className={`mj-btn-installer-primary mj-btn-compact px-3 py-2 shrink-0 cursor-pointer ${
-                isSendingChat ? 'mj-btn-loading' : ''
-              }`}
-              title="Kirim pesan"
-            >
-              <Send className="w-4 h-4" />
-            </button>
-          </div>
-        </form>
-      )}
+      <LiveChatComposer
+        ticket={activeTicket}
+        userRole={currentUser?.role || 'installer'}
+        userArea={currentUser?.area}
+        userContractor={currentUser?.contractor}
+        inputText={chatInputText}
+        onInputChange={onChatInputChange}
+        onInputFocus={onActivateChat}
+        onSend={e => onSendMessage(e)}
+        isSubmitting={isSendingChat}
+        pendingAttachments={chatAttachments}
+        onFileSelect={onFileSelect}
+        onRemoveAttachment={onRemoveAttachment}
+        fileInputRef={chatFileInputRef}
+        cameraInputRef={cameraInputRef}
+        textareaRef={chatInputRef}
+        selectedCategory={chatCategory}
+        activeCategories={activeChatCategories}
+        onSelectCategory={onSelectCategory}
+        errorMessage={chatError}
+        onShareGps={handleShareGps}
+        isLocating={isLocating}
+        onInsertTelemetry={handleInsertTelemetry}
+        onTriggerIssue={handleTriggerIssue}
+        quickTemplates={quickTemplates}
+        onSelectTemplate={handleSelectTemplate}
+        categoryDropupTestId="fullview-chat-category-dropup"
+        compact
+      />
     </div>
   );
 };
