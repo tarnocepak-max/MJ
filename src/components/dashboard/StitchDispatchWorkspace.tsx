@@ -549,7 +549,12 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
                           )}
                           <StatusInstallerBadge status={ticket.statusWOInstaller} />
                           {ticket.approvalStatus && ticket.approvalStatus !== 'NONE' && (
-                            <StatusApprovalBadge status={ticket.approvalStatus} />
+                            <StatusApprovalBadge
+                              status={ticket.approvalStatus}
+                              dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                              woAgentStatus={ticket.statusWOAgent}
+                              reportStatus={ticket.reportStatusLabel}
+                            />
                           )}
                         </div>
 

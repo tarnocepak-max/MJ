@@ -1263,7 +1263,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             </span>
                           )
                         ) : (
-                          <StatusApprovalBadge status={ticket.approvalStatus} />
+                          <StatusApprovalBadge
+                            status={ticket.approvalStatus}
+                            dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                            woAgentStatus={ticket.statusWOAgent}
+                            reportStatus={ticket.reportStatusLabel}
+                          />
                         )}
                       </div>
 
@@ -1503,7 +1508,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </span>
                     </span>
 
-                    <StatusApprovalBadge status={selectedTicket.approvalStatus} />
+                    <StatusApprovalBadge
+                      status={selectedTicket.approvalStatus}
+                      dispatchApprovalStatus={selectedTicket.dispatchApprovalStatus}
+                      woAgentStatus={selectedTicket.statusWOAgent}
+                      reportStatus={selectedTicket.reportStatusLabel}
+                    />
                     <StatusInstallerBadge status={selectedTicket.statusWOInstaller} />
                     <StatusAgentBadge status={selectedTicket.statusWOAgent} />
                     {String(selectedTicket.ticketResult || '').trim().toLowerCase() === 'closed' &&

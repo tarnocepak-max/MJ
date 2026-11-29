@@ -1561,7 +1561,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                       <td className="py-3.5 px-3 align-top">
                         <div className="flex flex-col items-start gap-1">
                           {ticket.approvalStatus && ticket.approvalStatus !== 'NONE' ? (
-                            <StatusApprovalBadge status={ticket.approvalStatus} />
+                            <StatusApprovalBadge
+                              status={ticket.approvalStatus}
+                              dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                              woAgentStatus={ticket.statusWOAgent}
+                              reportStatus={ticket.reportStatusLabel}
+                            />
                           ) : (
                             <StatusInstallerBadge status={ticket.statusWOInstaller} />
                           )}

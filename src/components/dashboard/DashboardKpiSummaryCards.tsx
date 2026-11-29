@@ -547,7 +547,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   <span className="font-mono text-xs font-bold text-[#7135B5] dark:text-[#D8B4FE]">
                     {ticket.woNumber}
                   </span>
-                  <StatusApprovalBadge status={ticket.approvalStatus} />
+                  <StatusApprovalBadge
+                    status={ticket.approvalStatus}
+                    dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                    woAgentStatus={ticket.statusWOAgent}
+                    reportStatus={ticket.reportStatusLabel}
+                  />
                 </div>
                 <div className="text-xs font-bold text-[#261442] dark:text-white truncate">
                   {ticket.customerName}

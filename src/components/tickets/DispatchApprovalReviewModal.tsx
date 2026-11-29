@@ -32,7 +32,7 @@ import {
   getDispatchApprovalHistoryList,
   getReopenHistoryList
 } from '../../services/ticketMyRepublicHelpers';
-import { StatusApprovalBadge } from '../common/Badge';
+import { StatusApprovalBadge, getNeonBadgeToneClasses } from '../common/Badge';
 
 interface DispatchApprovalReviewModalProps {
   ticket: Ticket | null;
@@ -328,13 +328,16 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                   {ticket.woNumber}
                 </span>
                 {evaluation.isCurrentlyReopened ? (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#FFF2D9] text-[#9D661F] border border-[#F2CF95] dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700">
+                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border transition-all duration-200 backdrop-blur-sm ${getNeonBadgeToneClasses('amber_neon').container}`}>
                     <RotateCcw className="w-3 h-3" />
                     Re-opened (Active)
                   </span>
                 ) : (
                   <StatusApprovalBadge
-                    status={(latestApproval?.dispatchApprovalStatus || ticket.dispatchApprovalStatus || 'APPROVED') as any}
+                    status={ticket.approvalStatus || 'APPROVED'}
+                    dispatchApprovalStatus={latestApproval?.dispatchApprovalStatus || ticket.dispatchApprovalStatus}
+                    woAgentStatus={latestApproval?.woAgentStatus || ticket.statusWOAgent}
+                    reportStatus={ticket.reportStatusLabel}
                   />
                 )}
               </div>
@@ -426,7 +429,12 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                   <span>Dispatch Approval Result</span>
                 </div>
                 {latestApproval && (
-                  <StatusApprovalBadge status={latestApproval.dispatchApprovalStatus as any} />
+                  <StatusApprovalBadge
+                    status={latestApproval.approvalStatus || ticket.approvalStatus || 'APPROVED'}
+                    dispatchApprovalStatus={latestApproval.dispatchApprovalStatus || ticket.dispatchApprovalStatus}
+                    woAgentStatus={latestApproval.woAgentStatus || ticket.statusWOAgent}
+                    reportStatus={ticket.reportStatusLabel}
+                  />
                 )}
               </div>
 

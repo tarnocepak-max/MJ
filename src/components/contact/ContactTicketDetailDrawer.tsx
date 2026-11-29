@@ -224,7 +224,12 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
               <StatusAgentBadge status={ticket.statusWOAgent} />
               <StatusInstallerBadge status={ticket.statusWOInstaller} />
               <StatusWhatsAppBadge status={ticket.statusWhatsApp} />
-              <StatusApprovalBadge status={ticket.approvalStatus} />
+              <StatusApprovalBadge
+                status={ticket.approvalStatus}
+                dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                woAgentStatus={ticket.statusWOAgent}
+                reportStatus={ticket.reportStatusLabel}
+              />
               {isTicketClosed(ticket) && (
                 <span className="px-2 py-0.5 rounded bg-[#EAE8FF] border border-[#C5BEEF] dark:border-transparent dark:bg-[#E8DDFF] text-[#5145A6] dark:text-[#160D29] text-[10px] font-bold">
                   Ticket: Closed

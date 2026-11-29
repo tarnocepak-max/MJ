@@ -820,7 +820,12 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                     <h3 className="font-bold text-[15px] sm:text-[16px] text-[#26364A] dark:text-white">
                       Verifikasi Hasil Pengerjaan Teknisi Lapangan
                     </h3>
-                    <StatusApprovalBadge status={ticket.approvalStatus} />
+                    <StatusApprovalBadge
+                      status={ticket.approvalStatus}
+                      dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                      woAgentStatus={ticket.statusWOAgent}
+                      reportStatus={ticket.reportStatusLabel}
+                    />
                   </div>
                   <div className="text-[12px] text-[#52647A] dark:text-[#CEC0E8] flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5">
                     <span>

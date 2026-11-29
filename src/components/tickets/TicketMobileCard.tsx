@@ -74,14 +74,24 @@ export const TicketMobileCard: React.FC<TicketMobileCardProps> = ({
     !ticketClosed &&
     ['En Route', 'On Site', 'In Progress', 'PROGRESS'].includes(String(ticket.statusWOInstaller));
 
+  const approvedOutcomeUpper = String(
+    ticket.dispatchApprovalStatus || ticket.statusWOAgent || ticket.reportStatusLabel || ''
+  ).toUpperCase();
+
   const accentBarClass = isRevision
-    ? 'bg-[#D45B66]'
+    ? 'bg-[#E11D48]'
     : isButuhApproval
-    ? 'bg-[#C88735]'
+    ? 'bg-[#D97706]'
     : isLiveProgress
     ? 'bg-gradient-to-r from-[#6657C8] to-[#65B8C4] dark:from-[#7135B5] dark:to-[#58149C]'
     : ticketClosed || ticket.approvalStatus === 'APPROVED'
-    ? 'bg-[#218A63]'
+    ? approvedOutcomeUpper.includes('RESCHEDULE')
+      ? 'bg-[#2563EB]'
+      : approvedOutcomeUpper.includes('PENDING')
+      ? 'bg-[#D97706]'
+      : approvedOutcomeUpper.includes('CANCEL')
+      ? 'bg-[#E11D48]'
+      : 'bg-[#059669]'
     : 'bg-[#DCE3F2] dark:bg-[#4B386B]';
 
   const handleCopyWo = async (e: React.MouseEvent) => {
@@ -262,13 +272,7 @@ export const TicketMobileCard: React.FC<TicketMobileCardProps> = ({
 
         {/* Live / Operational Status Chip */}
         <div className="flex items-center gap-1 shrink-0">
-          {isLiveProgress && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EAE8FF] dark:bg-[#2E1459] text-[#5145A6] dark:text-[#D8B4FE] border border-[#DCE3F2] dark:border-[#5B35B1] text-[10.5px] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#6657C8] dark:bg-[#DAB9FF]" />
-              <span>{ticket.statusWOInstaller}</span>
-            </span>
-          )}
-          {!isLiveProgress && <StatusInstallerBadge status={ticket.statusWOInstaller} />}
+          <StatusInstallerBadge status={ticket.statusWOInstaller} />
         </div>
       </div>
 
@@ -279,7 +283,12 @@ export const TicketMobileCard: React.FC<TicketMobileCardProps> = ({
         }`}
       >
         {ticket.approvalStatus && ticket.approvalStatus !== 'NONE' && (
-          <StatusApprovalBadge status={ticket.approvalStatus} />
+          <StatusApprovalBadge
+            status={ticket.approvalStatus}
+            dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+            woAgentStatus={ticket.statusWOAgent}
+            reportStatus={ticket.reportStatusLabel}
+          />
         )}
         <StatusWhatsAppBadge status={ticket.statusWhatsApp} />
         <StatusAgentBadge status={ticket.statusWOAgent} />

@@ -29,7 +29,7 @@ import {
   computeTicketMyRepublicSummary,
   evaluateTicketMyRepublicStatus
 } from '../../services/ticketMyRepublicHelpers';
-import { StatusApprovalBadge } from '../common/Badge';
+import { StatusApprovalBadge, getNeonBadgeToneClasses } from '../common/Badge';
 import { PaginationBar } from '../common/PaginationBar';
 import { LoadingSkeleton } from '../common/LoadingSkeleton';
 import { DispatchApprovalReviewModal } from './DispatchApprovalReviewModal';
@@ -225,9 +225,10 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
   const renderTicketStatusBadge = (row: EvaluatedRow) => {
     const { evalState } = row;
     if (evalState.isCurrentlyReopened) {
+      const amberStyle = getNeonBadgeToneClasses('amber_neon');
       return (
         <div className="space-y-1">
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#FFF2D9] text-[#9D661F] border border-[#F2CF95] dark:bg-amber-950/60 dark:text-amber-200 dark:border-amber-700 whitespace-nowrap">
+          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border whitespace-nowrap transition-all duration-200 backdrop-blur-sm ${amberStyle.container}`}>
             <RotateCcw className="w-3 h-3 shrink-0" />
             <span>Re-opened (Active)</span>
           </span>
@@ -240,9 +241,10 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
       );
     }
 
+    const emeraldStyle = getNeonBadgeToneClasses('emerald_neon');
     return (
       <div className="space-y-1">
-        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#E4F5EC] text-[#16794F] border border-[#AEE0C6] dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700 whitespace-nowrap">
+        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border whitespace-nowrap transition-all duration-200 backdrop-blur-sm ${emeraldStyle.container}`}>
           <CheckCircle2 className="w-3 h-3 shrink-0" />
           <span>Approved / Closed</span>
         </span>
@@ -558,11 +560,12 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
                         </span>
                         <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
                           <StatusApprovalBadge
-                            status={
-                              (evalState.latestApproval?.dispatchApprovalStatus ||
-                                ticket.dispatchApprovalStatus ||
-                                'APPROVED') as any
+                            status={ticket.approvalStatus || 'APPROVED'}
+                            dispatchApprovalStatus={
+                              evalState.latestApproval?.dispatchApprovalStatus || ticket.dispatchApprovalStatus
                             }
+                            woAgentStatus={evalState.latestApproval?.woAgentStatus || ticket.statusWOAgent}
+                            reportStatus={ticket.reportStatusLabel}
                           />
                           {evalState.latestApproval?.approvedBy && (
                             <span className="text-[10.5px] font-semibold text-[#5B4B73] dark:text-[#CEC0E8]">
@@ -720,11 +723,12 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="space-y-1">
                           <StatusApprovalBadge
-                            status={
-                              (evalState.latestApproval?.dispatchApprovalStatus ||
-                                ticket.dispatchApprovalStatus ||
-                                'APPROVED') as any
+                            status={ticket.approvalStatus || 'APPROVED'}
+                            dispatchApprovalStatus={
+                              evalState.latestApproval?.dispatchApprovalStatus || ticket.dispatchApprovalStatus
                             }
+                            woAgentStatus={evalState.latestApproval?.woAgentStatus || ticket.statusWOAgent}
+                            reportStatus={ticket.reportStatusLabel}
                           />
                           {evalState.latestApproval?.approvedBy && (
                             <div className="inline-flex items-center gap-1 text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] block">

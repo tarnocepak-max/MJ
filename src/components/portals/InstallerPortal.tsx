@@ -1011,7 +1011,12 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                           <StatusBadge status={canonicalReport} variant="report" />
                         )}
                         {canonicalApproval !== 'NONE' && (
-                          <StatusApprovalBadge status={canonicalApproval} />
+                          <StatusApprovalBadge
+                            status={canonicalApproval}
+                            dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                            woAgentStatus={ticket.statusWOAgent}
+                            reportStatus={canonicalReport !== 'NONE' ? canonicalReport : ticket.reportStatusLabel}
+                          />
                         )}
                         {canonicalReport === 'NONE' && canonicalApproval === 'NONE' && (
                           <StatusInstallerBadge status={ticket.statusWOInstaller} displayRole="installer" />

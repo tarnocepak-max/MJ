@@ -11,7 +11,7 @@ import {
   User,
   UserCheck
 } from 'lucide-react';
-import { StatusBadge } from '../common/Badge';
+import { StatusApprovalBadge, StatusBadge } from '../common/Badge';
 import { getReportStatusSurfaceTint } from '../../utils/fullviewWorkflow';
 import {
   createInitialTimelineExpansionState,
@@ -172,7 +172,13 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                   <div className="px-3 py-2.5 sm:px-4 space-y-1.5 text-[11.5px] bg-white/75 dark:bg-[#160D29]/70 min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       <StatusBadge status={entry.reportStatus} variant="report" size="xs" />
-                      <StatusBadge status={entry.approvalStatus} variant="approval" size="xs" />
+                      <StatusApprovalBadge
+                        status={entry.approvalStatus}
+                        dispatchApprovalStatus={entry.dispatchApprovalStatus}
+                        woAgentStatus={entry.statusWo}
+                        reportStatus={entry.reportStatus}
+                        size="xs"
+                      />
                       <StatusBadge status={entry.statusWo} variant="wo_agent" size="xs" />
                       {entry.reasonReport &&
                         entry.reasonReport.toUpperCase() !== entry.reportStatus.toUpperCase() && (
@@ -242,12 +248,13 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                           <span>Approval Dispatch</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <StatusBadge status={entry.approvalStatus} variant="approval" size="xs" />
-                          {entry.dispatchApprovalStatus && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border border-[#D4CEFA] dark:border-[#4B386B] text-[10px] font-bold">
-                              {entry.dispatchApprovalStatus}
-                            </span>
-                          )}
+                          <StatusApprovalBadge
+                            status={entry.approvalStatus}
+                            dispatchApprovalStatus={entry.dispatchApprovalStatus}
+                            woAgentStatus={entry.statusWo}
+                            reportStatus={entry.reportStatus}
+                            size="xs"
+                          />
                         </div>
                       </div>
 

@@ -9,7 +9,11 @@ import {
   resolveUnsuccessCategories
 } from '../src/utils/fullviewWorkflow.ts';
 import { INITIAL_HIERARCHICAL_DROPLISTS } from '../src/services/supabaseConfigService.ts';
-import { formatInstallerStatusDisplay } from '../src/components/common/Badge.tsx';
+import {
+  formatInstallerStatusDisplay,
+  resolveUnifiedStatusVisual,
+  UNIFIED_NEON_TONES
+} from '../src/components/common/Badge.tsx';
 import { evaluatePhotoEvidenceCompleteness } from '../src/utils/photoEvidenceValidation.ts';
 import type { HierarchicalStatus, Ticket } from '../src/types/index.ts';
 import { createEmptyPhotoSlotsMap } from '../src/components/portals/fullview/types.ts';
@@ -162,3 +166,75 @@ test('evaluatePhotoEvidenceCompleteness preserves 3 mandatory photos SOP enforce
   assert.equal(readyEval.isMandatoryComplete, true);
   assert.equal(readyEval.mandatoryCount, 3);
 });
+
+test('resolveUnifiedStatusVisual enforces unified Neon Exclusive color mapping for Report and Approval Dispatch', () => {
+  // 1. RESCHEDULE -> Blue Neon
+  assert.equal(resolveUnifiedStatusVisual('RESCHEDULE', 'report').tone, 'blue_neon');
+  assert.equal(resolveUnifiedStatusVisual('RESCHEDULED', 'wo_agent').tone, 'blue_neon');
+  assert.equal(resolveUnifiedStatusVisual('Approved - Reschedule', 'approval').tone, 'blue_neon');
+  assert.equal(
+    resolveUnifiedStatusVisual('APPROVED', 'approval', { dispatchApprovalStatus: 'Approved - Reschedule' }).tone,
+    'blue_neon'
+  );
+  assert.equal(
+    resolveUnifiedStatusVisual('APPROVED', 'approval', { woAgentStatus: 'Reschedule' }).tone,
+    'blue_neon'
+  );
+  assert.equal(
+    resolveUnifiedStatusVisual('APPROVED', 'approval', { reportStatus: 'RESCHEDULE' }).tone,
+    'blue_neon'
+  );
+
+  // 2. PENDING / BUTUH APPROVAL -> Amber Neon
+  assert.equal(resolveUnifiedStatusVisual('PENDING', 'report').tone, 'amber_neon');
+  assert.equal(resolveUnifiedStatusVisual('PENDING TECHNICAL', 'wo_installer').tone, 'amber_neon');
+  assert.equal(resolveUnifiedStatusVisual('Approved - Pending', 'approval').tone, 'amber_neon');
+  assert.equal(resolveUnifiedStatusVisual('BUTUH APPROVAL', 'approval').tone, 'amber_neon');
+  assert.equal(resolveUnifiedStatusVisual('WAITING APPROVAL', 'approval').tone, 'amber_neon');
+  assert.equal(
+    resolveUnifiedStatusVisual('APPROVED', 'approval', { dispatchApprovalStatus: 'Approved - Pending' }).tone,
+    'amber_neon'
+  );
+  assert.equal(
+    resolveUnifiedStatusVisual('APPROVED', 'approval', { woAgentStatus: 'Pending' }).tone,
+    'amber_neon'
+  );
+
+  // 3. DONE / COMPLETE / APPROVED -> Emerald Neon
+  assert.equal(resolveUnifiedStatusVisual('COMPLETE', 'report').tone, 'emerald_neon');
+  assert.equal(resolveUnifiedStatusVisual('COMPLETED', 'wo_installer').tone, 'emerald_neon');
+  assert.equal(resolveUnifiedStatusVisual('DONE', 'wo_agent').tone, 'emerald_neon');
+  assert.equal(resolveUnifiedStatusVisual('INSTALLED', 'wo_agent').tone, 'emerald_neon');
+  assert.equal(resolveUnifiedStatusVisual('RESOLVED', 'report').tone, 'emerald_neon');
+  assert.equal(resolveUnifiedStatusVisual('CHECK-OUT', 'checkin').tone, 'emerald_neon');
+  assert.equal(resolveUnifiedStatusVisual('APPROVED', 'approval').tone, 'emerald_neon');
+  assert.equal(resolveUnifiedStatusVisual('Approved - Done', 'approval').tone, 'emerald_neon');
+
+  // 4. CANCEL / REJECTED / REVISION -> Crimson Neon
+  assert.equal(resolveUnifiedStatusVisual('CANCEL', 'report').tone, 'crimson_neon');
+  assert.equal(resolveUnifiedStatusVisual('CANCELLED', 'wo_agent').tone, 'crimson_neon');
+  assert.equal(resolveUnifiedStatusVisual('FAILED / CANCELLED', 'wo_installer').tone, 'crimson_neon');
+  assert.equal(resolveUnifiedStatusVisual('Approved - Cancel', 'approval').tone, 'crimson_neon');
+  assert.equal(resolveUnifiedStatusVisual('REJECTED', 'approval').tone, 'crimson_neon');
+  assert.equal(resolveUnifiedStatusVisual('REVISI', 'approval').tone, 'crimson_neon');
+  assert.equal(resolveUnifiedStatusVisual('REVISION / REJECTED', 'approval').tone, 'crimson_neon');
+  assert.equal(
+    resolveUnifiedStatusVisual('APPROVED', 'approval', { reportStatus: 'Cancel' }).tone,
+    'crimson_neon'
+  );
+
+  // 5. Intermediate operational states -> Violet Glass, Neutral -> Slate
+  for (const state of ['ASSIGNED', 'REQUESTED', 'ON SITE', 'EN ROUTE', 'IN PROGRESS']) {
+    assert.equal(resolveUnifiedStatusVisual(state, 'auto').tone, 'violet_glass');
+  }
+  assert.equal(resolveUnifiedStatusVisual('UNASSIGNED', 'assignment').tone, 'slate_neutral');
+  assert.equal(resolveUnifiedStatusVisual('', 'auto').tone, 'slate_neutral');
+  assert.equal(resolveUnifiedStatusVisual('CLOSED', 'auto').tone, 'slate_closed');
+
+  // 6. Verify all 4 core Neon Exclusive tones define dark-mode classes & luminous dots
+  for (const key of ['blue_neon', 'amber_neon', 'emerald_neon', 'crimson_neon'] as const) {
+    assert.match(UNIFIED_NEON_TONES[key].container, /dark:/);
+    assert.match(UNIFIED_NEON_TONES[key].dot, /dark:/);
+  }
+});
+

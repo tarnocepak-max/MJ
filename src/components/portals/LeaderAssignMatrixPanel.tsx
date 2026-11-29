@@ -36,6 +36,7 @@ import {
 } from '../../services/leaderQuotaService';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
 import { getTicketWorkStatus, formatJakartaTimeOnly } from '../../services/workSessionService';
+import { getNeonBadgeToneClasses, resolveUnifiedStatusVisual } from '../common/Badge';
 
 interface LeaderAssignMatrixPanelProps {
   // Data
@@ -125,36 +126,13 @@ function getCustomerInitials(name?: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-function getInstallerBadgeInfo(ticket: Ticket): { label: string; cls: string } {
-  const s = String(ticket.statusWOInstaller || 'Unassigned').trim();
-  const up = s.toUpperCase();
-  if (!ticket.installerName || up === 'UNASSIGNED') {
-    return {
-      label: 'UNASSIGNED',
-      cls: 'bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-amber-700 text-[#9D661F] dark:text-amber-300'
-    };
-  }
-  if (up === 'COMPLETED' || up === 'INSTALLED') {
-    return {
-      label: up,
-      cls: 'bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-emerald-700 text-[#218A63] dark:text-emerald-300'
-    };
-  }
-  if (up === 'ON SITE' || up === 'EN ROUTE' || up === 'IN PROGRESS') {
-    return {
-      label: up,
-      cls: 'bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#DCE3F2] dark:border-[#5B35B1] text-[#5145A6] dark:text-[#dab9ff]'
-    };
-  }
-  if (up === 'FAILED / CANCELLED' || up === 'PENDING TECHNICAL') {
-    return {
-      label: up,
-      cls: 'bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[#9B2C37] dark:text-rose-300'
-    };
-  }
+function getInstallerBadgeInfo(ticket: Ticket): { label: string; cls: string; dot?: string } {
+  const raw = !ticket.installerName ? 'Unassigned' : ticket.statusWOInstaller || 'Assigned';
+  const resolved = resolveUnifiedStatusVisual(raw, 'wo_installer');
   return {
-    label: up,
-    cls: 'bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#DCE3F2] dark:border-[#58149c]/50 text-[#5145A6] dark:text-[#dab9ff]'
+    label: resolved.label,
+    cls: resolved.style,
+    dot: resolved.dot
   };
 }
 
@@ -163,30 +141,30 @@ function getWhatsAppBadgeInfo(ticket: Ticket): { label: string; cls: string } {
   if (raw.includes('confirm')) {
     return {
       label: 'WA: CONFIRMED',
-      cls: 'bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-[#16a36a]/30 text-[#218A63] dark:text-emerald-300'
+      cls: getNeonBadgeToneClasses('emerald_neon').container
     };
   }
   if (raw.includes('open') || raw.includes('read') || raw.includes('sent')) {
     return {
       label: 'WA: OPENED',
-      cls: 'bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-[#16a36a]/30 text-[#218A63] dark:text-emerald-300'
+      cls: getNeonBadgeToneClasses('amber_neon').container
     };
   }
   if (raw.includes('unreachable') || raw.includes('fail') || raw.includes('cancel')) {
     return {
       label: 'WA: UNREACHABLE',
-      cls: 'bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-[#ba1a1a]/30 text-[#9B2C37] dark:text-rose-300'
+      cls: getNeonBadgeToneClasses('crimson_neon').container
     };
   }
   if (raw.includes('reschedule')) {
     return {
       label: 'WA: RESCHEDULE',
-      cls: 'bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-[#fcd34d] text-[#9D661F] dark:text-amber-300'
+      cls: getNeonBadgeToneClasses('blue_neon').container
     };
   }
   return {
     label: 'WA: READY',
-    cls: 'bg-[#DDF4F4] dark:bg-[#261942] border border-[#BDE4E8] dark:border-[#4b386b] text-[#2E7D8B] dark:text-[#dab9ff]'
+    cls: getNeonBadgeToneClasses('blue_neon').container
   };
 }
 
@@ -645,9 +623,10 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${instBadge.cls}`}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${instBadge.cls}`}
                       >
-                        {instBadge.label}
+                        {instBadge.dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${instBadge.dot}`} />}
+                        <span>{instBadge.label}</span>
                       </span>
                     </div>
                   </div>
@@ -658,7 +637,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                       <Clock className="w-3 h-3 text-[#5145A6] dark:text-[#dab9ff]" />
                       {slotBadgeLabel}
                     </span>
-                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${waBadge.cls}`}>
+                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-all duration-200 backdrop-blur-sm ${waBadge.cls}`}>
                       {waBadge.label}
                     </span>
                   </div>

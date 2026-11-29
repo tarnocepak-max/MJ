@@ -48,6 +48,7 @@ import {
 } from '../../utils/tableSorting';
 import { ActionDropdownMenu, DropdownActionItem } from '../common/ActionDropdownMenu';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
+import { getNeonBadgeToneClasses } from '../common/Badge';
 
 interface LeaderReassignViewProps {
   todayTickets: Ticket[];
@@ -120,39 +121,58 @@ function isTicketEligibleForReassign(t: Ticket): boolean {
   return Boolean(t.installerName) && !isTicketCompletedOrClosed(t);
 }
 
-function getReassignBadge(t: Ticket): { label: string; cls: string; tone: 'problem' | 'active' | 'waiting' | 'unassigned' | 'done' } {
+function getReassignBadge(t: Ticket): { label: string; cls: string; dot?: string; tone: 'problem' | 'active' | 'waiting' | 'unassigned' | 'done' } {
   if (!t.installerName) {
+    const neutral = getNeonBadgeToneClasses('slate_neutral');
     return {
       label: 'UNASSIGNED',
       tone: 'unassigned',
-      cls: 'bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-amber-700 text-[#9D661F] dark:text-amber-300'
+      cls: neutral.container,
+      dot: neutral.dot
     };
   }
   if (isTicketCompletedOrClosed(t)) {
+    const emerald = getNeonBadgeToneClasses('emerald_neon');
     return {
       label: (t.statusWOInstaller || 'COMPLETED').toUpperCase(),
       tone: 'done',
-      cls: 'bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-emerald-700 text-[#218A63] dark:text-emerald-300'
+      cls: emerald.container,
+      dot: emerald.dot
     };
   }
-  if (t.statusWOInstaller === 'Pending Technical' || t.statusWOInstaller === 'Failed / Cancelled') {
+  if (t.statusWOInstaller === 'Pending Technical') {
+    const amber = getNeonBadgeToneClasses('amber_neon');
     return {
-      label: t.statusWOInstaller.toUpperCase(),
+      label: 'PENDING TECHNICAL',
       tone: 'problem',
-      cls: 'bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[#9B2C37] dark:text-rose-300'
+      cls: amber.container,
+      dot: amber.dot
+    };
+  }
+  if (t.statusWOInstaller === 'Failed / Cancelled') {
+    const crimson = getNeonBadgeToneClasses('crimson_neon');
+    return {
+      label: 'FAILED / CANCELLED',
+      tone: 'problem',
+      cls: crimson.container,
+      dot: crimson.dot
     };
   }
   if (t.statusWOInstaller === 'On Site' || t.statusWOInstaller === 'En Route' || t.statusWOAgent === 'In Progress') {
+    const violet = getNeonBadgeToneClasses('violet_glass');
     return {
       label: (t.statusWOInstaller || 'IN PROGRESS').toUpperCase(),
       tone: 'active',
-      cls: 'bg-[#DDF4F4] dark:bg-[#2E1B59] border border-[#BDE4E8] dark:border-[#5B35B1] text-[#2E7D8B] dark:text-[#DAB9FF]'
+      cls: violet.container,
+      dot: violet.dot
     };
   }
+  const violet = getNeonBadgeToneClasses('violet_glass');
   return {
     label: (t.statusWOInstaller || 'ASSIGNED').toUpperCase(),
     tone: 'waiting',
-    cls: 'bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#DCE3F2] dark:border-[#5B35B1] text-[#5145A6] dark:text-[#DAB9FF]'
+    cls: violet.container,
+    dot: violet.dot
   };
 }
 
@@ -1068,8 +1088,9 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                       <span>{t.woNumber}</span>
                     </button>
 
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${badge.cls}`}>
-                      {badge.label}
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${badge.cls}`}>
+                      {badge.dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${badge.dot}`} />}
+                      <span>{badge.label}</span>
                     </span>
                   </div>
 
@@ -1462,8 +1483,9 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
 
                       {/* 6. STATUS */}
                       <td className="py-3 px-4 align-top whitespace-nowrap">
-                        <span className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-extrabold ${badge.cls}`}>
-                          {badge.label}
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${badge.cls}`}>
+                          {badge.dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${badge.dot}`} />}
+                          <span>{badge.label}</span>
                         </span>
                       </td>
 
@@ -1563,9 +1585,15 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                     >
                       {selectedPreviewTicket.woNumber}
                     </button>
-                    <span className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold ${getReassignBadge(selectedPreviewTicket).cls}`}>
-                      {getReassignBadge(selectedPreviewTicket).label}
-                    </span>
+                    {(() => {
+                      const previewBadge = getReassignBadge(selectedPreviewTicket);
+                      return (
+                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${previewBadge.cls}`}>
+                          {previewBadge.dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${previewBadge.dot}`} />}
+                          <span>{previewBadge.label}</span>
+                        </span>
+                      );
+                    })()}
                   </div>
                   <div className="text-xs text-[#26364A] dark:text-[#EEDBFF] font-semibold truncate">
                     {selectedPreviewTicket.customerName}

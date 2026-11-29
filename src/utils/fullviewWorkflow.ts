@@ -142,45 +142,45 @@ export interface SemanticStatusToneStyles {
 const SEMANTIC_UNSUCCESS_STYLES: Record<UnsuccessOptionKey, SemanticStatusToneStyles> = {
   pending: {
     cardSelected:
-      'bg-[#FFF2D9] dark:bg-amber-950/55 border-[#D4933E] dark:border-amber-500 text-[#9D661F] dark:text-amber-100 shadow-xs',
+      'bg-[#FFFBEB]/95 dark:bg-amber-950/55 border-[#FBBF24] dark:border-amber-400 text-[#B45309] dark:text-amber-100 shadow-[0_2px_10px_-2px_rgba(217,119,6,0.2)]',
     cardIdle:
-      'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#D4933E]/70',
-    iconSelected: 'bg-[#D4933E] dark:bg-amber-600 text-white',
-    iconIdle: 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#C88735] dark:text-amber-300',
-    radioSelected: 'bg-[#C88735] dark:bg-amber-500 border-[#C88735] dark:border-amber-500 text-white',
+      'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#FBBF24]/80',
+    iconSelected: 'bg-[#D97706] dark:bg-amber-500 text-white shadow-[0_0_8px_rgba(217,119,6,0.45)]',
+    iconIdle: 'bg-[#FFFBEB] dark:bg-amber-950/60 text-[#B45309] dark:text-amber-300',
+    radioSelected: 'bg-[#D97706] dark:bg-amber-500 border-[#D97706] dark:border-amber-400 text-white',
     badge:
-      'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-200 border-[#F2CF95] dark:border-amber-700',
-    accentText: 'text-[#9D661F] dark:text-amber-300',
-    focusRing: 'focus:ring-[#C88735] dark:focus:ring-amber-500',
-    dot: 'bg-[#C88735] dark:bg-amber-500'
+      'bg-[#FFFBEB]/95 dark:bg-amber-950/65 text-[#B45309] dark:text-amber-200 border-[#FBBF24]/90 dark:border-amber-400/60 shadow-[0_2px_8px_-2px_rgba(217,119,6,0.22)]',
+    accentText: 'text-[#B45309] dark:text-amber-300',
+    focusRing: 'focus:ring-[#D97706] dark:focus:ring-amber-400',
+    dot: 'bg-[#D97706] shadow-[0_0_6px_rgba(217,119,6,0.85)] dark:bg-amber-400'
   },
   reschedule: {
     cardSelected:
-      'bg-[#E7F1FB] dark:bg-blue-950/55 border-[#3E81C6] dark:border-blue-500 text-[#1E4F8A] dark:text-blue-100 shadow-xs',
+      'bg-[#EFF6FF]/95 dark:bg-sky-950/55 border-[#60A5FA] dark:border-sky-400 text-[#1D4ED8] dark:text-sky-100 shadow-[0_2px_10px_-2px_rgba(37,99,235,0.22)]',
     cardIdle:
-      'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#3E81C6]/70',
-    iconSelected: 'bg-[#3E81C6] dark:bg-blue-600 text-white',
-    iconIdle: 'bg-[#E7F1FB] dark:bg-blue-950/60 text-[#3E81C6] dark:text-blue-300',
-    radioSelected: 'bg-[#3E81C6] dark:bg-blue-500 border-[#3E81C6] dark:border-blue-500 text-white',
+      'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#60A5FA]/80',
+    iconSelected: 'bg-[#2563EB] dark:bg-sky-500 text-white shadow-[0_0_8px_rgba(37,99,235,0.45)]',
+    iconIdle: 'bg-[#EFF6FF] dark:bg-sky-950/60 text-[#1D4ED8] dark:text-sky-300',
+    radioSelected: 'bg-[#2563EB] dark:bg-sky-500 border-[#2563EB] dark:border-sky-400 text-white',
     badge:
-      'bg-[#E7F1FB] dark:bg-blue-950/60 text-[#1E4F8A] dark:text-blue-200 border-[#B6D4F4] dark:border-blue-700',
-    accentText: 'text-[#1E4F8A] dark:text-blue-300',
-    focusRing: 'focus:ring-[#3E81C6] dark:focus:ring-blue-500',
-    dot: 'bg-[#3E81C6] dark:bg-blue-500'
+      'bg-[#EFF6FF]/95 dark:bg-sky-950/65 text-[#1D4ED8] dark:text-sky-200 border-[#60A5FA]/85 dark:border-sky-400/60 shadow-[0_2px_8px_-2px_rgba(37,99,235,0.24)]',
+    accentText: 'text-[#1D4ED8] dark:text-sky-300',
+    focusRing: 'focus:ring-[#2563EB] dark:focus:ring-sky-400',
+    dot: 'bg-[#2563EB] shadow-[0_0_6px_rgba(37,99,235,0.85)] dark:bg-sky-400'
   },
   cancel: {
     cardSelected:
-      'bg-[#FCE9EB] dark:bg-rose-950/60 border-[#9B2C37] dark:border-rose-500 text-[#7F1D27] dark:text-rose-100 shadow-xs',
+      'bg-[#FFF1F2]/95 dark:bg-rose-950/60 border-[#FB7185] dark:border-rose-400 text-[#BE123C] dark:text-rose-100 shadow-[0_2px_10px_-2px_rgba(225,29,72,0.22)]',
     cardIdle:
-      'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#9B2C37]/70',
-    iconSelected: 'bg-[#9B2C37] dark:bg-rose-700 text-white',
-    iconIdle: 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300',
-    radioSelected: 'bg-[#9B2C37] dark:bg-rose-600 border-[#9B2C37] dark:border-rose-600 text-white',
+      'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#FB7185]/80',
+    iconSelected: 'bg-[#E11D48] dark:bg-rose-600 text-white shadow-[0_0_8px_rgba(225,29,72,0.45)]',
+    iconIdle: 'bg-[#FFF1F2] dark:bg-rose-950/60 text-[#BE123C] dark:text-rose-300',
+    radioSelected: 'bg-[#E11D48] dark:bg-rose-500 border-[#E11D48] dark:border-rose-400 text-white',
     badge:
-      'bg-[#FCE9EB] dark:bg-rose-950/65 text-[#9B2C37] dark:text-rose-200 border-[#F2BCC2] dark:border-rose-700',
-    accentText: 'text-[#9B2C37] dark:text-rose-300',
-    focusRing: 'focus:ring-[#9B2C37] dark:focus:ring-rose-500',
-    dot: 'bg-[#9B2C37] dark:bg-rose-500'
+      'bg-[#FFF1F2]/95 dark:bg-rose-950/70 text-[#BE123C] dark:text-rose-200 border-[#FB7185]/85 dark:border-rose-400/60 shadow-[0_2px_8px_-2px_rgba(225,29,72,0.22)]',
+    accentText: 'text-[#BE123C] dark:text-rose-300',
+    focusRing: 'focus:ring-[#E11D48] dark:focus:ring-rose-400',
+    dot: 'bg-[#E11D48] shadow-[0_0_6px_rgba(225,29,72,0.85)] dark:bg-rose-400'
   }
 };
 
@@ -191,16 +191,16 @@ export function getUnsuccessOptionSemanticStyles(key: UnsuccessOptionKey): Seman
 export function getReportStatusSurfaceTint(rawStatus?: string | null): string {
   const canonical = normalizeCanonicalReportStatus(rawStatus);
   if (canonical === 'COMPLETE') {
-    return 'border-l-4 border-l-[#218A63] dark:border-l-emerald-500';
+    return 'border-l-4 border-l-[#059669] dark:border-l-emerald-400';
   }
   if (canonical === 'PENDING') {
-    return 'border-l-4 border-l-[#C88735] dark:border-l-amber-500';
+    return 'border-l-4 border-l-[#D97706] dark:border-l-amber-400';
   }
   if (canonical === 'RESCHEDULE') {
-    return 'border-l-4 border-l-[#3E81C6] dark:border-l-blue-500';
+    return 'border-l-4 border-l-[#2563EB] dark:border-l-sky-400';
   }
   if (canonical === 'CANCEL') {
-    return 'border-l-4 border-l-[#9B2C37] dark:border-l-rose-600';
+    return 'border-l-4 border-l-[#E11D48] dark:border-l-rose-400';
   }
   return '';
 }

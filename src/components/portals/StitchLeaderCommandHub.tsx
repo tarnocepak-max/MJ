@@ -52,6 +52,7 @@ import {
   isTicketCheckedIn,
   isTicketClosed
 } from '../../services/woLifecycleService';
+import { getNeonBadgeToneClasses } from '../common/Badge';
 import {
   buildTechnicianCapacitySummaries,
   DEFAULT_LEADER_QUOTA_CONFIG,
@@ -1963,53 +1964,75 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   const checkedIn = isTicketCheckedIn(t);
                   const assigned = isTicketAssigned(t);
 
+                  const outcomeUpper = String(
+                    t.dispatchApprovalStatus || t.statusWOAgent || ''
+                  ).toUpperCase();
+
+                  const assignedStyle = getNeonBadgeToneClasses('violet_glass');
                   let pill = {
                     label: 'ASSIGNED',
-                    dot: 'bg-[#6657C8]',
-                    cls: 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-[#35105E] dark:text-[#dab9ff] dark:border-[#5B35B1]'
+                    dot: assignedStyle.dot,
+                    cls: assignedStyle.container
                   };
 
                   if (!assigned) {
+                    const neutralStyle = getNeonBadgeToneClasses('slate_neutral');
                     pill = {
                       label: 'UNASSIGNED',
-                      dot: 'bg-amber-500',
-                      cls: 'bg-amber-50 text-amber-800 border-amber-300/60 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700'
-                    };
-                  } else if (closed || approval === 'APPROVED' || t.statusWOInstaller === 'Completed') {
-                    pill = {
-                      label: 'COMPLETE (SELESAI)',
-                      dot: 'bg-[#10b981]',
-                      cls: 'bg-[#ecfdf5] text-[#065f46] border-[#10b981]/40 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      dot: neutralStyle.dot,
+                      cls: neutralStyle.container
                     };
                   } else if (approval === 'REVISION') {
+                    const crimsonStyle = getNeonBadgeToneClasses('crimson_neon');
                     pill = {
                       label: 'REQUESTED (REVISI)',
-                      dot: 'bg-[#f59e0b]',
-                      cls: 'bg-[#fffbeb] text-[#92400e] border-[#f59e0b]/40 dark:bg-amber-950/60 dark:text-amber-300'
+                      dot: crimsonStyle.dot,
+                      cls: crimsonStyle.container
                     };
-                  } else if (rep === 'RESCHEDULE') {
+                  } else if (rep === 'RESCHEDULE' || outcomeUpper.includes('RESCHEDULE')) {
+                    const blueStyle = getNeonBadgeToneClasses('blue_neon');
                     pill = {
                       label: 'RESCHEDULE',
-                      dot: 'bg-[#6657C8]',
-                      cls: 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-purple-950/60 dark:text-purple-300'
+                      dot: blueStyle.dot,
+                      cls: blueStyle.container
                     };
-                  } else if (t.statusWOInstaller === 'Pending Technical' || rep === 'PENDING') {
+                  } else if (rep === 'CANCEL' || outcomeUpper.includes('CANCEL')) {
+                    const crimsonStyle = getNeonBadgeToneClasses('crimson_neon');
+                    pill = {
+                      label: 'CANCEL',
+                      dot: crimsonStyle.dot,
+                      cls: crimsonStyle.container
+                    };
+                  } else if (
+                    t.statusWOInstaller === 'Pending Technical' ||
+                    rep === 'PENDING' ||
+                    (approval === 'APPROVED' && outcomeUpper.includes('PENDING'))
+                  ) {
+                    const amberStyle = getNeonBadgeToneClasses('amber_neon');
                     pill = {
                       label: 'PENDING LAPANGAN',
-                      dot: 'bg-[#eab308]',
-                      cls: 'bg-[#fefce8] text-[#854d0e] border-[#eab308]/40 dark:bg-amber-950/60 dark:text-amber-300'
+                      dot: amberStyle.dot,
+                      cls: amberStyle.container
+                    };
+                  } else if (closed || approval === 'APPROVED' || t.statusWOInstaller === 'Completed') {
+                    const emeraldStyle = getNeonBadgeToneClasses('emerald_neon');
+                    pill = {
+                      label: 'COMPLETE (SELESAI)',
+                      dot: emeraldStyle.dot,
+                      cls: emeraldStyle.container
                     };
                   } else if (approval === 'BUTUH APPROVAL') {
+                    const amberStyle = getNeonBadgeToneClasses('amber_neon');
                     pill = {
                       label: 'MENUNGGU QC DISPATCH',
-                      dot: 'bg-[#5145A6]',
-                      cls: 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-[#35105E] dark:text-[#dab9ff]'
+                      dot: amberStyle.dot,
+                      cls: amberStyle.container
                     };
                   } else if (checkedIn) {
                     pill = {
                       label: 'CHECK-IN VALID',
-                      dot: 'bg-[#2E7D8B]',
-                      cls: 'bg-[#DDF4F4] text-[#2E7D8B] border-[#BDE4E8] dark:bg-[#2E1B59] dark:text-[#dab9ff] dark:border-[#7135B5]'
+                      dot: assignedStyle.dot,
+                      cls: assignedStyle.container
                     };
                   }
 
@@ -2033,9 +2056,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                           <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#dab9ff]">
                             {t.woNumber}
                           </span>
-                          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${pill.cls}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${pill.dot}`} />
-                            {pill.label}
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${pill.cls}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${pill.dot}`} />
+                            <span>{pill.label}</span>
                           </span>
                           {odpText && (
                             <span className="text-[11px] font-mono text-[#8492A5] dark:text-[#A78BFA]">

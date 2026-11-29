@@ -1105,7 +1105,12 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   <StatusAgentBadge status={ticket.statusWOAgent || 'Pending'} />
                   <StatusInstallerBadge status={ticket.statusWOInstaller || 'Assigned'} />
                   {ticket.approvalStatus && ticket.approvalStatus !== 'NONE' && (
-                    <StatusApprovalBadge status={ticket.approvalStatus} />
+                    <StatusApprovalBadge
+                      status={ticket.approvalStatus}
+                      dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                      woAgentStatus={ticket.statusWOAgent}
+                      reportStatus={ticket.reportStatusLabel}
+                    />
                   )}
                 </div>
 
@@ -1352,7 +1357,12 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                           <StatusAgentBadge status={ticket.statusWOAgent || 'Pending'} />
                           <StatusInstallerBadge status={ticket.statusWOInstaller || 'Assigned'} />
                           {ticket.approvalStatus && ticket.approvalStatus !== 'NONE' && (
-                            <StatusApprovalBadge status={ticket.approvalStatus} />
+                            <StatusApprovalBadge
+                              status={ticket.approvalStatus}
+                              dispatchApprovalStatus={ticket.dispatchApprovalStatus}
+                              woAgentStatus={ticket.statusWOAgent}
+                              reportStatus={ticket.reportStatusLabel}
+                            />
                           )}
                         </div>
                       </td>

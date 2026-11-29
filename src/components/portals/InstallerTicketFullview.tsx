@@ -1947,7 +1947,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     <StatusBadge status={canonicalReport} variant="report" />
                   )}
                   {activeTicket.approvalStatus && activeTicket.approvalStatus !== 'NONE' && (
-                    <StatusApprovalBadge status={activeTicket.approvalStatus} />
+                    <StatusApprovalBadge
+                      status={activeTicket.approvalStatus}
+                      dispatchApprovalStatus={activeTicket.dispatchApprovalStatus}
+                      woAgentStatus={activeTicket.statusWOAgent}
+                      reportStatus={canonicalReport !== 'NONE' ? canonicalReport : activeTicket.reportStatusLabel}
+                    />
                   )}
                 </div>
                 <div className="font-mono text-lg sm:text-xl font-extrabold text-[#26364A] dark:text-[#f5eeff] truncate">
@@ -2029,7 +2034,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 <div className="space-y-0.5 min-w-0">
                   <div className="font-bold text-[#1B6B4D] dark:text-emerald-200 flex items-center gap-2 flex-wrap">
                     <span>Work Order Terverifikasi Dispatch (Read-Only)</span>
-                    <StatusBadge status="APPROVED" variant="approval" />
+                    <StatusApprovalBadge
+                      status="APPROVED"
+                      dispatchApprovalStatus={activeTicket.dispatchApprovalStatus}
+                      woAgentStatus={activeTicket.statusWOAgent}
+                      reportStatus={canonicalReport !== 'NONE' ? canonicalReport : activeTicket.reportStatusLabel}
+                    />
                   </div>
                   <p className="text-[11px] text-[#218A63] dark:text-emerald-300/90">
                     Laporan akhir ({canonicalReport !== 'NONE' ? canonicalReport : activeTicket.statusWOInstaller}) telah disetujui Dispatch{' '}

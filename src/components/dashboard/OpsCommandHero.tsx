@@ -532,7 +532,12 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               mobileSubtitle={t => `${t.customerName} • ${t.slotTime || t.appointmentDate || todayWIB}`}
               mobileStatus={t => (
                 <>
-                  <StatusApprovalBadge status={t.approvalStatus} />
+                  <StatusApprovalBadge
+                    status={t.approvalStatus}
+                    dispatchApprovalStatus={t.dispatchApprovalStatus}
+                    woAgentStatus={t.statusWOAgent}
+                    reportStatus={t.reportStatusLabel}
+                  />
                   <StatusInstallerBadge status={t.statusWOInstaller} />
                 </>
               )}
@@ -613,7 +618,12 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     priority: 'hidden_mobile',
                     render: t => (
                       <div className="flex flex-wrap items-center gap-1">
-                        <StatusApprovalBadge status={t.approvalStatus} />
+                        <StatusApprovalBadge
+                          status={t.approvalStatus}
+                          dispatchApprovalStatus={t.dispatchApprovalStatus}
+                          woAgentStatus={t.statusWOAgent}
+                          reportStatus={t.reportStatusLabel}
+                        />
                         <StatusInstallerBadge status={t.statusWOInstaller} />
                       </div>
                     )
