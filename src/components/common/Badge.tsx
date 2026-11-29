@@ -303,7 +303,7 @@ export function resolveUnifiedStatusVisual(
 }
 
 const UNIFIED_BADGE_BASE_CLASS =
-  'inline-flex items-center gap-1.5 font-bold uppercase tracking-wide tabular-nums border rounded-full whitespace-nowrap max-w-full shrink-0 transition-all duration-200 backdrop-blur-sm';
+  'inline-flex items-center gap-1 sm:gap-1.5 font-bold uppercase tracking-wide tabular-nums border rounded-full whitespace-nowrap max-w-full min-w-0 shrink-0 transition-all duration-200 backdrop-blur-sm';
 
 interface StatusBadgeProps {
   status?: string | null;
@@ -332,7 +332,10 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
     woAgentStatus,
     reportStatus
   });
-  const sizeClass = size === 'sm' ? 'px-2.5 py-1 text-[11px] leading-[15px]' : 'px-2.5 py-0.5 text-[10px] leading-[14px]';
+  const sizeClass =
+    size === 'sm'
+      ? 'px-2.5 py-1 text-[11px] leading-[15px]'
+      : 'px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px]';
 
   return (
     <span className={`${UNIFIED_BADGE_BASE_CLASS} ${sizeClass} ${style} ${className}`}>
@@ -349,7 +352,10 @@ export const StatusAgentBadge: React.FC<{
 }> = ({ status, size = 'xs', className = '' }) => {
   const norm = String(status || '').trim() || 'Pending';
   const { label, style, dot } = resolveUnifiedStatusVisual(norm, 'wo_agent');
-  const sizeClass = size === 'sm' ? 'px-2.5 py-1 text-[11px] leading-[15px]' : 'px-2.5 py-0.5 text-[10px] leading-[14px]';
+  const sizeClass =
+    size === 'sm'
+      ? 'px-2.5 py-1 text-[11px] leading-[15px]'
+      : 'px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px]';
 
   return (
     <span className={`${UNIFIED_BADGE_BASE_CLASS} ${sizeClass} ${style} ${className}`}>
@@ -367,7 +373,10 @@ export const StatusInstallerBadge: React.FC<{
 }> = ({ status, displayRole, size = 'xs', className = '' }) => {
   const norm = formatInstallerStatusDisplay(status, displayRole);
   const { label, style, dot } = resolveUnifiedStatusVisual(norm, 'wo_installer');
-  const sizeClass = size === 'sm' ? 'px-2.5 py-1 text-[11px] leading-[15px]' : 'px-2.5 py-0.5 text-[10px] leading-[14px]';
+  const sizeClass =
+    size === 'sm'
+      ? 'px-2.5 py-1 text-[11px] leading-[15px]'
+      : 'px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px]';
 
   return (
     <span className={`${UNIFIED_BADGE_BASE_CLASS} ${sizeClass} ${style} ${className}`}>
@@ -394,7 +403,7 @@ export const StatusWhatsAppBadge: React.FC<{ status: WhatsAppConfirmationStatus 
   const palette = getNeonBadgeToneClasses(item.tone);
 
   return (
-    <span className={`${UNIFIED_BADGE_BASE_CLASS} px-2.5 py-0.5 text-[10px] leading-[14px] ${palette.container}`}>
+    <span className={`${UNIFIED_BADGE_BASE_CLASS} px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px] ${palette.container}`}>
       <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${palette.dot}`} />
       <span className="truncate">{item.label}</span>
     </span>
@@ -433,7 +442,10 @@ export const StatusApprovalBadge: React.FC<{
     reportStatus
   });
 
-  const sizeClass = size === 'sm' ? 'px-2.5 py-1 text-[11px] leading-[15px]' : 'px-2.5 py-0.5 text-[10px] leading-[14px]';
+  const sizeClass =
+    size === 'sm'
+      ? 'px-2.5 py-1 text-[11px] leading-[15px]'
+      : 'px-2 sm:px-2.5 py-0.5 text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px]';
 
   return (
     <span className={`${UNIFIED_BADGE_BASE_CLASS} ${sizeClass} ${style} ${className}`}>

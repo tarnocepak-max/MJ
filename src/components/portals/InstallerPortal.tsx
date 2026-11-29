@@ -996,17 +996,17 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                   className="card-3d-lavender rounded-2xl overflow-hidden hover:border-[#65B8C4] dark:hover:border-[#A380FE] transition-colors cursor-pointer"
                 >
                   <div className="h-1.5 w-full bg-gradient-to-r from-[#218A63] via-[#3FB588] to-[#2E7D8B] dark:from-[#16A36A] dark:via-emerald-400 dark:to-[#059669]" />
-                  <div className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tracking-tight block">
+                  <div className="@container p-4 space-y-3">
+                    <div className="grid grid-cols-1 @[385px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                      <div className="min-w-0 @[385px]:col-start-1 @[385px]:row-start-1">
+                        <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tracking-tight block break-words">
                           {ticket.woNumber}
                         </span>
-                        <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-[#f5eeff] truncate mt-0.5">
-                          {ticket.customerName}
-                        </h3>
                       </div>
-                      <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                      <h3 className="min-w-0 @[385px]:col-span-2 @[385px]:row-start-2 font-display text-[15px] font-bold text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
+                        {ticket.customerName}
+                      </h3>
+                      <div className="min-w-0 flex flex-wrap items-center gap-1.5 @[385px]:col-start-2 @[385px]:row-start-1 @[385px]:justify-end">
                         {canonicalReport !== 'NONE' && (
                           <StatusBadge status={canonicalReport} variant="report" />
                         )}
@@ -1112,23 +1112,21 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                     }`}
                   />
 
-                  <div className="p-4 space-y-3">
-                    {/* 1-2: WO Number + Status */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF]">
-                            {ticket.woNumber}
-                          </span>
-                          <span className="text-[11px] font-semibold text-[#52647A] dark:text-[#C4B5D6]">
-                            · {ticket.slotTime || 'Hari Ini'}
-                          </span>
-                        </div>
-                        <h3 className="font-display text-[15px] font-extrabold text-[#26364A] dark:text-[#f5eeff] truncate mt-0.5">
-                          {ticket.customerName}
-                        </h3>
+                  <div className="@container p-4 space-y-3">
+                    {/* 1-2: Responsive WO Number, Full-width Customer Name & Status Badges */}
+                    <div className="grid grid-cols-1 @[385px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                      <div className="min-w-0 flex items-center gap-1.5 flex-wrap @[385px]:col-start-1 @[385px]:row-start-1">
+                        <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tracking-tight break-words">
+                          {ticket.woNumber}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#52647A] dark:text-[#C4B5D6]">
+                          · {ticket.slotTime || 'Hari Ini'}
+                        </span>
                       </div>
-                      <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                      <h3 className="min-w-0 @[385px]:col-span-2 @[385px]:row-start-2 font-display text-[15px] font-extrabold text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
+                        {ticket.customerName}
+                      </h3>
+                      <div className="min-w-0 flex flex-wrap items-center gap-1.5 @[385px]:col-start-2 @[385px]:row-start-1 @[385px]:justify-end">
                         <StatusInstallerBadge status={ticket.statusWOInstaller || 'In Progress'} displayRole="installer" />
                         {canonicalApproval === 'REVISION' && (
                           <StatusApprovalBadge status="REVISION" />
@@ -1308,21 +1306,21 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                 className="card-3d-lavender rounded-2xl overflow-hidden hover:border-[#65B8C4] dark:hover:border-[#A380FE] transition-colors cursor-pointer"
               >
                 <div className="h-1.5 w-full bg-gradient-to-r from-[#D4933E] to-[#E9B568] dark:from-[#D97706] dark:to-[#F59E0B]" />
-                <div className="p-4 space-y-2.5">
-                  {/* 1. WO Number & 2. Status WO */}
-                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                    <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tracking-tight">
+                <div className="@container p-4 space-y-2.5">
+                  {/* 1. Responsive WO Number + Status WO */}
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                    <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tracking-tight break-words min-w-0">
                       {ticket.woNumber}
                     </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       <StatusInstallerBadge status={ticket.statusWOInstaller || 'Assigned'} displayRole="installer" />
                     </div>
                   </div>
 
                   {/* 3. Customer Info Inset Well */}
-                  <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-2.5 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-display text-[15px] font-extrabold text-[#26364A] dark:text-[#f5eeff] leading-snug truncate">
+                  <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-2.5 space-y-1.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                      <h3 className="font-display text-[15px] font-extrabold text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words min-w-0">
                         {ticket.customerName}
                       </h3>
                       {ticket.customerPhone && (

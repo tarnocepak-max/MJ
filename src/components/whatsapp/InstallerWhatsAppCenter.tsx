@@ -395,43 +395,44 @@ export const InstallerWhatsAppCenter: React.FC<InstallerWhatsAppCenterProps> = (
             return (
               <article
                 key={ticket.id}
-                className="card-3d-lavender rounded-2xl p-4 flex flex-col justify-between gap-3"
+                className="@container card-3d-lavender rounded-2xl p-4 flex flex-col justify-between gap-3"
               >
-                {/* Header: WO + Slot + WA Status */}
-                <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[#E2E8F0] dark:border-[#35105E]">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF]">
+                {/* Header: Responsive WO + Customer Name + Status/Slot */}
+                <div className="space-y-1.5 pb-2.5 border-b border-[#E2E8F0] dark:border-[#35105E]">
+                  <div className="grid grid-cols-1 @[395px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5">
+                    <div className="min-w-0 @[395px]:col-start-1 @[395px]:row-start-1 flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] break-words">
                         {ticket.woNumber || ticket.ticketNumber || 'WO-Unknown'}
                       </span>
-                      <StatusWhatsAppBadge status={ticket.statusWhatsApp} />
                     </div>
-                    <h3 className="font-display font-bold text-sm sm:text-[15px] text-[#26364A] dark:text-[#f5eeff] mt-1 truncate">
+                    <h3 className="min-w-0 @[395px]:col-span-2 @[395px]:row-start-2 font-display font-bold text-sm sm:text-[15px] text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
                       {ticket.customerName || 'Nama Pelanggan'}
                     </h3>
-                    <div className="flex items-center gap-1.5 text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
-                      <Phone className="w-3.5 h-3.5 shrink-0" />
-                      <span>{ticket.customerPhone || 'Tidak ada nomor telepon'}</span>
-                      {ticket.customerPhone && (
-                        <button
-                          type="button"
-                          onClick={e => handleCopyPhone(e, ticket.customerPhone, ticket.id)}
-                          className="text-[#8492A5] hover:text-[#26364A] dark:hover:text-white cursor-pointer p-1 rounded-md"
-                          title="Salin nomor"
-                        >
-                          {copiedId === ticket.id ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      )}
+                    <div className="min-w-0 flex flex-wrap items-center gap-1.5 @[395px]:col-start-2 @[395px]:row-start-1 @[395px]:justify-end">
+                      <StatusWhatsAppBadge status={ticket.statusWhatsApp} />
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#DDF4F4] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] border border-[#BDE4E8] dark:border-[#4B386B] shrink-0 tabular-nums">
+                        {ticket.slotTime || 'Hari ini'}
+                      </span>
                     </div>
                   </div>
-
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#DDF4F4] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] border border-[#BDE4E8] dark:border-[#4B386B] shrink-0 tabular-nums">
-                    {ticket.slotTime || 'Hari ini'}
-                  </span>
+                  <div className="flex items-center gap-1.5 text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    <Phone className="w-3.5 h-3.5 shrink-0" />
+                    <span>{ticket.customerPhone || 'Tidak ada nomor telepon'}</span>
+                    {ticket.customerPhone && (
+                      <button
+                        type="button"
+                        onClick={e => handleCopyPhone(e, ticket.customerPhone, ticket.id)}
+                        className="text-[#8492A5] hover:text-[#26364A] dark:hover:text-white cursor-pointer p-1 rounded-md"
+                        title="Salin nomor"
+                      >
+                        {copiedId === ticket.id ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Address Inset Well */}

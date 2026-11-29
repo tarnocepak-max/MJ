@@ -1048,40 +1048,41 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             return (
               <article
                 key={ticket.id}
-                className="rounded-2xl p-4 space-y-3 border transition-colors bg-white/95 dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E]"
+                className="@container rounded-2xl p-4 space-y-3 border transition-colors bg-white/95 dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E]"
               >
-                <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={() => onSelectTicket(ticket, 'overview')}
-                        className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
-                      >
-                        {ticket.woNumber}
-                      </button>
-                      <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">
-                        ID: {ticket.idCustomer || ticket.customerId || '-'}
-                      </span>
-                    </div>
-                    <h3 className="font-bold text-sm text-[#26364A] dark:text-white truncate mt-0.5">
-                      {ticket.customerName}
-                    </h3>
+                <div className="grid grid-cols-1 @[420px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                  <div className="min-w-0 flex items-center gap-2 flex-wrap @[420px]:col-start-1 @[420px]:row-start-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectTicket(ticket, 'overview')}
+                      className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer break-words"
+                    >
+                      {ticket.woNumber}
+                    </button>
+                    <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">
+                      ID: {ticket.idCustomer || ticket.customerId || '-'}
+                    </span>
                   </div>
 
-                  {viewMode === 'overdue' ? (
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border whitespace-nowrap shrink-0 tabular-nums ${getDurationTextBadgeClass(
-                        ticket.overdueDurationBucket
-                      )}`}
-                    >
-                      {getOverdueDurationLabel(ticket.overdueDays || 0)}
-                    </span>
-                  ) : (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-orange-950/60 dark:text-orange-200 dark:border-orange-800">
-                      EXCEPTION
-                    </span>
-                  )}
+                  <h3 className="min-w-0 @[420px]:col-span-2 @[420px]:row-start-2 font-bold text-sm text-[#26364A] dark:text-white leading-snug whitespace-normal break-words">
+                    {ticket.customerName}
+                  </h3>
+
+                  <div className="min-w-0 flex flex-wrap items-center gap-1.5 @[420px]:col-start-2 @[420px]:row-start-1 @[420px]:justify-end">
+                    {viewMode === 'overdue' ? (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border whitespace-nowrap shrink-0 tabular-nums ${getDurationTextBadgeClass(
+                          ticket.overdueDurationBucket
+                        )}`}
+                      >
+                        {getOverdueDurationLabel(ticket.overdueDays || 0)}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap shrink-0 bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-orange-950/60 dark:text-orange-200 dark:border-orange-800">
+                        EXCEPTION
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-[11px]">

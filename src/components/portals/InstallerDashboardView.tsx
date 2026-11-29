@@ -619,8 +619,8 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
           <div className="p-4 space-y-3.5">
             {/* Customer & Category Row + Full-width Formatted Address */}
             <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="font-display font-extrabold text-base sm:text-lg text-[#26364A] dark:text-[#f5eeff] truncate min-w-0">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <h2 className="font-display font-extrabold text-base sm:text-lg text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words min-w-0 flex-1">
                   {activeHeroTicket.customerName}
                 </h2>
                 <span className="px-2.5 py-1 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[10px] font-bold shrink-0">
@@ -766,7 +766,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             <div className="font-mono text-xs font-bold text-[#DDF4F4] dark:text-[#DAB9FF]">
               {newestAssignedTicket.woNumber}
             </div>
-            <h3 className="font-display font-extrabold text-sm sm:text-base text-white truncate">
+            <h3 className="font-display font-extrabold text-sm sm:text-base text-white leading-snug whitespace-normal break-words">
               {newestAssignedTicket.customerName}
             </h3>
             <div className="mt-1">
@@ -1248,9 +1248,9 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] truncate">
+                        <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] break-words min-w-0">
                           {ticket.woNumber}
                         </span>
                         <div className="flex items-center gap-1 shrink-0">
@@ -1269,7 +1269,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                         </div>
                       </div>
 
-                      <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-[#f5eeff] truncate">
+                      <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
                         {ticket.customerName}
                       </h3>
                     </div>
@@ -1285,7 +1285,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                   </div>
 
                   {/* Status Badges + Tech Strip */}
-                  <div className="flex items-center justify-between gap-2 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl px-2.5 py-1.5 text-[11px] text-[#52647A] dark:text-[#C4B5D6]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl px-2.5 py-1.5 text-[11px] text-[#52647A] dark:text-[#C4B5D6]">
                     {(() => {
                       const cardBadges = resolveWorkOrderHeaderStatusBadges({
                         statusWOInstaller: ticket.statusWOInstaller || 'Assigned',
@@ -1293,7 +1293,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                         displayRole: 'installer'
                       });
                       return (
-                        <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <StatusBadge
                             status={cardBadges.primaryWorkStatus.status}
                             variant={cardBadges.primaryWorkStatus.variant}

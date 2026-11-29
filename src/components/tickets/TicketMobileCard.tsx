@@ -123,7 +123,7 @@ export const TicketMobileCard: React.FC<TicketMobileCardProps> = ({
 
       {/* Header Row: Checkbox + Copyable WO Pill + Category & Slot Time */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => onToggleSelect(ticket.id)}
@@ -199,7 +199,7 @@ export const TicketMobileCard: React.FC<TicketMobileCardProps> = ({
         onClick={() => onSelectTicket(ticket, 'overview')}
         className="text-left group cursor-pointer"
       >
-        <h3 className="font-display font-bold text-[15.5px] text-[#26364A] dark:text-white leading-snug group-hover:text-[#5145A6] dark:group-hover:text-[#DAB9FF] transition-colors line-clamp-1">
+        <h3 className="font-display font-bold text-[15.5px] text-[#26364A] dark:text-white leading-snug group-hover:text-[#5145A6] dark:group-hover:text-[#DAB9FF] transition-colors whitespace-normal break-words">
           {ticket.customerName}
         </h3>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 text-[11px] text-[#8492A5] dark:text-[#C5B3DF]">
@@ -249,8 +249,8 @@ export const TicketMobileCard: React.FC<TicketMobileCardProps> = ({
       )}
 
       {/* Technician & Vendor Assignment Row */}
-      <div className="flex items-center justify-between gap-2 pt-0.5">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <div
             className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
               ticket.installerName
@@ -271,7 +271,7 @@ export const TicketMobileCard: React.FC<TicketMobileCardProps> = ({
         </div>
 
         {/* Live / Operational Status Chip */}
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
           <StatusInstallerBadge status={ticket.statusWOInstaller} />
         </div>
       </div>
