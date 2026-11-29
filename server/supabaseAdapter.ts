@@ -7506,3 +7506,581 @@ export async function updateRolePermissionsInSupabase(
   }
 }
 
+export interface SoftDeleteBatchItemOutcome {
+  key: string;
+  id?: string;
+  woNumber?: string;
+  status: 'deleted' | 'already_deleted' | 'protected' | 'locked' | 'not_found' | 'failed';
+  code?: string;
+  message?: string;
+}
+
+export interface SoftDeleteBatchResult {
+  success: boolean;
+  updatedTickets: any[];
+  outcomes: SoftDeleteBatchItemOutcome[];
+  succeededIds: string[];
+  alreadyDeletedIds: string[];
+  protectedIds: string[];
+  lockedIds: string[];
+  notFoundIds: string[];
+  failed: Array<{ id: string; code: string; message: string; isUnavailable?: boolean }>;
+  error?: SupabaseOpError;
+}
+
+const ACTIVE_IMPORT_JOB_STATUSES = new Set(['staging', 'queued', 'processing', 'pending', 'staged']);
+const PROTECTED_WO_NUMBERS_UPPER = new Set<string>([
+  'WO-EXPRESS-TEST-1793825456810',
+  'WO-DUP-TEST-1793825458804',
+  'WO-DUP-TEST-1793825458804-UNIQUE'
+]);
+
+/**
+ * Performs a single-roundtrip batch soft-delete update on `work_orders` in Supabase.
+ * Eliminates N+1 HTTP/SQL calls (e.g. 430 WOs in chunks of 80-100 = ~5-6 queries total instead of 860+).
+ * Respects PROTECTED_PRODUCTION_WO_IDS, active import job locks, idempotent already-deleted rows,
+ * and schema differences across staging/production columns.
+ */
+export async function softDeleteWorkOrdersBatchInSupabase(
+  keys: string[],
+  reason: string,
+  deletedBy: string
+): Promise<SoftDeleteBatchResult> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return {
+      success: false,
+      updatedTickets: [],
+      outcomes: [],
+      succeededIds: [],
+      alreadyDeletedIds: [],
+      protectedIds: [],
+      lockedIds: [],
+      notFoundIds: [],
+      failed: [],
+      error: {
+        code: 'NOT_CONFIGURED',
+        message: 'Supabase client belum dikonfigurasi.',
+        httpStatus: 503,
+        isUnavailable: true
+      }
+    };
+  }
+
+  const cleanKeys = Array.from(new Set((keys || []).map(k => String(k || '').trim()).filter(Boolean)));
+  const actor = String(deletedBy || '').trim() || 'Superadmin';
+  const cleanReason = String(reason || '').trim() || 'Soft deleted via Superadmin';
+
+  const outcomes: SoftDeleteBatchItemOutcome[] = [];
+  const protectedIds: string[] = [];
+  const alreadyDeletedIds: string[] = [];
+  const lockedIds: string[] = [];
+  const notFoundIds: string[] = [];
+  const failed: Array<{ id: string; code: string; message: string; isUnavailable?: boolean }> = [];
+  const succeededIds: string[] = [];
+  const updatedTickets: any[] = [];
+
+  if (cleanKeys.length === 0) {
+    return {
+      success: true,
+      updatedTickets,
+      outcomes,
+      succeededIds,
+      alreadyDeletedIds,
+      protectedIds,
+      lockedIds,
+      notFoundIds,
+      failed
+    };
+  }
+
+  const lookupKeys: string[] = [];
+  for (const k of cleanKeys) {
+    if (PROTECTED_PRODUCTION_WO_IDS.has(k) || PROTECTED_WO_NUMBERS_UPPER.has(k.toUpperCase())) {
+      protectedIds.push(k);
+      outcomes.push({
+        key: k,
+        id: k,
+        status: 'protected',
+        code: 'PROTECTED_RECORD',
+        message: 'WO produksi historis dilindungi secara mutlak dan tidak boleh dihapus.'
+      });
+    } else {
+      lookupKeys.push(k);
+    }
+  }
+
+  if (lookupKeys.length === 0) {
+    return {
+      success: false,
+      updatedTickets,
+      outcomes,
+      succeededIds,
+      alreadyDeletedIds,
+      protectedIds,
+      lockedIds,
+      notFoundIds,
+      failed
+    };
+  }
+
+  try {
+    const matchedRowsByKey = new Map<string, any>();
+    const LOOKUP_CHUNK = 120;
+    let includeImportBatchCol = !missingWorkOrderColumnsCache.has('import_batch_id');
+
+    const runSelectIn = async (column: 'id' | 'wo_number', values: string[]) => {
+      let res: { data: any[] | null; error: any } = includeImportBatchCol
+        ? await client.from('work_orders').select('id, wo_number, is_deleted, import_batch_id').in(column, values)
+        : await client.from('work_orders').select('id, wo_number, is_deleted').in(column, values);
+      if (res.error && includeImportBatchCol && isMissingSchemaObjectError(res.error)) {
+        missingWorkOrderColumnsCache.add('import_batch_id');
+        includeImportBatchCol = false;
+        res = await client.from('work_orders').select('id, wo_number, is_deleted').in(column, values);
+      }
+      return res;
+    };
+
+    for (let i = 0; i < lookupKeys.length; i += LOOKUP_CHUNK) {
+      const slice = lookupKeys.slice(i, i + LOOKUP_CHUNK);
+      const idRes = await runSelectIn('id', slice);
+      if (idRes.error) {
+        const classified = classifySupabaseError(idRes.error, { table: 'work_orders', operation: 'SELECT' });
+        return {
+          success: false,
+          updatedTickets: [],
+          outcomes,
+          succeededIds,
+          alreadyDeletedIds,
+          protectedIds,
+          lockedIds,
+          notFoundIds,
+          failed: slice.map(id => ({ id, code: classified.code, message: classified.message, isUnavailable: classified.isUnavailable })),
+          error: classified
+        };
+      }
+
+      const foundIdsSet = new Set<string>();
+      for (const row of idRes.data || []) {
+        if (row?.id) {
+          foundIdsSet.add(String(row.id));
+          matchedRowsByKey.set(String(row.id), row);
+        }
+      }
+
+      const unresolved = slice.filter(k => !foundIdsSet.has(k));
+      if (unresolved.length > 0) {
+        const normalizedLookup = unresolved.map(u => normalizeWoNumber(u) || u).filter(Boolean);
+        const woRes = await runSelectIn('wo_number', Array.from(new Set([...unresolved, ...normalizedLookup])));
+        if (!woRes.error && Array.isArray(woRes.data)) {
+          for (const row of woRes.data) {
+            if (!row?.id) continue;
+            const rowWoUpper = String(row.wo_number || '').trim().toUpperCase();
+            for (const u of unresolved) {
+              if (matchedRowsByKey.has(u)) continue;
+              const uNorm = (normalizeWoNumber(u) || u).toUpperCase();
+              if (rowWoUpper === uNorm || rowWoUpper === u.toUpperCase()) {
+                matchedRowsByKey.set(u, row);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Check active import locks in 1 query for all unique import_batch_id values
+    const batchIdsToCheck = Array.from(
+      new Set(
+        Array.from(matchedRowsByKey.values())
+          .map(r => String(r?.import_batch_id || '').trim())
+          .filter(Boolean)
+      )
+    );
+    const activeImportBatchIds = new Set<string>();
+    if (batchIdsToCheck.length > 0) {
+      for (let i = 0; i < batchIdsToCheck.length; i += 120) {
+        const { data: jobRows, error: jobErr } = await client
+          .from('import_jobs')
+          .select('id, status')
+          .in('id', batchIdsToCheck.slice(i, i + 120));
+        if (!jobErr && Array.isArray(jobRows)) {
+          for (const jr of jobRows) {
+            if (ACTIVE_IMPORT_JOB_STATUSES.has(String(jr?.status || '').toLowerCase())) {
+              activeImportBatchIds.add(String(jr.id));
+            }
+          }
+        }
+      }
+    }
+
+    const toUpdateRows: Array<{ key: string; row: any }> = [];
+    const seenRowIds = new Set<string>();
+
+    for (const key of lookupKeys) {
+      const row = matchedRowsByKey.get(key);
+      if (!row) {
+        notFoundIds.push(key);
+        outcomes.push({
+          key,
+          id: key,
+          status: 'not_found',
+          code: 'NOT_FOUND',
+          message: `Work Order "${key}" tidak ditemukan.`
+        });
+        continue;
+      }
+
+      const rowId = String(row.id);
+      const rowWo = String(row.wo_number || '');
+      if (
+        PROTECTED_PRODUCTION_WO_IDS.has(rowId) ||
+        PROTECTED_PRODUCTION_WO_IDS.has(rowWo) ||
+        PROTECTED_WO_NUMBERS_UPPER.has(rowWo.toUpperCase())
+      ) {
+        protectedIds.push(key);
+        outcomes.push({
+          key,
+          id: rowId,
+          woNumber: rowWo,
+          status: 'protected',
+          code: 'PROTECTED_RECORD',
+          message: 'WO produksi historis dilindungi secara mutlak dan tidak boleh dihapus.'
+        });
+        continue;
+      }
+
+      if (row.is_deleted) {
+        alreadyDeletedIds.push(rowId);
+        outcomes.push({
+          key,
+          id: rowId,
+          woNumber: rowWo,
+          status: 'already_deleted',
+          code: 'ALREADY_SOFT_DELETED',
+          message: 'Work Order sudah ditandai terhapus sebelumnya.'
+        });
+        continue;
+      }
+
+      const batchId = String(row.import_batch_id || '').trim();
+      if (batchId && activeImportBatchIds.has(batchId)) {
+        lockedIds.push(rowId);
+        outcomes.push({
+          key,
+          id: rowId,
+          woNumber: rowWo,
+          status: 'locked',
+          code: 'ACTIVE_IMPORT_IN_PROGRESS',
+          message: 'Work Order terkait job import yang masih aktif.'
+        });
+        continue;
+      }
+
+      if (!seenRowIds.has(rowId)) {
+        seenRowIds.add(rowId);
+        toUpdateRows.push({ key, row });
+      }
+    }
+
+    if (toUpdateRows.length > 0) {
+      const nowIso = new Date().toISOString();
+      const targetIds = toUpdateRows.map(x => String(x.row.id));
+      const basePatch: Record<string, any> = {
+        is_deleted: true,
+        deleted_at: nowIso,
+        deleted_by: actor,
+        deletion_reason: cleanReason,
+        updated_at: nowIso,
+        updated_by: actor
+      };
+
+      const UPDATE_CHUNK = 100;
+      for (let i = 0; i < targetIds.length; i += UPDATE_CHUNK) {
+        const chunkIds = targetIds.slice(i, i + UPDATE_CHUNK);
+        let patch = { ...basePatch };
+        let upData: any[] | null = null;
+        let upErr: any = null;
+
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const res = await client
+            .from('work_orders')
+            .update(patch)
+            .in('id', chunkIds)
+            .eq('is_deleted', false)
+            .select('*');
+          upData = res.data as any;
+          upErr = res.error;
+          if (!upErr || !isMissingSchemaObjectError(upErr)) {
+            break;
+          }
+          const missingCol = extractMissingWorkOrderColumnFromError(upErr);
+          if (missingCol && missingCol in patch && !['is_deleted', 'deleted_at'].includes(missingCol)) {
+            delete patch[missingCol];
+          } else {
+            break;
+          }
+        }
+
+        if (upErr) {
+          const classified = classifySupabaseError(upErr, { table: 'work_orders', operation: 'UPDATE' });
+          for (const chunkId of chunkIds) {
+            failed.push({
+              id: chunkId,
+              code: classified.code,
+              message: classified.message,
+              isUnavailable: classified.isUnavailable
+            });
+            outcomes.push({
+              key: chunkId,
+              id: chunkId,
+              status: 'failed',
+              code: classified.code,
+              message: classified.message
+            });
+          }
+          return {
+            success: false,
+            updatedTickets,
+            outcomes,
+            succeededIds,
+            alreadyDeletedIds,
+            protectedIds,
+            lockedIds,
+            notFoundIds,
+            failed,
+            error: classified
+          };
+        }
+
+        const updatedById = new Map<string, any>();
+        for (const r of upData || []) {
+          if (r?.id) {
+            const ticket = postgresRowToTicket(r);
+            updatedTickets.push(ticket);
+            updatedById.set(String(r.id), ticket);
+          }
+        }
+
+        for (const chunkId of chunkIds) {
+          const ticket = updatedById.get(chunkId);
+          if (ticket) {
+            succeededIds.push(chunkId);
+            outcomes.push({
+              key: chunkId,
+              id: chunkId,
+              woNumber: ticket.woNumber,
+              status: 'deleted'
+            });
+          } else {
+            // Concurrent transaction already marked this row deleted -> idempotent
+            alreadyDeletedIds.push(chunkId);
+            outcomes.push({
+              key: chunkId,
+              id: chunkId,
+              status: 'already_deleted',
+              code: 'ALREADY_SOFT_DELETED',
+              message: 'Work Order sudah ditandai terhapus oleh transaksi lain.'
+            });
+          }
+        }
+      }
+    }
+
+    return {
+      success: failed.length === 0,
+      updatedTickets,
+      outcomes,
+      succeededIds,
+      alreadyDeletedIds,
+      protectedIds,
+      lockedIds,
+      notFoundIds,
+      failed
+    };
+  } catch (err: any) {
+    const classified = classifySupabaseError(err, { table: 'work_orders', operation: 'UPDATE' });
+    return {
+      success: false,
+      updatedTickets,
+      outcomes,
+      succeededIds,
+      alreadyDeletedIds,
+      protectedIds,
+      lockedIds,
+      notFoundIds,
+      failed: [{ id: cleanKeys[0] || '', code: classified.code, message: classified.message, isUnavailable: classified.isUnavailable }],
+      error: classified
+    };
+  }
+}
+
+export interface ImportDateWorkOrderSummary {
+  id: string;
+  woNumber: string;
+  importDate?: string | null;
+  date?: string | null;
+  importedAt?: string | null;
+  createdAt?: string | null;
+  importBatchId?: string | null;
+}
+
+/**
+ * Queries lightweight active Work Order records matching a given `importDate` (`YYYY-MM-DD`)
+ * directly in Supabase without downloading heavy JSONB columns across the entire table.
+ */
+export async function findImportWorkOrdersByDateInSupabase(
+  importDate: string
+): Promise<SupabaseOpResult<ImportDateWorkOrderSummary[]>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return {
+      success: false,
+      error: {
+        code: 'NOT_CONFIGURED',
+        message: 'Supabase client belum dikonfigurasi.',
+        httpStatus: 503,
+        isUnavailable: true
+      }
+    };
+  }
+
+  const cleanDate = String(importDate || '').trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return {
+      success: false,
+      error: {
+        code: 'INVALID_IMPORT_DATE',
+        message: 'Format tanggal import wajib YYYY-MM-DD.',
+        httpStatus: 400,
+        isValidationError: true
+      }
+    };
+  }
+
+  // Compute day bounds [-1d, +2d] to safely cover UTC vs Asia/Jakarta timestamps on imported_at / created_at
+  const baseMs = Date.parse(`${cleanDate}T00:00:00.000Z`);
+  const windowStartIso = new Date(baseMs - 24 * 60 * 60 * 1000).toISOString();
+  const windowEndIso = new Date(baseMs + 48 * 60 * 60 * 1000).toISOString();
+
+  const matchesImportDate = (row: any): boolean => {
+    if (!row || row.is_deleted || row.is_archived) return false;
+    const id = String(row.id || '');
+    const wo = String(row.wo_number || '');
+    if (
+      PROTECTED_PRODUCTION_WO_IDS.has(id) ||
+      PROTECTED_PRODUCTION_WO_IDS.has(wo) ||
+      PROTECTED_WO_NUMBERS_UPPER.has(wo.toUpperCase())
+    ) {
+      return false;
+    }
+    const impDate = row.import_date ? String(row.import_date).slice(0, 10) : '';
+    const impAt = row.imported_at
+      ? (String(row.imported_at).includes('T') ? String(row.imported_at).split('T')[0] : String(row.imported_at).slice(0, 10))
+      : '';
+    const crtAt = row.created_at
+      ? (String(row.created_at).includes('T') ? String(row.created_at).split('T')[0] : String(row.created_at).slice(0, 10))
+      : '';
+    const dt = row.date
+      ? (String(row.date).includes('T') ? String(row.date).split('T')[0] : String(row.date).slice(0, 10))
+      : '';
+    const resolved = impDate || impAt || crtAt || dt;
+    return resolved === cleanDate || dt === cleanDate;
+  };
+
+  try {
+    const CHUNK = 1000;
+    const MAX_CHUNKS = 20;
+    const matched: ImportDateWorkOrderSummary[] = [];
+    const seenIds = new Set<string>();
+    let includeImportDateCol = !missingWorkOrderColumnsCache.has('import_date');
+    let includeImportBatchCol = !missingWorkOrderColumnsCache.has('import_batch_id');
+
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK;
+      const end = start + CHUNK - 1;
+
+      let data: any[] | null = null;
+      let error: any = null;
+
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const cols = [
+          'id',
+          'wo_number',
+          ...(includeImportDateCol ? ['import_date'] : []),
+          'date',
+          'imported_at',
+          'created_at',
+          ...(includeImportBatchCol ? ['import_batch_id'] : []),
+          'is_deleted',
+          'is_archived'
+        ].join(', ');
+
+        const orClauses = [
+          ...(includeImportDateCol ? [`import_date.eq.${cleanDate}`] : []),
+          `date.eq.${cleanDate}`,
+          `and(imported_at.gte.${windowStartIso},imported_at.lte.${windowEndIso})`,
+          `and(created_at.gte.${windowStartIso},created_at.lte.${windowEndIso})`
+        ];
+
+        const res = await client
+          .from('work_orders')
+          .select(cols)
+          .eq('is_deleted', false)
+          .eq('is_archived', false)
+          .or(orClauses.join(','))
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(start, end);
+
+        data = res.data as any;
+        error = res.error;
+        if (!error || !isMissingSchemaObjectError(error)) {
+          break;
+        }
+        const missingCol = extractMissingWorkOrderColumnFromError(error);
+        if (missingCol === 'import_date') {
+          missingWorkOrderColumnsCache.add('import_date');
+          includeImportDateCol = false;
+        } else if (missingCol === 'import_batch_id') {
+          missingWorkOrderColumnsCache.add('import_batch_id');
+          includeImportBatchCol = false;
+        } else {
+          break;
+        }
+      }
+
+      if (error) {
+        const classified = classifySupabaseError(error, { table: 'work_orders', operation: 'SELECT' });
+        return { success: false, error: classified };
+      }
+
+      const rows = Array.isArray(data) ? data : [];
+      for (const row of rows) {
+        if (!matchesImportDate(row)) continue;
+        const rowId = String(row.id || '');
+        if (!rowId || seenIds.has(rowId)) continue;
+        seenIds.add(rowId);
+        matched.push({
+          id: rowId,
+          woNumber: String(row.wo_number || ''),
+          importDate: row.import_date || null,
+          date: row.date || null,
+          importedAt: row.imported_at || null,
+          createdAt: row.created_at || null,
+          importBatchId: row.import_batch_id || null
+        });
+      }
+
+      if (rows.length < CHUNK) break;
+    }
+
+    return { success: true, data: matched };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: classifySupabaseError(err, { table: 'work_orders', operation: 'SELECT' })
+    };
+  }
+}
+
+

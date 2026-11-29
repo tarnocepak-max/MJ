@@ -1,4 +1,5 @@
 import type { Ticket, User, WOAssignmentHistory } from '../types/index';
+import { parseSafeApiResponse } from '../utils/apiClient';
 
 export interface AssignmentActionResult {
   success: boolean;
@@ -578,8 +579,17 @@ export async function executeReassignWorkOrderRequest(params: {
       })
     });
 
-    const rawJson = await res.json().catch(() => null);
-    return parseReassignApiResponse(res.status, res.ok, rawJson);
+    const parsed = await parseSafeApiResponse<any>(res, '/api/tickets/reassign');
+    if (parsed.isHtml || (!parsed.ok && !parsed.data)) {
+      return {
+        success: false,
+        httpStatus: res.status,
+        code: parsed.code || 'HTML_PROXY_ERROR',
+        requestId: parsed.requestId,
+        error: parsed.error || `Permintaan reassign gagal (HTTP ${res.status}).`
+      };
+    }
+    return parseReassignApiResponse(res.status, res.ok, parsed.data);
   } catch (err: any) {
     if (err?.name === 'AbortError') {
       return {

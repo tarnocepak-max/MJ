@@ -1,6 +1,7 @@
 import { Ticket, User } from '../types/index.ts';
-import { getAuthHeaders } from './authService';
+import { authenticatedFetch, getAuthHeaders } from './authService';
 import { getTicketAppointmentDate } from './appointmentDateParser';
+import { apiFetchJson, DEFAULT_API_TIMEOUT_MS, HEAVY_API_TIMEOUT_MS } from '../utils/apiClient';
 
 export interface LeaderQuotaConfig {
   contractorName: string;
@@ -143,18 +144,19 @@ export async function fetchLeaderQuotaConfig(contractorName?: string): Promise<{
 }> {
   const started = performance.now();
   const qs = contractorName ? `?contractor=${encodeURIComponent(contractorName)}` : '';
-  const res = await fetch(`/api/leader/quota-config${qs}`, {
-    credentials: 'include',
-    headers: getAuthHeaders()
+  const res = await apiFetchJson<any>(`/api/leader/quota-config${qs}`, {
+    headers: getAuthHeaders(),
+    timeoutMs: DEFAULT_API_TIMEOUT_MS,
+    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
   });
   const latencyMs = Math.max(1, Math.round(performance.now() - started));
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || !json.success) {
+  const json = res.data;
+  if (!res.ok || !json?.success) {
     return {
       success: false,
       config: { ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: contractorName || '' },
       latencyMs,
-      error: json?.error || `Gagal memuat konfigurasi kuota (${res.status})`
+      error: res.error || json?.error || `Gagal memuat konfigurasi kuota (${res.status})`
     };
   }
   return {
@@ -183,19 +185,20 @@ export async function fetchLeaderTechnicianCapacity(contractorName?: string): Pr
 }> {
   const started = performance.now();
   const qs = contractorName ? `?contractor=${encodeURIComponent(contractorName)}` : '';
-  const res = await fetch(`/api/leader/technician-capacity${qs}`, {
-    credentials: 'include',
-    headers: getAuthHeaders()
+  const res = await apiFetchJson<any>(`/api/leader/technician-capacity${qs}`, {
+    headers: getAuthHeaders(),
+    timeoutMs: DEFAULT_API_TIMEOUT_MS,
+    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
   });
   const latencyMs = Math.max(1, Math.round(performance.now() - started));
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || !json.success) {
+  const json = res.data;
+  if (!res.ok || !json?.success) {
     return {
       success: false,
       config: { ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: contractorName || '' },
       readOnly: true,
       latencyMs,
-      error: json?.error || `Gagal memuat kapasitas kuota teknisi (${res.status})`
+      error: res.error || json?.error || `Gagal memuat kapasitas kuota teknisi (${res.status})`
     };
   }
   return {
@@ -219,17 +222,18 @@ export async function saveLeaderQuotaConfig(config: LeaderQuotaConfig): Promise<
   version?: number;
   error?: string;
 }> {
-  const res = await fetch('/api/leader/quota-config', {
+  const res = await apiFetchJson<any>('/api/leader/quota-config', {
     method: 'PUT',
-    credentials: 'include',
     headers: getAuthHeaders(),
-    body: JSON.stringify(config)
+    body: JSON.stringify(config),
+    timeoutMs: DEFAULT_API_TIMEOUT_MS,
+    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || !json.success) {
+  const json = res.data;
+  if (!res.ok || !json?.success) {
     return {
       success: false,
-      error: json?.error || `Gagal menyimpan konfigurasi kuota (${res.status})`
+      error: res.error || json?.error || `Gagal menyimpan konfigurasi kuota (${res.status})`
     };
   }
   return {
@@ -249,16 +253,17 @@ export async function fetchLeaderAssignmentFeed(options?: {
   if (options?.action) params.set('action', options.action);
   if (options?.limit) params.set('limit', String(options.limit));
   const qs = params.toString() ? `?${params.toString()}` : '';
-  const res = await fetch(`/api/leader/assignment-feed${qs}`, {
-    credentials: 'include',
-    headers: getAuthHeaders()
+  const res = await apiFetchJson<any>(`/api/leader/assignment-feed${qs}`, {
+    headers: getAuthHeaders(),
+    timeoutMs: DEFAULT_API_TIMEOUT_MS,
+    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || !json.success) {
+  const json = res.data;
+  if (!res.ok || !json?.success) {
     return {
       success: false,
       feed: [],
-      error: json?.error || `Gagal memuat riwayat reassign (${res.status})`
+      error: res.error || json?.error || `Gagal memuat riwayat reassign (${res.status})`
     };
   }
   return {
@@ -282,14 +287,15 @@ export async function executeBulkReassignApi(payload: {
   message?: string;
   error?: string;
 }> {
-  const res = await fetch('/api/tickets/bulk-reassign', {
+  const res = await apiFetchJson<any>('/api/tickets/bulk-reassign', {
     method: 'POST',
-    credentials: 'include',
     headers: getAuthHeaders(),
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    timeoutMs: HEAVY_API_TIMEOUT_MS,
+    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS })
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || !json.success) {
+  const json = res.data;
+  if (!res.ok || !json?.success) {
     return {
       success: false,
       partialSuccess: Boolean(json?.partialSuccess),
@@ -298,7 +304,7 @@ export async function executeBulkReassignApi(payload: {
       reassigned: Array.isArray(json?.reassigned) ? json.reassigned : [],
       failed: Array.isArray(json?.failed) ? json.failed : [],
       message: json?.message,
-      error: json?.error || json?.message || `Bulk reassign gagal (${res.status})`
+      error: res.error || json?.error || json?.message || `Bulk reassign gagal (${res.status})`
     };
   }
   return json;

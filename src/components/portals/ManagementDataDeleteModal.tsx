@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import type { SoftDeleteOperationState } from '../../services/supabaseDb';
 
 interface ManagementDataDeleteModalProps {
   isOpen: boolean;
@@ -35,6 +36,8 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
   const [confirmPhrase, setConfirmPhrase] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [progressOp, setProgressOp] = useState<SoftDeleteOperationState | null>(null);
+  const [progressLabel, setProgressLabel] = useState<string>('');
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const vv = useVisualViewportModal(isOpen, dialogRef);
   const layerZ = useModalLayer(isOpen, { tier: 'confirm' });
@@ -45,6 +48,8 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
       setConfirmPhrase('');
       setError(null);
       setIsSubmitting(false);
+      setProgressOp(null);
+      setProgressLabel('');
     }
   }, [isOpen, ticket?.id, selectedTickets.length]);
 
@@ -86,11 +91,22 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
     try {
       if (isBulk) {
         const ids = selectedTickets.map(t => t.id);
-        const res = await bulkDeleteTickets(ids, reason.trim());
+        const resumeOpId =
+          progressOp && (progressOp.status === 'processing' || progressOp.status === 'preparing')
+            ? progressOp.operationId
+            : undefined;
+        const res = await bulkDeleteTickets(ids, reason.trim(), {
+          operationId: resumeOpId,
+          onProgress: (op, label) => {
+            setProgressOp(op);
+            setProgressLabel(label);
+          }
+        });
         if (res.success) {
           onSuccess?.();
           onClose();
         } else {
+          if (res.operation) setProgressOp(res.operation);
           setError(res.error || 'Gagal menghapus daftar Work Order.');
         }
       } else if (ticket) {
@@ -270,6 +286,28 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
                 />
               </div>
 
+              {progressOp && (
+                <div className="p-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 dark:text-slate-200">
+                    <span>{progressLabel || progressOp.stageLabel}</span>
+                    <span className="font-mono">
+                      {progressOp.processedCount}/{progressOp.totalCount} WO
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                    <div
+                      className="h-full bg-rose-600 transition-all duration-300"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(((progressOp.processedCount || 0) / Math.max(1, progressOp.totalCount)) * 100)
+                        )}%`
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
               {error && (
                 <div className="p-2.5 bg-rose-50 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-xl text-xs flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -298,7 +336,15 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
               className="px-4 py-2 min-h-[44px] sm:min-h-0 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>{isSubmitting ? 'Memproses...' : 'Konfirmasi Hapus WO'}</span>
+              <span>
+                {isSubmitting
+                  ? progressOp
+                    ? `Memproses ${progressOp.processedCount}/${progressOp.totalCount}...`
+                    : 'Memproses...'
+                  : progressOp && (progressOp.status === 'processing' || progressOp.status === 'preparing')
+                  ? 'Lanjutkan Hapus WO'
+                  : 'Konfirmasi Hapus WO'}
+              </span>
             </button>
           )}
         </div>

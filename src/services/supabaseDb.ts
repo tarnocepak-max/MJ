@@ -1,6 +1,7 @@
 import { Ticket, User, Contractor, CoverageArea, TicketMessage, AuditLog, WOKpiSummary, ProgressReportHistoryItem, OverdueSummaryMetrics, WoClassificationSummary, RealtimeConnectionState, RealtimeDiagnosticLog, RealtimeStatusInfo } from '../types';
 import { authenticatedFetch, getAuthHeaders, getClientSessionIdentityKey, tryRefreshMoraJawsSession } from './authService';
 import type { TicketMyRepublicDailyMonitoringResult } from './ticketMyRepublicHelpers';
+import { apiFetchJson, DEFAULT_API_TIMEOUT_MS, HEAVY_API_TIMEOUT_MS } from '../utils/apiClient';
 
 // ==============================================================================
 // MORAJAWS SUPABASE REPOSITORY LAYER (SECURE BACKEND PROXY ADAPTER)
@@ -33,27 +34,78 @@ export interface SupabaseResponse<T = any> {
   error?: SupabaseErrorPayload;
 }
 
+export type SoftDeleteOperationStatus =
+  | 'preparing'
+  | 'processing'
+  | 'completed'
+  | 'partial'
+  | 'failed';
+
+export interface SoftDeleteOperationState {
+  operationId: string;
+  fingerprint: string;
+  mode: 'import_purge' | 'bulk_soft_delete';
+  importDate?: string;
+  status: SoftDeleteOperationStatus;
+  stageLabel: string;
+  actorUserId: string;
+  actorName: string;
+  actorRole: string;
+  reason: string;
+  totalCount: number;
+  processedCount: number;
+  succeededCount: number;
+  alreadyDeletedCount: number;
+  protectedCount: number;
+  notFoundCount: number;
+  failedCount: number;
+  chunkSize: number;
+  nextIndex: number;
+  targetIds: string[];
+  deletedIds: string[];
+  alreadyDeletedIds: string[];
+  failedItems: Array<{ id: string; woNumber?: string; code: string; error: string }>;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+  lastError?: string | null;
+}
+
 async function fetchJsonSafe(
   url: string,
   init: RequestInit = {},
-  timeoutMs = 25_000
-): Promise<{ ok: boolean; status: number; json: any; networkError?: string; timedOut?: boolean }> {
-  try {
-    const res = await authenticatedFetch(url, init, { timeoutMs });
-    const json = await res.json().catch(() => null);
-    return { ok: res.ok, status: res.status, json };
-  } catch (err: any) {
-    const isAbort = err?.name === 'AbortError';
+  timeoutMs = 25_000,
+  options?: { idempotent?: boolean; maxRetries?: number }
+): Promise<{ ok: boolean; status: number; json: any; networkError?: string; networkCode?: string; timedOut?: boolean; cancelled?: boolean }> {
+  const result = await apiFetchJson<any>(url, {
+    ...init,
+    timeoutMs,
+    idempotent: options?.idempotent,
+    maxRetries: options?.maxRetries,
+    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs })
+  });
+
+  if (result.ok) {
+    return { ok: true, status: result.status, json: result.data };
+  }
+
+  if (result.status === 0 || result.timedOut || result.cancelled || result.isHtmlError) {
     return {
       ok: false,
-      status: 0,
-      json: null,
-      timedOut: isAbort,
-      networkError: isAbort
-        ? 'Koneksi ke server melebihi batas waktu (timeout).'
-        : (err?.message || 'Gagal menghubungi backend Supabase proxy')
+      status: result.status,
+      json: result.data,
+      timedOut: Boolean(result.timedOut),
+      cancelled: Boolean(result.cancelled),
+      networkCode: result.code || 'NETWORK_ERROR',
+      networkError: result.error || 'Gagal menghubungi backend Supabase proxy'
     };
   }
+
+  return {
+    ok: false,
+    status: result.status,
+    json: result.data
+  };
 }
 
 function normalizeProxyError(
@@ -315,12 +367,13 @@ export class SupabaseRepository {
       if (options.sortBy) qs.set('sortBy', options.sortBy);
       if (options.sortDir) qs.set('sortDir', options.sortDir);
 
-      const res = await fetch(`/api/work-orders/progressive?${qs.toString()}`, {
-        credentials: 'include',
-        headers: getAuthHeaders()
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.success) {
+      const { ok, status, json, networkError } = await fetchJsonSafe(
+        `/api/work-orders/progressive?${qs.toString()}`,
+        { headers: getAuthHeaders() },
+        25_000,
+        { maxRetries: 1 }
+      );
+      if (networkError) {
         return {
           success: false,
           tickets: [],
@@ -328,8 +381,19 @@ export class SupabaseRepository {
           page: options.page || 1,
           limit: options.limit || 100,
           totalPages: 1,
-          httpStatus: res.status,
-          error: json?.error?.message || json?.error || `Gagal memuat data WO (${res.status})`
+          error: networkError
+        };
+      }
+      if (!ok || !json?.success) {
+        return {
+          success: false,
+          tickets: [],
+          total: 0,
+          page: options.page || 1,
+          limit: options.limit || 100,
+          totalPages: 1,
+          httpStatus: status,
+          error: json?.error?.message || json?.error || `Gagal memuat data WO (${status})`
         };
       }
       return {
@@ -356,7 +420,7 @@ export class SupabaseRepository {
 
   /**
    * UPLOAD ASSET: Uploads image/signature/document via /api/storage/adapter/upload (Supabase Storage + public.attachments)
-   * with bounded retry on transient network/5xx errors and explicit failure reporting.
+   * with 401 refresh, timeout, HTML guard, bounded retry on transient network/5xx errors, and explicit failure reporting.
    */
   async uploadAssetToStorage(params: {
     fileName: string;
@@ -379,14 +443,11 @@ export class SupabaseRepository {
     let lastStatus = 0;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), 25_000) : null;
-        const res = await fetch('/api/storage/adapter/upload', {
+      const { ok, status, json, networkError } = await fetchJsonSafe(
+        '/api/storage/adapter/upload',
+        {
           method: 'POST',
-          credentials: 'include',
           headers: getAuthHeaders(),
-          signal: controller?.signal,
           body: JSON.stringify({
             fileName: params.fileName,
             fileData: params.fileData,
@@ -395,33 +456,30 @@ export class SupabaseRepository {
             relatedWoNumber: params.relatedWoNumber,
             ticketId: params.ticketId
           })
-        });
-        if (timer) clearTimeout(timer);
+        },
+        HEAVY_API_TIMEOUT_MS
+      );
 
-        lastStatus = res.status;
-        const json = await res.json().catch(() => ({}));
-        if (res.ok && json.success && json.downloadUrl) {
-          return {
-            success: true,
-            downloadUrl: json.downloadUrl,
-            storagePath: json.metadata?.filePath,
-            fileId: json.metadata?.fileId
-          };
-        }
+      lastStatus = status;
+      if (ok && json?.success && json?.downloadUrl) {
+        return {
+          success: true,
+          downloadUrl: json.downloadUrl,
+          storagePath: json.metadata?.filePath,
+          fileId: json.metadata?.fileId
+        };
+      }
 
+      if (networkError) {
+        lastError = networkError;
+      } else {
         lastError =
-          res.status === 401
+          status === 401
             ? 'Sesi login telah berakhir. Silakan login kembali.'
-            : json?.error?.message || json?.error || `Upload gagal (${res.status})`;
-
-        // Do not retry 4xx validation / auth / permission errors
-        if (res.status >= 400 && res.status < 500) {
-          return { success: false, error: lastError, httpStatus: res.status };
+            : json?.error?.message || json?.error || `Upload gagal (${status})`;
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          return { success: false, error: lastError, httpStatus: status };
         }
-      } catch (err: any) {
-        lastError = err?.name === 'AbortError'
-          ? 'Timeout jaringan saat mengunggah file ke server.'
-          : err?.message || 'Koneksi terputus saat mengunggah file.';
       }
 
       if (attempt < maxRetries) {
@@ -851,60 +909,53 @@ export class SupabaseRepository {
     return json;
   }
 
-  async getUserById(id: string): Promise<SupabaseResponse<User | null>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/users/${encodeURIComponent(id)}`);
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memuat detail pengguna' } };
+  private async runProxyRequest<T = any>(
+    url: string,
+    init: RequestInit,
+    operation: string,
+    table: string,
+    fallbackMessage: string,
+    timeoutMs: number = DEFAULT_API_TIMEOUT_MS
+  ): Promise<SupabaseResponse<T>> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(url, init, timeoutMs);
+    if (networkError) {
+      return {
+        success: false,
+        error: {
+          code: networkCode || 'NETWORK_ERROR',
+          message: networkError,
+          table,
+          operation
+        }
+      };
     }
+    if (!ok || !json || json.success !== true) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, operation, table, fallbackMessage)
+      };
+    }
+    return json;
+  }
+
+  async getUserById(id: string): Promise<SupabaseResponse<User | null>> {
+    return this.runProxyRequest(`/api/supabase/users/${encodeURIComponent(id)}`, {}, 'SELECT', 'users', 'Gagal memuat detail pengguna');
   }
 
   async createUser(user: Partial<User>): Promise<SupabaseResponse<User>> {
-    try {
-      const res = await authenticatedFetch('/api/supabase/users', {
-        method: 'POST',
-        body: JSON.stringify(user)
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal membuat pengguna' } };
-    }
+    return this.runProxyRequest('/api/supabase/users', { method: 'POST', body: JSON.stringify(user) }, 'INSERT', 'users', 'Gagal membuat pengguna');
   }
 
   async updateUser(id: string, updates: Partial<User>): Promise<SupabaseResponse<User>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/users/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify(updates)
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memperbarui pengguna' } };
-    }
+    return this.runProxyRequest(`/api/supabase/users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }, 'UPDATE', 'users', 'Gagal memperbarui pengguna');
   }
 
   async deleteUser(id: string, reason: string): Promise<SupabaseResponse<any>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/users/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        body: JSON.stringify({ reason })
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghapus pengguna' } };
-    }
+    return this.runProxyRequest(`/api/supabase/users/${encodeURIComponent(id)}`, { method: 'DELETE', body: JSON.stringify({ reason }) }, 'DELETE', 'users', 'Gagal menghapus pengguna');
   }
 
   async resetUserPassword(id: string): Promise<SupabaseResponse<any>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/users/${encodeURIComponent(id)}/reset-password`, {
-        method: 'POST'
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal reset password pengguna' } };
-    }
+    return this.runProxyRequest(`/api/supabase/users/${encodeURIComponent(id)}/reset-password`, { method: 'POST' }, 'RESET_PASSWORD', 'users', 'Gagal reset password pengguna');
   }
 
   // ---------------------------------------------------------------------------
@@ -912,123 +963,47 @@ export class SupabaseRepository {
   // ---------------------------------------------------------------------------
 
   async getContractors(): Promise<SupabaseResponse<Contractor[]>> {
-    try {
-      const res = await authenticatedFetch('/api/supabase/contractors');
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memuat kontraktor' } };
-    }
+    return this.runProxyRequest('/api/supabase/contractors', {}, 'SELECT', 'contractors', 'Gagal memuat kontraktor');
   }
 
   async createContractor(contractor: Partial<Contractor>): Promise<SupabaseResponse<Contractor>> {
-    try {
-      const res = await authenticatedFetch('/api/supabase/contractors', {
-        method: 'POST',
-        body: JSON.stringify(contractor)
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menyimpan kontraktor' } };
-    }
+    return this.runProxyRequest('/api/supabase/contractors', { method: 'POST', body: JSON.stringify(contractor) }, 'INSERT', 'contractors', 'Gagal menyimpan kontraktor');
   }
 
   async updateContractor(id: string, updates: Partial<Contractor>): Promise<SupabaseResponse<Contractor>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/contractors/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify(updates)
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memperbarui kontraktor' } };
-    }
+    return this.runProxyRequest(`/api/supabase/contractors/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }, 'UPDATE', 'contractors', 'Gagal memperbarui kontraktor');
   }
 
   async deleteContractor(id: string): Promise<SupabaseResponse<boolean>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/contractors/${encodeURIComponent(id)}`, {
-        method: 'DELETE'
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghapus kontraktor' } };
-    }
+    return this.runProxyRequest(`/api/supabase/contractors/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'DELETE', 'contractors', 'Gagal menghapus kontraktor');
   }
 
   async getCoverageAreas(): Promise<SupabaseResponse<CoverageArea[]>> {
-    try {
-      const res = await authenticatedFetch('/api/supabase/coverage-areas');
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memuat area coverage' } };
-    }
+    return this.runProxyRequest('/api/supabase/coverage-areas', {}, 'SELECT', 'coverage_areas', 'Gagal memuat area coverage');
   }
 
   async createCoverageArea(area: Partial<CoverageArea>): Promise<SupabaseResponse<CoverageArea>> {
-    try {
-      const res = await authenticatedFetch('/api/supabase/coverage-areas', {
-        method: 'POST',
-        body: JSON.stringify(area)
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menyimpan area coverage' } };
-    }
+    return this.runProxyRequest('/api/supabase/coverage-areas', { method: 'POST', body: JSON.stringify(area) }, 'INSERT', 'coverage_areas', 'Gagal menyimpan area coverage');
   }
 
   async updateCoverageArea(id: string, updates: Partial<CoverageArea>): Promise<SupabaseResponse<CoverageArea>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/coverage-areas/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify(updates)
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memperbarui area coverage' } };
-    }
+    return this.runProxyRequest(`/api/supabase/coverage-areas/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(updates) }, 'UPDATE', 'coverage_areas', 'Gagal memperbarui area coverage');
   }
 
   async deleteCoverageArea(id: string): Promise<SupabaseResponse<boolean>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/coverage-areas/${encodeURIComponent(id)}`, {
-        method: 'DELETE'
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghapus area coverage' } };
-    }
+    return this.runProxyRequest(`/api/supabase/coverage-areas/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'DELETE', 'coverage_areas', 'Gagal menghapus area coverage');
   }
 
   async getWaTemplates(): Promise<SupabaseResponse<any[]>> {
-    try {
-      const res = await authenticatedFetch('/api/supabase/wa-templates');
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memuat template WhatsApp' } };
-    }
+    return this.runProxyRequest('/api/supabase/wa-templates', {}, 'SELECT', 'wa_templates', 'Gagal memuat template WhatsApp');
   }
 
   async saveWaTemplate(template: any): Promise<SupabaseResponse<any>> {
-    try {
-      const res = await authenticatedFetch('/api/supabase/wa-templates', {
-        method: 'POST',
-        body: JSON.stringify(template)
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menyimpan template WhatsApp' } };
-    }
+    return this.runProxyRequest('/api/supabase/wa-templates', { method: 'POST', body: JSON.stringify(template) }, 'UPSERT', 'wa_templates', 'Gagal menyimpan template WhatsApp');
   }
 
   async deleteWaTemplate(id: string): Promise<SupabaseResponse<boolean>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/wa-templates/${encodeURIComponent(id)}`, {
-        method: 'DELETE'
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghapus template WhatsApp' } };
-    }
+    return this.runProxyRequest(`/api/supabase/wa-templates/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'DELETE', 'wa_templates', 'Gagal menghapus template WhatsApp');
   }
 
   // ---------------------------------------------------------------------------
@@ -1036,101 +1011,47 @@ export class SupabaseRepository {
   // ---------------------------------------------------------------------------
 
   async getAppSetting(key: string): Promise<SupabaseResponse<any>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/settings/${encodeURIComponent(key)}`);
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(
-            res.status,
-            json,
-            'SELECT',
-            'app_settings',
-            `Gagal memuat pengaturan "${key}"`
-          )
-        };
-      }
-      return json;
-    } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: 'NETWORK_ERROR',
-          message: err?.message || `Koneksi jaringan gagal saat memuat pengaturan "${key}"`,
-          table: 'app_settings',
-          operation: 'SELECT'
-        }
-      };
-    }
+    return this.runProxyRequest(`/api/supabase/settings/${encodeURIComponent(key)}`, {}, 'SELECT', 'app_settings', `Gagal memuat pengaturan "${key}"`);
   }
 
   async saveAppSetting(key: string, value: any, description?: string): Promise<SupabaseResponse<boolean>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/settings/${encodeURIComponent(key)}`, {
-        method: 'POST',
-        body: JSON.stringify({ value, description })
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(
-            res.status,
-            json,
-            'UPSERT',
-            'app_settings',
-            `Gagal menyimpan pengaturan "${key}"`
-          )
-        };
-      }
-      return json;
-    } catch (err: any) {
-      return {
-        success: false,
-        error: {
-          code: 'NETWORK_ERROR',
-          message: err?.message || `Koneksi jaringan gagal saat menyimpan pengaturan "${key}"`,
-          table: 'app_settings',
-          operation: 'UPSERT'
-        }
-      };
-    }
+    return this.runProxyRequest(
+      `/api/supabase/settings/${encodeURIComponent(key)}`,
+      { method: 'POST', body: JSON.stringify({ value, description }) },
+      'UPSERT',
+      'app_settings',
+      `Gagal menyimpan pengaturan "${key}"`
+    );
   }
 
   async getAuditLogs(limit = 100): Promise<SupabaseResponse<AuditLog[]>> {
-    try {
-      const res = await authenticatedFetch(`/api/supabase/audit-logs?limit=${limit}`);
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memuat audit log' } };
-    }
+    return this.runProxyRequest(`/api/supabase/audit-logs?limit=${limit}`, {}, 'SELECT', 'audit_logs', 'Gagal memuat audit log');
   }
 
   async markTicketMessagesDelivered(
     ticketId: string
   ): Promise<SupabaseResponse<{ updatedIds?: string[]; deliveredAt?: string }>> {
-    try {
-      const res = await authenticatedFetch(`/api/tickets/${encodeURIComponent(ticketId)}/messages/delivered`, {
-        method: 'POST'
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menandai pesan sudah diterima' } };
-    }
+    return this.runProxyRequest(
+      `/api/tickets/${encodeURIComponent(ticketId)}/messages/delivered`,
+      { method: 'POST' },
+      'UPDATE',
+      'ticket_messages',
+      'Gagal menandai pesan sudah diterima',
+      15_000
+    );
   }
 
   async markTicketMessagesRead(
     ticketId: string
   ): Promise<SupabaseResponse<{ updatedIds?: string[]; readAt?: string }>> {
-    try {
-      const res = await authenticatedFetch(`/api/tickets/${encodeURIComponent(ticketId)}/messages/read`, {
-        method: 'POST'
-      });
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menandai pesan sudah dibaca' } };
-    }
+    return this.runProxyRequest(
+      `/api/tickets/${encodeURIComponent(ticketId)}/messages/read`,
+      { method: 'POST' },
+      'UPDATE',
+      'ticket_messages',
+      'Gagal menandai pesan sudah dibaca',
+      15_000
+    );
   }
 
   async getLiveChatUnreadSummary(): Promise<{
@@ -1140,12 +1061,193 @@ export class SupabaseRepository {
     unreadByTicket?: Record<string, number>;
     error?: any;
   }> {
-    try {
-      const res = await authenticatedFetch('/api/livechat/unread-summary');
-      return await res.json();
-    } catch (err: any) {
-      return { success: false, error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memuat ringkasan unread' } };
+    const { ok, status, json, networkError } = await fetchJsonSafe('/api/livechat/unread-summary', {}, 15_000);
+    if (networkError) {
+      return { success: false, error: { code: 'NETWORK_ERROR', message: networkError } };
     }
+    if (!ok || !json || json.success !== true) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'ticket_messages', 'Gagal memuat ringkasan unread')
+      };
+    }
+    return json;
+  }
+
+  // ---------------------------------------------------------------------------
+  // TRACKED CHUNKED SOFT DELETE & IMPORT PURGE OPERATIONS (ZERO-TIMEOUT)
+  // ---------------------------------------------------------------------------
+
+  async startImportPurgeOperation(payload: {
+    importDate: string;
+    reason: string;
+    operationId?: string;
+    chunkSize?: number;
+  }): Promise<{
+    success: boolean;
+    reused?: boolean;
+    operation?: SoftDeleteOperationState;
+    code?: string;
+    error?: string;
+    timedOut?: boolean;
+  }> {
+    const { ok, status, json, networkError, networkCode, timedOut } = await fetchJsonSafe(
+      '/api/tickets/import-purge/start',
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      },
+      HEAVY_API_TIMEOUT_MS
+    );
+    if (networkError) {
+      return { success: false, timedOut, code: networkCode || 'NETWORK_ERROR', error: networkError };
+    }
+    if (!ok || !json?.success) {
+      return {
+        success: false,
+        code: json?.code || `HTTP_${status}`,
+        error: json?.error || json?.message || `Gagal memulai penghapusan data import (${status})`
+      };
+    }
+    return {
+      success: true,
+      reused: Boolean(json.reused),
+      operation: json.operation
+    };
+  }
+
+  async startBulkSoftDeleteOperation(payload: {
+    ticketIds: string[];
+    reason: string;
+    operationId?: string;
+    chunkSize?: number;
+  }): Promise<{
+    success: boolean;
+    reused?: boolean;
+    operation?: SoftDeleteOperationState;
+    code?: string;
+    error?: string;
+    timedOut?: boolean;
+  }> {
+    const { ok, status, json, networkError, networkCode, timedOut } = await fetchJsonSafe(
+      '/api/tickets/bulk-delete/start',
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      },
+      HEAVY_API_TIMEOUT_MS
+    );
+    if (networkError) {
+      return { success: false, timedOut, code: networkCode || 'NETWORK_ERROR', error: networkError };
+    }
+    if (!ok || !json?.success) {
+      return {
+        success: false,
+        code: json?.code || `HTTP_${status}`,
+        error: json?.error || json?.message || `Gagal memulai penghapusan massal Work Order (${status})`
+      };
+    }
+    return {
+      success: true,
+      reused: Boolean(json.reused),
+      operation: json.operation
+    };
+  }
+
+  async stepSoftDeleteOperation(
+    operationId: string,
+    chunkSize = 80
+  ): Promise<{
+    success: boolean;
+    inProgress?: boolean;
+    operation?: SoftDeleteOperationState;
+    code?: string;
+    error?: string;
+    timedOut?: boolean;
+    isNetworkError?: boolean;
+  }> {
+    const { ok, status, json, networkError, networkCode, timedOut } = await fetchJsonSafe(
+      '/api/tickets/soft-delete-op/step',
+      {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ operationId, chunkSize })
+      },
+      HEAVY_API_TIMEOUT_MS
+    );
+    if (networkError) {
+      return {
+        success: false,
+        timedOut,
+        isNetworkError: true,
+        code: networkCode || 'NETWORK_ERROR',
+        error: networkError
+      };
+    }
+    if (!ok || !json?.success) {
+      return {
+        success: false,
+        operation: json?.operation,
+        code: json?.code || `HTTP_${status}`,
+        error: json?.error || json?.message || `Gagal memproses batch penghapusan (${status})`
+      };
+    }
+    return {
+      success: true,
+      inProgress: Boolean(json.inProgress),
+      operation: json.operation
+    };
+  }
+
+  async getSoftDeleteOperationStatus(operationId: string): Promise<{
+    success: boolean;
+    operation?: SoftDeleteOperationState;
+    code?: string;
+    error?: string;
+  }> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/tickets/soft-delete-op/${encodeURIComponent(operationId)}`,
+      { headers: getAuthHeaders() },
+      15_000,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, code: networkCode || 'NETWORK_ERROR', error: networkError };
+    }
+    if (!ok || !json?.success) {
+      return {
+        success: false,
+        code: json?.code || `HTTP_${status}`,
+        error: json?.error || `Operasi penghapusan tidak ditemukan (${status})`
+      };
+    }
+    return { success: true, operation: json.operation };
+  }
+
+  async getActiveSoftDeleteOperations(): Promise<{
+    success: boolean;
+    operations: SoftDeleteOperationState[];
+    error?: string;
+  }> {
+    const { ok, status, json, networkError } = await fetchJsonSafe(
+      '/api/tickets/soft-delete-op/active',
+      { headers: getAuthHeaders() },
+      15_000,
+      { maxRetries: 1 }
+    );
+    if (networkError || !ok || !json?.success) {
+      return {
+        success: false,
+        operations: [],
+        error: networkError || json?.error || `Gagal memuat operasi aktif (${status})`
+      };
+    }
+    return {
+      success: true,
+      operations: Array.isArray(json.operations) ? json.operations : []
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -1160,35 +1262,32 @@ export class SupabaseRepository {
     },
     options?: { signal?: AbortSignal }
   ): Promise<SupabaseResponse<WOKpiSummary> & { aborted?: boolean }> {
-    try {
-      const search = new URLSearchParams();
-      if (params?.date) search.set('date', params.date);
-      if (params?.contractor) search.set('contractor', params.contractor);
-      if (params?.area) search.set('area', params.area);
-      const qs = search.toString();
-      const res = await authenticatedFetch(`/api/dashboard/kpi-summary${qs ? `?${qs}` : ''}`, {
-        signal: options?.signal
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(res.status, json, 'SELECT', 'work_orders', 'Gagal memuat ringkasan KPI dashboard')
-        };
-      }
-      return { success: true, data: json.summary || json.data };
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        return {
-          success: false,
-          aborted: true
-        };
-      }
+    const search = new URLSearchParams();
+    if (params?.date) search.set('date', params.date);
+    if (params?.contractor) search.set('contractor', params.contractor);
+    if (params?.area) search.set('area', params.area);
+    const qs = search.toString();
+    const { ok, status, json, networkError, networkCode, cancelled } = await fetchJsonSafe(
+      `/api/dashboard/kpi-summary${qs ? `?${qs}` : ''}`,
+      { signal: options?.signal },
+      DEFAULT_API_TIMEOUT_MS
+    );
+    if (cancelled) {
+      return { success: false, aborted: true };
+    }
+    if (networkError) {
       return {
         success: false,
-        error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghubungi server KPI dashboard' }
+        error: { code: networkCode || 'NETWORK_ERROR', message: networkError }
       };
     }
+    if (!ok || !json || json.success !== true) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'work_orders', 'Gagal memuat ringkasan KPI dashboard')
+      };
+    }
+    return { success: true, data: json.summary || json.data };
   }
 
   async approveWorkOrderReport(
@@ -1199,95 +1298,89 @@ export class SupabaseRepository {
       remarksAgent?: string;
     }
   ): Promise<SupabaseResponse<Ticket>> {
-    try {
-      const payload: Record<string, any> = {
-        notes: notes || ''
-      };
-      if (options?.woAgentStatus) {
-        payload.woAgentStatus = options.woAgentStatus;
-        payload.statusWOAgent = options.woAgentStatus;
-      }
-      if (options?.remarksAgent !== undefined) {
-        payload.remarksAgent = options.remarksAgent;
-      }
-      const res = await authenticatedFetch(`/api/work-orders/${encodeURIComponent(ticketId)}/approve-report`, {
+    const payload: Record<string, any> = {
+      notes: notes || ''
+    };
+    if (options?.woAgentStatus) {
+      payload.woAgentStatus = options.woAgentStatus;
+      payload.statusWOAgent = options.woAgentStatus;
+    }
+    if (options?.remarksAgent !== undefined) {
+      payload.remarksAgent = options.remarksAgent;
+    }
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/${encodeURIComponent(ticketId)}/approve-report`,
+      {
         method: 'POST',
         body: JSON.stringify(payload)
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(res.status, json, 'APPROVE', 'work_orders', 'Gagal menyetujui laporan WO')
-        };
-      }
-      return { success: true, data: json.ticket || json.data };
-    } catch (err: any) {
+      },
+      25_000
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
       return {
         success: false,
-        error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghubungi server approval WO' }
+        error: normalizeProxyError(status, json, 'APPROVE', 'work_orders', 'Gagal menyetujui laporan WO')
       };
     }
+    return { success: true, data: json.ticket || json.data };
   }
 
   async requestWorkOrderRevision(ticketId: string, reason: string): Promise<SupabaseResponse<Ticket>> {
-    try {
-      const res = await authenticatedFetch(`/api/work-orders/${encodeURIComponent(ticketId)}/request-revision`, {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/${encodeURIComponent(ticketId)}/request-revision`,
+      {
         method: 'POST',
         body: JSON.stringify({ reason })
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(res.status, json, 'REVISION', 'work_orders', 'Gagal meminta revisi laporan WO')
-        };
-      }
-      return { success: true, data: json.ticket || json.data };
-    } catch (err: any) {
+      },
+      25_000
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
       return {
         success: false,
-        error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghubungi server revisi WO' }
+        error: normalizeProxyError(status, json, 'REVISION', 'work_orders', 'Gagal meminta revisi laporan WO')
       };
     }
+    return { success: true, data: json.ticket || json.data };
   }
 
   async reopenWorkOrderTicket(
     ticketId: string,
     reason: string
   ): Promise<SupabaseResponse<Ticket> & { message?: string }> {
-    try {
-      const res = await authenticatedFetch(`/api/work-orders/${encodeURIComponent(ticketId)}/reopen`, {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/${encodeURIComponent(ticketId)}/reopen`,
+      {
         method: 'POST',
         body: JSON.stringify({ reason })
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(
-            res.status,
-            json,
-            'UPDATE',
-            'work_orders',
-            'Gagal membuka kembali ticket (Re-open Ticket)'
-          )
-        };
-      }
-      return {
-        success: true,
-        data: json.ticket || json.data,
-        message: json.message
-      };
-    } catch (err: any) {
+      },
+      25_000
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
       return {
         success: false,
-        error: {
-          code: 'NETWORK_ERROR',
-          message: err?.message || 'Koneksi jaringan gagal saat memproses Re-open Ticket.'
-        }
+        error: normalizeProxyError(
+          status,
+          json,
+          'UPDATE',
+          'work_orders',
+          'Gagal membuka kembali ticket (Re-open Ticket)'
+        )
       };
     }
+    return {
+      success: true,
+      data: json.ticket || json.data,
+      message: json.message
+    };
   }
 
   async rescheduleWorkOrderAppointment(
@@ -1302,51 +1395,44 @@ export class SupabaseRepository {
       operationalDateWIB?: string;
     }
   > {
-    try {
-      const res = await authenticatedFetch(
-        `/api/work-orders/${encodeURIComponent(ticketId)}/reschedule-appointment`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            appointmentDate: payload.appointmentDate,
-            reason: payload.reason || '',
-            ...(payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : {})
-          })
-        }
-      );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(
-            res.status,
-            json,
-            'UPDATE',
-            'work_orders',
-            'Gagal memproses reschedule Overdue Work Order'
-          )
-        };
-      }
-      const newTicket = json.newTicket || json.ticket || json.data;
-      const oldTicket = json.oldTicket;
-      return {
-        success: true,
-        data: newTicket,
-        newTicket,
-        oldTicket,
-        oldAppointmentDate: json.oldAppointmentDate ?? null,
-        newAppointmentDate: json.newAppointmentDate,
-        operationalDateWIB: json.operationalDateWIB
-      };
-    } catch (err: any) {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/${encodeURIComponent(ticketId)}/reschedule-appointment`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          appointmentDate: payload.appointmentDate,
+          reason: payload.reason || '',
+          ...(payload.idempotencyKey ? { idempotencyKey: payload.idempotencyKey } : {})
+        })
+      },
+      25_000
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
       return {
         success: false,
-        error: {
-          code: 'NETWORK_ERROR',
-          message: err?.message || 'Koneksi jaringan gagal saat memproses reschedule Overdue Work Order.'
-        }
+        error: normalizeProxyError(
+          status,
+          json,
+          'UPDATE',
+          'work_orders',
+          'Gagal memproses reschedule Overdue Work Order'
+        )
       };
     }
+    const newTicket = json.newTicket || json.ticket || json.data;
+    const oldTicket = json.oldTicket;
+    return {
+      success: true,
+      data: newTicket,
+      newTicket,
+      oldTicket,
+      oldAppointmentDate: json.oldAppointmentDate ?? null,
+      newAppointmentDate: json.newAppointmentDate,
+      operationalDateWIB: json.operationalDateWIB
+    };
   }
 
   async fetchProgressReportHistory(params?: {
@@ -1359,32 +1445,32 @@ export class SupabaseRepository {
     dateTo?: string;
     ticketId?: string;
   }): Promise<SupabaseResponse<ProgressReportHistoryItem[]>> {
-    try {
-      const search = new URLSearchParams();
-      if (params?.search) search.set('search', params.search);
-      if (params?.reportStatus) search.set('reportStatus', params.reportStatus);
-      if (params?.approvalStatus) search.set('approvalStatus', params.approvalStatus);
-      if (params?.contractor) search.set('contractor', params.contractor);
-      if (params?.area) search.set('area', params.area);
-      if (params?.dateFrom) search.set('dateFrom', params.dateFrom);
-      if (params?.dateTo) search.set('dateTo', params.dateTo);
-      if (params?.ticketId) search.set('ticketId', params.ticketId);
-      const qs = search.toString();
-      const res = await authenticatedFetch(`/api/work-orders/progress-history${qs ? `?${qs}` : ''}`);
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(res.status, json, 'SELECT', 'wo_progress_report_history', 'Gagal memuat History Progress Report')
-        };
-      }
-      return { success: true, data: json.data || [] };
-    } catch (err: any) {
+    const search = new URLSearchParams();
+    if (params?.search) search.set('search', params.search);
+    if (params?.reportStatus) search.set('reportStatus', params.reportStatus);
+    if (params?.approvalStatus) search.set('approvalStatus', params.approvalStatus);
+    if (params?.contractor) search.set('contractor', params.contractor);
+    if (params?.area) search.set('area', params.area);
+    if (params?.dateFrom) search.set('dateFrom', params.dateFrom);
+    if (params?.dateTo) search.set('dateTo', params.dateTo);
+    if (params?.ticketId) search.set('ticketId', params.ticketId);
+    const qs = search.toString();
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/progress-history${qs ? `?${qs}` : ''}`,
+      {},
+      DEFAULT_API_TIMEOUT_MS,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
       return {
         success: false,
-        error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal memuat History Progress Report' }
+        error: normalizeProxyError(status, json, 'SELECT', 'wo_progress_report_history', 'Gagal memuat History Progress Report')
       };
     }
+    return { success: true, data: json.data || [] };
   }
 
   async fetchOverdueWorkOrders(params?: {
@@ -1405,41 +1491,41 @@ export class SupabaseRepository {
       total: number;
     }>
   > {
-    try {
-      const search = new URLSearchParams();
-      if (params?.search) search.set('search', params.search);
-      if (params?.contractor && params.contractor !== 'ALL') search.set('contractor', params.contractor);
-      if (params?.area && params.area !== 'ALL') search.set('area', params.area);
-      if (params?.leader && params.leader !== 'ALL') search.set('leader', params.leader);
-      if (params?.installer && params.installer !== 'ALL') search.set('installer', params.installer);
-      if (params?.durationBucket && params.durationBucket !== 'ALL') search.set('durationBucket', params.durationBucket);
-      if (params?.statusWOAgent && params.statusWOAgent !== 'ALL') search.set('statusWOAgent', params.statusWOAgent);
-      if (params?.statusWOInstaller && params.statusWOInstaller !== 'ALL') search.set('statusWOInstaller', params.statusWOInstaller);
-      if (params?.sort) search.set('sort', params.sort);
-      const qs = search.toString();
-      const res = await authenticatedFetch(`/api/work-orders/overdue${qs ? `?${qs}` : ''}`);
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(res.status, json, 'SELECT', 'work_orders', 'Gagal memuat daftar Overdue WO')
-        };
-      }
-      return {
-        success: true,
-        data: {
-          tickets: Array.isArray(json.tickets) ? json.tickets : [],
-          summary: json.summary,
-          todayWIB: json.todayWIB,
-          total: Number(json.total || 0)
-        }
-      };
-    } catch (err: any) {
+    const search = new URLSearchParams();
+    if (params?.search) search.set('search', params.search);
+    if (params?.contractor && params.contractor !== 'ALL') search.set('contractor', params.contractor);
+    if (params?.area && params.area !== 'ALL') search.set('area', params.area);
+    if (params?.leader && params.leader !== 'ALL') search.set('leader', params.leader);
+    if (params?.installer && params.installer !== 'ALL') search.set('installer', params.installer);
+    if (params?.durationBucket && params.durationBucket !== 'ALL') search.set('durationBucket', params.durationBucket);
+    if (params?.statusWOAgent && params.statusWOAgent !== 'ALL') search.set('statusWOAgent', params.statusWOAgent);
+    if (params?.statusWOInstaller && params.statusWOInstaller !== 'ALL') search.set('statusWOInstaller', params.statusWOInstaller);
+    if (params?.sort) search.set('sort', params.sort);
+    const qs = search.toString();
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/overdue${qs ? `?${qs}` : ''}`,
+      {},
+      DEFAULT_API_TIMEOUT_MS,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
       return {
         success: false,
-        error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghubungi endpoint Overdue WO' }
+        error: normalizeProxyError(status, json, 'SELECT', 'work_orders', 'Gagal memuat daftar Overdue WO')
       };
     }
+    return {
+      success: true,
+      data: {
+        tickets: Array.isArray(json.tickets) ? json.tickets : [],
+        summary: json.summary,
+        todayWIB: json.todayWIB,
+        total: Number(json.total || 0)
+      }
+    };
   }
 
   async fetchTicketMyRepublicDaily(
@@ -1452,53 +1538,46 @@ export class SupabaseRepository {
     },
     signal?: AbortSignal
   ): Promise<SupabaseResponse<TicketMyRepublicDailyMonitoringResult & { serverTime?: string }>> {
-    try {
-      const search = new URLSearchParams();
-      if (params?.search) search.set('search', params.search);
-      if (params?.sortBy) search.set('sortBy', params.sortBy);
-      if (params?.sortDir) search.set('sortDir', params.sortDir);
-      if (typeof params?.page === 'number' && params.page > 0) search.set('page', String(params.page));
-      if (params?.limit !== undefined) search.set('limit', String(params.limit));
-      const qs = search.toString();
-      const res = await authenticatedFetch(
-        `/api/work-orders/ticket-myrepublic${qs ? `?${qs}` : ''}`,
-        signal ? { signal } : {}
-      );
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(res.status, json, 'SELECT', 'work_orders', 'Gagal memuat monitoring Ticket MyRepublic')
-        };
-      }
-      return {
-        success: true,
-        data: {
-          tickets: Array.isArray(json.tickets) ? json.tickets : [],
-          total: Number(json.total || 0),
-          totalAuthorizedToday: Number(json.totalAuthorizedToday || 0),
-          page: Number(json.page || 1),
-          limit: json.limit === 'ALL' ? 'ALL' : Number(json.limit || 25),
-          totalPages: Number(json.totalPages || 1),
-          summary: json.summary,
-          operationalDateWIB: json.operationalDateWIB,
-          wibRange: json.wibRange,
-          roleScope: json.roleScope,
-          serverTime: json.serverTime
-        }
-      };
-    } catch (err: any) {
-      if (err?.name === 'AbortError') {
-        return {
-          success: false,
-          error: { code: 'ABORTED', message: 'Permintaan dibatalkan.' }
-        };
-      }
+    const search = new URLSearchParams();
+    if (params?.search) search.set('search', params.search);
+    if (params?.sortBy) search.set('sortBy', params.sortBy);
+    if (params?.sortDir) search.set('sortDir', params.sortDir);
+    if (typeof params?.page === 'number' && params.page > 0) search.set('page', String(params.page));
+    if (params?.limit !== undefined) search.set('limit', String(params.limit));
+    const qs = search.toString();
+    const { ok, status, json, networkError, networkCode, cancelled } = await fetchJsonSafe(
+      `/api/work-orders/ticket-myrepublic${qs ? `?${qs}` : ''}`,
+      signal ? { signal } : {},
+      DEFAULT_API_TIMEOUT_MS
+    );
+    if (cancelled) {
+      return { success: false, error: { code: 'ABORTED', message: 'Permintaan dibatalkan.' } };
+    }
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
       return {
         success: false,
-        error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghubungi endpoint Ticket MyRepublic' }
+        error: normalizeProxyError(status, json, 'SELECT', 'work_orders', 'Gagal memuat monitoring Ticket MyRepublic')
       };
     }
+    return {
+      success: true,
+      data: {
+        tickets: Array.isArray(json.tickets) ? json.tickets : [],
+        total: Number(json.total || 0),
+        totalAuthorizedToday: Number(json.totalAuthorizedToday || 0),
+        page: Number(json.page || 1),
+        limit: json.limit === 'ALL' ? 'ALL' : Number(json.limit || 25),
+        totalPages: Number(json.totalPages || 1),
+        summary: json.summary,
+        operationalDateWIB: json.operationalDateWIB,
+        wibRange: json.wibRange,
+        roleScope: json.roleScope,
+        serverTime: json.serverTime
+      }
+    };
   }
 
   async fetchWoClassifications(category?: string): Promise<
@@ -1510,32 +1589,32 @@ export class SupabaseRepository {
       tickets: Ticket[];
     }>
   > {
-    try {
-      const qs = category ? `?category=${encodeURIComponent(category)}` : '';
-      const res = await authenticatedFetch(`/api/work-orders/classifications${qs}`);
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          error: normalizeProxyError(res.status, json, 'SELECT', 'work_orders', 'Gagal memuat klasifikasi WO')
-        };
-      }
-      return {
-        success: true,
-        data: {
-          todayWIB: json.todayWIB,
-          summary: json.summary,
-          overdueSummary: json.overdueSummary,
-          exceptionTickets: Array.isArray(json.exceptionTickets) ? json.exceptionTickets : [],
-          tickets: Array.isArray(json.tickets) ? json.tickets : []
-        }
-      };
-    } catch (err: any) {
+    const qs = category ? `?category=${encodeURIComponent(category)}` : '';
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/classifications${qs}`,
+      {},
+      DEFAULT_API_TIMEOUT_MS,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
       return {
         success: false,
-        error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghubungi endpoint klasifikasi WO' }
+        error: normalizeProxyError(status, json, 'SELECT', 'work_orders', 'Gagal memuat klasifikasi WO')
       };
     }
+    return {
+      success: true,
+      data: {
+        todayWIB: json.todayWIB,
+        summary: json.summary,
+        overdueSummary: json.overdueSummary,
+        exceptionTickets: Array.isArray(json.exceptionTickets) ? json.exceptionTickets : [],
+        tickets: Array.isArray(json.tickets) ? json.tickets : []
+      }
+    };
   }
 
   // ---------------------------------------------------------------------------
@@ -2110,38 +2189,41 @@ export class SupabaseRepository {
     ticketIdOrWo: string,
     options?: { limit?: number; before?: string }
   ): Promise<{ success: boolean; messages: TicketMessage[]; hasMore: boolean; nextCursor: string | null; hasProgressTrigger?: boolean; error?: string }> {
-    try {
-      const qs = new URLSearchParams();
-      if (options?.limit) qs.set('limit', String(options.limit));
-      if (options?.before) qs.set('before', String(options.before));
-      const suffix = qs.toString() ? `?${qs.toString()}` : '';
-      const res = await authenticatedFetch(`/api/tickets/${encodeURIComponent(ticketIdOrWo)}/messages${suffix}`);
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        return {
-          success: false,
-          messages: [],
-          hasMore: false,
-          nextCursor: null,
-          error: json?.error || `Gagal mengambil pesan (${res.status})`
-        };
-      }
-      return {
-        success: true,
-        messages: Array.isArray(json.messages) ? json.messages : [],
-        hasMore: Boolean(json.hasMore),
-        nextCursor: json.nextCursor || null,
-        hasProgressTrigger: Boolean(json.hasProgressTrigger)
-      };
-    } catch (err: any) {
+    const qs = new URLSearchParams();
+    if (options?.limit) qs.set('limit', String(options.limit));
+    if (options?.before) qs.set('before', String(options.before));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const { ok, status, json, networkError } = await fetchJsonSafe(
+      `/api/tickets/${encodeURIComponent(ticketIdOrWo)}/messages${suffix}`,
+      {},
+      15_000,
+      { maxRetries: 1 }
+    );
+    if (networkError) {
       return {
         success: false,
         messages: [],
         hasMore: false,
         nextCursor: null,
-        error: err?.message || 'Gagal menghubungi server pesan.'
+        error: networkError
       };
     }
+    if (!ok || !json) {
+      return {
+        success: false,
+        messages: [],
+        hasMore: false,
+        nextCursor: null,
+        error: json?.error || `Gagal mengambil pesan (${status})`
+      };
+    }
+    return {
+      success: true,
+      messages: Array.isArray(json.messages) ? json.messages : [],
+      hasMore: Boolean(json.hasMore),
+      nextCursor: json.nextCursor || null,
+      hasProgressTrigger: Boolean(json.hasProgressTrigger)
+    };
   }
 
   /**

@@ -4,6 +4,12 @@ import {
   executeWithAuthRefreshRetry,
   mergeRefreshedSessionStorage
 } from '../utils/authSessionHelper.ts';
+import {
+  createCombinedSignal,
+  createTimeoutError,
+  DEFAULT_API_TIMEOUT_MS,
+  parseSafeApiResponse
+} from '../utils/apiClient.ts';
 
 export type Permission =
   | 'login'
@@ -222,11 +228,36 @@ export function getClientSessionIdentityKey(): string {
   return '';
 }
 
-function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(url, {
-    ...init,
-    credentials: init.credentials || 'include'
-  });
+async function authFetch(url: string, init: RequestInit = {}, timeoutMs: number = DEFAULT_API_TIMEOUT_MS): Promise<Response> {
+  const combined = createCombinedSignal(init.signal, timeoutMs);
+  try {
+    return await fetch(url, {
+      ...init,
+      credentials: init.credentials || 'include',
+      signal: combined.signal
+    });
+  } catch (err: any) {
+    if (combined.didTimeout()) {
+      throw createTimeoutError(timeoutMs);
+    }
+    throw err;
+  } finally {
+    combined.cleanup();
+  }
+}
+
+async function readAuthJsonResponse(res: Response, endpoint: string): Promise<any> {
+  const parsed = await parseSafeApiResponse<any>(res, endpoint);
+  if (parsed.data && typeof parsed.data === 'object') {
+    return parsed.data;
+  }
+  return parsed.ok
+    ? {}
+    : {
+        success: false,
+        code: parsed.code,
+        error: parsed.error || `Permintaan gagal (HTTP ${res.status})`
+      };
 }
 
 export function getAuthHeaders(): Record<string, string> {
@@ -256,7 +287,7 @@ export async function loginWithMoraJaws(identifier: string, password: string) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ identifier: identifier.trim(), password })
   });
-  const data = await res.json().catch(() => ({}));
+  const data = await readAuthJsonResponse(res, '/api/auth/login');
   return { ok: res.ok, status: res.status, data };
 }
 
@@ -304,8 +335,8 @@ export async function refreshMoraJawsSession(refreshToken?: string) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(effectiveRefreshToken ? { refreshToken: effectiveRefreshToken } : {})
-  });
-  const data = await res.json().catch(() => ({}));
+  }, 15_000);
+  const data = await readAuthJsonResponse(res, '/api/auth/refresh');
   return { ok: res.ok, status: res.status, data };
 }
 
@@ -350,6 +381,7 @@ export const tryRefreshMoraJawsSession = createSingleFlightRefresher(async (): P
 
 /**
  * Wrapper around fetch that attaches credentials + fresh Authorization headers,
+ * enforces timeout even when caller supplies AbortSignal,
  * automatically refreshes an expired access token once (single-flight across parallel requests),
  * and clears stale client session state cleanly if refresh fails.
  */
@@ -374,24 +406,14 @@ export async function authenticatedFetch(
       mergedHeaders['Authorization'] = baseHeaders['Authorization'];
     }
 
-    if (timeoutMs > 0 && typeof AbortController !== 'undefined' && !init.signal) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
-        return await authFetch(url, {
-          ...init,
-          headers: mergedHeaders,
-          signal: controller.signal
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    return await authFetch(url, {
-      ...init,
-      headers: mergedHeaders
-    });
+    return await authFetch(
+      url,
+      {
+        ...init,
+        headers: mergedHeaders
+      },
+      timeoutMs > 0 ? timeoutMs : 0
+    );
   };
 
   const { response } = await executeWithAuthRefreshRetry({
@@ -417,8 +439,8 @@ export async function logoutMoraJaws() {
   const res = await authFetch('/api/auth/logout', {
     method: 'POST',
     headers
-  });
-  const data = await res.json().catch(() => ({}));
+  }, 10_000);
+  const data = await readAuthJsonResponse(res, '/api/auth/logout');
   return { ok: res.ok, status: res.status, data };
 }
 
@@ -440,56 +462,46 @@ export async function adminCreateUser(userData: {
   area?: string;
   password: string;
 }) {
-  const headers = getAuthHeaders();
-  const res = await authFetch('/api/admin/users', {
+  const res = await authenticatedFetch('/api/admin/users', {
     method: 'POST',
-    headers,
     body: JSON.stringify(userData)
-  });
-  const data = await res.json().catch(() => ({}));
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, '/api/admin/users');
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminResetPassword(targetUserId: string, newPassword: string, confirmPassword: string) {
-  const headers = getAuthHeaders();
-  const res = await authFetch('/api/auth/admin/reset-password', {
+  const res = await authenticatedFetch('/api/auth/admin/reset-password', {
     method: 'POST',
-    headers,
     body: JSON.stringify({ targetUserId, newPassword, confirmPassword })
-  });
-  const data = await res.json().catch(() => ({}));
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, '/api/auth/admin/reset-password');
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminUpdateUserStatus(targetUserId: string, status: 'active' | 'inactive' | 'locked' | 'unlocked', reason?: string) {
-  const headers = getAuthHeaders();
-  const res = await authFetch(`/api/admin/users/${targetUserId}/status`, {
+  const res = await authenticatedFetch(`/api/admin/users/${encodeURIComponent(targetUserId)}/status`, {
     method: 'PATCH',
-    headers,
     body: JSON.stringify({ status, reason })
-  });
-  const data = await res.json().catch(() => ({}));
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, `/api/admin/users/${targetUserId}/status`);
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminRevokeSessions(targetUserId: string) {
-  const headers = getAuthHeaders();
-  const res = await authFetch(`/api/admin/users/${targetUserId}/revoke-sessions`, {
-    method: 'POST',
-    headers
-  });
-  const data = await res.json().catch(() => ({}));
+  const res = await authenticatedFetch(`/api/admin/users/${encodeURIComponent(targetUserId)}/revoke-sessions`, {
+    method: 'POST'
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, `/api/admin/users/${targetUserId}/revoke-sessions`);
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminUpdateUser(targetUserId: string, userData: Partial<User>) {
-  const headers = getAuthHeaders();
-  const res = await authFetch(`/api/admin/users/${targetUserId}`, {
+  const res = await authenticatedFetch(`/api/admin/users/${encodeURIComponent(targetUserId)}`, {
     method: 'PUT',
-    headers,
     body: JSON.stringify(userData)
-  });
-  const data = await res.json().catch(() => ({}));
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, `/api/admin/users/${targetUserId}`);
   return { ok: res.ok, status: res.status, data };
 }
 
@@ -498,14 +510,12 @@ export async function changePasswordWithRotation(payload: {
   newPassword: string;
   confirmPassword: string;
 }) {
-  const headers = getAuthHeaders();
-  const res = await authFetch('/api/auth/change-password', {
+  const res = await authenticatedFetch('/api/auth/change-password', {
     method: 'POST',
-    headers,
     credentials: 'include',
     body: JSON.stringify(payload)
-  });
-  const data = await res.json().catch(() => ({}));
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, '/api/auth/change-password');
   return { ok: res.ok, status: res.status, data };
 }
 
@@ -520,18 +530,16 @@ export async function resetPasswordWithToken(payload: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
   });
-  const data = await res.json().catch(() => ({}));
+  const data = await readAuthJsonResponse(res, '/api/auth/reset-password-token');
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminIssueSingleUseResetToken(targetUserId: string, ttlHours: number = 24) {
-  const headers = getAuthHeaders();
-  const res = await authFetch(`/api/admin/users/${targetUserId}/issue-reset-token`, {
+  const res = await authenticatedFetch(`/api/admin/users/${encodeURIComponent(targetUserId)}/issue-reset-token`, {
     method: 'POST',
-    headers,
     body: JSON.stringify({ ttlHours })
-  });
-  const data = await res.json().catch(() => ({}));
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, `/api/admin/users/${targetUserId}/issue-reset-token`);
   return { ok: res.ok, status: res.status, data };
 }
 
@@ -611,67 +619,54 @@ export async function adminCreateMassResetJob(payload: {
   idempotencyKey?: string;
   reason?: string;
 }) {
-  const headers = getAuthHeaders();
-  const res = await authFetch('/api/admin/password-reset/jobs', {
+  const res = await authenticatedFetch('/api/admin/password-reset/jobs', {
     method: 'POST',
-    headers,
     body: JSON.stringify(payload)
-  });
-  const data = await res.json().catch(() => ({}));
+  }, { timeoutMs: 25_000 });
+  const data = await readAuthJsonResponse(res, '/api/admin/password-reset/jobs');
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminListMassResetJobs() {
-  const headers = getAuthHeaders();
-  const res = await authFetch('/api/admin/password-reset/jobs', { headers });
-  const data = await res.json().catch(() => ({}));
+  const res = await authenticatedFetch('/api/admin/password-reset/jobs', {}, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, '/api/admin/password-reset/jobs');
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminGetMassResetJob(jobId: string) {
-  const headers = getAuthHeaders();
-  const res = await authFetch(`/api/admin/password-reset/jobs/${jobId}`, { headers });
-  const data = await res.json().catch(() => ({}));
+  const res = await authenticatedFetch(`/api/admin/password-reset/jobs/${encodeURIComponent(jobId)}`, {}, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, `/api/admin/password-reset/jobs/${jobId}`);
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminRetryMassResetJob(jobId: string) {
-  const headers = getAuthHeaders();
-  const res = await authFetch(`/api/admin/password-reset/jobs/${jobId}/retry`, {
-    method: 'POST',
-    headers
-  });
-  const data = await res.json().catch(() => ({}));
+  const res = await authenticatedFetch(`/api/admin/password-reset/jobs/${encodeURIComponent(jobId)}/retry`, {
+    method: 'POST'
+  }, { timeoutMs: 25_000 });
+  const data = await readAuthJsonResponse(res, `/api/admin/password-reset/jobs/${jobId}/retry`);
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminCancelMassResetJob(jobId: string) {
-  const headers = getAuthHeaders();
-  const res = await authFetch(`/api/admin/password-reset/jobs/${jobId}/cancel`, {
-    method: 'POST',
-    headers
-  });
-  const data = await res.json().catch(() => ({}));
+  const res = await authenticatedFetch(`/api/admin/password-reset/jobs/${encodeURIComponent(jobId)}/cancel`, {
+    method: 'POST'
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, `/api/admin/password-reset/jobs/${jobId}/cancel`);
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminRollbackMassResetJob(jobId: string) {
-  const headers = getAuthHeaders();
-  const res = await authFetch(`/api/admin/password-reset/jobs/${jobId}/rollback`, {
-    method: 'POST',
-    headers
-  });
-  const data = await res.json().catch(() => ({}));
+  const res = await authenticatedFetch(`/api/admin/password-reset/jobs/${encodeURIComponent(jobId)}/rollback`, {
+    method: 'POST'
+  }, { timeoutMs: 25_000 });
+  const data = await readAuthJsonResponse(res, `/api/admin/password-reset/jobs/${jobId}/rollback`);
   return { ok: res.ok, status: res.status, data };
 }
 
 export async function adminDownloadMassResetReport(jobId: string, format: 'json' | 'csv' = 'csv') {
-  const headers = getAuthHeaders();
-  const res = await authFetch(`/api/admin/password-reset/jobs/${jobId}/report?format=${format}`, {
-    headers
-  });
+  const res = await authenticatedFetch(`/api/admin/password-reset/jobs/${encodeURIComponent(jobId)}/report?format=${format}`, {}, { timeoutMs: 25_000 });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
+    const err = await readAuthJsonResponse(res, `/api/admin/password-reset/jobs/${jobId}/report`);
     throw new Error(err?.error || 'Gagal mengunduh laporan reset sandi.');
   }
   const blob = await res.blob();

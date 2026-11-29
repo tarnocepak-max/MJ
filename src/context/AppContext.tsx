@@ -180,6 +180,15 @@ import {
   evaluateReportPhotoEvidenceRequirement,
   buildPhotoEvidenceIncompleteErrorMessage
 } from '../utils/photoEvidenceValidation';
+import type { SoftDeleteOperationState } from '../services/supabaseDb';
+import {
+  apiFetchJson,
+  parseSafeApiResponse,
+  runBoundedConcurrency,
+  formatApiTransportError,
+  DEFAULT_API_TIMEOUT_MS,
+  HEAVY_API_TIMEOUT_MS
+} from '../utils/apiClient';
 
 interface AppContextType {
   // Current user & RBAC
@@ -460,7 +469,22 @@ interface AppContextType {
   archiveTicket: (ticketId: string) => Promise<{ success: boolean; error?: string }>;
   restoreTicket: (ticketId: string) => Promise<{ success: boolean; data?: Ticket; error?: string }>;
   deleteTicket: (ticketId: string, reason: string, permanent?: boolean, options?: { silentToast?: boolean }) => Promise<{ success: boolean; error?: string }>;
-  bulkDeleteTickets: (ticketIds: string[], reason: string) => Promise<{ success: boolean; count: number; failedCount?: number; error?: string }>;
+  bulkDeleteTickets: (
+    ticketIds: string[],
+    reason: string,
+    options?: {
+      operationId?: string;
+      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
+    }
+  ) => Promise<{
+    success: boolean;
+    count: number;
+    failedCount?: number;
+    operationId?: string;
+    operation?: SoftDeleteOperationState;
+    needsResume?: boolean;
+    error?: string;
+  }>;
   deleteCustomerData: (customerId: string, reason: string) => { success: boolean; error?: string };
   bulkImportTickets: (
     imported: Partial<Ticket>[],
@@ -480,7 +504,22 @@ interface AppContextType {
     undistributedCount?: number;
     error?: string;
   }>;
-  deleteImportedTicketsByDate: (importDate: string, reason: string) => Promise<{ success: boolean; count: number; failedCount?: number; error?: string }>;
+  deleteImportedTicketsByDate: (
+    importDate: string,
+    reason: string,
+    options?: {
+      operationId?: string;
+      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
+    }
+  ) => Promise<{
+    success: boolean;
+    count: number;
+    failedCount?: number;
+    operationId?: string;
+    operation?: SoftDeleteOperationState;
+    needsResume?: boolean;
+    error?: string;
+  }>;
 
   // Live Chat
   ticketMessages: TicketMessage[];
@@ -1953,24 +1992,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const sinceIso = Number.isFinite(parsedWatermarkMs)
           ? new Date(parsedWatermarkMs - 5_000).toISOString()
           : new Date(Date.now() - 5 * 60 * 1000).toISOString();
-        const res = await authenticatedFetch(`/api/sync/delta?since=${encodeURIComponent(sinceIso)}`, {
-          signal: controller.signal
-        });
+        const res = await authenticatedFetch(
+          `/api/sync/delta?since=${encodeURIComponent(sinceIso)}`,
+          { signal: controller.signal },
+          { timeoutMs: 18_000 }
+        );
+        const parsedDelta = await parseSafeApiResponse<any>(res, '/api/sync/delta');
         if (!res.ok) {
           if (res.status === 401) {
             return;
           }
-          if (res.status === 403) {
-            const errData = await res.json().catch(() => ({}));
-            if (errData?.code === 'PASSWORD_CHANGE_REQUIRED') {
-              setCurrentUser(prev => ({ ...prev, mustChangePassword: true }));
-              return;
-            }
+          if (res.status === 403 && parsedDelta.data?.code === 'PASSWORD_CHANGE_REQUIRED') {
+            setCurrentUser(prev => ({ ...prev, mustChangePassword: true }));
+            return;
           }
-          throw new Error(`Delta sync HTTP ${res.status}`);
+          throw new Error(parsedDelta.error || `Delta sync HTTP ${res.status}`);
         }
-        const data = await res.json();
-        if (!data?.success) throw new Error(data?.error || 'Delta sync gagal');
+        const data = parsedDelta.data;
+        if (!data?.success) throw new Error(parsedDelta.error || data?.error || 'Delta sync gagal');
 
         if (data.realtimeTransport || data.sseSupported === false) {
           supabaseDb.setTransportHintFromServer(data.realtimeTransport, data.sseSupported, 15000);
@@ -5110,10 +5149,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       if (isOnline) {
         setSyncStatus('SYNCING');
-        const resp = await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/progress-report`, {
+        const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/progress-report`, {
           method: 'POST',
-          credentials: 'include',
           headers: getAuthHeaders(),
+          timeoutMs: HEAVY_API_TIMEOUT_MS,
+          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS }),
           body: JSON.stringify({
             entry,
             status: nextInstallerStatus,
@@ -5126,11 +5166,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             technicalTelemetry: data.technicalTelemetry
           })
         });
-        const json = await resp.json().catch(() => null);
-        if (!resp.ok || !json || json.success !== true) {
+        const json = apiRes.data;
+        if (!apiRes.ok || !json || json.success !== true) {
           setTickets(prev => prev.map(t => (t.id === ticketId ? ticket : t)));
-          const errCode = json?.code || `HTTP_${resp.status}`;
-          const errMsg = json?.error || json?.message || 'Gagal menyimpan progress report ke server.';
+          const errCode = apiRes.code || json?.code || `HTTP_${apiRes.status}`;
+          const errMsg = apiRes.error || json?.error || json?.message || 'Gagal menyimpan progress report ke server.';
           setSyncStatus('ERROR');
           if (errCode !== 'PHOTO_EVIDENCE_INCOMPLETE' && errCode !== 'CHECK_IN_REQUIRED') {
             toast.error('Gagal menyimpan progress report ke Supabase PostgreSQL: ' + errMsg, 'Penyimpanan Gagal');
@@ -5163,8 +5203,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTickets(prev => prev.map(t => (t.id === ticketId ? ticket : t)));
       setSyncStatus('ERROR');
       console.error('Failed writing progress report to server:', err);
-      toast.error('Gagal menyimpan progress report ke Supabase PostgreSQL: ' + (err?.message || err), 'Penyimpanan Gagal');
-      return { success: false, error: err?.message || 'Gagal menyimpan ke Supabase PostgreSQL' };
+      const formattedErr = formatApiTransportError(err, 'Gagal menyimpan ke Supabase PostgreSQL').message;
+      toast.error('Gagal menyimpan progress report ke Supabase PostgreSQL: ' + formattedErr, 'Penyimpanan Gagal');
+      return { success: false, error: formattedErr };
     }
     } finally {
       progressReportInFlightRef.current.delete(ticketId);
@@ -5210,20 +5251,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
-      const resp = await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence`, {
+      const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence`, {
         method: 'POST',
-        credentials: 'include',
         headers: getAuthHeaders(),
+        timeoutMs: 27_000,
+        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 27_000 }),
         body: JSON.stringify({
           ...payload,
           woNumber: payload.woNumber || ticket.woNumber
         })
       });
-      const json = await resp.json().catch(() => null);
-      if (!resp.ok || !json || json.success !== true) {
+      const json = apiRes.data;
+      if (!apiRes.ok || !json || json.success !== true) {
         return {
           success: false,
-          error: json?.error || `Upload foto gagal (HTTP ${resp.status}).`
+          error: apiRes.error || json?.error || `Upload foto gagal (HTTP ${apiRes.status}).`
         };
       }
 
@@ -5242,7 +5284,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: any) {
       return {
         success: false,
-        error: err?.message || 'Koneksi gagal saat mengunggah foto bukti.'
+        error: formatApiTransportError(err, 'Koneksi gagal saat mengunggah foto bukti.').message
       };
     }
   };
@@ -5273,18 +5315,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
-      const resp = await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/check-in`, {
+      const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/check-in`, {
         method: 'POST',
-        credentials: 'include',
         headers: getAuthHeaders(),
+        timeoutMs: HEAVY_API_TIMEOUT_MS,
+        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS }),
         body: JSON.stringify(payload)
       });
-      const json = await resp.json().catch(() => null);
-      if (!resp.ok || !json || json.success !== true) {
+      const json = apiRes.data;
+      if (!apiRes.ok || !json || json.success !== true) {
         return {
           success: false,
-          code: json?.code,
-          error: json?.error || `Check-In gagal (HTTP ${resp.status}).`
+          code: apiRes.code || json?.code,
+          error: apiRes.error || json?.error || `Check-In gagal (HTTP ${apiRes.status}).`
         };
       }
 
@@ -5312,7 +5355,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: any) {
       return {
         success: false,
-        error: err?.message || 'Koneksi gagal saat menyimpan Check-In ke server.'
+        error: formatApiTransportError(err, 'Koneksi gagal saat menyimpan Check-In ke server.').message
       };
     }
   };
@@ -5331,19 +5374,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
-      const resp = await fetch(
+      const apiRes = await apiFetchJson<any>(
         `/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence/${encodeURIComponent(slotKey)}`,
         {
           method: 'DELETE',
-          credentials: 'include',
-          headers: getAuthHeaders()
+          headers: getAuthHeaders(),
+          timeoutMs: DEFAULT_API_TIMEOUT_MS,
+          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
         }
       );
-      const json = await resp.json().catch(() => null);
-      if (!resp.ok || !json || json.success !== true) {
+      const json = apiRes.data;
+      if (!apiRes.ok || !json || json.success !== true) {
         return {
           success: false,
-          error: json?.error || `Gagal menghapus foto bukti (HTTP ${resp.status}).`
+          error: apiRes.error || json?.error || `Gagal menghapus foto bukti (HTTP ${apiRes.status}).`
         };
       }
       if (json.ticket && json.ticket.id) {
@@ -5358,7 +5402,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: any) {
       return {
         success: false,
-        error: err?.message || 'Koneksi gagal saat menghapus foto bukti.'
+        error: formatApiTransportError(err, 'Koneksi gagal saat menghapus foto bukti.').message
       };
     }
   };
@@ -5386,16 +5430,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       setSyncStatus('SYNCING');
-      const resp = await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/kendala-report`, {
+      const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/kendala-report`, {
         method: 'POST',
-        credentials: 'include',
         headers: getAuthHeaders(),
+        timeoutMs: 27_000,
+        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 27_000 }),
         body: JSON.stringify(payload)
       });
-      const json = await resp.json().catch(() => null);
-      if (!resp.ok || !json || json.success !== true) {
+      const json = apiRes.data;
+      if (!apiRes.ok || !json || json.success !== true) {
         setSyncStatus('ERROR');
-        const errMsg = json?.error || `Gagal mengirim laporan kendala (HTTP ${resp.status}).`;
+        const errMsg = apiRes.error || json?.error || `Gagal mengirim laporan kendala (HTTP ${apiRes.status}).`;
         toast.error(errMsg, 'Laporan Kendala Gagal');
         return {
           success: false,
@@ -5426,7 +5471,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     } catch (err: any) {
       setSyncStatus('ERROR');
-      const errMsg = err?.message || 'Koneksi gagal saat mengirim laporan kendala.';
+      const errMsg = formatApiTransportError(err, 'Koneksi gagal saat mengirim laporan kendala.').message;
       toast.error(errMsg, 'Laporan Kendala Gagal');
       return {
         success: false,
@@ -6081,10 +6126,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     try {
-      const res = await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/messages`, {
+      const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/messages`, {
         method: 'POST',
-        credentials: 'include',
         headers: getAuthHeaders(),
+        timeoutMs: DEFAULT_API_TIMEOUT_MS,
+        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS }),
         body: JSON.stringify({
           text: text.trim(),
           attachments,
@@ -6092,9 +6138,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...(effectiveCategory ? { category: effectiveCategory } : {})
         })
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.success || !json.message) {
-        const errMsg = json?.error || `Gagal mengirim pesan LiveChat (${res.status})`;
+      const json = apiRes.data;
+      if (!apiRes.ok || !json?.success || !json?.message) {
+        const errMsg = apiRes.error || json?.error || `Gagal mengirim pesan LiveChat (${apiRes.status})`;
         setTicketMessages(prev =>
           prev.map(m =>
             m.id === optimisticId || m.clientMessageId === clientMsgId
@@ -6159,7 +6205,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       return { success: true, message: savedMessage, hasProgressTrigger: false };
     } catch (err: any) {
-      const errMsg = err?.message || 'Koneksi gagal saat mengirim pesan LiveChat.';
+      const errMsg = formatApiTransportError(err, 'Koneksi gagal saat mengirim pesan LiveChat.').message;
       setTicketMessages(prev =>
         prev.map(m =>
           m.id === optimisticId || m.clientMessageId === clientMsgId
@@ -6194,16 +6240,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const headers = getAuthHeaders();
     const ticket = ticketsRef.current.find(t => t.id === ticketId || t.woNumber === ticketId);
     try {
-      await fetch('/api/livechat/typing', {
-        method: 'POST',
-        credentials: 'include',
-        headers,
-        body: JSON.stringify({
-          ticketId: ticket?.id || ticketId,
-          woNumber: ticket?.woNumber,
-          isTyping
-        })
-      });
+      await authenticatedFetch(
+        '/api/livechat/typing',
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            ticketId: ticket?.id || ticketId,
+            woNumber: ticket?.woNumber,
+            isTyping
+          })
+        },
+        { timeoutMs: 8_000 }
+      );
     } catch {}
   }, []);
 
@@ -6272,10 +6321,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         reader.readAsDataURL(file);
       });
 
-      const res = await fetch('/api/storage/adapter/upload', {
+      const apiRes = await apiFetchJson<any>('/api/storage/adapter/upload', {
         method: 'POST',
-        credentials: 'include',
         headers,
+        timeoutMs: 27_000,
+        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 27_000 }),
         body: JSON.stringify({
           fileName: file.name,
           fileData: dataUrl,
@@ -6284,9 +6334,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           relatedWoNumber
         })
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.success || !json.metadata) {
-        return { success: false, error: json?.error || `Upload gambar gagal (${res.status})` };
+      const json = apiRes.data;
+      if (!apiRes.ok || !json?.success || !json?.metadata) {
+        return { success: false, error: apiRes.error || json?.error || `Upload gambar gagal (${apiRes.status})` };
       }
 
       const storagePath = json.metadata.filePath;
@@ -6336,13 +6386,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const headers = getAuthHeaders();
 
       try {
-        const res = await fetch(`/api/tickets/${encodeURIComponent(cleanId)}/messages`, {
-          credentials: 'include',
+        const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(cleanId)}/messages`, {
           headers,
-          cache: 'no-store'
+          cache: 'no-store',
+          timeoutMs: 15_000,
+          idempotent: true,
+          maxRetries: 1,
+          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 })
         });
-        const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.success || !Array.isArray(data.messages)) {
+        const data = apiRes.data;
+        if (!apiRes.ok || !data?.success || !Array.isArray(data.messages)) {
           return { messages: [], hasProgressTrigger: false };
         }
 
@@ -6886,14 +6939,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTickets(prev => prev.map(t => (t.id === ticketId ? finalTicketItem : t)));
     setSyncStatus('SYNCING');
 
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 25_000);
     try {
-      const res = await fetch('/api/tickets/assign', {
+      const apiRes = await apiFetchJson<any>('/api/tickets/assign', {
         method: 'POST',
-        credentials: 'include',
         headers: getAuthHeaders(),
-        signal: controller.signal,
+        timeoutMs: HEAVY_API_TIMEOUT_MS,
+        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS }),
         body: JSON.stringify({
           ticketId: finalTicketItem.id,
           woNumber: finalTicketItem.woNumber,
@@ -6902,17 +6953,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           installerContact: matchedInstaller?.phone
         })
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.success) {
-        const detailedErr = formatAssignmentFailureMessage({
-          failed: json?.failed,
-          topLevelError: json?.error,
-          topLevelMessage: json?.message,
-          topLevelCode: json?.code,
-          requestId: json?.requestId,
-          totalCount: 1,
-          httpStatus: res.status
-        });
+      const json = apiRes.data || {};
+      if (!apiRes.ok || !json.success) {
+        const detailedErr = apiRes.isHtmlError || apiRes.timedOut || apiRes.status === 0
+          ? (apiRes.error || 'Gagal menghubungi server penugasan.')
+          : formatAssignmentFailureMessage({
+              failed: json?.failed,
+              topLevelError: json?.error || apiRes.error,
+              topLevelMessage: json?.message,
+              topLevelCode: json?.code || apiRes.code,
+              requestId: json?.requestId,
+              totalCount: 1,
+              httpStatus: apiRes.status
+            });
         setTickets(prev => prev.map(t => (t.id === ticketId ? targetTicket : t)));
         setSyncStatus('ERROR');
         toast.error(detailedErr, 'Penugasan Gagal');
@@ -6955,14 +7008,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: any) {
       setTickets(prev => prev.map(t => (t.id === ticketId ? targetTicket : t)));
       setSyncStatus('ERROR');
-      const errMsg =
-        err?.name === 'AbortError'
-          ? 'Permintaan penugasan timeout (melebihi 25 detik). Periksa koneksi lalu coba lagi.'
-          : err?.message || 'Gagal menghubungi server penugasan.';
+      const errMsg = formatApiTransportError(err, 'Gagal menghubungi server penugasan.').message;
       toast.error(errMsg, 'Penugasan Gagal');
       return { success: false, count: 0, failedCount: 1, error: errMsg };
     } finally {
-      window.clearTimeout(timeoutId);
       inFlightAssignmentKeysRef.current.delete(ticketId);
     }
   };
@@ -7085,15 +7134,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTickets(prev => prev.map(t => finalUpdatedById.get(t.id) || t));
     setSyncStatus('SYNCING');
 
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), 30_000);
-
     try {
-      const res = await fetch('/api/tickets/assign', {
+      const apiRes = await apiFetchJson<any>('/api/tickets/assign', {
         method: 'POST',
-        credentials: 'include',
         headers: getAuthHeaders(),
-        signal: controller.signal,
+        timeoutMs: 28_000,
+        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 28_000 }),
         body: JSON.stringify({
           ticketIds: updatedTicketsList.map(t => t.id),
           installerName: resolvedInstName,
@@ -7103,7 +7149,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           remarks
         })
       });
-      const json = await res.json().catch(() => ({}));
+      const json = apiRes.data || {};
       const returnedWorkOrders: Ticket[] = Array.isArray(json.workOrders)
         ? json.workOrders
         : json.ticket
@@ -7113,7 +7159,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         returnedWorkOrders.filter(w => w?.id).map(w => [w.id, w])
       );
 
-      if (!res.ok || !json.success) {
+      if (!apiRes.ok || !json.success) {
         const failedEntries = Array.isArray(json.failed) ? json.failed : [];
         const failedIds = new Set<string>(
           failedEntries.length > 0
@@ -7139,16 +7185,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSyncStatus('ERROR');
 
         const okCount = Math.max(0, updatedTicketsList.length - failedIds.size);
-        const detailedError = formatAssignmentFailureMessage({
-          failed: failedEntries,
-          topLevelError: json?.error,
-          topLevelMessage: json?.message,
-          topLevelCode: json?.code,
-          requestId: json?.requestId,
-          totalCount: updatedTicketsList.length,
-          successCount: okCount,
-          httpStatus: res.status
-        });
+        const detailedError = apiRes.isHtmlError || apiRes.timedOut || apiRes.status === 0
+          ? (apiRes.error || 'Koneksi timeout saat memproses penugasan massal.')
+          : formatAssignmentFailureMessage({
+              failed: failedEntries,
+              topLevelError: json?.error || apiRes.error,
+              topLevelMessage: json?.message,
+              topLevelCode: json?.code || apiRes.code,
+              requestId: json?.requestId,
+              totalCount: updatedTicketsList.length,
+              successCount: okCount,
+              httpStatus: apiRes.status
+            });
         toast.error(detailedError, 'Penugasan Massal Gagal');
         return {
           success: false,
@@ -7199,7 +7247,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         error: errMsg
       };
     } finally {
-      window.clearTimeout(timeoutId);
       updatedTicketsList.forEach(t => inFlightAssignmentKeysRef.current.delete(t.id));
     }
   };
@@ -7849,11 +7896,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (updatedItemsToSave.length > 0) {
-      const updateResults = await Promise.all(
-        updatedItemsToSave.map(async (item) => {
+      const updateResults = await runBoundedConcurrency(
+        updatedItemsToSave,
+        5,
+        async (item) => {
           const res = await supabaseDb.updateWorkOrder(item.id, item);
           return { item, res };
-        })
+        }
       );
       for (const { item, res } of updateResults) {
         if (res && res.success) {
@@ -7991,11 +8040,201 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  // Delete imported data filtered by import date within 7-day retention window (Soft Delete, awaited)
+  const ACTIVE_SOFT_DELETE_STORAGE_KEY = 'morajaws_active_soft_delete_op';
+
+  const runChunkedSoftDeleteOperation = async (
+    startAction: (opId?: string) => Promise<{
+      success: boolean;
+      reused?: boolean;
+      operation?: SoftDeleteOperationState;
+      code?: string;
+      error?: string;
+    }>,
+    options?: {
+      operationId?: string;
+      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
+      importDate?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    count: number;
+    failedCount?: number;
+    operationId?: string;
+    operation?: SoftDeleteOperationState;
+    needsResume?: boolean;
+    error?: string;
+  }> => {
+    setSyncStatus('SYNCING');
+    let op: SoftDeleteOperationState | undefined;
+
+    if (options?.operationId) {
+      const existingStatus = await supabaseDb.getSoftDeleteOperationStatus(options.operationId);
+      if (existingStatus.success && existingStatus.operation) {
+        op = existingStatus.operation;
+      }
+    }
+
+    if (!op) {
+      const startRes = await startAction(options?.operationId);
+      if (!startRes.success || !startRes.operation) {
+        const msg = startRes.error || 'Gagal memulai proses penghapusan Work Order di server.';
+        setSyncStatus('ERROR');
+        toast.error(msg, 'Hapus Work Order Gagal');
+        return { success: false, count: 0, error: msg };
+      }
+      op = startRes.operation;
+    }
+
+    try {
+      sessionStorage.setItem(ACTIVE_SOFT_DELETE_STORAGE_KEY, op.operationId);
+    } catch {}
+    options?.onProgress?.(op, op.stageLabel);
+
+    let stepRetries = 0;
+    while (op && (op.status === 'preparing' || op.status === 'processing') && op.nextIndex < op.totalCount) {
+      const stepRes = await supabaseDb.stepSoftDeleteOperation(op.operationId, op.chunkSize || 80);
+
+      if (stepRes.operation) {
+        op = stepRes.operation;
+        options?.onProgress?.(op, op.stageLabel);
+      }
+
+      if (!stepRes.success) {
+        // Reconcile server state if timeout/network dropped so partial progress is never ambiguous
+        if (stepRes.timedOut || stepRes.isNetworkError) {
+          const reconciled = await supabaseDb.getSoftDeleteOperationStatus(op.operationId);
+          if (reconciled.success && reconciled.operation) {
+            op = reconciled.operation;
+            options?.onProgress?.(op, op.stageLabel);
+            if (op.status === 'completed' || op.nextIndex >= op.totalCount) {
+              break;
+            }
+          }
+          if (stepRetries < 2) {
+            stepRetries++;
+            await new Promise(resolve => setTimeout(resolve, 900 * stepRetries));
+            continue;
+          }
+        }
+
+        const removedSoFar = new Set<string>([...op.deletedIds, ...op.alreadyDeletedIds]);
+        if (removedSoFar.size > 0) {
+          setTickets(prev => {
+            const remaining = prev.filter(t => !removedSoFar.has(t.id));
+            setWoCache('wo:full', remaining, new Date().toISOString());
+            return remaining;
+          });
+          scheduleKpiRefreshRef.current?.();
+        }
+
+        const errMsg =
+          removedSoFar.size > 0
+            ? `Proses terhenti sementara setelah ${removedSoFar.size} dari ${op.totalCount} WO terhapus (${stepRes.error || 'koneksi terputus'}). Gunakan "Lanjutkan Proses Tersisa" agar tidak memulai ulang dari awal.`
+            : stepRes.error || 'Gagal menghubungi server saat memproses penghapusan batch.';
+        setSyncStatus('ERROR');
+        toast.warning(errMsg, 'Proses Dapat Dilanjutkan');
+        return {
+          success: false,
+          count: removedSoFar.size,
+          failedCount: Math.max(op.failedCount, op.totalCount - removedSoFar.size),
+          operationId: op.operationId,
+          operation: op,
+          needsResume: true,
+          error: errMsg
+        };
+      }
+
+      stepRetries = 0;
+      if (stepRes.inProgress) {
+        await new Promise(resolve => setTimeout(resolve, 650));
+        const polled = await supabaseDb.getSoftDeleteOperationStatus(op.operationId);
+        if (polled.success && polled.operation) {
+          op = polled.operation;
+          options?.onProgress?.(op, op.stageLabel);
+        }
+      }
+    }
+
+    const removedIds = new Set<string>([...(op?.deletedIds || []), ...(op?.alreadyDeletedIds || [])]);
+    if (removedIds.size > 0) {
+      setTickets(prev => {
+        const remaining = prev.filter(t => !removedIds.has(t.id));
+        setWoCache('wo:full', remaining, new Date().toISOString());
+        return remaining;
+      });
+      await runDeltaSync({ force: true }).catch(() => {});
+      scheduleKpiRefreshRef.current?.();
+    }
+
+    if (op?.status === 'completed') {
+      try {
+        sessionStorage.removeItem(ACTIVE_SOFT_DELETE_STORAGE_KEY);
+      } catch {}
+    }
+
+    const totalRemoved = removedIds.size;
+    const failedCount = op?.failedCount || 0;
+
+    if (totalRemoved > 0) {
+      addAuditLog(
+        op?.mode === 'import_purge' ? 'Imported Data Purged' : 'Bulk Tickets Soft Deleted',
+        op?.mode === 'import_purge' ? 'import_batch' : 'ticket',
+        options?.importDate || `${totalRemoved} tickets`,
+        `Superadmin ${currentUser.name} menghapus (soft delete) ${totalRemoved} dari ${op?.totalCount || totalRemoved} WO${options?.importDate ? ` tanggal import ${options.importDate}` : ''}. Alasan: ${op?.reason || '-'}`
+      );
+    }
+
+    if (op?.status === 'completed') {
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      const label = options?.importDate
+        ? `Berhasil menghapus (soft delete) ${totalRemoved} WO hasil import tanggal ${options.importDate}.`
+        : `Berhasil menghapus (soft delete) ${totalRemoved} Work Order. Histori & chat tetap aman.`;
+      toast.success(label, options?.importDate ? 'Data Import Dihapus' : 'Hapus WO Berhasil');
+      return {
+        success: true,
+        count: totalRemoved,
+        failedCount: 0,
+        operationId: op.operationId,
+        operation: op
+      };
+    }
+
+    setSyncStatus('ERROR');
+    const firstErr = op?.failedItems?.[0]?.error || op?.lastError || 'Sebagian Work Order gagal dihapus di database.';
+    const partialMsg =
+      totalRemoved > 0
+        ? `Sebagian berhasil (${totalRemoved} dari ${op?.totalCount || totalRemoved} WO terhapus), ${failedCount} WO gagal: ${firstErr}`
+        : `Gagal menghapus ${failedCount || op?.totalCount || 0} tiket di database: ${firstErr}`;
+    toast.error(partialMsg, 'Hapus Data Tidak Lengkap');
+    return {
+      success: false,
+      count: totalRemoved,
+      failedCount,
+      operationId: op?.operationId,
+      operation: op,
+      needsResume: op?.status === 'processing' || op?.status === 'preparing',
+      error: partialMsg
+    };
+  };
+
+  // Delete imported data filtered by import date within 7-day retention window (Tracked Chunked Soft Delete)
   const deleteImportedTicketsByDate = async (
     importDate: string,
-    reason: string
-  ): Promise<{ success: boolean; count: number; failedCount?: number; error?: string }> => {
+    reason: string,
+    options?: {
+      operationId?: string;
+      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
+    }
+  ): Promise<{
+    success: boolean;
+    count: number;
+    failedCount?: number;
+    operationId?: string;
+    operation?: SoftDeleteOperationState;
+    needsResume?: boolean;
+    error?: string;
+  }> => {
     if (currentUser.role !== 'super_admin') {
       const err = 'Akses Ditolak: Hanya akun Superadmin yang berwenang menghapus data Work Order.';
       toast.error(err, 'Akses Ditolak');
@@ -8012,11 +8251,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: 'Alasan penghapusan minimal 5 karakter.' };
     }
 
-    // 7-day retention constraint check:
-    const targetDate = new Date(importDate);
-    const now = new Date();
-    const diffTime = Math.abs(now.getTime() - targetDate.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    const todayWIB = getJakartaDateString(0);
+    const todayMs = Date.parse(`${todayWIB}T00:00:00.000Z`);
+    const targetMs = Date.parse(`${String(importDate).slice(0, 10)}T00:00:00.000Z`);
+    const diffDays = Number.isFinite(todayMs) && Number.isFinite(targetMs)
+      ? Math.round((todayMs - targetMs) / (1000 * 60 * 60 * 24))
+      : 0;
 
     if (diffDays > 7) {
       const err = `Batas Retensi: Data import lebih dari 7 hari yang lalu (${importDate}) terkunci dan tidak dapat dihapus massal. Rentang waktu penghapusan adalah 7 hari terakhir.`;
@@ -8024,79 +8264,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: err };
     }
 
-    const matchingTickets = tickets.filter(t => {
-      const tImportDate =
-        t.importDate ||
-        (t.importedAt ? (String(t.importedAt).includes('T') ? String(t.importedAt).split('T')[0] : String(t.importedAt).slice(0, 10)) : '') ||
-        (t.createdAt ? (String(t.createdAt).includes('T') ? String(t.createdAt).split('T')[0] : String(t.createdAt).slice(0, 10)) : '') ||
-        (t.date ? (String(t.date).includes('T') ? String(t.date).split('T')[0] : String(t.date).slice(0, 10)) : '');
-      return (tImportDate === importDate || t.date === importDate) && !t.isDeleted && !t.isArchived;
-    });
-
-    if (matchingTickets.length === 0) {
-      toast.info(`Tidak ada tiket import yang ditemukan pada tanggal ${importDate}.`, 'Tidak Ditemukan');
-      return { success: false, count: 0, error: 'Tidak ada tiket pada tanggal tersebut.' };
-    }
-
-    setSyncStatus('SYNCING');
     try {
-      const results = await Promise.all(
-        matchingTickets.map(t =>
-          supabaseDb.deleteWorkOrder(t.id, reason.trim(), currentUser.name).then(res => ({ t, res }))
-        )
+      return await runChunkedSoftDeleteOperation(
+        opId =>
+          supabaseDb.startImportPurgeOperation({
+            importDate,
+            reason: reason.trim(),
+            operationId: opId,
+            chunkSize: 80
+          }),
+        {
+          operationId: options?.operationId,
+          onProgress: options?.onProgress,
+          importDate
+        }
       );
-      const succeeded = results.filter(r => r.res?.success);
-      const failed = results.filter(r => !r.res?.success);
-      const succeededIds = new Set(succeeded.map(r => r.t.id));
-
-      if (succeededIds.size > 0) {
-        setTickets(prev => {
-          const remaining = prev.filter(t => !succeededIds.has(t.id));
-          setWoCache('wo:full', remaining, new Date().toISOString());
-          return remaining;
-        });
-        scheduleKpiRefreshRef.current?.();
-        addAuditLog(
-          'Imported Data Purged',
-          'import_batch',
-          importDate,
-          `Superadmin ${currentUser.name} menghapus (soft delete) ${succeeded.length} dari ${matchingTickets.length} WO hasil import tanggal ${importDate}. Alasan: ${reason.trim()}`
-        );
-      }
-
-      if (failed.length > 0) {
-        setSyncStatus('ERROR');
-        const firstErr = failed[0]?.res?.error?.message || 'Kegagalan database saat menghapus sebagian WO.';
-        const errMsg =
-          succeeded.length > 0
-            ? `Sebagian berhasil (${succeeded.length}), tetapi ${failed.length} WO gagal dihapus: ${firstErr}`
-            : `Gagal menghapus ${failed.length} tiket di database: ${firstErr}`;
-        toast.error(errMsg, 'Hapus Data Import Gagal');
-        return {
-          success: false,
-          count: succeeded.length,
-          failedCount: failed.length,
-          error: errMsg
-        };
-      }
-
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      toast.success(`Berhasil menghapus (soft delete) ${succeeded.length} WO hasil import tanggal ${importDate}.`, 'Data Import Dihapus');
-      return { success: true, count: succeeded.length, failedCount: 0 };
     } catch (err: any) {
-      const msg = err?.message || 'Gagal menghapus data import di database.';
+      const msg = formatApiTransportError(err, 'Gagal menghapus data import di database.').message;
       setSyncStatus('ERROR');
       toast.error(msg, 'Hapus Gagal');
-      return { success: false, count: 0, failedCount: matchingTickets.length, error: msg };
+      return { success: false, count: 0, error: msg };
     }
   };
 
-  // Bulk delete tickets for Superadmin (Soft Delete ONLY, awaited)
+  // Bulk delete tickets for Superadmin (Tracked Chunked Soft Delete ONLY)
   const bulkDeleteTickets = async (
     ticketIds: string[],
-    reason: string
-  ): Promise<{ success: boolean; count: number; failedCount?: number; error?: string }> => {
+    reason: string,
+    options?: {
+      operationId?: string;
+      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
+    }
+  ): Promise<{
+    success: boolean;
+    count: number;
+    failedCount?: number;
+    operationId?: string;
+    operation?: SoftDeleteOperationState;
+    needsResume?: boolean;
+    error?: string;
+  }> => {
     if (currentUser.role !== 'super_admin') {
       const err = 'Akses Ditolak: Hanya akun Superadmin yang memiliki wewenang menghapus data Work Order.';
       toast.error(err, 'Akses Ditolak');
@@ -8112,53 +8319,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: 'Alasan penghapusan minimal 5 karakter.' };
     }
 
-    setSyncStatus('SYNCING');
     try {
-      const results = await Promise.all(
-        ticketIds.map(id =>
-          supabaseDb.deleteWorkOrder(id, reason.trim(), currentUser.name).then(res => ({ id, res }))
-        )
+      return await runChunkedSoftDeleteOperation(
+        opId =>
+          supabaseDb.startBulkSoftDeleteOperation({
+            ticketIds,
+            reason: reason.trim(),
+            operationId: opId,
+            chunkSize: 80
+          }),
+        {
+          operationId: options?.operationId,
+          onProgress: options?.onProgress
+        }
       );
-      const succeededIds = new Set(results.filter(r => r.res?.success).map(r => r.id));
-      const failed = results.filter(r => !r.res?.success);
-
-      if (succeededIds.size > 0) {
-        setTickets(prev => {
-          const remaining = prev.filter(t => !succeededIds.has(t.id));
-          setWoCache('wo:full', remaining, new Date().toISOString());
-          return remaining;
-        });
-        scheduleKpiRefreshRef.current?.();
-        addAuditLog(
-          'Bulk Tickets Soft Deleted',
-          'ticket',
-          `${succeededIds.size} tickets`,
-          `Superadmin ${currentUser.name} menghapus massal (soft delete) ${succeededIds.size} tiket Work Order. Alasan: ${reason.trim()}`
-        );
-      }
-
-      if (failed.length > 0) {
-        setSyncStatus('ERROR');
-        const firstErr = failed[0]?.res?.error?.message || 'Kegagalan server/database';
-        const errMsg =
-          succeededIds.size > 0
-            ? `${succeededIds.size} WO berhasil dihapus, tetapi ${failed.length} WO gagal: ${firstErr}`
-            : `Gagal menghapus ${failed.length} tiket di database: ${firstErr}`;
-        toast.error(errMsg, 'Hapus Massal Gagal');
-        return {
-          success: false,
-          count: succeededIds.size,
-          failedCount: failed.length,
-          error: errMsg
-        };
-      }
-
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      toast.success(`Berhasil menghapus (soft delete) ${succeededIds.size} Work Order. Histori & chat tetap aman.`, 'Hapus WO Berhasil');
-      return { success: true, count: succeededIds.size, failedCount: 0 };
     } catch (err: any) {
-      const msg = err?.message || 'Gagal menghapus tiket massal di database.';
+      const msg = formatApiTransportError(err, 'Gagal menghapus tiket massal di database.').message;
       setSyncStatus('ERROR');
       toast.error(msg, 'Gagal');
       return { success: false, count: 0, failedCount: ticketIds.length, error: msg };

@@ -76,6 +76,7 @@ import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
+import { supabaseDb, type SoftDeleteOperationState } from '../../services/supabaseDb';
 
 interface TextToTableImporterProps {
   onImportSuccess: () => void;
@@ -185,6 +186,40 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const [dateToPurge, setDateToPurge] = useState<string | null>(null);
   const [purgeCount, setPurgeCount] = useState<number>(0);
   const [isPurging, setIsPurging] = useState<boolean>(false);
+  const [purgeProgressOp, setPurgeProgressOp] = useState<SoftDeleteOperationState | null>(null);
+  const [purgeProgressLabel, setPurgeProgressLabel] = useState<string>('');
+  const [purgeModalError, setPurgeModalError] = useState<string | null>(null);
+  const [interruptedPurgeOp, setInterruptedPurgeOp] = useState<SoftDeleteOperationState | null>(null);
+
+  useEffect(() => {
+    if (!canDeleteImportedData || mainTab !== 'history_delete') return;
+    let cancelled = false;
+    const loadActiveOps = async () => {
+      try {
+        const storedOpId = sessionStorage.getItem('morajaws_active_soft_delete_op');
+        if (storedOpId) {
+          const st = await supabaseDb.getSoftDeleteOperationStatus(storedOpId);
+          if (!cancelled && st.success && st.operation && st.operation.mode === 'import_purge') {
+            if (['preparing', 'processing', 'partial'].includes(st.operation.status)) {
+              setInterruptedPurgeOp(st.operation);
+              return;
+            }
+          }
+        }
+        const listRes = await supabaseDb.getActiveSoftDeleteOperations();
+        if (!cancelled && listRes.success) {
+          const pending = listRes.operations.find(
+            o => o.mode === 'import_purge' && (o.status === 'preparing' || o.status === 'processing')
+          );
+          if (pending) setInterruptedPurgeOp(pending);
+        }
+      } catch {}
+    };
+    void loadActiveOps();
+    return () => {
+      cancelled = true;
+    };
+  }, [canDeleteImportedData, mainTab]);
 
   // Policies
   const [autoRegisterNewContractors, setAutoRegisterNewContractors] = useState<boolean>(true);
@@ -3264,6 +3299,79 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               </div>
             </div>
 
+            {interruptedPurgeOp && (
+              <div className="p-3.5 bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="text-xs text-amber-900 dark:text-amber-200">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Proses Hapus Data Import Belum Selesai ({interruptedPurgeOp.importDate || '-'})</span>
+                  </div>
+                  <p className="text-[11px] mt-0.5">
+                    Progres tersimpan di server: <strong>{interruptedPurgeOp.succeededCount + interruptedPurgeOp.alreadyDeletedCount}</strong> dari <strong>{interruptedPurgeOp.totalCount} WO</strong> sudah diproses. Lanjutkan sisa batch tanpa mengulang dari awal.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isPurging}
+                    onClick={async () => {
+                      if (!interruptedPurgeOp || purgeInFlightRef.current || isPurging) return;
+                      const opTargetDate = interruptedPurgeOp.importDate || selectedPurgeDate || new Date().toISOString().slice(0, 10);
+                      setDateToPurge(opTargetDate);
+                      setPurgeCount(interruptedPurgeOp.totalCount);
+                      setPurgeReason(interruptedPurgeOp.reason);
+                      setPurgeConfirmPhrase('HAPUS IMPORT');
+                      setPurgeProgressOp(interruptedPurgeOp);
+                      setPurgeProgressLabel(interruptedPurgeOp.stageLabel);
+                      setPurgeModalError(null);
+                      setShowPurgeModal(true);
+                      purgeInFlightRef.current = true;
+                      setIsPurging(true);
+                      try {
+                        const res = await deleteImportedTicketsByDate(opTargetDate, interruptedPurgeOp.reason, {
+                          operationId: interruptedPurgeOp.operationId,
+                          onProgress: (op, label) => {
+                            setPurgeProgressOp(op);
+                            setPurgeProgressLabel(label);
+                          }
+                        });
+                        if (res.success) {
+                          setInterruptedPurgeOp(null);
+                          setShowPurgeModal(false);
+                          setDateToPurge(null);
+                          setPurgeProgressOp(null);
+                        } else if (res.operation) {
+                          setInterruptedPurgeOp(res.needsResume ? res.operation : null);
+                          setPurgeProgressOp(res.operation);
+                          setPurgeModalError(res.error || 'Sebagian proses terhenti.');
+                        }
+                      } finally {
+                        purgeInFlightRef.current = false;
+                        setIsPurging(false);
+                      }
+                    }}
+                    className="btn-3d-crimson px-3.5 py-1.5 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Lanjutkan Proses Tersisa</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPurging}
+                    onClick={() => {
+                      try {
+                        sessionStorage.removeItem('morajaws_active_soft_delete_op');
+                      } catch {}
+                      setInterruptedPurgeOp(null);
+                    }}
+                    className="btn-3d-lilac px-2.5 py-1.5 text-xs font-bold rounded-xl cursor-pointer disabled:opacity-40"
+                  >
+                    Abaikan
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="p-4 bg-[#F4F7FB] dark:bg-[#160d29] rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <div className="flex-1">
                 <label className="block text-[11px] font-bold text-[#26364A] dark:text-white mb-1">
@@ -3302,6 +3410,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       setPurgeCount(count);
                       setPurgeReason('');
                       setPurgeConfirmPhrase('');
+                      setPurgeProgressOp(null);
+                      setPurgeProgressLabel('');
+                      setPurgeModalError(null);
                       setShowPurgeModal(true);
                     }}
                     className="btn-3d-crimson px-4 py-2 font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
@@ -3400,6 +3511,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                                   setPurgeCount(count);
                                   setPurgeReason('');
                                   setPurgeConfirmPhrase('');
+                                  setPurgeProgressOp(null);
+                                  setPurgeProgressLabel('');
+                                  setPurgeModalError(null);
                                   setShowPurgeModal(true);
                                 }}
                                 className="btn-3d-crimson px-3 py-1.5 text-xs font-bold rounded-xl flex items-center gap-1.5 cursor-pointer"
@@ -3433,6 +3547,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
         <ResponsiveModal
           isOpen={showPurgeModal}
           onClose={() => {
+            if (isPurging) return;
             setShowPurgeModal(false);
             setDateToPurge(null);
           }}
@@ -3467,13 +3582,34 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   if (!dateToPurge || purgeInFlightRef.current || isPurging) return;
                   purgeInFlightRef.current = true;
                   setIsPurging(true);
+                  setPurgeModalError(null);
+                  const resumeOpId =
+                    purgeProgressOp &&
+                    purgeProgressOp.importDate === dateToPurge &&
+                    (purgeProgressOp.status === 'processing' || purgeProgressOp.status === 'preparing')
+                      ? purgeProgressOp.operationId
+                      : undefined;
                   try {
                     const res = await withFloatingLoading(`importer_purge_${dateToPurge}`, 'Menghapus data import...', () =>
-                      deleteImportedTicketsByDate(dateToPurge, purgeReason.trim())
+                      deleteImportedTicketsByDate(dateToPurge, purgeReason.trim(), {
+                        operationId: resumeOpId,
+                        onProgress: (op, label) => {
+                          setPurgeProgressOp(op);
+                          setPurgeProgressLabel(label);
+                        }
+                      })
                     );
                     if (res.success) {
+                      setInterruptedPurgeOp(null);
                       setShowPurgeModal(false);
                       setDateToPurge(null);
+                      setPurgeProgressOp(null);
+                    } else {
+                      if (res.operation) {
+                        setPurgeProgressOp(res.operation);
+                        if (res.needsResume) setInterruptedPurgeOp(res.operation);
+                      }
+                      setPurgeModalError(res.error || 'Gagal menghapus sebagian atau seluruh data import.');
                     }
                   } finally {
                     purgeInFlightRef.current = false;
@@ -3484,16 +3620,55 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   isPurging ? 'mj-btn-loading' : ''
                 }`}
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>{isPurging ? 'Menghapus di Database...' : `Ya, Hapus Data Import (${purgeCount} WO)`}</span>
+                {isPurging ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>
+                  {isPurging
+                    ? purgeProgressOp
+                      ? `Memproses ${purgeProgressOp.processedCount}/${purgeProgressOp.totalCount} WO...`
+                      : 'Menghapus di Database...'
+                    : purgeProgressOp && (purgeProgressOp.status === 'processing' || purgeProgressOp.status === 'preparing')
+                    ? `Lanjutkan Hapus (${purgeProgressOp.totalCount - purgeProgressOp.processedCount} Sisa WO)`
+                    : `Ya, Hapus Data Import (${purgeCount} WO)`}
+                </span>
               </button>
             </div>
           }
         >
           <div className="space-y-4 text-xs">
             <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-900 dark:text-rose-200 leading-relaxed text-[11px]">
-              Tindakan ini akan menghapus <strong>{purgeCount} Work Order</strong> yang diimpor pada tanggal {dateToPurge}. Penghapusan ini dicatat pada audit log resmi.
+              Tindakan ini akan menghapus (soft delete) <strong>{purgeCount} Work Order</strong> yang diimpor pada tanggal {dateToPurge} secara bertahap per batch. Penghapusan ini dicatat pada audit log resmi.
             </div>
+
+            {purgeProgressOp && (
+              <div className="p-3 bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[#26364A] dark:text-white">
+                  <span>{purgeProgressLabel || purgeProgressOp.stageLabel}</span>
+                  <span className="font-mono">
+                    {purgeProgressOp.processedCount}/{purgeProgressOp.totalCount} WO
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[#DDE6F0] dark:bg-[#2a174f] overflow-hidden">
+                  <div
+                    className="h-full bg-[#BA1A1A] dark:bg-rose-500 transition-all duration-300"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round(
+                          ((purgeProgressOp.processedCount || 0) / Math.max(1, purgeProgressOp.totalCount)) * 100
+                        )
+                      )}%`
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {purgeModalError && (
+              <div className="p-2.5 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 rounded-xl text-rose-800 dark:text-rose-200 text-[11px] flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#BA1A1A]" />
+                <span>{purgeModalError}</span>
+              </div>
+            )}
 
             <div>
               <label className="block font-bold text-[#26364A] dark:text-white mb-1">
@@ -3501,10 +3676,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               </label>
               <textarea
                 rows={2}
+                disabled={isPurging}
                 placeholder="misal: Salah input file import, data duplikat dari vendor..."
                 value={purgeReason}
                 onChange={e => setPurgeReason(e.target.value)}
-                className="tactile-debossed-input w-full p-2.5 border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] text-[#26364A] dark:text-white"
+                className="tactile-debossed-input w-full p-2.5 border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] text-[#26364A] dark:text-white disabled:opacity-60"
               />
             </div>
 
@@ -3514,10 +3690,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               </label>
               <input
                 type="text"
+                disabled={isPurging}
                 placeholder="HAPUS IMPORT"
                 value={purgeConfirmPhrase}
                 onChange={e => setPurgeConfirmPhrase(e.target.value)}
-                className="tactile-debossed-input w-full px-3 py-2 border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] text-[#26364A] dark:text-white font-mono"
+                className="tactile-debossed-input w-full px-3 py-2 border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] text-[#26364A] dark:text-white font-mono disabled:opacity-60"
               />
             </div>
           </div>

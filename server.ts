@@ -127,7 +127,9 @@ import {
   findReplacementWorkOrderByOriginalIdInSupabase,
   listWoNumbersByPrefixFromSupabase,
   rollbackRescheduleCreatedWorkOrderInSupabase,
-  postgresRowToTicket
+  postgresRowToTicket,
+  softDeleteWorkOrdersBatchInSupabase,
+  findImportWorkOrdersByDateInSupabase
 } from './server/supabaseAdapter.ts';
 import {
   evaluatePhotoEvidenceCompleteness,
@@ -287,6 +289,14 @@ import {
   type DeletionTargetInput,
   type LocalStoreBridge
 } from './server/centralizedDeletionService.ts';
+import {
+  startImportPurgeOperation,
+  startBulkSoftDeleteOperation,
+  stepSoftDeleteOperation,
+  loadSoftDeleteOperation,
+  getActiveOrRecentSoftDeleteOperations,
+  validateImportDateRetentionWIB
+} from './server/softDeleteJobService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -6741,12 +6751,30 @@ export async function createExpressApp(options?: {
         details?: any;
       }> = [];
       const prevTicketsById = new Map<string, any>();
+      const sbPreClient = getSupabaseBackendClient();
+      if (sbPreClient && assignedIds.length > 0) {
+        try {
+          for (let i = 0; i < assignedIds.length; i += 120) {
+            const { data: preRows } = await sbPreClient
+              .from('work_orders')
+              .select('*')
+              .in('id', assignedIds.slice(i, i + 120));
+            for (const row of preRows || []) {
+              const snap = postgresRowToTicket(row);
+              if (snap?.id) prevTicketsById.set(String(snap.id), snap);
+              if (snap?.woNumber) prevTicketsById.set(String(snap.woNumber), snap);
+            }
+          }
+        } catch {}
+      }
 
       for (const id of assignedIds) {
-        const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(id).catch(() => null);
-        if (preFetch?.success && preFetch.data) {
-          prevTicketsById.set(String(preFetch.data.id), preFetch.data);
-          if (preFetch.data.woNumber) prevTicketsById.set(String(preFetch.data.woNumber), preFetch.data);
+        if (!prevTicketsById.has(id)) {
+          const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(id).catch(() => null);
+          if (preFetch?.success && preFetch.data) {
+            prevTicketsById.set(String(preFetch.data.id), preFetch.data);
+            if (preFetch.data.woNumber) prevTicketsById.set(String(preFetch.data.woNumber), preFetch.data);
+          }
         }
         const assignRes = await assignTicketInSupabase({
           workOrderIdOrWoNumber: id,
@@ -10530,7 +10558,143 @@ export async function createExpressApp(options?: {
     res.json({ success: true, ticket: updatedTicket || target, message: `Work Order ${target.woNumber} berhasil dihapus (soft delete).` });
   });
 
-  // Bulk Delete Work Orders (Management Data Role Exclusive - Strictly Soft Delete ONLY)
+  // ---------------------------------------------------------------------------
+  // TRACKED CHUNKED SOFT DELETE & IMPORT PURGE OPERATIONS (ZERO-TIMEOUT)
+  // ---------------------------------------------------------------------------
+
+  app.post('/api/tickets/import-purge/start', requireManagementData, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { importDate, reason, operationId, chunkSize } = req.body || {};
+      const actor = { id: req.user!.id, name: req.user!.name, role: req.user!.role };
+      const result = await startImportPurgeOperation(
+        deletionStoreBridge,
+        actor,
+        String(importDate || ''),
+        String(reason || ''),
+        { operationId, chunkSize }
+      );
+      if (!result.success || !result.operation) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || 'IMPORT_PURGE_START_FAILED',
+          error: result.error || 'Gagal memulai operasi hapus data import.'
+        });
+      }
+      return res.json({
+        success: true,
+        reused: Boolean(result.reused),
+        operation: result.operation
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        code: 'IMPORT_PURGE_START_ERROR',
+        error: err?.message || 'Gagal memulai operasi hapus data import.'
+      });
+    }
+  });
+
+  app.post('/api/tickets/bulk-delete/start', requireManagementData, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { ticketIds, reason, operationId, chunkSize } = req.body || {};
+      const actor = { id: req.user!.id, name: req.user!.name, role: req.user!.role };
+      const result = await startBulkSoftDeleteOperation(
+        deletionStoreBridge,
+        actor,
+        Array.isArray(ticketIds) ? ticketIds : [],
+        String(reason || ''),
+        { operationId, chunkSize }
+      );
+      if (!result.success || !result.operation) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || 'BULK_DELETE_START_FAILED',
+          error: result.error || 'Gagal memulai operasi soft delete massal.'
+        });
+      }
+      return res.json({
+        success: true,
+        reused: Boolean(result.reused),
+        operation: result.operation
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        code: 'BULK_DELETE_START_ERROR',
+        error: err?.message || 'Gagal memulai operasi soft delete massal.'
+      });
+    }
+  });
+
+  app.post('/api/tickets/soft-delete-op/step', requireManagementData, async (req: AuthenticatedRequest, res) => {
+    try {
+      const { operationId, chunkSize } = req.body || {};
+      if (!operationId || typeof operationId !== 'string') {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_OPERATION_ID',
+          error: 'operationId wajib disertakan.'
+        });
+      }
+      const actor = { id: req.user!.id, name: req.user!.name, role: req.user!.role };
+      const result = await stepSoftDeleteOperation(deletionStoreBridge, actor, operationId, chunkSize);
+      if (!result.success) {
+        return res.status(result.statusCode || 500).json({
+          success: false,
+          code: result.code || 'SOFT_DELETE_STEP_FAILED',
+          error: result.error || 'Gagal memproses batch penghapusan.',
+          operation: result.operation
+        });
+      }
+      return res.json({
+        success: true,
+        inProgress: Boolean(result.inProgress),
+        operation: result.operation
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        code: 'SOFT_DELETE_STEP_ERROR',
+        error: err?.message || 'Terjadi kesalahan saat memproses batch penghapusan.'
+      });
+    }
+  });
+
+  app.get('/api/tickets/soft-delete-op/active', requireManagementData, async (req: AuthenticatedRequest, res) => {
+    try {
+      const actor = { id: req.user!.id, name: req.user!.name, role: req.user!.role };
+      const operations = await getActiveOrRecentSoftDeleteOperations(deletionStoreBridge, actor);
+      return res.json({ success: true, operations });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        code: 'ACTIVE_OPS_LOAD_FAILED',
+        error: err?.message || 'Gagal memuat operasi soft delete aktif.'
+      });
+    }
+  });
+
+  app.get('/api/tickets/soft-delete-op/:operationId', requireManagementData, async (req: AuthenticatedRequest, res) => {
+    try {
+      const op = await loadSoftDeleteOperation(deletionStoreBridge, String(req.params.operationId || ''));
+      if (!op) {
+        return res.status(404).json({
+          success: false,
+          code: 'OPERATION_NOT_FOUND',
+          error: 'Operasi penghapusan tidak ditemukan.'
+        });
+      }
+      return res.json({ success: true, operation: op });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        code: 'OPERATION_LOAD_FAILED',
+        error: err?.message || 'Gagal memuat status operasi penghapusan.'
+      });
+    }
+  });
+
+  // Bulk Delete Work Orders (Management Data Role Exclusive - Strictly Soft Delete ONLY, Batched SQL)
   app.post('/api/tickets/bulk-delete', requireManagementData, async (req: AuthenticatedRequest, res) => {
     const { ticketIds, reason } = req.body || {};
     if (!Array.isArray(ticketIds) || ticketIds.length === 0) {
@@ -10549,34 +10713,43 @@ export async function createExpressApp(options?: {
 
     const actor = req.user!.name;
     const cleanReason = reason.trim();
-    const safeTicketIds = ticketIds.filter((tId: string) => !PROTECTED_PRODUCTION_WO_IDS.has(String(tId).trim()));
+    const cleanIds = Array.from(new Set(ticketIds.map((tId: string) => String(tId || '').trim()).filter(Boolean)));
+    const safeTicketIds = cleanIds.filter((tId: string) => !PROTECTED_PRODUCTION_WO_IDS.has(tId));
+    const protectedSkippedCount = cleanIds.length - safeTicketIds.length;
     const succeededIds = new Set<string>();
     const failedIds: string[] = [];
+    for (const pId of cleanIds) {
+      if (PROTECTED_PRODUCTION_WO_IDS.has(pId)) failedIds.push(pId);
+    }
     let count = 0;
 
     if (isSupabaseMode()) {
-      let hasDbUnavailable = false;
-      for (const tId of safeTicketIds) {
-        const resDel = await deleteWorkOrderFromSupabase(tId, cleanReason, actor);
-        if (resDel.success) {
-          succeededIds.add(String(tId));
-          if (resDel.data?.id) succeededIds.add(String(resDel.data.id));
-          count++;
-        } else {
-          if (resDel.error?.isUnavailable) hasDbUnavailable = true;
-          failedIds.push(String(tId));
+      const batchRes = await softDeleteWorkOrdersBatchInSupabase(safeTicketIds, cleanReason, actor);
+      for (const sId of batchRes.succeededIds) succeededIds.add(sId);
+      for (const aId of batchRes.alreadyDeletedIds) succeededIds.add(aId);
+      for (const t of batchRes.updatedTickets) {
+        if (t?.id) {
+          succeededIds.add(String(t.id));
+          broadcastSupabaseChange('work_orders', 'DELETE', t);
         }
       }
-      if (count === 0 && failedIds.length > 0) {
+      count = batchRes.succeededIds.length + batchRes.alreadyDeletedIds.length;
+      for (const pId of batchRes.protectedIds) failedIds.push(pId);
+      for (const lId of batchRes.lockedIds) failedIds.push(lId);
+      for (const nfId of batchRes.notFoundIds) failedIds.push(nfId);
+      for (const f of batchRes.failed) failedIds.push(f.id);
+
+      if (count === 0 && (failedIds.length > 0 || batchRes.error)) {
+        const hasDbUnavailable = Boolean(batchRes.error?.isUnavailable || batchRes.failed.some(f => f.isUnavailable));
         return res.status(hasDbUnavailable ? 503 : 400).json({
           success: false,
-          code: hasDbUnavailable ? 'DATABASE_UNAVAILABLE' : 'SOFT_DELETE_FAILED',
+          code: hasDbUnavailable ? 'DATABASE_UNAVAILABLE' : (batchRes.error?.code || 'SOFT_DELETE_FAILED'),
           count: 0,
-          failedCount: failedIds.length,
+          failedCount: failedIds.length || protectedSkippedCount,
           failedIds,
           error: hasDbUnavailable
             ? 'Database authoritative Supabase tidak tersedia saat soft delete Work Order.'
-            : 'Gagal menandai soft delete Work Order di Supabase.'
+            : (batchRes.error?.message || 'Gagal menandai soft delete Work Order di Supabase.')
         });
       }
     }
@@ -10632,10 +10805,19 @@ export async function createExpressApp(options?: {
     });
   });
 
-  // Purge imported tickets by date within 7-day window (Strictly Soft Delete ONLY, never physical removal)
+  // Purge imported tickets by date within 7-day WIB window (Strictly Soft Delete ONLY, Batched SQL)
   const handlePurgeTicketsByDate = async (importDate: string, reason: string, req: AuthenticatedRequest, res: Response) => {
     if (!importDate) return res.status(400).json({ error: 'Tanggal import wajib disertakan.' });
     if (!reason || reason.trim().length < 5) return res.status(400).json({ error: 'Alasan penghapusan batch wajib diisi minimal 5 karakter.' });
+
+    const retention = validateImportDateRetentionWIB(importDate);
+    if (!retention.valid) {
+      return res.status(400).json({
+        success: false,
+        code: retention.code || 'RETENTION_WINDOW_EXCEEDED',
+        error: retention.error
+      });
+    }
 
     if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
       return res.status(503).json({
@@ -10652,29 +10834,37 @@ export async function createExpressApp(options?: {
     const purgedIds = new Set<string>();
 
     const matchesImportDate = (t: any) => {
-      if (!t || t.isDeleted) return false;
+      if (!t || t.isDeleted || t.isArchived) return false;
       if (PROTECTED_PRODUCTION_WO_IDS.has(t.id) || PROTECTED_PRODUCTION_WO_IDS.has(t.woNumber)) return false;
       const d = t.importDate ||
         (t.importedAt ? (String(t.importedAt).includes('T') ? String(t.importedAt).split('T')[0] : String(t.importedAt).slice(0, 10)) : '') ||
         (t.createdAt ? (String(t.createdAt).includes('T') ? String(t.createdAt).split('T')[0] : String(t.createdAt).slice(0, 10)) : '') ||
         (t.date ? (String(t.date).includes('T') ? String(t.date).split('T')[0] : String(t.date).slice(0, 10)) : '');
-      return d === importDate || t.date === importDate;
+      return d === retention.cleanDate || t.date === retention.cleanDate;
     };
 
     if (isSupabaseMode()) {
-      const allWosRes = await getWorkOrdersFromSupabase();
-      if (allWosRes.success && allWosRes.data) {
+      const lookupRes = await findImportWorkOrdersByDateInSupabase(retention.cleanDate);
+      if (lookupRes.success && lookupRes.data) {
+        const targetIds = lookupRes.data.map(r => r.id);
         let hasDbUnavailable = false;
-        for (const t of allWosRes.data) {
-          if (!matchesImportDate(t)) continue;
-          const delRes = await deleteWorkOrderFromSupabase(t.id, cleanReason, actor);
-          if (delRes.success) {
-            purged++;
-            purgedIds.add(String(t.id));
-          } else {
-            if (delRes.error?.isUnavailable) hasDbUnavailable = true;
-            failedCount++;
+        const CHUNK_SIZE = 100;
+        for (let i = 0; i < targetIds.length; i += CHUNK_SIZE) {
+          const chunk = targetIds.slice(i, i + CHUNK_SIZE);
+          const delRes = await softDeleteWorkOrdersBatchInSupabase(chunk, cleanReason, actor);
+          purged += delRes.succeededIds.length + delRes.alreadyDeletedIds.length;
+          for (const sId of delRes.succeededIds) purgedIds.add(sId);
+          for (const aId of delRes.alreadyDeletedIds) purgedIds.add(aId);
+          for (const ut of delRes.updatedTickets) {
+            if (ut?.id) {
+              purgedIds.add(String(ut.id));
+              broadcastSupabaseChange('work_orders', 'DELETE', ut);
+            }
           }
+          if (delRes.error?.isUnavailable || delRes.failed.some(f => f.isUnavailable)) {
+            hasDbUnavailable = true;
+          }
+          failedCount += delRes.failed.length + delRes.lockedIds.length + delRes.protectedIds.length;
         }
         if (purged === 0 && failedCount > 0) {
           return res.status(hasDbUnavailable ? 503 : 400).json({
@@ -10688,7 +10878,7 @@ export async function createExpressApp(options?: {
           });
         }
       } else if (!isLocalJsonModeAllowed()) {
-        const isUnavail = allWosRes.error?.isUnavailable !== false;
+        const isUnavail = lookupRes.error?.isUnavailable !== false;
         return res.status(isUnavail ? 503 : 500).json({
           error: 'Database authoritative Supabase tidak dapat diakses untuk soft delete batch.',
           code: isUnavail ? 'DATABASE_UNAVAILABLE' : 'QUERY_FAILED'
@@ -10718,23 +10908,23 @@ export async function createExpressApp(options?: {
       deletionType: 'soft_delete',
       category: 'work_orders',
       sourceTable: 'work_orders',
-      recordId: importDate,
+      recordId: retention.cleanDate,
       actorUserId: req.user!.id,
       actorName: actor,
       actorRole: req.user!.role,
       reason: cleanReason,
       relatedCounts: { succeeded: purged, failed: failedCount },
       status: failedCount > 0 && purged === 0 ? 'failed' : 'success',
-      metadata: { legacyRoute: 'purge-by-date', importDate }
+      metadata: { legacyRoute: 'purge-by-date', importDate: retention.cleanDate }
     });
-    await logServerAuditAsync('Imported Tickets Soft Deleted by Date', 'import_batch', importDate, `Super Admin ${actor} menandai soft delete ${purged} tiket tanggal import ${importDate}. Alasan: ${cleanReason}`, req.user);
+    await logServerAuditAsync('Imported Tickets Soft Deleted by Date', 'import_batch', retention.cleanDate, `Super Admin ${actor} menandai soft delete ${purged} tiket tanggal import ${retention.cleanDate}. Alasan: ${cleanReason}`, req.user);
     res.json({
       success: failedCount === 0,
       count: purged,
       failedCount,
       message: failedCount > 0
         ? `Soft delete batch selesai parsial: ${purged} berhasil, ${failedCount} gagal.`
-        : `Berhasil menandai hapus (soft delete) ${purged} tiket import tanggal ${importDate}.`
+        : `Berhasil menandai hapus (soft delete) ${purged} tiket import tanggal ${retention.cleanDate}.`
     });
   };
 
@@ -19138,12 +19328,30 @@ export async function createExpressApp(options?: {
     const prevSnapshotMap = new Map<string, any>();
 
     if (isSupabaseMode()) {
-      for (const rawId of ticketIds) {
-        const key = String(rawId || '').trim();
-        if (!key) continue;
-        const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(key).catch(() => null);
-        if (preFetch?.success && preFetch.data) {
-          prevSnapshotMap.set(String(preFetch.data.id), preFetch.data);
+      const cleanReassignKeys = Array.from(new Set(ticketIds.map((id: any) => String(id || '').trim()).filter(Boolean)));
+      const sbReassignClient = getSupabaseBackendClient();
+      if (sbReassignClient && cleanReassignKeys.length > 0) {
+        try {
+          for (let i = 0; i < cleanReassignKeys.length; i += 120) {
+            const { data: preRows } = await sbReassignClient
+              .from('work_orders')
+              .select('*')
+              .in('id', cleanReassignKeys.slice(i, i + 120));
+            for (const row of preRows || []) {
+              const snap = postgresRowToTicket(row);
+              if (snap?.id) prevSnapshotMap.set(String(snap.id), snap);
+              if (snap?.woNumber) prevSnapshotMap.set(String(snap.woNumber), snap);
+            }
+          }
+        } catch {}
+      }
+
+      for (const key of cleanReassignKeys) {
+        if (!prevSnapshotMap.has(key)) {
+          const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(key).catch(() => null);
+          if (preFetch?.success && preFetch.data) {
+            prevSnapshotMap.set(String(preFetch.data.id), preFetch.data);
+          }
         }
         const r = await reassignTicketInSupabase({
           workOrderIdOrWoNumber: key,

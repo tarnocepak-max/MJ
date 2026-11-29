@@ -5,7 +5,8 @@ import {
   canonicalWoKey,
   classifySupabaseError,
   normalizeWoNumber,
-  postgresRowToTicket
+  postgresRowToTicket,
+  softDeleteWorkOrdersBatchInSupabase
 } from './supabaseAdapter.ts';
 
 export type DeletionCategory =
@@ -2283,7 +2284,129 @@ export async function executeSoftDeleteBatch(
   const succeeded: any[] = [];
   const failed: Array<{ recordId: string; category: string; code: string; error: string }> = [];
 
-  for (const target of targets) {
+  const woTargets: DeletionTargetInput[] = [];
+  const otherTargets: DeletionTargetInput[] = [];
+  for (const t of targets) {
+    if (t.category === 'work_orders' && targets.length > 1 && bridge.isSupabaseMode()) {
+      woTargets.push(t);
+    } else {
+      otherTargets.push(t);
+    }
+  }
+
+  if (woTargets.length > 0) {
+    const unlockedWoTargets: DeletionTargetInput[] = [];
+    const acquiredLocks: string[] = [];
+
+    for (const target of woTargets) {
+      if (!isCategoryAllowedForRole(actor.role, target.category, target.subEntity)) {
+        failed.push({
+          recordId: target.recordId,
+          category: target.category,
+          code: 'FORBIDDEN_ROLE',
+          error: `Role ${actor.role} tidak memiliki izin soft delete pada kategori ${target.category}.`
+        });
+        continue;
+      }
+      const lockKey = `${target.category}:${target.recordId}`;
+      if (!acquireRecordLock(lockKey, txId, actor.name)) {
+        await recordDeletionLog(bridge, {
+          transactionId: txId,
+          deletionType: 'soft_delete',
+          category: target.category,
+          sourceTable: 'work_orders',
+          recordId: target.recordId,
+          actorUserId: actor.id,
+          actorName: actor.name,
+          actorRole: actor.role,
+          reason: cleanReason,
+          relatedCounts: {},
+          status: 'rejected',
+          errorMessage: 'CONCURRENT_DELETION_LOCKED: Record sedang diproses transaksi penghapusan lain.'
+        });
+        failed.push({
+          recordId: target.recordId,
+          category: target.category,
+          code: 'CONCURRENT_DELETION_LOCKED',
+          error: 'Record sedang diproses penghapusan secara bersamaan oleh transaksi lain.'
+        });
+        continue;
+      }
+      acquiredLocks.push(lockKey);
+      unlockedWoTargets.push(target);
+    }
+
+    try {
+      if (unlockedWoTargets.length > 0) {
+        const batchRes = await softDeleteWorkOrdersBatchInSupabase(
+          unlockedWoTargets.map(t => t.recordId),
+          cleanReason,
+          actor.name
+        );
+        const ticketById = new Map<string, any>();
+        for (const t of batchRes.updatedTickets) {
+          if (t?.id) ticketById.set(String(t.id), t);
+          succeeded.push(t);
+          bridge.broadcastSupabaseChange('work_orders', 'DELETE', t);
+        }
+        for (const outcome of batchRes.outcomes) {
+          if (outcome.status === 'already_deleted') {
+            succeeded.push({ id: outcome.id || outcome.key, woNumber: outcome.woNumber, alreadyDeleted: true });
+          } else if (outcome.status === 'protected' || outcome.status === 'locked' || outcome.status === 'not_found' || outcome.status === 'failed') {
+            failed.push({
+              recordId: outcome.id || outcome.key,
+              category: 'work_orders',
+              code: outcome.code || 'SOFT_DELETE_FAILED',
+              error: outcome.message || 'Gagal melakukan soft delete.'
+            });
+          }
+        }
+        if (batchRes.error && unlockedWoTargets.length > 0 && batchRes.outcomes.length === 0) {
+          for (const t of unlockedWoTargets) {
+            failed.push({
+              recordId: t.recordId,
+              category: 'work_orders',
+              code: batchRes.error.code || 'SOFT_DELETE_FAILED',
+              error: batchRes.error.message || 'Gagal melakukan soft delete.'
+            });
+          }
+        }
+        await recordDeletionLog(bridge, {
+          transactionId: txId,
+          deletionType: 'soft_delete',
+          category: 'work_orders',
+          sourceTable: 'work_orders',
+          recordId: Array.from(ticketById.keys()).slice(0, 10).join(',') || unlockedWoTargets[0].recordId,
+          actorUserId: actor.id,
+          actorName: actor.name,
+          actorRole: actor.role,
+          reason: cleanReason,
+          relatedCounts: {
+            total: unlockedWoTargets.length,
+            succeeded: batchRes.succeededIds.length + batchRes.alreadyDeletedIds.length,
+            failed: failed.length
+          },
+          status: failed.length > 0 && succeeded.length === 0 ? 'failed' : 'success',
+          metadata: { batchMode: true }
+        });
+        if (succeeded.length > 0) {
+          await bridge.logServerAuditAsync(
+            'WO Soft Deleted Batch (Centralized)',
+            'work_order',
+            `${succeeded.length} WOs`,
+            `${succeeded.length} WO di-soft-delete oleh ${actor.name}. Alasan: ${cleanReason}`,
+            actor
+          );
+        }
+      }
+    } finally {
+      for (const lockKey of acquiredLocks) {
+        releaseRecordLock(lockKey, txId);
+      }
+    }
+  }
+
+  for (const target of otherTargets) {
     if (!isCategoryAllowedForRole(actor.role, target.category, target.subEntity)) {
       failed.push({
         recordId: target.recordId,

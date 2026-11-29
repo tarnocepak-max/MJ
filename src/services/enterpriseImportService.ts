@@ -1,4 +1,9 @@
-import { getAuthHeaders } from './authService';
+import { authenticatedFetch, getAuthHeaders } from './authService';
+import {
+  createCombinedSignal,
+  createTimeoutError,
+  parseSafeApiResponse
+} from '../utils/apiClient';
 import {
   Contractor,
   CoverageArea,
@@ -24,8 +29,8 @@ const ACTIVE_IMPORT_JOB_KEY = 'morajaws_active_import_job_id';
 const LAST_IMPORT_JOB_PREFIX = 'morajaws_last_import_job_';
 const STAGE_CHUNK_SIZE = 400; // Well below Vercel 4.5MB payload limit even for 46-column rows
 const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
-const STAGE_REQUEST_TIMEOUT_MS = 45_000;
-const BATCH_REQUEST_TIMEOUT_MS = 55_000;
+const STAGE_REQUEST_TIMEOUT_MS = 26_000;
+const BATCH_REQUEST_TIMEOUT_MS = 27_000;
 
 export interface RunEnterpriseImportParams {
   importName?: string;
@@ -206,25 +211,19 @@ async function fetchWithTimeout(
     throw createAbortError();
   }
 
-  const controller = new AbortController();
-  let timedOut = false;
-  const onCallerAbort = () => controller.abort();
-  if (callerSignal) {
-    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
-  }
-  const timer = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, timeoutMs);
-
+  const combined = createCombinedSignal(callerSignal, timeoutMs);
   try {
-    return await fetch(url, {
-      ...init,
-      credentials: init.credentials || 'include',
-      signal: controller.signal
-    });
+    return await authenticatedFetch(
+      url,
+      {
+        ...init,
+        credentials: init.credentials || 'include',
+        signal: combined.signal
+      },
+      { timeoutMs }
+    );
   } catch (err: any) {
-    if (timedOut && !callerSignal?.aborted) {
+    if (combined.didTimeout() || err?.isTimeout) {
       throw new ImportApiError(
         `Permintaan ke server import timeout setelah ${Math.round(timeoutMs / 1000)} detik.`,
         408,
@@ -232,12 +231,12 @@ async function fetchWithTimeout(
         true
       );
     }
+    if (callerSignal?.aborted) {
+      throw createAbortError();
+    }
     throw err;
   } finally {
-    clearTimeout(timer);
-    if (callerSignal) {
-      callerSignal.removeEventListener('abort', onCallerAbort);
-    }
+    combined.cleanup();
   }
 }
 
@@ -260,10 +259,11 @@ async function apiRequest<T>(
         ...((init.headers as Record<string, string>) || {})
       };
       const res = await fetchWithTimeout(url, { ...init, headers });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || json?.success === false) {
-        const errMsg = json?.error?.message || json?.error || `HTTP ${res.status}`;
-        const errCode = String(json?.error?.code || json?.code || `HTTP_${res.status}`);
+      const parsed = await parseSafeApiResponse<any>(res, url);
+      const json = parsed.data;
+      if (!parsed.ok || json?.success === false) {
+        const errMsg = parsed.error || json?.error?.message || json?.error || `HTTP ${res.status}`;
+        const errCode = String(parsed.code || json?.error?.code || json?.code || `HTTP_${res.status}`);
         const diagnosticCode = typeof json?.error?.diagnosticCode === 'string' ? json.error.diagnosticCode : undefined;
         const target = typeof json?.error?.target === 'string' ? json.error.target : undefined;
         const isSchemaOrPermissionError =
@@ -276,7 +276,8 @@ async function apiRequest<T>(
           diagnosticCode === 'INVALID_SCHEMA';
         const retryable = isSchemaOrPermissionError
           ? false
-          : Boolean(json?.error?.retryable) ||
+          : Boolean(parsed.isTransient) ||
+            Boolean(json?.error?.retryable) ||
             res.status === 408 ||
             res.status === 429 ||
             res.status === 502 ||
@@ -284,7 +285,7 @@ async function apiRequest<T>(
             res.status === 504;
         throw new ImportApiError(
           typeof errMsg === 'string' ? errMsg : 'Permintaan import server gagal.',
-          res.status,
+          res.status || 502,
           errCode,
           retryable,
           diagnosticCode,
