@@ -510,7 +510,10 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
 
     return (
       <div className="sticky top-2.5 sm:top-3 z-40 w-full px-3 sm:px-5 pt-safe pointer-events-none">
-        <header className="pointer-events-auto max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto h-14 sm:h-[60px] px-3 sm:px-4 rounded-full mj-glass-capsule flex items-center justify-between gap-2 transition-all">
+        <header
+          data-testid="floating-topbar"
+          className="pointer-events-auto max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto h-14 sm:h-[60px] px-3 sm:px-4 rounded-full mj-glass-capsule flex items-center justify-between gap-2 transition-all"
+        >
           {/* Left: 3D Crystal Hub + Field Dispatch + Live Telemetry */}
           <div className="flex items-center gap-2.5 min-w-0">
             <button

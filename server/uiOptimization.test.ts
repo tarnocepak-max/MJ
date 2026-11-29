@@ -299,3 +299,31 @@ test('Dark Mode sidebar normal icon refinement preserves Light Mode, active/expa
   assert.match(brandSrc, /dark:from-transparent/);
 });
 
+test('Global Topbar is conditionally omitted in LiveChat across all roles and Location Fresh floating widget is removed from Installer Portal while GPS tracking remains intact', () => {
+  const root = process.cwd();
+  const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf8');
+
+  const appSrc = read('src/App.tsx');
+  const headerSrc = read('src/components/layout/Header.tsx');
+
+  // 1. LiveChat full-chat mode covers all LiveChat tab IDs and omits <Header /> via conditional rendering
+  assert.match(
+    appSrc,
+    /const isFullChatMode = activeTab === 'contact_centre' \|\| activeTab === 'installer_chat' \|\| activeTab === 'live_chat';/
+  );
+  assert.match(appSrc, /\{!isFullChatMode && \(\s*<Header\b/);
+  assert.match(appSrc, /p-0 pt-safe w-full/);
+
+  // Both Installer and Staff headers share data-testid="floating-topbar"
+  const topbarMatches = headerSrc.match(/data-testid="floating-topbar"/g) || [];
+  assert.equal(topbarMatches.length, 2);
+
+  // 2. Floating Location Fresh widget (InstallerGpsSyncWidget) is not imported or rendered anywhere in App.tsx
+  assert.equal(appSrc.includes('InstallerGpsSyncWidget'), false);
+
+  // 3. Background GPS tracking, gate, and toast subscription remain intact
+  assert.match(appSrc, /<InstallerGpsGate/);
+  assert.match(appSrc, /installerGpsTracker\.subscribe\(setGpsSnapshot\)/);
+  assert.match(appSrc, /installerGpsTracker\.subscribeToasts/);
+});
+

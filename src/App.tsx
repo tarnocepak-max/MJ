@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, useRef, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { UIConfigProvider, useUIConfig } from './context/UIConfigContext';
 import { ToastProvider, useToast } from './context/ToastContext';
@@ -26,7 +26,6 @@ import { InstallerPortal, classifyInstallerStatus, StatusFilterCategory } from '
 import { InstallerDashboardView } from './components/portals/InstallerDashboardView';
 import { InstallerWhatsAppCenter } from './components/whatsapp/InstallerWhatsAppCenter';
 import { ManagementDataPortal } from './components/portals/ManagementDataPortal';
-import { InstallerGpsSyncWidget } from './components/maps/InstallerGpsSyncWidget';
 import { InstallerGpsGate } from './components/maps/InstallerGpsGate';
 import {
   installerGpsTracker,
@@ -52,6 +51,7 @@ import { getTicketAppointmentDate } from './services/appointmentDateParser';
 import { isTicketVisibleToInstallerToday } from './services/woLifecycleService';
 import { ThemeBrandBackground } from './components/common/MoraRepublicBrandVisuals';
 import { safeLocalStorageGet, safeLocalStorageSet } from './utils/safeStorage';
+import { useBottomNavVisibility } from './hooks/useModalLayer';
 import type { DeletionNavContext } from './services/deletionManagementService';
 
 const SetupHubView = lazyWithChunkRetry(
@@ -200,6 +200,7 @@ const MainLayout: React.FC = () => {
   const { soundConflict, resolveSoundConflict, clearSoundConflict } = useMoraJawsSound();
   const { toast } = useToast();
 
+  const { isHidden: isBottomNavHidden } = useBottomNavVisibility();
   const isInstaller = Boolean(isLoggedIn && currentUser?.role === 'installer');
   const [gpsSnapshot, setGpsSnapshot] = useState<InstallerGpsUiSnapshot>(() =>
     installerGpsTracker.getSnapshot()
@@ -207,8 +208,36 @@ const MainLayout: React.FC = () => {
 
   useEffect(() => {
     if (!isInstaller) return;
-    return installerGpsTracker.subscribe(setGpsSnapshot);
-  }, [isInstaller]);
+    const unsubState = installerGpsTracker.subscribe(setGpsSnapshot);
+    const unsubToasts = installerGpsTracker.subscribeToasts(evt => {
+      if (evt.type === 'success') {
+        toast.success(evt.message, evt.title, {
+          badge: evt.badge,
+          withSound: true
+        });
+      } else if (evt.type === 'warning') {
+        toast.warning(evt.message, evt.title, {
+          badge: evt.badge,
+          duration: 6000,
+          withSound: true
+        });
+      } else if (evt.type === 'error') {
+        toast.error(evt.message, evt.title, {
+          badge: evt.badge,
+          withSound: true
+        });
+      } else {
+        toast.sync(evt.message, evt.title, {
+          badge: evt.badge,
+          withSound: false
+        });
+      }
+    });
+    return () => {
+      unsubState();
+      unsubToasts();
+    };
+  }, [isInstaller, toast]);
 
   const isInstallerGpsConnected = Boolean(
     !isInstaller ||
@@ -560,6 +589,21 @@ const MainLayout: React.FC = () => {
   const isFullWidth = config.global.contentWidth === 'full';
   const isFullChatMode = activeTab === 'contact_centre' || activeTab === 'installer_chat' || activeTab === 'live_chat';
   const currentSidebarState = config.global.sidebarState || (config.global.sidebarCollapsed ? 'minimized' : 'expanded');
+  const lastNonChatTabRef = useRef<string>(
+    currentUser?.role === 'installer'
+      ? 'installer_dashboard'
+      : currentUser?.role === 'leader'
+      ? 'wo_assignment'
+      : currentUser?.role === 'dispatch'
+      ? 'tickets'
+      : 'dashboard'
+  );
+
+  useEffect(() => {
+    if (!isFullChatMode && activeTab) {
+      lastNonChatTabRef.current = activeTab;
+    }
+  }, [isFullChatMode, activeTab]);
 
   // Global Ctrl+K / Cmd+K shortcut -> open Sidebar (if closed) & focus Sidebar Global Search
   useEffect(() => {
@@ -1088,11 +1132,17 @@ const MainLayout: React.FC = () => {
 
       // Contact & Messaging
       case 'contact_centre':
+      case 'live_chat':
         return (
           <ContactCentreView
             initialTicketId={liveChatInitialTicketId}
             onSelectTicket={handleOpenTicketDetail}
             onOpenWhatsApp={handleOpenWhatsAppModal}
+            onExitLiveChat={
+              isMobileView || currentSidebarState === 'closed'
+                ? () => navigateTo(lastNonChatTabRef.current || 'dashboard')
+                : undefined
+            }
           />
         );
 
@@ -1307,13 +1357,15 @@ const MainLayout: React.FC = () => {
           />
         )}
 
-        {/* Right Column: Sticky Header + Content Viewport */}
+        {/* Right Column: Sticky Header (Hidden during Full LiveChat) + Content Viewport */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <Header
-            activeTab={activeTab}
-            onNavigate={tab => navigateTo(tab)}
-            onSelectTicket={handleOpenTicketDetail}
-          />
+          {!isFullChatMode && (
+            <Header
+              activeTab={activeTab}
+              onNavigate={tab => navigateTo(tab)}
+              onSelectTicket={handleOpenTicketDetail}
+            />
+          )}
 
           {/* Floating Open Menu Button when sidebar is closed on desktop mode */}
           {!isInstaller && !isMobileView && currentSidebarState === 'closed' && !isDetailModalOpen && !isWhatsAppModalOpen && (
@@ -1333,14 +1385,13 @@ const MainLayout: React.FC = () => {
             data-display-mode={isMobileView ? 'mobile' : 'desktop'}
             className={
               isFullChatMode
-                ? `flex-1 min-h-0 flex flex-col overflow-hidden p-0 pt-2 w-full ${
-                  isInstaller
-                      ? 'pb-[114px] sm:pb-24'
-                      : currentUser.role === 'leader' && isMobileView
-                      ? 'pb-24'
-                      : isMobileView && config.device?.android?.showBottomNavigation !== false
-                      ? 'pb-24'
-                      : ''
+                ? `flex-1 min-h-0 flex flex-col overflow-hidden p-0 pt-safe w-full ${
+                    (isInstaller ||
+                      (currentUser.role === 'leader' && isMobileView) ||
+                      (isMobileView && config.device?.android?.showBottomNavigation !== false)) &&
+                    !isBottomNavHidden
+                      ? 'pb-[calc(5.25rem+env(safe-area-inset-bottom))]'
+                      : 'pb-0'
                   }`
                 : `flex-1 overflow-y-auto overflow-x-hidden ${
                     isMobileView ? 'p-3 pt-4 sm:p-4 sm:pt-4 pb-28 w-full' : 'p-3 pt-4 sm:p-5 lg:p-6'
@@ -1424,9 +1475,6 @@ const MainLayout: React.FC = () => {
           />
         )
       )}
-
-      {/* Exclusive Live GPS Sync Pill for authenticated Installer */}
-      {isInstaller && <InstallerGpsSyncWidget />}
 
       {/* Modals & Offline Alerts */}
       <SessionManagementModal />

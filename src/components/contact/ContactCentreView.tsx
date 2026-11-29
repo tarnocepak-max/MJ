@@ -22,7 +22,8 @@ import {
   Check,
   Volume2,
   VolumeX,
-  BellRing
+  BellRing,
+  ArrowLeft
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { useMoraJawsSound } from '../../context/SoundContext';
@@ -40,6 +41,7 @@ import { LiveChatComposer, QuickReplyTemplate } from '../chat/LiveChatComposer';
 interface ContactCentreViewProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onOpenWhatsApp?: (ticket: Ticket) => void;
+  onExitLiveChat?: () => void;
   initialTicketId?: string;
 }
 
@@ -48,6 +50,7 @@ const formatWibTime = formatChatWibTime;
 export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   onSelectTicket,
   onOpenWhatsApp,
+  onExitLiveChat,
   initialTicketId
 }) => {
   const { isCompactUI } = useResponsiveViewport();
@@ -1001,6 +1004,17 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
           <div className="p-3 bg-white dark:bg-[#160D29] flex flex-col gap-2.5 border-b border-[#DDE6F0] dark:border-[#35105E] shrink-0 relative">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
+                {onExitLiveChat && (
+                  <button
+                    type="button"
+                    onClick={onExitLiveChat}
+                    className="w-9 h-9 rounded-xl btn-3d-icon flex items-center justify-center shrink-0 cursor-pointer"
+                    title="Kembali dari LiveChat"
+                    aria-label="Kembali dari LiveChat"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                )}
                 <span
                   className={`w-2.5 h-2.5 rounded-full shrink-0 shadow-xs ${
                     isStreamLive ? 'bg-[#16A36A]' : 'bg-amber-500'
