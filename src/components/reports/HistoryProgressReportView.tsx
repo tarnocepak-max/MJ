@@ -20,6 +20,11 @@ import { formatJakartaTimestamp } from '../../services/workSessionService';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { HeaderSearchPopover, HeaderCategoryDropdown } from '../common/InteractiveTableHeader';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
+import { HistoryReportTimeline } from './HistoryReportTimeline';
+import {
+  buildTimelineEntriesFromTicket,
+  mapHistoryItemsToTimelineEntries
+} from '../../utils/historyReportTimelineHelpers';
 
 interface HistoryProgressReportViewProps {
   ticketId?: string;
@@ -76,6 +81,11 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
     loadHistory();
   }, [loadHistory, tickets.length]);
 
+  const targetTicket = useMemo(
+    () => (ticketId ? tickets.find(t => t.id === ticketId) || null : null),
+    [tickets, ticketId]
+  );
+
   const clientFallbackItems = useMemo(() => {
     const scoped = scopeTicketsForRoleClient(tickets, currentUser);
     const filtered = ticketId ? scoped.filter(t => t.id === ticketId) : scoped;
@@ -88,14 +98,35 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
       const byId = new Map<string, ProgressReportHistoryItem>();
       serverItems.forEach(item => byId.set(item.id, item));
       clientFallbackItems.forEach(item => {
-        if (!byId.has(item.id)) byId.set(item.id, item);
+        const existing = byId.get(item.id);
+        if (!existing) {
+          byId.set(item.id, item);
+        } else if (ticketId) {
+          byId.set(item.id, {
+            ...existing,
+            ...item,
+            dispatchApprover: item.dispatchApprover || existing.dispatchApprover,
+            approvalTimestamp: item.approvalTimestamp || existing.approvalTimestamp,
+            approvalNotes: item.approvalNotes || existing.approvalNotes,
+            revisionReason: item.revisionReason || existing.revisionReason,
+            dispatchApprovalStatus: item.dispatchApprovalStatus || existing.dispatchApprovalStatus
+          });
+        }
       });
       return Array.from(byId.values()).sort(
         (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
       );
     }
     return clientFallbackItems;
-  }, [serverItems, clientFallbackItems]);
+  }, [serverItems, clientFallbackItems, ticketId]);
+
+  const compactTimelineEntries = useMemo(() => {
+    if (!compact) return [];
+    if (targetTicket) {
+      return buildTimelineEntriesFromTicket(targetTicket, serverItems);
+    }
+    return mapHistoryItemsToTimelineEntries(allItems);
+  }, [compact, targetTicket, serverItems, allItems]);
 
   const filteredItems = useMemo(() => {
     return allItems.filter(item => {
@@ -635,74 +666,81 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
         </div>
       )}
 
-      <ResponsiveDataTable
-        data={paginatedItems}
-        columns={historyColumns}
-        getRowKey={item => item.id}
-        sortKey={sortState.column}
-        sortDirection={sortState.direction}
-        onSort={handleSort}
-        activeFilterCount={activeFilterCount}
-        onResetFilters={activeFilterCount > 0 ? resetFilters : undefined}
-        emptyState={{
-          icon: <FileSpreadsheet className="w-6 h-6" />,
-          title: 'Belum ada riwayat Progress Report yang cocok',
-          description:
-            'Riwayat akan otomatis tercatat setiap kali teknisi mengirim Report Status Pembaruan dan saat Dispatch menyetujui atau meminta revisi.'
-        }}
-        mobileTitle={item => (
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE]">
-              {item.woNumber}
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2E1654] text-[10px] font-mono text-[#5145A6] dark:text-[#D8B4FE]">
-              v{item.versionNumber}
-            </span>
-          </div>
-        )}
-        mobileSubtitle={item => item.customerName || '-'}
-        mobileStatus={item => (
-          <>
-            <StatusBadge status={item.reportStatus} variant="report" size="xs" />
-            <StatusBadge status={item.approvalStatus} variant="approval" size="xs" />
-            <StatusBadge status={item.finalWoStatus} variant="wo_agent" size="xs" />
-            {(item.ticketResult === 'Closed' || item.approvalStatus === 'APPROVED') && (
-              <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#241145] text-[#5145A6] dark:text-[#D8B4FE] border border-[#C5BEEF] dark:border-transparent text-[9.5px] font-bold uppercase">
-                Closed
+      {compact ? (
+        <HistoryReportTimeline
+          entries={compactTimelineEntries}
+          contextKey={ticketId || 'wo-detail-history'}
+        />
+      ) : (
+        <ResponsiveDataTable
+          data={paginatedItems}
+          columns={historyColumns}
+          getRowKey={item => item.id}
+          sortKey={sortState.column}
+          sortDirection={sortState.direction}
+          onSort={handleSort}
+          activeFilterCount={activeFilterCount}
+          onResetFilters={activeFilterCount > 0 ? resetFilters : undefined}
+          emptyState={{
+            icon: <FileSpreadsheet className="w-6 h-6" />,
+            title: 'Belum ada riwayat Progress Report yang cocok',
+            description:
+              'Riwayat akan otomatis tercatat setiap kali teknisi mengirim Report Status Pembaruan dan saat Dispatch menyetujui atau meminta revisi.'
+          }}
+          mobileTitle={item => (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE]">
+                {item.woNumber}
               </span>
-            )}
-          </>
-        )}
-        getRowActions={
-          onSelectTicket
-            ? item => [
-                {
-                  id: 'open-wo',
-                  label: 'Buka Work Order',
-                  icon: <ExternalLink className="w-4 h-4" />,
-                  onClick: () => onSelectTicket(item.ticketId)
+              <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2E1654] text-[10px] font-mono text-[#5145A6] dark:text-[#D8B4FE]">
+                v{item.versionNumber}
+              </span>
+            </div>
+          )}
+          mobileSubtitle={item => item.customerName || '-'}
+          mobileStatus={item => (
+            <>
+              <StatusBadge status={item.reportStatus} variant="report" size="xs" />
+              <StatusBadge status={item.approvalStatus} variant="approval" size="xs" />
+              <StatusBadge status={item.finalWoStatus} variant="wo_agent" size="xs" />
+              {(item.ticketResult === 'Closed' || item.approvalStatus === 'APPROVED') && (
+                <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#241145] text-[#5145A6] dark:text-[#D8B4FE] border border-[#C5BEEF] dark:border-transparent text-[9.5px] font-bold uppercase">
+                  Closed
+                </span>
+              )}
+            </>
+          )}
+          getRowActions={
+            onSelectTicket
+              ? item => [
+                  {
+                    id: 'open-wo',
+                    label: 'Buka Work Order',
+                    icon: <ExternalLink className="w-4 h-4" />,
+                    onClick: () => onSelectTicket(item.ticketId)
+                  }
+                ]
+              : undefined
+          }
+          pagination={
+            filteredItems.length > 0
+              ? {
+                  currentPage,
+                  totalPages,
+                  totalItems: filteredItems.length,
+                  pageSize,
+                  pageSizeOptions: [10, 20, 50, 100, 'ALL'],
+                  onPageChange: setCurrentPage,
+                  onPageSizeChange: val => {
+                    setPageSize(val);
+                    setCurrentPage(1);
+                  },
+                  itemLabel: 'riwayat laporan'
                 }
-              ]
-            : undefined
-        }
-        pagination={
-          filteredItems.length > 0
-            ? {
-                currentPage,
-                totalPages,
-                totalItems: filteredItems.length,
-                pageSize,
-                pageSizeOptions: [10, 20, 50, 100, 'ALL'],
-                onPageChange: setCurrentPage,
-                onPageSizeChange: val => {
-                  setPageSize(val);
-                  setCurrentPage(1);
-                },
-                itemLabel: 'riwayat laporan'
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      )}
     </div>
   );
 };

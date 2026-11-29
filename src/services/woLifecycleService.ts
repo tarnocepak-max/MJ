@@ -636,7 +636,10 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
 
     reports.forEach((rep: any, idx: number) => {
       if (!rep) return;
-      const versionNumber = totalVersions - idx;
+      const versionNumber =
+        typeof rep.versionNumber === 'number' && Number.isFinite(rep.versionNumber) && rep.versionNumber > 0
+          ? rep.versionNumber
+          : totalVersions - idx;
       const isLatest = idx === 0;
       const repApproval =
         isLatest && t.approvalStatus === 'APPROVED'

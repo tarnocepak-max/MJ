@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import {
   Ticket,
-  ProgressReportEntry,
   ChatAttachment,
   TechnicalPhotoSlot
 } from '../../types/index.ts';
@@ -100,9 +99,10 @@ import { FloatingLiveChatModal } from './fullview/FloatingLiveChatModal';
 import {
   extractCustomerContacts,
   extractLocationExtraMeta,
-  formatFullviewTimeValue,
-  getReportStatusSurfaceTint
+  formatFullviewTimeValue
 } from '../../utils/fullviewWorkflow';
+import { HistoryReportTimeline } from '../reports/HistoryReportTimeline';
+import { buildTimelineEntriesFromTicket } from '../../utils/historyReportTimelineHelpers';
 import {
   evaluatePhotoEvidenceCompleteness,
   evaluateReportPhotoEvidenceRequirement,
@@ -1631,33 +1631,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   };
 
   // -------------------------------------------------------------
-  // HISTORY PROGRESS REPORTS LIST
+  // HISTORY PROGRESS REPORTS LIST (COLLAPSIBLE VERSION TIMELINE)
   // -------------------------------------------------------------
-  const progressHistory: ProgressReportEntry[] = useMemo(() => {
-    const list = [...(activeTicket.progressReports || [])];
-
-    if (activeTicket.technicalReport && !list.some(r => r.id === activeTicket.technicalReport?.id)) {
-      list.push({
-        id: activeTicket.technicalReport.id || 'rep-legacy',
-        ticketId: activeTicket.id,
-        timestamp: activeTicket.technicalReport.submittedAt || activeTicket.updatedAt || activeTicket.createdAt,
-        submittedBy: activeTicket.technicalReport.submittedBy || activeTicket.installerName || 'Teknisi Lapangan',
-        userRole: 'installer',
-        reportStatus: activeTicket.statusWOInstaller || 'Completed',
-        reasonReport: activeTicket.technicalReport.workResult || 'Laporan Teknis Awal',
-        remarksReport:
-          activeTicket.technicalReport.technicalDescription ||
-          activeTicket.remarksWOInstaller ||
-          activeTicket.technicalReport.correctiveAction ||
-          'Pengerjaan telah dilaksanakan sesuai prosedur teknis.',
-        installerName: activeTicket.installerName,
-        appointmentDate: activeTicket.appointmentDate || '',
-        slotTime: activeTicket.slotTime
-      });
-    }
-
-    return list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [activeTicket]);
+  const progressHistoryEntries = useMemo(
+    () => buildTimelineEntriesFromTicket(activeTicket),
+    [activeTicket]
+  );
 
   const customerContacts = useMemo(() => extractCustomerContacts(activeTicket), [activeTicket]);
   const locationExtraMeta = useMemo(() => extractLocationExtraMeta(activeTicket), [activeTicket]);
@@ -2843,7 +2822,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DCE3F2] dark:border-[#4B386B]">
-                  {progressHistory.length} Versi
+                  {progressHistoryEntries.length} Versi
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 ${
@@ -2854,75 +2833,11 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             </button>
 
             {showHistorySection && (
-              <div className="px-4 pb-4 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-2.5">
-                {progressHistory.length === 0 ? (
-                  <div className="py-4 text-center text-[#8492A5] dark:text-[#A79BC0] text-xs">
-                    Belum ada riwayat laporan untuk WO ini.
-                  </div>
-                ) : (
-                  <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-                    {progressHistory.map((item, idx) => {
-                      const formattedDate = new Date(item.timestamp).toLocaleString('id-ID', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit'
-                      });
-                      const rowTint = getReportStatusSurfaceTint(item.reportStatus);
-
-                      return (
-                        <div
-                          key={item.id || idx}
-                          className={`p-2.5 rounded-lg border border-[#DDE6F0] dark:border-[#35105E] bg-[#F8FAFD] dark:bg-[#160D29] space-y-1 text-xs ${rowTint}`}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-1 pb-1 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF]">
-                                v{item.versionNumber || progressHistory.length - idx}
-                              </span>
-                              <span className="font-mono text-[10px] text-[#8492A5] dark:text-[#A79BC0]">
-                                {formattedDate} WIB
-                              </span>
-                              <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] inline-flex items-center gap-1">
-                                <User className="w-3 h-3 text-[#5145A6] dark:text-[#DAB9FF]" />
-                                {item.submittedBy}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              <StatusBadge status={item.reportStatus} variant="report" />
-                              {(item.approvalStatus ||
-                                (idx === 0 &&
-                                  activeTicket.approvalStatus &&
-                                  activeTicket.approvalStatus !== 'NONE')) && (
-                                <StatusBadge
-                                  status={item.approvalStatus || activeTicket.approvalStatus}
-                                  variant="approval"
-                                />
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="text-[11px] text-[#52647A] dark:text-[#C4B5D6]">
-                            <span>Reason WO: <strong className="text-[#26364A] dark:text-[#f5eeff]">{item.reasonReport}</strong></span>
-                          </div>
-
-                          {item.remarksReport && (
-                            <p className="text-[11px] text-[#52647A] dark:text-[#C4B5D6] italic bg-[#FFFFFF] dark:bg-[#1E1238] p-2 rounded border border-[#DDE6F0] dark:border-[#35105E]">
-                              &ldquo;{item.remarksReport}&rdquo;
-                            </p>
-                          )}
-
-                          {(item.revisionReason || (item as any).rejectionReason) && (
-                            <div className="p-2 rounded bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800/60 text-[#9B2C37] dark:text-rose-300 text-[10.5px] font-semibold">
-                              Catatan Revisi Dispatch: &ldquo;
-                              {item.revisionReason || (item as any).rejectionReason}&rdquo;
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+              <div className="px-3.5 sm:px-4 pb-4 pt-3 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-3">
+                <HistoryReportTimeline
+                  entries={progressHistoryEntries}
+                  contextKey={activeTicket.id}
+                />
 
                 {relatedActivities.length > 0 && (
                   <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-1.5">
