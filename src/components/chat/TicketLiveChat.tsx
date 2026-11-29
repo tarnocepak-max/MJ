@@ -345,10 +345,11 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
 
   const isInstaller = currentUser.role === 'installer';
   const isLeader = currentUser.role === 'leader';
+  const hideChatCategory = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
   const hasValidCategory = Boolean(selectedCategory && selectedCategory.trim() && selectedCategory.toUpperCase() !== 'UNCLASSIFIED');
 
   const handleSelectCategory = (catName: string) => {
-    if (isLeader) return;
+    if (isLeader || hideChatCategory) return;
     setSelectedCategory(catName);
     setErrorMessage(null);
     if (catName) {
@@ -399,8 +400,10 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
 
   const handleTriggerIssue = () => {
     if (isLeader) return;
-    const issueCat = activeCategories.find(c => String(c.name).toUpperCase() === 'ISSUE')?.name || 'ISSUE';
-    handleSelectCategory(issueCat);
+    if (!hideChatCategory) {
+      const issueCat = activeCategories.find(c => String(c.name).toUpperCase() === 'ISSUE')?.name || 'ISSUE';
+      handleSelectCategory(issueCat);
+    }
     setInputText(prev =>
       prev.trim() ? prev : `Kendala lapangan pada ${ticket.woNumber} (${ticket.fatCode || ticket.area || 'lokasi'}): `
     );
@@ -451,7 +454,7 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
         ticket.id,
         text.trim(),
         readyAttachments,
-        isInstaller ? selectedCategory : selectedCategory || undefined
+        isInstaller ? selectedCategory : hideChatCategory ? undefined : selectedCategory || undefined
       );
 
       if (result.success) {
@@ -773,7 +776,8 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
                         : 'bg-white dark:bg-[#0F172A] text-slate-900 dark:text-slate-100 rounded-tl-sm shadow-2xs border border-slate-200 dark:border-slate-800'
                     }`}
                   >
-                    {msg.category && String(msg.category).toUpperCase() !== 'UNCLASSIFIED' && (
+                    {((!hideChatCategory && msg.category && String(msg.category).toUpperCase() !== 'UNCLASSIFIED') ||
+                      (hideChatCategory && msg.isCheckIn)) && (
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[9.5px] font-bold uppercase tracking-wide ${
@@ -786,8 +790,9 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
                         >
                           <Tag className="w-2.5 h-2.5" />
                           <span>
-                            #{msg.category}
-                            {msg.isCheckIn ? ' · CHECK-IN' : ''}
+                            {!hideChatCategory && msg.category && String(msg.category).toUpperCase() !== 'UNCLASSIFIED'
+                              ? `#${msg.category}${msg.isCheckIn ? ' · CHECK-IN' : ''}`
+                              : 'CHECK-IN'}
                           </span>
                         </span>
                       </div>
@@ -935,26 +940,8 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
         </div>
       ) : (
         <div className="bg-white dark:bg-[#0F172A] border-t border-slate-200 dark:border-slate-800 shrink-0">
-          {/* Mandatory Category Selector (Dropup for Installer) + Quick Action Chips */}
-          {currentUser.role === 'installer' && (
-            <div className="px-3 pt-2.5 pb-1">
-              <DropupSelect
-                value={selectedCategory}
-                onChange={val => {
-                  handleSelectCategory(val);
-                }}
-                ariaLabel="Kategori LiveChat"
-                placeholder="-- Pilih Kategori Chat Wajib (mis. PROGRESS) --"
-                options={activeCategories.map(cat => ({
-                  value: cat.name,
-                  label: `#${cat.name}`,
-                  description: cat.description || undefined
-                }))}
-              />
-            </div>
-          )}
-          <div className={`px-3 ${currentUser.role === 'installer' ? 'pt-1' : 'pt-2.5'} pb-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar`}>
-            {currentUser.role !== 'installer' && (
+          <div className="px-3 pt-2.5 pb-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {currentUser.role !== 'installer' && !hideChatCategory && (
               <>
                 {activeCategories.map(cat => {
                   const isActive = selectedCategory.toUpperCase() === String(cat.name).toUpperCase();
@@ -1062,21 +1049,13 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
             </div>
           )}
 
-          {/* Mandatory Category Warning for Installer */}
-          {isInstaller && !hasValidCategory && (
-            <div className="mx-3 mb-1.5 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/70 border border-amber-200 dark:border-amber-800 flex items-center gap-2 text-[11px] text-amber-800 dark:text-amber-200 font-semibold">
-              <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span>Pilih kategori (#PROGRESS untuk Check-in lokasi) sebelum mengirim pesan.</span>
-            </div>
-          )}
-
           {/* Ergonomic Sticky Bottom Input Deck */}
           <form
             onSubmit={e => {
               e.preventDefault();
               handleSendMessage();
             }}
-            className="px-3 pb-safe pt-1"
+            className="px-2.5 sm:px-3 pb-safe pt-1"
           >
             <input
               type="file"
@@ -1086,16 +1065,41 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
               multiple
               className="hidden"
             />
-            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-[#1E293B] rounded-2xl p-1.5 border border-slate-200 dark:border-slate-700 shadow-inner">
+            <div className="flex items-center gap-1 sm:gap-1.5 bg-slate-50 dark:bg-[#1E293B] rounded-2xl p-1 sm:p-1.5 border border-slate-200 dark:border-slate-700 shadow-inner">
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="w-11 h-11 rounded-xl bg-white dark:bg-[#0F172A] text-[#2563EB] dark:text-[#38BDF8] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 cursor-pointer shadow-2xs transition-colors"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white dark:bg-[#0F172A] text-[#2563EB] dark:text-[#38BDF8] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 cursor-pointer shadow-2xs transition-colors"
                 title="Lampirkan Foto Lapangan"
                 aria-label="Lampirkan Foto"
               >
                 <Paperclip className="w-4 h-4" />
               </button>
+
+              {isInstaller && (
+                <DropupSelect
+                  compact
+                  value={selectedCategory}
+                  onChange={val => {
+                    handleSelectCategory(val);
+                  }}
+                  ariaLabel="Kategori Chat"
+                  placeholder="Kategori Chat"
+                  compactPlaceholder="Kategori"
+                  menuTitle="Kategori Chat Installer"
+                  testId="ticket-livechat-category-dropup"
+                  triggerClassName={
+                    !hasValidCategory
+                      ? '!border-amber-300 dark:!border-amber-700/70 !bg-amber-50/95 dark:!bg-amber-950/50 !text-amber-800 dark:!text-amber-200'
+                      : '!border-[#C5BEEF] dark:!border-[#6A3CC7] !bg-[#EAE8FF]/90 dark:!bg-[#27104A] !text-[#5145A6] dark:!text-[#D8B4FE]'
+                  }
+                  options={activeCategories.map(cat => ({
+                    value: cat.name,
+                    label: `#${cat.name}`,
+                    description: cat.description || undefined
+                  }))}
+                />
+              )}
 
               <input
                 ref={inputRef}
@@ -1104,10 +1108,10 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
                 onChange={e => handleInputTextChange(e.target.value)}
                 placeholder={
                   isInstaller && !hasValidCategory
-                    ? 'Pilih tag #PROGRESS atau kategori di atas...'
+                    ? 'Pilih kategori lalu ketik pesan...'
                     : 'Ketik pesan koordinasi operasional...'
                 }
-                className="flex-1 min-w-0 bg-transparent px-2 py-2 text-xs sm:text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
+                className="flex-1 min-w-[72px] bg-transparent px-1.5 sm:px-2 py-2 text-xs sm:text-[13px] text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none"
               />
 
               <button
@@ -1118,7 +1122,7 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
                   (isInstaller && !hasValidCategory) ||
                   (!inputText.trim() && readyAttachments.length === 0)
                 }
-                className="w-11 h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white flex items-center justify-center shrink-0 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-sm transition-colors"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white flex items-center justify-center shrink-0 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-sm transition-colors"
                 title="Kirim Pesan"
                 aria-label="Kirim Pesan"
               >

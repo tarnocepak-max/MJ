@@ -607,6 +607,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       });
     });
 
+    const hideChatCategory = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
+
     msgs.forEach(m => {
       (m.attachments || []).forEach((att, idx) => {
         const safe = getSafePreviewUrl(att.url);
@@ -618,7 +620,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         extraPhotos.push({
           url: safe,
           title: att.fileName || `LiveChat Lampiran #${idx + 1}`,
-          subtitle: `${m.senderName} · ${m.category || 'CHAT'}`
+          subtitle: hideChatCategory ? `${m.senderName} · LiveChat` : `${m.senderName} · ${m.category || 'CHAT'}`
         });
       });
     });
@@ -627,7 +629,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       ...baseProof,
       extraPhotos
     };
-  }, [selectedTicket, getMessagesForTicket]);
+  }, [selectedTicket, getMessagesForTicket, currentUser.role]);
 
   // Cluster / OLT Hub Status computed strictly from real scopedTickets
   const clusterOltStats = useMemo(() => {

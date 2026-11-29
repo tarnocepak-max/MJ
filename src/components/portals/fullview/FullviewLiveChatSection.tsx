@@ -156,15 +156,18 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
     t => t.isTyping && t.userId !== currentUser?.id && Date.parse(t.expiresAt) > Date.now()
   );
 
+  const hideChatCategory = currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
   const hasUploadingAttachment = chatAttachments.some(a => a.uploadStatus === 'uploading');
 
   const handleQuickReply = (chip: (typeof CANNED_QUICK_REPLIES)[number]) => {
     onActivateChat();
-    const matchedCat = activeChatCategories.find(
-      c => c.name.toUpperCase() === chip.categoryHint.toUpperCase()
-    );
-    if (matchedCat) {
-      onSelectCategory(matchedCat.name);
+    if (!hideChatCategory) {
+      const matchedCat = activeChatCategories.find(
+        c => c.name.toUpperCase() === chip.categoryHint.toUpperCase()
+      );
+      if (matchedCat) {
+        onSelectCategory(matchedCat.name);
+      }
     }
     onChatInputChange(chip.text);
     setTimeout(() => chatInputRef.current?.focus(), 60);
@@ -200,7 +203,7 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {chatCategory && (
+          {!hideChatCategory && chatCategory && (
             <span
               className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold text-white flex items-center gap-1"
               style={{ backgroundColor: currentChatCategoryObj?.color || '#6657C8' }}
@@ -268,7 +271,9 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
               Belum Ada Pesan Koordinasi
             </h4>
             <p className="text-[11px] max-w-xs text-[#52647A] dark:text-[#C4B5D6] leading-relaxed">
-              Pilih kategori pesan lalu kirim update lapangan atau lampiran foto ke tim Dispatch &amp; Korlap.
+              {hideChatCategory
+                ? 'Kirim update lapangan atau lampiran foto koordinasi pada Work Order ini.'
+                : 'Pilih kategori pesan lalu kirim update lapangan atau lampiran foto ke tim Dispatch & Korlap.'}
             </p>
           </div>
         ) : (
@@ -290,7 +295,7 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
                   <span className={`font-bold ${isMe ? 'text-[#5145A6] dark:text-[#DAB9FF]' : 'text-[#26364A] dark:text-[#f5eeff]'}`}>
                     {isMe ? 'Anda' : msg.senderName}
                   </span>
-                  {msg.category && (
+                  {!hideChatCategory && msg.category && (
                     <span className="font-mono text-[9.5px] font-bold px-1.5 py-0.2 rounded bg-white dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DCE3F2] dark:border-[#4B386B]">
                       #{msg.category}
                     </span>
@@ -438,19 +443,7 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
             ))}
           </div>
 
-          <DropupSelect
-            value={chatCategory}
-            onChange={val => onSelectCategory(val)}
-            ariaLabel="Kategori LiveChat"
-            placeholder="-- Pilih Kategori Chat Wajib (mis. PROGRESS) --"
-            options={activeChatCategories.map(cat => ({
-              value: cat.name,
-              label: `#${cat.name}`,
-              description: cat.description || undefined
-            }))}
-          />
-
-          <div className="flex items-center gap-1.5 bg-[#F8FAFD] dark:bg-[#160D29] p-1 rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
+          <div className="flex items-center gap-1 sm:gap-1.5 bg-[#F8FAFD] dark:bg-[#160D29] p-1 rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
             <input
               type="file"
               ref={chatFileInputRef}
@@ -462,11 +455,34 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
             <button
               type="button"
               onClick={() => chatFileInputRef.current?.click()}
-              className="mj-btn-icon-3d-installer w-9 h-9 shrink-0 cursor-pointer"
+              className="mj-btn-icon-3d-installer w-10 h-10 sm:w-9 sm:h-9 shrink-0 cursor-pointer"
               title="Lampirkan foto ke chat"
             >
               <Paperclip className="w-4 h-4" />
             </button>
+
+            {!hideChatCategory && (
+              <DropupSelect
+                compact
+                value={chatCategory}
+                onChange={val => onSelectCategory(val)}
+                ariaLabel="Kategori LiveChat"
+                placeholder="Kategori Chat"
+                compactPlaceholder="Kategori"
+                menuTitle="Kategori Chat Installer"
+                testId="fullview-chat-category-dropup"
+                triggerClassName={
+                  !chatCategory || chatCategory.toUpperCase() === 'UNCLASSIFIED'
+                    ? '!border-amber-300 dark:!border-amber-700/70 !bg-amber-50/90 dark:!bg-amber-950/50 !text-amber-800 dark:!text-amber-200'
+                    : '!border-[#C5BEEF] dark:!border-[#6A3CC7] !bg-[#EAE8FF]/90 dark:!bg-[#27104A] !text-[#5145A6] dark:!text-[#D8B4FE]'
+                }
+                options={activeChatCategories.map(cat => ({
+                  value: cat.name,
+                  label: `#${cat.name}`,
+                  description: cat.description || undefined
+                }))}
+              />
+            )}
 
             <input
               ref={chatInputRef}
@@ -474,8 +490,14 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
               value={chatInputText}
               onFocus={onActivateChat}
               onChange={e => onChatInputChange(e.target.value)}
-              placeholder={!chatCategory ? 'Pilih kategori chat dahulu...' : 'Tulis pesan koordinasi...'}
-              className="flex-1 px-2.5 py-2 bg-transparent text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none"
+              placeholder={
+                hideChatCategory
+                  ? 'Tulis pesan koordinasi...'
+                  : !chatCategory
+                  ? 'Pilih kategori lalu ketik...'
+                  : 'Tulis pesan koordinasi...'
+              }
+              className="flex-1 min-w-[72px] px-1.5 sm:px-2.5 py-2 bg-transparent text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none"
             />
 
             <button
@@ -483,8 +505,7 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
               disabled={
                 isSendingChat ||
                 hasUploadingAttachment ||
-                !chatCategory ||
-                chatCategory.toUpperCase() === 'UNCLASSIFIED' ||
+                (!hideChatCategory && (!chatCategory || chatCategory.toUpperCase() === 'UNCLASSIFIED')) ||
                 (!chatInputText.trim() && chatAttachments.filter(a => a.uploadStatus !== 'failed').length === 0)
               }
               className={`mj-btn-installer-primary mj-btn-compact px-3 py-2 shrink-0 cursor-pointer ${

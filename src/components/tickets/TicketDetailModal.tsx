@@ -329,6 +329,8 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
 
     pushPhoto(ticket.customerSignatureUrl, 'Tanda Tangan Pelanggan', 'Konfirmasi Instalasi', 'cust-sig');
 
+    const hideChatCategory = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
+
     ticketMessages.forEach(msg => {
       if (!Array.isArray(msg.attachments)) return;
       msg.attachments.forEach((att, idx) => {
@@ -339,7 +341,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
         pushPhoto(
           att.url,
           att.fileName || `Bukti LiveChat #${idx + 1}`,
-          `${msg.senderName} · ${msg.category || 'CHAT'}`,
+          hideChatCategory ? `${msg.senderName} · LiveChat` : `${msg.senderName} · ${msg.category || 'CHAT'}`,
           `chat-${att.id || idx}`
         );
       });
@@ -360,7 +362,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
     }
 
     return items;
-  }, [ticket, ticketMessages]);
+  }, [ticket, ticketMessages, currentUser.role]);
 
   if (!isOpen || !ticket) return null;
 

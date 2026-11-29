@@ -63,6 +63,7 @@ import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import { ContactTicketDetailDrawer } from './ContactTicketDetailDrawer';
 import { MessageStatusReceipt } from '../chat/MessageStatusReceipt';
 import { ResponsiveModal } from '../common/ResponsiveModal';
+import { DropupSelect } from '../common/DropupSelect';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 
 interface ContactCentreViewProps {
@@ -269,7 +270,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const userRole = currentUser?.role || 'installer';
   const isLeader = userRole === 'leader';
   const isInstaller = userRole === 'installer';
-  const canManageCategories = userRole === 'super_admin' || userRole === 'dispatch';
+  const hideChatCategory = userRole === 'super_admin' || userRole === 'dispatch';
+  const canManageCategories = false;
 
   // Sync initialTicketId if passed externally
   useEffect(() => {
@@ -416,7 +418,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       base = approvalTickets;
     } else if (activeCategoryFilter === 'field') {
       base = fieldTickets;
-    } else if (activeCategoryFilter !== 'all') {
+    } else if (!hideChatCategory && activeCategoryFilter !== 'all') {
       const group = groupedTickets.find(g => g.category.id === activeCategoryFilter);
       base = group ? group.tickets : [];
     } else {
@@ -433,6 +435,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       return String(a.woNumber || '').localeCompare(String(b.woNumber || ''));
     });
   }, [
+    hideChatCategory,
     activeCategoryFilter,
     allUnreadTickets,
     approvalTickets,
@@ -753,7 +756,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   );
 
   const handleCategoryChangeForActiveTicket = (categoryName: string) => {
-    if (!activeTicket || isLeader) return;
+    if (!activeTicket || isLeader || hideChatCategory) return;
     setTicketChatCategory(activeTicket.id, categoryName);
     if (isInstaller) {
       setInstallerCategory(categoryName);
@@ -1117,7 +1120,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                 {approvalBadgeText}
               </span>
             )}
-            {categoryLabel && (
+            {!hideChatCategory && categoryLabel && (
               <span
                 className="font-mono text-[10px] font-bold truncate"
                 style={{ color: catConfig?.color || '#5145A6' }}
@@ -1195,24 +1198,26 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   {isLiveChatSoundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setIsFilterPopoverOpen(prev => !prev)}
-                  className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
-                    isFilterPopoverOpen || !['all', 'all_unread', 'approval', 'field'].includes(activeCategoryFilter)
-                      ? 'bg-[#EAE8FF] dark:bg-[#27104A] text-[#5145A6] dark:text-[#D8B4FE] border-[#6657C8]/50 dark:border-[#7135B5]/50'
-                      : 'btn-3d-icon'
-                  }`}
-                  title="Filter Lanjutan & Kategori Chat"
-                  aria-label="Filter Lanjutan"
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                </button>
+                {!hideChatCategory && (
+                  <button
+                    type="button"
+                    onClick={() => setIsFilterPopoverOpen(prev => !prev)}
+                    className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                      isFilterPopoverOpen || !['all', 'all_unread', 'approval', 'field'].includes(activeCategoryFilter)
+                        ? 'bg-[#EAE8FF] dark:bg-[#27104A] text-[#5145A6] dark:text-[#D8B4FE] border-[#6657C8]/50 dark:border-[#7135B5]/50'
+                        : 'btn-3d-icon'
+                    }`}
+                    title="Filter Lanjutan & Kategori Chat"
+                    aria-label="Filter Lanjutan"
+                  >
+                    <SlidersHorizontal className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Category Popover Menu */}
-            {isFilterPopoverOpen && (
+            {!hideChatCategory && isFilterPopoverOpen && (
               <div className="card-3d-lavender absolute right-3 top-14 z-30 w-64 rounded-xl p-2.5 space-y-1.5">
                 <div className="flex items-center justify-between px-1 pb-1 border-b border-[#E2E8F0] dark:border-[#35105E]">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#C5B3DF]">
@@ -1822,7 +1827,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                                 : 'rounded-tl-sm bg-white dark:bg-[#1E1238] text-[#26364A] dark:text-[#F5EEFF] border border-[#DDE6F0] dark:border-[#3B1D78] shadow-[0_2px_0_#DDE6F0] dark:shadow-[0_2px_0_#130826]'
                             }`}
                           >
-                            {msg.category && String(msg.category).toUpperCase() !== 'UNCLASSIFIED' && (
+                            {((!hideChatCategory && msg.category && String(msg.category).toUpperCase() !== 'UNCLASSIFIED') ||
+                              (hideChatCategory && msg.isCheckIn)) && (
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span
                                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
@@ -1833,8 +1839,9 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                                 >
                                   <Radio className="w-3 h-3" />
                                   <span>
-                                    #{msg.category}
-                                    {msg.isCheckIn ? ' · CHECK-IN' : ''}
+                                    {!hideChatCategory && msg.category && String(msg.category).toUpperCase() !== 'UNCLASSIFIED'
+                                      ? `#${msg.category}${msg.isCheckIn ? ' · CHECK-IN' : ''}`
+                                      : 'CHECK-IN'}
                                   </span>
                                 </span>
                                 {activeTicket.fatCode && msg.isCheckIn && (
@@ -2086,7 +2093,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   </div>
                 </div>
               ) : (
-                <footer className="bg-white dark:bg-[#160D29] px-3.5 lg:px-6 pt-2.5 pb-safe flex flex-col gap-2 shadow-sm z-20 flex-shrink-0 border-t border-[#DDE6F0] dark:border-[#35105E]">
+                <footer className="bg-white dark:bg-[#160D29] px-2.5 sm:px-3.5 lg:px-6 pt-2.5 pb-safe flex flex-col gap-2 shadow-sm z-20 flex-shrink-0 border-t border-[#DDE6F0] dark:border-[#35105E]">
                   {/* QUICK ACTION CHIPS ROW */}
                   <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 no-scrollbar">
                     <button
@@ -2141,45 +2148,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     ))}
                   </div>
 
-                  {/* Installer Mandatory Category Pills & Selector (Strictly Installer only) */}
-                  {isInstaller && (
-                    <div
-                      className={`px-3 py-2 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
-                        !installerCategory || installerCategory.toUpperCase() === 'UNCLASSIFIED'
-                          ? 'bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
-                          : 'mj-tactile-well border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#E8DDFF]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 font-semibold">
-                        <Tag className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {!installerCategory || installerCategory.toUpperCase() === 'UNCLASSIFIED'
-                            ? 'Pilih kategori wajib (pilih #PROGRESS untuk Check-in lokasi):'
-                            : `Kategori Aktif Teknisi: #${installerCategory}`}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {activeCategories.map(cat => {
-                          const isSelected = installerCategory.toUpperCase() === String(cat.name).toUpperCase();
-                          return (
-                            <button
-                              key={cat.id}
-                              type="button"
-                              onClick={() => handleCategoryChangeForActiveTicket(cat.name)}
-                              className={`px-3 min-h-[36px] rounded-full text-[10.5px] font-bold uppercase cursor-pointer transition-colors ${
-                                isSelected
-                                  ? 'tactile-chip-active shadow-2xs'
-                                  : 'tactile-chip text-[#52647A]'
-                              }`}
-                            >
-                              #{cat.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
                   {/* Hidden File Inputs */}
                   <input
                     ref={cameraInputRef}
@@ -2200,11 +2168,11 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
 
                   {/* ERGONOMIC CHAT COMPOSER */}
                   <form onSubmit={handleSendMessage} className="flex items-center gap-2 w-full relative">
-                    <div className="tactile-debossed-input flex items-center gap-1.5 flex-1 min-w-0 bg-[#F4F7FB] dark:bg-[#1E1238] rounded-2xl p-1.5 border border-[#DDE6F0] dark:border-[#4B386B]">
+                    <div className="tactile-debossed-input flex items-center gap-1 sm:gap-1.5 flex-1 min-w-0 bg-[#F4F7FB] dark:bg-[#1E1238] rounded-2xl p-1 sm:p-1.5 border border-[#DDE6F0] dark:border-[#4B386B]">
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="btn-3d-icon w-11 h-11 rounded-xl !text-[#5145A6] dark:!text-[#D8B4FE] flex-shrink-0 cursor-pointer"
+                        className="btn-3d-icon w-10 h-10 sm:w-11 sm:h-11 rounded-xl !text-[#5145A6] dark:!text-[#D8B4FE] flex-shrink-0 cursor-pointer"
                         title="Lampirkan Berkas Foto"
                         aria-label="Lampirkan Berkas"
                       >
@@ -2230,6 +2198,30 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                       >
                         <FileText className="w-4 h-4" />
                       </button>
+
+                      {/* Installer Category Drop-Up (default closed, compact inline trigger) */}
+                      {isInstaller && (
+                        <DropupSelect
+                          compact
+                          value={installerCategory}
+                          onChange={val => handleCategoryChangeForActiveTicket(val)}
+                          ariaLabel="Kategori Chat"
+                          placeholder="Kategori Chat"
+                          compactPlaceholder="Kategori"
+                          menuTitle="Kategori Chat Installer"
+                          testId="installer-chat-category-dropup"
+                          triggerClassName={
+                            !installerCategory || installerCategory.toUpperCase() === 'UNCLASSIFIED'
+                              ? '!border-amber-300 dark:!border-amber-700/70 !bg-amber-50/90 dark:!bg-amber-950/50 !text-amber-800 dark:!text-amber-200'
+                              : '!border-[#C5BEEF] dark:!border-[#6A3CC7] !bg-[#EAE8FF]/90 dark:!bg-[#27104A] !text-[#5145A6] dark:!text-[#D8B4FE]'
+                          }
+                          options={activeCategories.map(cat => ({
+                            value: cat.name,
+                            label: `#${cat.name}`,
+                            description: cat.description || undefined
+                          }))}
+                        />
+                      )}
 
                       {showTemplateMenu && (
                         <div className="card-3d-lavender absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-2rem)] rounded-2xl p-2 z-30 space-y-1">
@@ -2267,14 +2259,18 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                             handleSendMessage();
                           }
                         }}
-                        placeholder={`Ketik pesan koordinasi operasional ${activeTicket.woNumber}...`}
-                        className="flex-1 min-w-0 bg-transparent px-2 py-2.5 text-xs sm:text-sm text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none resize-none"
+                        placeholder={
+                          isInstaller && (!installerCategory || installerCategory.toUpperCase() === 'UNCLASSIFIED')
+                            ? 'Pilih kategori lalu ketik pesan...'
+                            : `Ketik pesan koordinasi operasional ${activeTicket.woNumber}...`
+                        }
+                        className="flex-1 min-w-[72px] bg-transparent px-1.5 sm:px-2 py-2 text-xs sm:text-sm text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none resize-none"
                       />
 
                       <button
                         type="submit"
                         disabled={isSubmitting || hasUploadingAttachment || (!inputText.trim() && readyAttachments.length === 0)}
-                        className="btn-3d-primary h-11 px-4 rounded-xl flex items-center justify-center gap-1.5 font-display text-xs sm:text-sm font-bold disabled:opacity-45 disabled:cursor-not-allowed flex-shrink-0 cursor-pointer whitespace-nowrap"
+                        className="btn-3d-primary h-10 w-10 sm:w-auto sm:h-11 sm:px-4 rounded-xl flex items-center justify-center gap-1.5 font-display text-xs sm:text-sm font-bold disabled:opacity-45 disabled:cursor-not-allowed flex-shrink-0 cursor-pointer whitespace-nowrap"
                       >
                         {isSubmitting ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
@@ -2346,7 +2342,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         )}
       </ResponsiveModal>
 
-      {/* Admin Chat Category Management Modal */}
+      {/* Admin Chat Category Management Modal (hidden for Superadmin & Dispatch) */}
+      {!hideChatCategory && canManageCategories && (
       <ResponsiveModal
         isOpen={isSettingsOpen}
         onClose={() => {
@@ -2620,6 +2617,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
           />
         </div>
       </ResponsiveModal>
+      )}
     </div>
   );
 };
