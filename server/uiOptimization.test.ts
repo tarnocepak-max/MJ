@@ -327,3 +327,22 @@ test('Global Topbar is conditionally omitted in LiveChat across all roles and Lo
   assert.match(appSrc, /installerGpsTracker\.subscribeToasts/);
 });
 
+test('LiveChatComposer removes Aksi Cepat & Template button/menu and places direct category buttons above the chat input', () => {
+  const root = process.cwd();
+  const composerSrc = fs.readFileSync(path.join(root, 'src/components/chat/LiveChatComposer.tsx'), 'utf8');
+
+  // Quick actions & SOP templates button/menu removed
+  assert.equal(composerSrc.includes('Aksi Cepat & Template'), false);
+  assert.equal(composerSrc.includes('showQuickMenu'), false);
+  assert.equal(composerSrc.includes('DropupSelect'), false);
+
+  // Category buttons container rendered strictly before the chat input <form>
+  const categoryBarIndex = composerSrc.indexOf('aria-label="Kategori Chat"');
+  const formIndex = composerSrc.indexOf('<form');
+  assert.ok(categoryBarIndex !== -1, 'Category buttons bar must exist');
+  assert.ok(formIndex !== -1, 'Chat composer form must exist');
+  assert.ok(categoryBarIndex < formIndex, 'Category buttons must be rendered above the chat input form');
+  assert.match(composerSrc, /activeCategories\.map\(/);
+});
+
+

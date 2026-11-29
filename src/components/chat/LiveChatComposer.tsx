@@ -1,28 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   AlertCircle,
-  AlertTriangle,
   Camera,
-  Crosshair,
-  FileText,
-  Gauge,
   Loader2,
   Paperclip,
   Send,
   Shield,
-  X,
-  Zap
+  X
 } from 'lucide-react';
 import { ChatAttachment, ChatCategoryConfig, Ticket, UserRole } from '../../types/index.ts';
 import { getSafePreviewUrl } from '../../services/storageCompatibility';
-import { DropupSelect } from '../common/DropupSelect';
-
-export interface QuickReplyTemplate {
-  id: string;
-  label: string;
-  text: string;
-  categoryHint?: string;
-}
 
 export interface LiveChatComposerProps {
   ticket: Ticket;
@@ -45,19 +32,13 @@ export interface LiveChatComposerProps {
   onSelectCategory: (cat: string) => void;
   errorMessage?: string | null;
   onDismissError?: () => void;
-  onShareGps?: () => void;
-  isLocating?: boolean;
-  onInsertTelemetry?: () => void;
-  onTriggerIssue?: () => void;
-  quickTemplates?: QuickReplyTemplate[];
-  onSelectTemplate?: (tpl: QuickReplyTemplate) => void;
   categoryDropupTestId?: string;
   compact?: boolean;
 }
 
 /**
- * Shared compact rounded LiveChat composer with Universal Category Drop-Up (closed by default),
- * Attachment, Camera, Quick Actions / SOP Templates Drop-Up, auto-growing multiline input, and Send.
+ * Shared compact LiveChat composer with direct Category buttons above the input,
+ * Attachment, Camera, auto-growing multiline input, and Send.
  */
 export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
   ticket,
@@ -80,57 +61,22 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
   onSelectCategory,
   errorMessage,
   onDismissError,
-  onShareGps,
-  isLocating = false,
-  onInsertTelemetry,
-  onTriggerIssue,
-  quickTemplates = [],
-  onSelectTemplate,
   categoryDropupTestId = 'livechat-category-dropup',
   compact = false
 }) => {
-  const [showQuickMenu, setShowQuickMenu] = useState(false);
-  const quickMenuRef = useRef<HTMLDivElement>(null);
   const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const isLeader = userRole === 'leader';
   const isInstaller = userRole === 'installer';
   const hasUploadingAttachment = pendingAttachments.some(a => a.uploadStatus === 'uploading');
   const readyAttachments = pendingAttachments.filter(a => a.uploadStatus !== 'failed');
-  const hasValidCategory = Boolean(
-    selectedCategory && selectedCategory.trim() && selectedCategory.trim().toUpperCase() !== 'UNCLASSIFIED'
-  );
+  const normalizedSelected = (selectedCategory || '').trim().toUpperCase();
+  const hasValidCategory = Boolean(normalizedSelected && normalizedSelected !== 'UNCLASSIFIED');
   const canSend =
     !isSubmitting &&
     !hasUploadingAttachment &&
     (!isInstaller || hasValidCategory) &&
     (Boolean(inputText.trim()) || readyAttachments.length > 0);
-
-  // Close quick menu when switching tickets
-  useEffect(() => {
-    setShowQuickMenu(false);
-  }, [ticket.id]);
-
-  // Outside click & Escape closes quick menu
-  useEffect(() => {
-    if (!showQuickMenu || typeof window === 'undefined') return;
-    const handleOutside = (evt: MouseEvent | TouchEvent) => {
-      const target = evt.target as Node | null;
-      if (target && quickMenuRef.current?.contains(target)) return;
-      setShowQuickMenu(false);
-    };
-    const handleEsc = (evt: KeyboardEvent) => {
-      if (evt.key === 'Escape') setShowQuickMenu(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('touchstart', handleOutside, { passive: true });
-    window.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('touchstart', handleOutside);
-      window.removeEventListener('keydown', handleEsc);
-    };
-  }, [showQuickMenu]);
 
   // Auto-grow textarea cleanly up to ~4 lines
   useEffect(() => {
@@ -174,8 +120,6 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
       </footer>
     );
   }
-
-  const hasQuickTools = Boolean(onShareGps || onInsertTelemetry || onTriggerIssue || quickTemplates.length > 0);
 
   return (
     <div
@@ -265,6 +209,65 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
         className="hidden"
       />
 
+      {/* Category Buttons Row Above Chat Input */}
+      {(activeCategories.length > 0 || !isInstaller) && (
+        <div
+          data-testid={categoryDropupTestId}
+          role="group"
+          aria-label="Kategori Chat"
+          className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-[#E8EEF5] dark:border-[#1A2A4A] ${
+            compact ? 'px-2 py-1.5' : 'px-2.5 sm:px-4 py-1.5'
+          }`}
+        >
+          {isInstaller && !hasValidCategory && (
+            <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 whitespace-nowrap">
+              Pilih Kategori:
+            </span>
+          )}
+
+          {!isInstaller && (
+            <button
+              type="button"
+              onClick={() => onSelectCategory('')}
+              aria-pressed={!hasValidCategory}
+              className={`shrink-0 inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer border ${
+                !hasValidCategory
+                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs dark:border-[#38BDF8]'
+                  : 'bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#475569] border-[#D8E2EE] dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#CBD5E1] dark:border-[#273A60]'
+              }`}
+            >
+              <span>Umum</span>
+            </button>
+          )}
+
+          {activeCategories.map(cat => {
+            const isSelected = normalizedSelected === String(cat.name || '').trim().toUpperCase();
+            return (
+              <button
+                key={cat.id || cat.name}
+                type="button"
+                onClick={() => onSelectCategory(!isInstaller && isSelected ? '' : cat.name)}
+                aria-pressed={isSelected}
+                title={cat.description || `Kategori #${cat.name}`}
+                className={`shrink-0 inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer border ${
+                  isSelected
+                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs dark:border-[#38BDF8]'
+                    : isInstaller && !hasValidCategory
+                    ? 'bg-amber-50/70 hover:bg-amber-100/80 text-[#334155] border-amber-300/75 dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#E2E8F0] dark:border-amber-500/45'
+                    : 'bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#334155] border-[#D8E2EE] dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#CBD5E1] dark:border-[#273A60]'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${isSelected ? 'ring-1 ring-white/85' : ''}`}
+                  style={{ backgroundColor: cat.color || '#64748B' }}
+                />
+                <span>#{cat.name}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Compact Rounded Composer Bar */}
       <form
         onSubmit={e => {
@@ -300,149 +303,6 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
             </button>
           )}
 
-          {/* Quick Actions & SOP Templates Drop-Up (closed by default) */}
-          {hasQuickTools && (
-            <div className="relative shrink-0" ref={quickMenuRef}>
-              <button
-                type="button"
-                onClick={() => setShowQuickMenu(prev => !prev)}
-                className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-colors ${
-                  showQuickMenu
-                    ? 'bg-[#2563EB] text-white'
-                    : 'hover:bg-white dark:hover:bg-[#1E3156] text-[#475569] dark:text-[#93C5FD]'
-                }`}
-                title="Aksi Cepat & Template SOP"
-                aria-label="Aksi Cepat & Template"
-                aria-expanded={showQuickMenu}
-              >
-                <Zap className="w-4 h-4" />
-              </button>
-
-              {showQuickMenu && (
-                <div className="absolute bottom-full left-0 mb-2.5 z-40 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-[#DCE6F2] dark:border-[#293B61] bg-white/98 dark:bg-[#0F1B33]/98 backdrop-blur-xl shadow-2xl p-2 space-y-1.5">
-                  <div className="px-2 py-1 flex items-center justify-between border-b border-[#EDF3F8] dark:border-[#1E2E4E]">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#475569] dark:text-[#93C5FD]">
-                      Aksi Cepat & Template
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowQuickMenu(false)}
-                      className="p-1 text-[#64748B] hover:text-[#1E293B] dark:hover:text-white cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Operational Tool Actions */}
-                  {(onShareGps || onInsertTelemetry || onTriggerIssue) && (
-                    <div className="grid grid-cols-1 gap-1">
-                      {onShareGps && (
-                        <button
-                          type="button"
-                          disabled={isLocating}
-                          onClick={() => {
-                            setShowQuickMenu(false);
-                            onShareGps();
-                          }}
-                          className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-left text-xs font-semibold text-[#1E293B] dark:text-[#E2E8F0] hover:bg-[#F1F5F9] dark:hover:bg-[#192B4F] flex items-center gap-2 cursor-pointer"
-                        >
-                          {isLocating ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#2563EB]" />
-                          ) : (
-                            <Crosshair className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#38BDF8]" />
-                          )}
-                          <span>Share Koordinat GPS</span>
-                        </button>
-                      )}
-                      {onInsertTelemetry && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowQuickMenu(false);
-                            onInsertTelemetry();
-                          }}
-                          className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-left text-xs font-semibold text-[#1E293B] dark:text-[#E2E8F0] hover:bg-[#F1F5F9] dark:hover:bg-[#192B4F] flex items-center gap-2 cursor-pointer"
-                        >
-                          <Gauge className="w-3.5 h-3.5 text-amber-500" />
-                          <span>Sisipkan Telemetri OPM</span>
-                        </button>
-                      )}
-                      {onTriggerIssue && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowQuickMenu(false);
-                            onTriggerIssue();
-                          }}
-                          className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl text-left text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 flex items-center gap-2 cursor-pointer"
-                        >
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                          <span>Laporkan Kendala Lapangan</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Quick SOP Templates */}
-                  {quickTemplates.length > 0 && (
-                    <div className="pt-1 border-t border-[#EDF3F8] dark:border-[#1E2E4E] max-h-44 overflow-y-auto space-y-1">
-                      <div className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8] flex items-center gap-1">
-                        <FileText className="w-3 h-3" />
-                        <span>Template Cepat</span>
-                      </div>
-                      {quickTemplates.map(tpl => (
-                        <button
-                          key={tpl.id}
-                          type="button"
-                          onClick={() => {
-                            setShowQuickMenu(false);
-                            onSelectTemplate?.(tpl);
-                          }}
-                          className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-[#F1F5F9] dark:hover:bg-[#192B4F] transition-colors cursor-pointer"
-                        >
-                          <div className="text-[11px] font-bold text-[#2563EB] dark:text-[#7DD3FC]">
-                            {tpl.label}
-                          </div>
-                          <div className="text-[10.5px] text-[#475569] dark:text-[#CBD5E1] line-clamp-2 mt-0.5">
-                            {tpl.text}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Universal Category Drop-Up (all authorized sender roles: Installer required, Dispatch/Superadmin optional) */}
-          <DropupSelect
-            compact
-            resetKey={ticket.id}
-            value={selectedCategory}
-            allowClear={!isInstaller}
-            clearLabel="Umum (Tanpa Tag)"
-            onChange={onSelectCategory}
-            ariaLabel="Kategori Chat"
-            placeholder="Kategori"
-            compactPlaceholder="Kategori"
-            menuTitle={isInstaller ? 'Kategori Chat Wajib' : 'Tag Kategori Chat (Opsional)'}
-            testId={categoryDropupTestId}
-            triggerClassName={
-              isInstaller && !hasValidCategory
-                ? '!border-amber-300 dark:!border-amber-600/70 !bg-amber-50 dark:!bg-amber-950/60 !text-amber-800 dark:!text-amber-200'
-                : hasValidCategory
-                ? '!border-[#93C5FD] dark:!border-[#38BDF8]/50 !bg-[#EFF6FF] dark:!bg-[#1D325A] !text-[#1D4ED8] dark:!text-[#E0F2FE]'
-                : '!border-[#CBD5E1] dark:!border-[#2B3E66] !bg-white dark:!bg-[#1A2947] !text-[#475569] dark:!text-[#CBD5E1]'
-            }
-            options={activeCategories.map(cat => ({
-              value: cat.name,
-              label: `#${cat.name}`,
-              description: cat.description || undefined,
-              color: cat.color
-            }))}
-          />
-
           {/* Auto-growing Multiline Input */}
           <textarea
             ref={setMergedTextareaRef}
@@ -458,7 +318,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
             }}
             placeholder={
               isInstaller && !hasValidCategory
-                ? 'Pilih kategori lalu ketik...'
+                ? 'Pilih kategori di atas lalu ketik...'
                 : 'Ketik pesan...'
             }
             className="flex-1 min-w-[64px] max-h-[104px] bg-transparent px-1.5 sm:px-2 py-2 text-[13px] leading-5 text-[#1E293B] dark:text-white placeholder:text-[#64748B] dark:placeholder:text-[#94A3B8] focus:outline-none resize-none overflow-y-auto"
@@ -483,3 +343,4 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
     </div>
   );
 };
+

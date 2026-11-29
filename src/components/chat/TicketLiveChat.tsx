@@ -6,7 +6,7 @@ import { Image as ImageIcon } from 'lucide-react';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { LiveChatHeader } from './LiveChatHeader';
 import { LiveChatMessageStream } from './LiveChatMessageStream';
-import { LiveChatComposer, QuickReplyTemplate } from './LiveChatComposer';
+import { LiveChatComposer } from './LiveChatComposer';
 
 interface TicketLiveChatProps {
   ticket: Ticket;
@@ -48,7 +48,6 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isLocating, setIsLocating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showContextSummary, setShowContextSummary] = useState(true);
   const [hasOlderMessages, setHasOlderMessages] = useState(true);
@@ -275,88 +274,6 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
     }
   };
 
-  const handleShareGps = () => {
-    if (isLeader || isLocating) return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast.error('Perangkat atau browser ini tidak mendukung Geolocation GPS.');
-      return;
-    }
-    setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        setIsLocating(false);
-        const lat = pos.coords.latitude.toFixed(6);
-        const lng = pos.coords.longitude.toFixed(6);
-        const gpsSnippet = `Lokasi teknisi terverifikasi GPS: ${lat}, ${lng} (https://maps.google.com/?q=${lat},${lng})`;
-        setInputText(prev => (prev.trim() ? `${prev.trim()} | ${gpsSnippet}` : gpsSnippet));
-        toast.success('Koordinat GPS disisipkan ke kolom pesan.');
-        inputRef.current?.focus();
-      },
-      () => {
-        setIsLocating(false);
-        toast.info('Izin lokasi belum diaktifkan. Anda dapat mengetik lokasi manual pada pesan.');
-      },
-      { enableHighAccuracy: true, timeout: 7000 }
-    );
-  };
-
-  const handleInsertTelemetry = () => {
-    if (isLeader) return;
-    const parts: string[] = [];
-    if (ticket.fatCode) parts.push(`FAT: ${ticket.fatCode}${ticket.fatPort ? ` (${ticket.fatPort})` : ''}`);
-    if (ticket.rosetRedamanDbm !== undefined && ticket.rosetRedamanDbm !== null) {
-      parts.push(`OPM Roset: ${ticket.rosetRedamanDbm} dBm`);
-    }
-    if (ticket.ontSerialNumber) parts.push(`SN: ${ticket.ontSerialNumber}`);
-    const text =
-      parts.length > 0
-        ? `Update telemetri perangkat ${ticket.woNumber} — ${parts.join(' | ')}.`
-        : `Update hasil pengukuran OPM ${ticket.fatCode || 'FAT'} untuk ${ticket.woNumber}: ... dBm`;
-    setInputText(prev => (prev.trim() ? `${prev.trim()} ${text}` : text));
-    inputRef.current?.focus();
-  };
-
-  const handleTriggerIssue = () => {
-    if (isLeader) return;
-    const issueCat = activeCategories.find(c => String(c.name).toUpperCase() === 'ISSUE' || String(c.name).toUpperCase() === 'COMPLAINT')?.name;
-    if (issueCat) handleSelectCategory(issueCat);
-    setInputText(prev =>
-      prev.trim() ? prev : `Kendala lapangan pada ${ticket.woNumber} (${ticket.fatCode || ticket.area || 'lokasi'}): `
-    );
-    inputRef.current?.focus();
-  };
-
-  const quickTemplates: QuickReplyTemplate[] = useMemo(() => {
-    if (isInstaller) {
-      return [
-        {
-          id: 'checkin',
-          label: 'Tiba di Lokasi',
-          categoryHint: 'PROGRESS',
-          text: `Teknisi sudah tiba di lokasi ${ticket.woNumber} (${ticket.fatCode || 'FAT'}). Sedang pengecekan redaman.`
-        },
-        {
-          id: 'opm_ok',
-          label: 'Redaman Normal',
-          categoryHint: 'PROGRESS',
-          text: `Pengukuran redaman OPM di ${ticket.fatCode || 'FAT'} normal sesuai SOP.`
-        }
-      ];
-    }
-    return [
-      {
-        id: 'acc_redaman',
-        label: 'Acc Redaman Normal',
-        text: `Redaman ${ticket.fatCode || 'FAT'} APPROVED. Silakan lanjut selesaikan Berita Acara.`
-      },
-      {
-        id: 'resend_mac',
-        label: 'Kirim Ulang Foto SN',
-        text: 'Mohon kirim ulang foto barcode MAC Address dan SN ONT yang lebih tajam.'
-      }
-    ];
-  }, [isInstaller, ticket.woNumber, ticket.fatCode]);
-
   const hasUploadingAttachment = pendingAttachments.some(att => att.uploadStatus === 'uploading');
   const readyAttachments = pendingAttachments.filter(att => att.uploadStatus !== 'failed');
 
@@ -489,21 +406,6 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
         onSelectCategory={handleSelectCategory}
         errorMessage={errorMessage}
         onDismissError={() => setErrorMessage(null)}
-        onShareGps={handleShareGps}
-        isLocating={isLocating}
-        onInsertTelemetry={handleInsertTelemetry}
-        onTriggerIssue={handleTriggerIssue}
-        quickTemplates={quickTemplates}
-        onSelectTemplate={tpl => {
-          if (tpl.categoryHint && isInstaller && !hasValidCategory) {
-            const matched = activeCategories.find(
-              c => c.name.toUpperCase() === tpl.categoryHint?.toUpperCase()
-            );
-            if (matched) handleSelectCategory(matched.name);
-          }
-          setInputText(prev => (prev.trim() ? `${prev.trim()} ${tpl.text}` : tpl.text));
-          inputRef.current?.focus();
-        }}
         categoryDropupTestId="ticket-livechat-category-dropup"
         compact
       />

@@ -36,7 +36,7 @@ import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataT
 import { formatChatWibTime } from '../chat/liveChatHelpers';
 import { LiveChatHeader, LiveChatHeaderMenuItem } from '../chat/LiveChatHeader';
 import { LiveChatMessageStream } from '../chat/LiveChatMessageStream';
-import { LiveChatComposer, QuickReplyTemplate } from '../chat/LiveChatComposer';
+import { LiveChatComposer } from '../chat/LiveChatComposer';
 
 interface ContactCentreViewProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
@@ -133,7 +133,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isLocating, setIsLocating] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isFilterPopoverOpen, setIsFilterPopoverOpen] = useState(false);
@@ -690,120 +689,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       toast.info('Tag kategori pesan dikosongkan (Umum).');
     }
   };
-
-  const insertQuickReply = (text: string) => {
-    setInputText(prev => (prev.trim() ? `${prev.trim()} ${text}` : text));
-    setTimeout(() => {
-      composerRef.current?.focus();
-    }, 30);
-  };
-
-  const handleShareGps = () => {
-    if (isLeader || isLocating || !activeTicket) return;
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      toast.error('Perangkat atau browser ini tidak mendukung Geolocation GPS.');
-      return;
-    }
-    setIsLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      pos => {
-        setIsLocating(false);
-        const lat = pos.coords.latitude.toFixed(6);
-        const lng = pos.coords.longitude.toFixed(6);
-        insertQuickReply(`Lokasi terverifikasi GPS: ${lat}, ${lng} (https://maps.google.com/?q=${lat},${lng})`);
-        toast.success('Koordinat GPS disisipkan ke pesan.');
-      },
-      () => {
-        setIsLocating(false);
-        toast.info('Izin GPS belum diaktifkan. Silakan ketik patokan lokasi manual.');
-      },
-      { enableHighAccuracy: true, timeout: 7000 }
-    );
-  };
-
-  const handleInsertTelemetry = () => {
-    if (isLeader || !activeTicket) return;
-    const parts: string[] = [];
-    if (activeTicket.fatCode) parts.push(`FAT: ${activeTicket.fatCode}${activeTicket.fatPort ? ` (${activeTicket.fatPort})` : ''}`);
-    if (activeTicket.rosetRedamanDbm !== undefined && activeTicket.rosetRedamanDbm !== null) {
-      parts.push(`OPM Roset: ${activeTicket.rosetRedamanDbm} dBm`);
-    }
-    if (activeTicket.ontSerialNumber) parts.push(`SN: ${activeTicket.ontSerialNumber}`);
-    const text =
-      parts.length > 0
-        ? `Update telemetri ${activeTicket.woNumber} — ${parts.join(' | ')}.`
-        : `Update hasil ukur OPM ${activeTicket.fatCode || 'FAT'} untuk ${activeTicket.woNumber}: ... dBm`;
-    insertQuickReply(text);
-  };
-
-  const handleTriggerIssue = () => {
-    if (isLeader || !activeTicket) return;
-    const issueCat = activeCategories.find(
-      c => String(c.name).toUpperCase() === 'ISSUE' || String(c.name).toUpperCase() === 'COMPLAINT'
-    )?.name;
-    if (issueCat) handleCategoryChangeForActiveTicket(issueCat);
-    insertQuickReply(`Kendala lapangan pada ${activeTicket.woNumber} (${activeTicket.fatCode || activeTicket.area || 'lokasi'}): `);
-  };
-
-  const quickReplyChips: QuickReplyTemplate[] = useMemo(() => {
-    if (isInstaller) {
-      return [
-        {
-          id: 'checkin',
-          label: 'Check-in Lokasi (#PROGRESS)',
-          categoryHint: 'PROGRESS',
-          text: `Teknisi sudah check-in di lokasi ${activeTicket?.fatCode || 'FAT'} (${activeTicket?.woNumber || ''}). Sedang pengecekan redaman awal.`
-        },
-        {
-          id: 'opm_ok',
-          label: 'Redaman FAT Normal',
-          categoryHint: 'PROGRESS',
-          text: `Pengecekan redaman OPM di ${activeTicket?.fatCode || 'FAT'} normal (< -24.00 dBm). Lanjut tarik dropcore.`
-        },
-        {
-          id: 'kendala',
-          label: 'Kendala Lapangan',
-          categoryHint: 'ISSUE',
-          text: 'Terdapat kendala teknis di lapangan (redaman / jalur tiang), mohon arahan Dispatch & Korlap.'
-        },
-        {
-          id: 'ready_acc',
-          label: 'ONT Online & Siap ACC',
-          categoryHint: 'PROGRESS',
-          text: `Pemasangan ONT ${activeTicket?.ontSerialNumber || ''} selesai, PON aktif stabil & speedtest normal. Siap verifikasi Berita Acara.`
-        }
-      ];
-    }
-
-    const opmSnippet =
-      activeTicket?.rosetRedamanDbm !== undefined && activeTicket?.rosetRedamanDbm !== null
-        ? `${activeTicket.rosetRedamanDbm} dBm`
-        : '< -24.00 dBm';
-    const leaderFirst = activeTicket?.leaderName ? ` ${activeTicket.leaderName.split(' ')[0]}` : '';
-
-    return [
-      {
-        id: 'acc_redaman',
-        label: 'Acc Redaman Normal',
-        text: `Redaman ${activeTicket?.fatCode || 'FAT'} (${opmSnippet}) APPROVED. Silakan lanjut selesaikan BA.`
-      },
-      {
-        id: 'resend_mac',
-        label: 'Kirim Ulang Foto MAC/SN',
-        text: 'Mohon kirim ulang foto barcode MAC Address dan SN ONT yang lebih tajam.'
-      },
-      {
-        id: 'korlap',
-        label: `Koordinasi Korlap${leaderFirst}`,
-        text: `Sedang saya koordinasikan dengan Korlap${leaderFirst || ' terkait'} mengenai kondisi lapangan.`
-      },
-      {
-        id: 'verify_ba',
-        label: 'Verifikasi Berita Acara Digital',
-        text: `Status Berita Acara Digital untuk ${activeTicket?.woNumber || 'WO ini'} sudah dicek, pastikan tanda tangan pelanggan tersimpan.`
-      }
-    ];
-  }, [isInstaller, activeTicket]);
 
   const handleCopyWoSummary = async () => {
     if (!activeTicket) return;
@@ -1403,20 +1288,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     onSelectCategory={handleCategoryChangeForActiveTicket}
                     errorMessage={errorMessage}
                     onDismissError={() => setErrorMessage(null)}
-                    onShareGps={handleShareGps}
-                    isLocating={isLocating}
-                    onInsertTelemetry={handleInsertTelemetry}
-                    onTriggerIssue={handleTriggerIssue}
-                    quickTemplates={quickReplyChips}
-                    onSelectTemplate={tpl => {
-                      if (tpl.categoryHint && isInstaller && (!selectedCategory || selectedCategory.toUpperCase() === 'UNCLASSIFIED')) {
-                        const matched = activeCategories.find(
-                          c => c.name.toUpperCase() === tpl.categoryHint?.toUpperCase()
-                        );
-                        if (matched) handleCategoryChangeForActiveTicket(matched.name);
-                      }
-                      insertQuickReply(tpl.text);
-                    }}
                     categoryDropupTestId="contact-centre-category-dropup"
                   />
                 </>
