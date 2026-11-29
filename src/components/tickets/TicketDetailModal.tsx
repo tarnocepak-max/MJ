@@ -34,9 +34,12 @@ import {
   isValidCoordinatePair
 } from '../../services/mapsService';
 import { isContractorScopeMatchClient } from '../../services/assignmentClientHelpers';
+import {
+  extractFullViewWhitelistSections,
+  isEmptyImportValue
+} from '../../services/importWhitelistCore';
 import { GeoLocationMiniMap } from '../maps/GeoLocationMiniMap';
 import { WorkOrderLocationsCard } from '../maps/WorkOrderLocationsCard';
-import { WorkOrderAddressBlock } from '../portals/WorkOrderAddressBlock';
 import {
   X,
   MessageSquare,
@@ -364,11 +367,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
 
   if (!isOpen || !ticket) return null;
 
-  const hasValue = (val: unknown): boolean => {
-    if (val === undefined || val === null) return false;
-    const str = String(val).trim();
-    return str !== '' && str !== '-' && str !== 'null' && str !== 'undefined';
-  };
+  const hasValue = (val: unknown): boolean => !isEmptyImportValue(val);
 
   const scrollToChat = () => {
     setIsChatOpen(true);
@@ -528,19 +527,12 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
       ? `${ticket.latitude},${ticket.longitude}`
       : buildGoogleMapsSearchUrl(ticket).address || '';
 
-  const canonicalFields: { label: string; value: unknown; mono?: boolean }[] = [
-    { label: 'No Ticket', value: ticket.ticketNumber, mono: true },
-    { label: 'Area', value: ticket.area },
-    { label: 'Cluster', value: ticket.clusterName },
-    { label: 'Paket / Plan', value: ticket.plan },
-    { label: 'Tipe Instalasi', value: ticket.installationType },
-    { label: 'Tipe Layanan', value: ticket.serviceType },
-    { label: 'Tipe Homepass', value: ticket.homepassType },
-    { label: 'Homepass ID', value: ticket.homepassDetailId, mono: true },
-    { label: 'Kode OLT', value: ticket.oltCode, mono: true },
-    { label: 'Status OLT', value: ticket.oltRegistrationStatus },
-    { label: 'Kode FDT', value: ticket.fdtCode || ticket.fdt, mono: true },
-    { label: 'Kode FAT', value: ticket.fatCode || ticket.fat, mono: true },
+  const whitelistSections = extractFullViewWhitelistSections(ticket, {
+    formatDate: formatAppointmentDateDisplay
+  });
+
+  // Operational field telemetry (strictly excluding any of the 22 whitelist fields to guarantee zero duplicates)
+  const fieldTelemetryFields: { label: string; value: unknown; mono?: boolean }[] = [
     { label: 'Port FAT', value: ticket.fatPort, mono: true },
     { label: 'Redaman FAT', value: hasValue(ticket.fatRedamanDbm) ? `${ticket.fatRedamanDbm} dBm` : '', mono: true },
     { label: 'Dropcore', value: hasValue(dropcoreMeter) ? `${dropcoreMeter} Meter` : '', mono: true },
@@ -550,9 +542,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
     { label: 'Router', value: hasValue(ticket.routerBrand) ? `${ticket.routerBrand} ${ticket.routerModel || ''}`.trim() : ticket.router },
     { label: 'SN Router', value: ticket.routerSerialNumber, mono: true },
     { label: 'STB 1 SN', value: ticket.stb1Sn || ticket.stbSerialNumber, mono: true },
-    { label: 'Telepon 2', value: ticket.customerContact2, mono: true },
-    { label: 'Agent ID', value: ticket.agentId, mono: true },
-    { label: 'File Sumber', value: ticket.fileName, mono: true }
+    { label: 'Status OLT', value: ticket.oltRegistrationStatus }
   ].filter(f => hasValue(f.value));
 
   const modalContent = (
@@ -602,10 +592,6 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                 SUPABASE SYNC: {syncStatus}
               </span>
             </div>
-            <span className="text-[#CFDCE8] dark:text-[#4B386B]">|</span>
-            <span className="font-bold uppercase tracking-wide text-[#52647A] dark:text-[#A78BFA]">
-              Cluster: {ticket.clusterName || ticket.area || '-'}
-            </span>
             <span className="hidden sm:inline text-[#CFDCE8] dark:text-[#4B386B]">|</span>
             <span className="hidden sm:inline font-semibold text-[#5145A6] dark:text-[#DAB9FF]">
               Durasi Kerja: {ticket.workDurationFormatted || (ticket.checkInAt ? 'Sedang Dikerjakan' : 'Belum Check-in')}
@@ -650,16 +636,6 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                 <span>{ticket.ticketCategory}</span>
               </span>
             )}
-
-            <span className="px-2.5 py-1 rounded-full bg-[#DDF4F4] dark:bg-[#261942] text-[#2E7D8B] dark:text-[#E9D5FF] font-mono text-[11px] font-bold flex items-center gap-1 tabular-nums border border-[#BDE4E8] dark:border-transparent">
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#218A63] dark:text-[#16A36A]" />
-              <span>CUST-ID: {ticket.idCustomer}</span>
-            </span>
-
-            <div className="flex items-center text-[15px] font-bold text-[#26364A] dark:text-white truncate max-w-[260px] sm:max-w-xs">
-              <span className="text-[#8492A5] font-normal mr-1.5">/</span>
-              <span className="truncate">{ticket.customerName}</span>
-            </div>
 
             {ticket.isArchived && (
               <span className="px-2 py-0.5 rounded-full bg-[#EDF3F8] dark:bg-slate-700 text-[#52647A] dark:text-slate-200 text-[10px] font-bold uppercase">
@@ -1289,150 +1265,142 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* LEFT COLUMN (7/12): Customer, Schedule, Technical Specs & Audit Trail */}
             <div className="lg:col-span-7 space-y-5">
-              {/* Card 1: Identitas Pelanggan & Lokasi Pemasangan */}
-              <div className="bg-white dark:bg-[#1E1238] rounded-xl shadow-sm p-4 sm:p-5 space-y-4 border border-[#DDE6F0] dark:border-[#35105E]">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <User className="w-4 h-4 text-[#6657C8] dark:text-[#DAB9FF]" />
-                    <h4 className="font-bold text-[15px] text-[#26364A] dark:text-white">
-                      Identitas Pelanggan & Lokasi Pemasangan
-                    </h4>
-                  </div>
-                  <span className="text-[10.5px] font-bold uppercase text-[#218A63] dark:text-emerald-400 bg-[#E4F5EC] dark:bg-[#16A36A]/10 border border-[#B7E4CC] dark:border-transparent px-2 py-0.5 rounded">
-                    ID: {ticket.idCustomer}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1">
-                    <div className="text-[10.5px] font-bold uppercase text-[#8492A5]">Nama Pelanggan</div>
-                    <div className="font-bold text-[16px] text-[#26364A] dark:text-white">{ticket.customerName}</div>
-                    <div className="font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
-                      Cust ID: {ticket.idCustomer}{ticket.ticketNumber ? ` · Tiket: ${ticket.ticketNumber}` : ''}
+              {/* Card 1: Data Work Order Terstruktur (4 Seksi Whitelist, Zero Duplicates, Zero Empty Fields) */}
+              {whitelistSections.length > 0 && (
+                <div className="bg-white dark:bg-[#1E1238] rounded-xl shadow-sm p-4 sm:p-5 space-y-4 border border-[#DDE6F0] dark:border-[#35105E]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-[#6657C8] dark:text-[#DAB9FF]" />
+                      <h4 className="font-bold text-[15px] text-[#26364A] dark:text-white">
+                        Informasi Work Order
+                      </h4>
                     </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="text-[10.5px] font-bold uppercase text-[#8492A5]">Kontak Pelanggan</div>
-                    <div className="font-mono font-bold text-[15px] text-[#26364A] dark:text-white tabular-nums">
-                      {ticket.customerPhone || '-'}
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => onOpenWhatsApp(ticket)}
-                        className="btn-3d-success px-2.5 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <MessageSquare className="w-3 h-3" />
-                        <span>WhatsApp</span>
-                      </button>
-                      {ticket.customerPhone && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {hasValue(ticket.customerPhone) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onOpenWhatsApp(ticket)}
+                            className="btn-3d-success px-2.5 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            <span>WhatsApp</span>
+                          </button>
+                          <a
+                            href={`tel:${ticket.customerPhone}`}
+                            className="btn-3d-ceramic px-2.5 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1"
+                          >
+                            <Phone className="w-3 h-3 text-[#6657C8] dark:text-[#DAB9FF]" />
+                            <span>Telepon</span>
+                          </a>
+                        </>
+                      )}
+                      {mapsQuery && (
                         <a
-                          href={`tel:${ticket.customerPhone}`}
+                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="btn-3d-ceramic px-2.5 py-1 rounded-lg text-[10.5px] font-bold flex items-center gap-1"
                         >
-                          <Phone className="w-3 h-3 text-[#6657C8] dark:text-[#DAB9FF]" />
-                          <span>Telepon</span>
+                          <Navigation className="w-3 h-3 text-[#6657C8] dark:text-[#DAB9FF]" />
+                          <span>Buka Maps</span>
                         </a>
                       )}
                     </div>
                   </div>
-                </div>
 
-                {/* Address & Geo */}
-                <div className="p-3.5 bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl space-y-2 border border-[#DDE6F0] dark:border-[#35105E]">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[10.5px] font-bold uppercase text-[#8492A5] mb-1">Alamat Instalasi</div>
-                      <WorkOrderAddressBlock
-                        ticket={ticket}
-                        variant="detail"
-                        showIcon={false}
-                        fallbackText="Alamat belum tercatat"
-                      />
-                    </div>
+                  <div className="space-y-4">
+                    {whitelistSections.map(section => {
+                      const SectionIcon =
+                        section.key === 'pelanggan'
+                          ? User
+                          : section.key === 'lokasi'
+                          ? MapPin
+                          : section.key === 'jaringan'
+                          ? Network
+                          : Calendar;
+                      return (
+                        <div
+                          key={section.key}
+                          className="p-3.5 bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl border border-[#DDE6F0] dark:border-[#35105E] space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[#E4ECF4] dark:border-[#35105E]">
+                            <div className="flex items-center gap-1.5">
+                              <SectionIcon className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                              <h5 className="text-[11px] font-extrabold uppercase tracking-wider text-[#26364A] dark:text-white">
+                                {section.title}
+                              </h5>
+                            </div>
+                            <span className="font-mono text-[10px] text-[#8492A5] tabular-nums">
+                              {section.fields.length} field
+                            </span>
+                          </div>
 
-                    {mapsQuery && (
-                      <a
-                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn-3d-ceramic shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1"
-                      >
-                        <Navigation className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#DAB9FF]" />
-                        <span>Buka Maps</span>
-                      </a>
-                    )}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                            {section.fields.map(item => {
+                              const isLongAddress =
+                                item.canonicalKey === 'streetName' || item.canonicalKey === 'streetAlternatif';
+                              return (
+                                <div
+                                  key={item.canonicalKey}
+                                  className={`p-2.5 rounded-lg bg-white dark:bg-[#1E1238] border border-[#E4ECF4] dark:border-[#35105E] ${
+                                    isLongAddress ? 'sm:col-span-2 lg:col-span-3' : ''
+                                  }`}
+                                >
+                                  <div className="text-[10px] font-bold uppercase tracking-wide text-[#8492A5] truncate">
+                                    {item.label}
+                                  </div>
+                                  <div
+                                    className={`text-[12.5px] font-bold text-[#26364A] dark:text-white mt-0.5 break-words ${
+                                      item.mono ? 'font-mono tabular-nums' : ''
+                                    }`}
+                                  >
+                                    {item.value}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  {(hasValue(ticket.latitude) || hasValue(ticket.longitude) || hasValue(ticket.area)) && (
-                    <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+                  {hasValue(ticket.latitude) && hasValue(ticket.longitude) && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8] tabular-nums">
                       <MapPin className="w-3.5 h-3.5 text-[#D45B66]" />
-                      <span>Area: {ticket.area || '-'}</span>
-                      {hasValue(ticket.latitude) && hasValue(ticket.longitude) && (
-                        <>
-                          <span>·</span>
-                          <span>LAT Import: {ticket.latitude}</span>
-                          <span>·</span>
-                          <span>LONG Import: {ticket.longitude}</span>
-                        </>
-                      )}
+                      <span>LAT Import: {ticket.latitude}</span>
+                      <span>·</span>
+                      <span>LONG Import: {ticket.longitude}</span>
                     </div>
                   )}
+
+                  {/* Isolated Geo-Tagged Field Locations: Lokasi Rumah & Lokasi FAT */}
+                  <WorkOrderLocationsCard ticket={ticket} />
                 </div>
+              )}
 
-                {/* Isolated Geo-Tagged Field Locations: Lokasi Rumah & Lokasi FAT */}
-                <WorkOrderLocationsCard ticket={ticket} />
-              </div>
-
-              {/* Card 2: Jadwal & Penugasan Kontraktor */}
+              {/* Card 2: Penugasan Operasional (Korlap -> Teknisi) & Riwayat Assignment */}
               <div className="bg-white dark:bg-[#1E1238] rounded-xl shadow-sm p-4 sm:p-5 space-y-4 border border-[#DDE6F0] dark:border-[#35105E]">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-[#6657C8] dark:text-[#DAB9FF]" />
+                    <Building2 className="w-4 h-4 text-[#6657C8] dark:text-[#DAB9FF]" />
                     <h4 className="font-bold text-[15px] text-[#26364A] dark:text-white">
-                      Jadwal & Penugasan Kontraktor
+                      Distribusi & Penugasan Lapangan
                     </h4>
                   </div>
-                  {hasValue(ticket.distributionStatus) && (
-                    <span className="text-[10.5px] font-bold uppercase bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DCE3F2] dark:border-transparent px-2 py-0.5 rounded">
-                      {String(ticket.distributionStatus).replace(/_/g, ' ')}
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="p-3 bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
-                    <span className="text-[10px] font-bold uppercase text-[#8492A5]">Tanggal Appointment</span>
-                    <div className="font-bold text-[14px] text-[#26364A] dark:text-white mt-0.5 tabular-nums">
-                      {formatAppointmentDateDisplay(ticket.appointmentDate)}
-                    </div>
-                    <span className="text-[11px] text-[#6657C8] dark:text-[#DAB9FF] font-semibold">
-                      {ticket.appointmentType || ticket.ticketCategory || 'Reguler'}
-                    </span>
-                  </div>
-
-                  <div className="p-3 bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
-                    <span className="text-[10px] font-bold uppercase text-[#8492A5]">Slot Waktu</span>
-                    <div className="font-bold text-[14px] text-[#26364A] dark:text-white mt-0.5 flex items-center gap-1 tabular-nums">
-                      <Clock className="w-3.5 h-3.5 text-[#C88735]" />
-                      <span>{ticket.slotTime || 'Belum Ditentukan'}</span>
-                    </div>
-                    <span className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
-                      Upload: {ticket.dateUpload || ticket.createdAt?.slice(0, 10) || '-'}
-                    </span>
-                  </div>
-
-                  <div className="p-3 bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
-                    <span className="text-[10px] font-bold uppercase text-[#8492A5]">Mitra Pelaksana</span>
-                    <div className="font-bold text-[14px] text-[#26364A] dark:text-white mt-0.5 truncate flex items-center gap-1">
-                      <Building2 className="w-3.5 h-3.5 text-[#218A63] shrink-0" />
-                      <span className="truncate">{ticket.contactorName || 'Belum Dipetakan'}</span>
-                    </div>
-                    <span className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate block">
-                      {ticket.contractorId ? `ID: ${ticket.contractorId}` : ticket.area || '-'}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hasValue(ticket.distributionStatus) && (
+                      <span className="text-[10.5px] font-bold uppercase bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DCE3F2] dark:border-transparent px-2 py-0.5 rounded">
+                        {String(ticket.distributionStatus).replace(/_/g, ' ')}
+                      </span>
+                    )}
+                    {hasValue(ticket.dateUpload) && (
+                      <span className="font-mono text-[10.5px] text-[#8492A5] flex items-center gap-1 tabular-nums">
+                        <Clock className="w-3 h-3 text-[#C88735]" />
+                        <span>Upload: {ticket.dateUpload}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -1445,7 +1413,9 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="text-[10px] font-bold uppercase text-[#8492A5]">Koordinator Lapangan (Korlap)</div>
                       <div className="text-xs font-bold text-[#26364A] dark:text-white truncate">
-                        {ticket.leaderName || '-'} {ticket.leaderContact ? `(${ticket.leaderContact})` : ''}
+                        {hasValue(ticket.leaderName)
+                          ? `${ticket.leaderName}${hasValue(ticket.leaderContact) ? ` (${ticket.leaderContact})` : ''}`
+                          : <em className="text-[#8492A5] font-normal">Menunggu pemetaan Leader</em>}
                       </div>
                     </div>
                   </div>
@@ -1460,7 +1430,9 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                       <div className="text-[10px] font-bold uppercase text-[#8492A5]">Teknisi Eksekutor</div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold text-[#26364A] dark:text-white truncate">
-                          {ticket.installerName || <em className="text-[#C88735] font-normal">Belum Ditugaskan</em>}
+                          {hasValue(ticket.installerName)
+                            ? ticket.installerName
+                            : <em className="text-[#C88735] font-normal">Belum Ditugaskan</em>}
                         </span>
                         {currentUser.role === 'leader' && (
                           <div className="min-w-[180px] max-w-full">
@@ -1557,21 +1529,23 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                 )}
               </div>
 
-              {/* Card 3: Spesifikasi Teknis FTTH & Technical Report Form */}
+              {/* Card 3: Telemetri Lapangan & Technical Report Form */}
               <div className="bg-white dark:bg-[#1E1238] rounded-xl shadow-sm p-4 sm:p-5 space-y-4 border border-[#DDE6F0] dark:border-[#35105E]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-[#6657C8] dark:text-[#DAB9FF]" />
+                    <Wrench className="w-4 h-4 text-[#6657C8] dark:text-[#DAB9FF]" />
                     <h4 className="font-bold text-[15px] text-[#26364A] dark:text-white">
-                      Spesifikasi Teknis FTTH & Data Kanonik
+                      Telemetri Lapangan & Laporan Teknis
                     </h4>
                   </div>
-                  <span className="font-mono text-[10.5px] text-[#8492A5]">Hanya field terisi</span>
+                  {fieldTelemetryFields.length > 0 && (
+                    <span className="font-mono text-[10.5px] text-[#8492A5]">Data perangkat lapangan</span>
+                  )}
                 </div>
 
-                {canonicalFields.length > 0 && (
+                {fieldTelemetryFields.length > 0 && (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    {canonicalFields.map(item => (
+                    {fieldTelemetryFields.map(item => (
                       <div
                         key={item.label}
                         className="p-2.5 rounded-lg bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]"

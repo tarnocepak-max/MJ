@@ -8,6 +8,14 @@ import {
   toDateOnlyString
 } from './supabaseAdapter.ts';
 import { resolveLeaderForWorkOrder } from './appFlowHelpers.ts';
+import {
+  buildCustomerMergePreviewStats,
+  canonicalCustomerKey,
+  computeNonDestructiveCustomerMerge,
+  extractWhitelistPayloadFromObject,
+  isEmptyImportValue,
+  type CustomerMergePreviewSummary
+} from '../src/services/importWhitelistCore.ts';
 import type {
   ImportBatchStatus,
   ImportBatchSummary,
@@ -319,6 +327,15 @@ export interface ImportPersistenceStore {
   getRowErrors(jobId: string, limit?: number, offset?: number): Promise<ImportRowErrorRecord[]>;
   listHistory(limit?: number): Promise<ImportHistoryRecord[]>;
   findExistingWoNumbers(canonicalCandidates: Array<{ normWo: string; rawTrimmed: string }>): Promise<Set<string>>;
+  findActiveWorkOrdersForMerge?(woNumbers: string[], customerIds: string[]): Promise<Record<string, any>[]>;
+  applyCustomerMergeUpdates?(
+    patches: Array<{
+      id: string;
+      postgresPatch: Record<string, any>;
+      camelPatch: Record<string, any>;
+      updatedBy: string;
+    }>
+  ): Promise<number>;
   getAuthUsersAndContractors(): Promise<{ users: any[]; contractors: any[] }>;
   startJobAtomic(jobId: string): Promise<ImportJobSummary>;
   claimNextBatch(params: {
@@ -723,6 +740,12 @@ export function createInMemoryImportTestStore(options?: {
       return out;
     },
 
+    async findActiveWorkOrdersForMerge(_woNumbers, _customerIds) {
+      return Array.from(workOrdersMap.values()).filter(
+        w => !w.isDeleted && !w.is_deleted && !w.isArchived && !w.is_archived
+      );
+    },
+
     async getAuthUsersAndContractors() {
       return {
         users: options?.users || [],
@@ -854,6 +877,25 @@ export function createInMemoryImportTestStore(options?: {
       const duplicateWoNumbers: string[] = [];
       const failedRows: Array<{ woNumber: string; errorCode: string; errorMessage: string }> = [];
 
+      // Build lookup by ID Customer for non-destructive merge across active WOs
+      const activeByCustomer = new Map<string, Array<{ mapKey: string; wo: Record<string, any> }>>();
+      for (const [mKey, existingWo] of workOrdersMap.entries()) {
+        if (
+          Boolean(existingWo.isDeleted || existingWo.is_deleted) ||
+          Boolean(existingWo.isArchived || existingWo.is_archived)
+        ) {
+          continue;
+        }
+        const cid = canonicalCustomerKey(
+          existingWo.idCustomer ?? existingWo.id_customer ?? existingWo.customerId ?? existingWo.customer_id
+        );
+        if (!cid) continue;
+        if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
+        activeByCustomer.get(cid)!.push({ mapKey: mKey, wo: existingWo });
+      }
+
+      const mergeTimestamp = new Date().toISOString();
+
       // Snapshot rollback barrier for atomic in-memory commit
       for (const row of woRows) {
         const normWo = normalizeWoNumber(row.wo_number || row.work_order_number || row.woNumber);
@@ -862,6 +904,11 @@ export function createInMemoryImportTestStore(options?: {
           failedRows.push({ woNumber: '', errorCode: 'INVALID_WO', errorMessage: 'Nomor WO kosong' });
           continue;
         }
+
+        const incomingCid = canonicalCustomerKey(
+          row.id_customer ?? row.customer_id ?? row.idCustomer ?? row.customerId
+        );
+
         if (workOrdersMap.has(key)) {
           const existingWo = workOrdersMap.get(key)!;
           if (
@@ -870,14 +917,75 @@ export function createInMemoryImportTestStore(options?: {
           ) {
             duplicateWoNumbers.push(normWo);
           } else if (duplicatePolicy === 'update_allowed') {
-            workOrdersMap.set(key, { ...existingWo, ...row, updated_at: new Date().toISOString(), updated_by: importedBy });
+            // Strict non-destructive merge: Existing Non-Empty > Incoming
+            const mergeRes = computeNonDestructiveCustomerMerge(existingWo, row);
+            const distPatch: Record<string, any> = {};
+            if (isEmptyImportValue(existingWo.contractor_id) && !isEmptyImportValue(row.contractor_id)) {
+              distPatch.contractor_id = row.contractor_id;
+              distPatch.contractorId = row.contractor_id;
+            }
+            if (isEmptyImportValue(existingWo.leader_name) && !isEmptyImportValue(row.leader_name)) {
+              distPatch.leader_name = row.leader_name;
+              distPatch.leaderName = row.leader_name;
+            }
+            if (isEmptyImportValue(existingWo.distribution_status) && !isEmptyImportValue(row.distribution_status)) {
+              distPatch.distribution_status = row.distribution_status;
+              distPatch.distributionStatus = row.distribution_status;
+            }
+            if (isEmptyImportValue(existingWo.distribution_notes) && !isEmptyImportValue(row.distribution_notes)) {
+              distPatch.distribution_notes = row.distribution_notes;
+              distPatch.distributionNotes = row.distribution_notes;
+            }
+            const mergedRecord = {
+              ...existingWo,
+              ...mergeRes.camelPatch,
+              ...mergeRes.postgresPatch,
+              ...distPatch,
+              updated_at: mergeTimestamp,
+              updated_by: importedBy
+            };
+            workOrdersMap.set(key, mergedRecord);
             updatedWoNumbers.push(normWo);
           } else {
             duplicateWoNumbers.push(normWo);
           }
         } else {
-          workOrdersMap.set(key, { ...row, wo_number: normWo, woNumber: normWo, id: row.id || `wo_${normWo}` });
+          const newRecord = {
+            ...row,
+            unmapped_headers: [],
+            additional_fields: {},
+            unmappedHeaders: [],
+            additionalFields: {},
+            wo_number: normWo,
+            woNumber: normWo,
+            id: row.id || `wo_${normWo}`
+          };
+          workOrdersMap.set(key, newRecord);
           insertedWoNumbers.push(normWo);
+          if (incomingCid) {
+            if (!activeByCustomer.has(incomingCid)) activeByCustomer.set(incomingCid, []);
+            activeByCustomer.get(incomingCid)!.push({ mapKey: key, wo: newRecord });
+          }
+        }
+
+        // Apply non-destructive ID Customer merge to active matching WOs (excluding soft-deleted/archived)
+        if (incomingCid && activeByCustomer.has(incomingCid)) {
+          for (const entry of activeByCustomer.get(incomingCid)!) {
+            if (entry.mapKey === key) continue;
+            const currentTarget = workOrdersMap.get(entry.mapKey) || entry.wo;
+            const cidMerge = computeNonDestructiveCustomerMerge(currentTarget, row);
+            if (Object.keys(cidMerge.camelPatch).length > 0 || Object.keys(cidMerge.postgresPatch).length > 0) {
+              const patchedTarget = {
+                ...currentTarget,
+                ...cidMerge.camelPatch,
+                ...cidMerge.postgresPatch,
+                updated_at: mergeTimestamp,
+                updated_by: importedBy
+              };
+              workOrdersMap.set(entry.mapKey, patchedTarget);
+              entry.wo = patchedTarget;
+            }
+          }
         }
       }
 
@@ -1794,6 +1902,91 @@ class ProductionImportStore implements ImportPersistenceStore {
     return existingSet;
   }
 
+  async findActiveWorkOrdersForMerge(woNumbers: string[], customerIds: string[]): Promise<Record<string, any>[]> {
+    const client = this.getRequiredClient();
+    const seen = new Map<string, Record<string, any>>();
+
+    const cleanWos = Array.from(new Set(woNumbers.map(w => String(w || '').trim()).filter(Boolean)));
+    const cleanCids = Array.from(new Set(customerIds.map(c => canonicalCustomerKey(c)).filter(Boolean)));
+
+    for (let i = 0; i < cleanWos.length; i += 100) {
+      const slice = cleanWos.slice(i, i + 100);
+      const { data, error } = await client
+        .from('work_orders')
+        .select('*')
+        .eq('is_deleted', false)
+        .eq('is_archived', false)
+        .in('wo_number', slice);
+      if (error) {
+        throw this.wrapDbError(error, 'work_orders', 'findActiveWorkOrdersForMerge_wo');
+      }
+      for (const r of data || []) {
+        if (r?.id && !seen.has(r.id)) seen.set(r.id, r);
+      }
+    }
+
+    for (let i = 0; i < cleanCids.length; i += 100) {
+      const slice = cleanCids.slice(i, i + 100);
+      const [byIdCust, byCustId] = await Promise.all([
+        client
+          .from('work_orders')
+          .select('*')
+          .eq('is_deleted', false)
+          .eq('is_archived', false)
+          .in('id_customer', slice),
+        client
+          .from('work_orders')
+          .select('*')
+          .eq('is_deleted', false)
+          .eq('is_archived', false)
+          .in('customer_id', slice)
+      ]);
+      if (byIdCust.error) {
+        throw this.wrapDbError(byIdCust.error, 'work_orders', 'findActiveWorkOrdersForMerge_cid');
+      }
+      if (byCustId.error) {
+        throw this.wrapDbError(byCustId.error, 'work_orders', 'findActiveWorkOrdersForMerge_cid2');
+      }
+      for (const r of [...(byIdCust.data || []), ...(byCustId.data || [])]) {
+        if (r?.id && !seen.has(r.id)) seen.set(r.id, r);
+      }
+    }
+
+    return Array.from(seen.values());
+  }
+
+  async applyCustomerMergeUpdates(
+    patches: Array<{
+      id: string;
+      postgresPatch: Record<string, any>;
+      camelPatch: Record<string, any>;
+      updatedBy: string;
+    }>
+  ): Promise<number> {
+    if (!patches || patches.length === 0) return 0;
+    const client = this.getRequiredClient();
+    let updatedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    for (const p of patches) {
+      if (!p.id || !p.postgresPatch || Object.keys(p.postgresPatch).length === 0) continue;
+      const { error } = await client
+        .from('work_orders')
+        .update({
+          ...p.postgresPatch,
+          updated_at: nowIso,
+          updated_by: p.updatedBy || 'ImportMerge'
+        })
+        .eq('id', p.id)
+        .eq('is_deleted', false)
+        .eq('is_archived', false);
+      if (!error) {
+        updatedCount++;
+      }
+    }
+    return updatedCount;
+  }
+
   async getAuthUsersAndContractors(): Promise<{ users: any[]; contractors: any[] }> {
     const client = this.getRequiredClient();
     const [uRes, cRes] = await Promise.all([
@@ -2415,25 +2608,15 @@ export class EnterpriseImportEngine {
         }
       }
 
-      const resolvedUnmappedHeaders: string[] = Array.isArray(mappedSrc.unmappedHeaders)
-        ? mappedSrc.unmappedHeaders.map((h: any) => String(h)).filter(Boolean)
-        : Array.isArray(input.unmappedHeaders)
-        ? input.unmappedHeaders.map((h: any) => String(h)).filter(Boolean)
-        : [];
-      const baseAdditionalFields: Record<string, any> =
-        mappedSrc.additionalFields && typeof mappedSrc.additionalFields === 'object'
-          ? { ...mappedSrc.additionalFields }
-          : input.additionalFields && typeof input.additionalFields === 'object'
-          ? { ...input.additionalFields }
-          : {};
-      for (const uh of resolvedUnmappedHeaders) {
-        if (!(uh in baseAdditionalFields) && Object.prototype.hasOwnProperty.call(rawPayload, uh)) {
-          baseAdditionalFields[uh] = rawPayload[uh];
-        }
-      }
+      // Strict 22-header whitelist sanitization:
+      // Headers outside the 22-column whitelist are ignored and NEVER stored in additionalFields / unmappedHeaders.
+      const sanitizedWhitelist = extractWhitelistPayloadFromObject({
+        ...rawPayload,
+        ...mappedSrc
+      });
 
       const normalizedPayload: Record<string, any> = {
-        ...mappedSrc,
+        ...sanitizedWhitelist,
         woNumber: normWo || woStr,
         workOrderNumber: normWo || woStr,
         idCustomer: isInvalidScalarType(rawCustId) ? undefined : String(rawCustId ?? '').trim() || undefined,
@@ -2442,10 +2625,11 @@ export class EnterpriseImportEngine {
         contactorName: contractorVal || undefined,
         area: areaVal || undefined,
         appointmentDate: normalizedDate || undefined,
+        date: normalizedDate || sanitizedWhitelist.date || undefined,
         fileName: mappedSrc.fileName || job.sourceFile,
         importDate: mappedSrc.importDate || new Date().toISOString().slice(0, 10),
-        additionalFields: baseAdditionalFields,
-        unmappedHeaders: resolvedUnmappedHeaders
+        additionalFields: {},
+        unmappedHeaders: []
       };
 
       if (validationStatus === 'valid') validCount++;
@@ -2616,14 +2800,70 @@ export class EnterpriseImportEngine {
 
       const batchTag = `${jobId}_b${targetBatch.batchNumber}`;
       const nowIso = new Date().toISOString();
+
+      // Lookup active matching WOs for ID Customer non-destructive merge
+      const woNumbersInBatch = enrichedTickets.map(t => String(t.woNumber || '').trim()).filter(Boolean);
+      const customerIdsInBatch = enrichedTickets
+        .map(t => canonicalCustomerKey(t.idCustomer ?? t.customerId))
+        .filter(Boolean);
+
+      const activeMatches = this.store.findActiveWorkOrdersForMerge
+        ? await this.store.findActiveWorkOrdersForMerge(woNumbersInBatch, customerIdsInBatch)
+        : [];
+
+      const activeByCustomer = new Map<string, Record<string, any>[]>();
+      for (const rec of activeMatches) {
+        const cid = canonicalCustomerKey(rec.idCustomer ?? rec.id_customer ?? rec.customerId ?? rec.customer_id);
+        if (!cid) continue;
+        if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
+        activeByCustomer.get(cid)!.push(rec);
+      }
+
       const woRows = enrichedTickets.map(ticket =>
         ticketToPostgresRow({
           ...ticket,
+          additionalFields: {},
+          unmappedHeaders: [],
           importBatchId: batchTag,
           importedAt: ticket.importedAt || nowIso,
           updatedBy: user.name || 'Import'
         })
       );
+
+      // For ProductionImportStore (applyCustomerMergeUpdates exists), enrich other active WOs matching ID Customer non-destructively
+      if (this.store.applyCustomerMergeUpdates && activeByCustomer.size > 0) {
+        const customerMergePatches: Array<{
+          id: string;
+          postgresPatch: Record<string, any>;
+          camelPatch: Record<string, any>;
+          updatedBy: string;
+        }> = [];
+        for (const ticket of enrichedTickets) {
+          const cid = canonicalCustomerKey(ticket.idCustomer ?? ticket.customerId);
+          if (!cid) continue;
+          const incomingWoKey = canonicalWoKey(ticket.woNumber);
+          const matchingRows = activeByCustomer.get(cid) || [];
+          for (const existingRow of matchingRows) {
+            const existingWoKey = canonicalWoKey(existingRow.wo_number ?? existingRow.woNumber);
+            if (existingWoKey && existingWoKey === incomingWoKey && job.duplicatePolicy === 'update_allowed') {
+              continue; // Handled atomically by commitClaimedBatchAtomic
+            }
+            const mergeRes = computeNonDestructiveCustomerMerge(existingRow, ticket);
+            if (Object.keys(mergeRes.postgresPatch).length > 0 && existingRow.id) {
+              Object.assign(existingRow, mergeRes.postgresPatch);
+              customerMergePatches.push({
+                id: existingRow.id,
+                postgresPatch: mergeRes.postgresPatch,
+                camelPatch: mergeRes.camelPatch,
+                updatedBy: user.name || 'ImportMerge'
+              });
+            }
+          }
+        }
+        if (customerMergePatches.length > 0) {
+          await this.store.applyCustomerMergeUpdates(customerMergePatches);
+        }
+      }
 
       // Retry ONLY transient database/network failures (never retry permanent errors or lock/cancel conflicts)
       let commitRes: AtomicBatchCommitResult | null = null;
@@ -2782,5 +3022,33 @@ export class EnterpriseImportEngine {
 
   async listImportHistory(limit = 50): Promise<ImportHistoryRecord[]> {
     return this.store.listHistory(limit);
+  }
+
+  /**
+   * Read-only non-destructive import & customer-merge preview (ZERO database writes).
+   */
+  async previewImportMerge(
+    rows: StagedRowInput[],
+    ignoredHeaders: string[] = []
+  ): Promise<CustomerMergePreviewSummary> {
+    const woNumbers: string[] = [];
+    const customerIds: string[] = [];
+    for (const r of rows || []) {
+      const m = r?.mapped && typeof r.mapped === 'object' ? r.mapped : r;
+      const wo = String(r?.woNumber ?? m?.woNumber ?? m?.workOrderNumber ?? '').trim();
+      const cid = canonicalCustomerKey(r?.idCustomer ?? r?.customerId ?? m?.idCustomer ?? m?.customerId);
+      if (wo) woNumbers.push(wo);
+      if (cid) customerIds.push(cid);
+    }
+
+    const existingRecords = this.store.findActiveWorkOrdersForMerge
+      ? await this.store.findActiveWorkOrdersForMerge(woNumbers, customerIds)
+      : [];
+
+    return buildCustomerMergePreviewStats({
+      rows: rows || [],
+      existingRecords,
+      ignoredHeaders
+    });
   }
 }

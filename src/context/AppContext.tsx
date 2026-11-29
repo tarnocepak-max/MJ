@@ -95,6 +95,11 @@ import {
   processRawImportWithEngine
 } from '../services/woFieldMappingEngine';
 import {
+  extractWhitelistPayloadFromObject,
+  computeNonDestructiveCustomerMerge,
+  canonicalCustomerKey
+} from '../services/importWhitelistCore';
+import {
   DEFAULT_PASSWORD_HASH,
   quickHash,
   Permission,
@@ -7609,14 +7614,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let undistributedCount = 0;
     const normWoKey = (v: unknown) => String(v ?? '').trim().toUpperCase().replace(/\s+/g, '');
     const existingByWo = new Map<string, Ticket>();
+    const activeByCustomer = new Map<string, Ticket[]>();
     tickets.forEach(t => {
+      if (!t || t.isDeleted) return;
       const k = normWoKey(t.woNumber || t.workOrderNumber);
       if (k) existingByWo.set(k, t);
+      if (!t.isArchived) {
+        const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
+        if (cid) {
+          if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
+          activeByCustomer.get(cid)!.push(t);
+        }
+      }
     });
+
+    const sanitizedImported = imported.map(item =>
+      item && typeof item === 'object'
+        ? (extractWhitelistPayloadFromObject(item, { preserveInternalDistributionFields: true }) as Partial<Ticket>)
+        : item
+    );
 
     // Automatic Contractor & Coverage Area Registration from Import Results
     const { newContractors, updatedContractors, newCoverageAreas: extractedNewAreas } = extractContractorsFromTickets(
-      imported,
+      sanitizedImported,
       contractors,
       coverageAreas
     );
@@ -7647,7 +7667,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const rejectedDuplicates: string[] = [];
     const batchAcceptedWos = new Set<string>();
 
-    imported.forEach(item => {
+    const queueCustomerMergeForActive = (custKey: string, sourceRow: Partial<Ticket>, excludeWoKey?: string) => {
+      if (!custKey) return;
+      const matches = activeByCustomer.get(custKey) || [];
+      for (const activeExisting of matches) {
+        const existingKey = normWoKey(activeExisting.woNumber || activeExisting.workOrderNumber);
+        if (!existingKey || (excludeWoKey && existingKey === excludeWoKey)) continue;
+        const mergeRes = computeNonDestructiveCustomerMerge(activeExisting, sourceRow);
+        if (mergeRes.fieldsFilled.length > 0) {
+          const prevPatch = updatedTicketsMap.get(existingKey) || {};
+          updatedTicketsMap.set(existingKey, {
+            ...prevPatch,
+            ...(mergeRes.camelPatch as Partial<Ticket>),
+            updatedAt: importTimestamp,
+            updatedBy: currentUser.name
+          });
+        }
+      }
+    };
+
+    sanitizedImported.forEach(item => {
       if (!item || typeof item !== 'object') {
         invalidCount++;
         return;
@@ -7675,19 +7714,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
+      const rawCustIdPre = String(item.idCustomer ?? item.customerId ?? '').trim();
+      const custDigitsPre = rawCustIdPre.replace(/\D/g, '');
+      const validCustIdPre = custDigitsPre.length === 7 ? custDigitsPre : (rawCustIdPre || '');
+      const custKey = canonicalCustomerKey(validCustIdPre);
+
       // Check duplicate against existing loaded tickets (backend also enforces authoritative DB duplicate check)
       if (existingByWo.has(upperWo)) {
+        queueCustomerMergeForActive(custKey, item, upperWo);
         if (policy === 'update_allowed') {
-          const updates: Partial<Ticket> = {};
-          if (item.appointmentDate) updates.appointmentDate = item.appointmentDate;
-          if (item.slotTime) updates.slotTime = item.slotTime;
-          if (item.remarksAgent) updates.remarksAgent = item.remarksAgent;
-          if (item.ticketCategory) updates.ticketCategory = item.ticketCategory;
-          if (item.customerPhone) updates.customerPhone = item.customerPhone;
-          updates.updatedAt = importTimestamp;
-          updates.updatedBy = currentUser.name;
-
-          updatedTicketsMap.set(upperWo, updates);
+          const existing = existingByWo.get(upperWo)!;
+          if (!existing.isArchived) {
+            const mergeRes = computeNonDestructiveCustomerMerge(existing, item);
+            if (mergeRes.fieldsFilled.length > 0) {
+              const prevPatch = updatedTicketsMap.get(upperWo) || {};
+              updatedTicketsMap.set(upperWo, {
+                ...prevPatch,
+                ...(mergeRes.camelPatch as Partial<Ticket>),
+                updatedAt: importTimestamp,
+                updatedBy: currentUser.name
+              });
+            }
+          }
           batchAcceptedWos.add(upperWo);
           return;
         } else {
@@ -7700,6 +7748,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       batchAcceptedWos.add(upperWo);
+      queueCustomerMergeForActive(custKey, item);
 
       // Run central WODistributionEngine with dynamically recognized contractors & Contractor+Area Leader matching
       const { ticket: distributed, status: distStatus, reason: distReason } = runWODistributionEngine(
@@ -7726,23 +7775,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         workOrderNumber: upperWo,
         idCustomer: validCustId,
         customerId: validCustId,
-        ticketNumber: distributed.ticketNumber,
         ticketDate: distributed.ticketDate,
-        date: distributed.date || importDateStr,
-        dateUpload: distributed.dateUpload || new Date().toISOString().replace('T', ' ').substring(0, 16),
+        date: distributed.date || distributed.appointmentDate || importDateStr,
+        dateUpload: new Date().toISOString().replace('T', ' ').substring(0, 16),
         fileName: distributed.fileName || 'Imported_Data.xlsx',
-        agentId: distributed.agentId || currentUser.username,
-        customerName: distributed.customerName || distributed.endUserName || '-',
-        endUserName: distributed.customerName || distributed.endUserName || '-',
+        agentId: currentUser.username,
+        customerName: distributed.customerName || distributed.endUserName || '',
+        endUserName: distributed.customerName || distributed.endUserName || '',
         customerPhone: distributed.customerPhone || '',
         customerContact1: distributed.customerPhone || '',
         customerPhoneNormalized: distributed.customerPhoneNormalized,
         customerContact2: distributed.customerContact2,
         customerContact3: distributed.customerContact3,
         appointmentDate: distributed.appointmentDate || '',
-        appointmentType: distributed.appointmentType,
-        dateAssignAgent: distributed.dateAssignAgent,
-        dateAssignTechnician: distributed.dateAssignTechnician,
         streetName: distributed.streetName || '',
         streetAlternatif: distributed.streetAlternatif || '',
         clusterName: distributed.clusterName || '',
@@ -7751,23 +7796,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fatCode: distributed.fatCode,
         oltCode: distributed.oltCode,
         installationType: distributed.installationType,
-        serviceType: distributed.serviceType,
         homepassType: distributed.homepassType,
         homepassDetailId: distributed.homepassDetailId,
-        plan: distributed.plan,
-        serviceAgingMaintenance: distributed.serviceAgingMaintenance,
-        vendorName: distributed.vendorName,
-        router: distributed.router,
-        stb1Sn: distributed.stb1Sn,
-        stb1Mac: distributed.stb1Mac,
-        stb2Sn: distributed.stb2Sn,
-        stb2Mac: distributed.stb2Mac,
-        stb3Sn: distributed.stb3Sn,
-        stb3Mac: distributed.stb3Mac,
-        ontSerialNumber: distributed.ontSerialNumber,
-        ontMacAddress: distributed.ontMacAddress,
-        rgSerialNumber: distributed.rgSerialNumber,
-        rgMacAddress: distributed.rgMacAddress,
         slotTime: distributed.slotTime || '',
         ticketCategory: distributed.ticketCategory || distributed.initialTicketCategory || 'New Installation FTTH',
         initialTicketCategory: distributed.ticketCategory || distributed.initialTicketCategory || 'New Installation FTTH',
@@ -7779,16 +7809,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         leaderContact: distributed.leaderContact,
         corlapName: distributed.corlapName || distributed.leaderName,
         corlapContact: distributed.corlapContact,
-        installerName: distributed.installerName,
-        installerContact: distributed.installerContact,
-        installerContact2: distributed.installerContact2,
         distributionStatus: distStatus,
         distributionNotes: distReason,
         statusWOAgent: distributed.statusWOAgent || 'Pending',
-        statusWOInstaller: distributed.statusWOInstaller || (distributed.installerName ? 'Assigned' : 'Unassigned'),
-        statusWhatsApp: distributed.statusWhatsApp || 'not_prepared',
-        remarksWOInstaller: distributed.remarksWOInstaller,
-        remarksAgent: distributed.remarksAgent,
+        statusWOInstaller: 'Unassigned',
+        statusWhatsApp: 'not_prepared',
         isArchived: false,
         importedAt: importTimestamp,
         importDate: importDateStr,
@@ -7796,8 +7821,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: importTimestamp,
         updatedAt: importTimestamp,
         updatedBy: currentUser.name,
-        unmappedHeaders: distributed.unmappedHeaders || [],
-        additionalFields: distributed.additionalFields || {}
+        unmappedHeaders: [],
+        additionalFields: {}
       };
 
       const res = executeWorkflowsOnTicket(ticket, 'ticket_imported', workflowRules, templates, currentUser.name, currentUser.role);

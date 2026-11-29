@@ -328,7 +328,8 @@ export type TicketStatusWOAgent =
   | 'Reschedule'
   | 'Cancel'
   | 'Cancelled'
-  | 'Closed';
+  | 'Closed'
+  | (string & {});
 
 export type TicketStatusWOInstaller =
   | 'Unassigned'
@@ -1038,6 +1039,7 @@ export interface ParsedRowData {
   validationErrors: string[];
   isDuplicate: boolean;
   unrecognizedColumns: string[];
+  ignoredColumns?: string[];
   appointmentDateMeta?: {
     date: string | null;
     rawValue: string;
@@ -1061,6 +1063,30 @@ export interface DetectedImportContractor {
   woCount: number;
 }
 
+export interface ImportMergePreviewSummary {
+  totalSourceRows: number;
+  validRows: number;
+  invalidRows: number;
+  matchedCustomerIdCount: number;
+  matchedWoCount: number;
+  fieldsToFillCount: number;
+  unchangedPopulatedFieldsCount: number;
+  ignoredHeadersCount: number;
+  ignoredHeaders: string[];
+  duplicateWoCount: number;
+  missingCustomerIdCount: number;
+  missingWoNumberCount: number;
+  rowDetails?: Array<{
+    rowNumber: number;
+    woNumber: string;
+    idCustomer: string;
+    matchedExistingWo: boolean;
+    matchedExistingCustomerCount: number;
+    fieldsToFill: string[];
+    unchangedFieldsCount: number;
+  }>;
+}
+
 export interface TextToTableResult {
   totalDetected: number;
   validCount: number;
@@ -1068,12 +1094,15 @@ export interface TextToTableResult {
   duplicateCount: number;
   readyToImportCount?: number;
   unrecognizedHeaders: string[];
+  ignoredHeaders?: string[];
+  duplicateHeaders?: string[];
   detectedHeaders: string[];
   missingMandatoryHeaders?: string[];
   headerCheckPassed?: boolean;
   parsedRows: ParsedRowData[];
   detectedContractors?: DetectedImportContractor[];
   newCoverageAreas?: string[];
+  mergePreview?: ImportMergePreviewSummary;
 }
 
 export interface AuditLog {

@@ -285,7 +285,8 @@ test('Validation, duplicate policies (skip vs update_allowed), soft-deleted/arch
   const updProcessed = await engine.processNextBatch(updJob.id, operator);
   assert.equal(updProcessed.job.updatedRows, 1); // Only active WO-EXIST-001 updated
   assert.equal(updProcessed.job.duplicateRows, 2); // Soft-deleted & archived WOs guarded & skipped
-  assert.equal(store.workOrdersMap.get('wo-exist-001')?.area, 'NEW_AREA');
+  assert.equal(store.workOrdersMap.get('wo-exist-001')?.area, 'OLD_AREA');
+  assert.equal(store.workOrdersMap.get('wo-exist-001')?.id_customer, '1234567');
   assert.equal(store.workOrdersMap.get('wo-synth-del-001')?.area, 'DEL_AREA');
   assert.equal(store.workOrdersMap.get('wo-synth-arc-001')?.area, 'ARC_AREA');
 
@@ -416,8 +417,8 @@ test('Staging completeness guard, stale worker lock loss in failClaimedBatchAtom
   assert.equal(restStage.job.status, 'queued');
   const stagedRows = await store.getStagingRows(firstJob.id);
   const row5 = stagedRows.find(r => r.rowNumber === 5)!;
-  assert.deepEqual(row5.normalizedPayload.unmappedHeaders, ['Extra Col A']);
-  assert.equal(row5.normalizedPayload.additionalFields['Extra Col A'], 'Preserved Value A');
+  assert.deepEqual(row5.normalizedPayload.unmappedHeaders, []);
+  assert.deepEqual(row5.normalizedPayload.additionalFields, {});
 
   // Once job transitioned to 'queued', additional stage calls must be rejected with INVALID_JOB_STATE
   await assert.rejects(

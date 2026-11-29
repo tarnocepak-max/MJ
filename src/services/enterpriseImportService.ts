@@ -10,6 +10,7 @@ import {
   ImportBatchSummary,
   ImportHistoryRecord,
   ImportJobSummary,
+  ImportMergePreviewSummary,
   ImportRowErrorRecord,
   ImportTemplateType,
   ParsedRowData,
@@ -347,6 +348,32 @@ export async function fetchWorkOrdersByImportJob(
   );
 }
 
+export async function previewEnterpriseImport(params: {
+  rows: Array<{
+    rowNumber?: number;
+    woNumber?: string;
+    idCustomer?: string;
+    customerId?: string;
+    raw?: Record<string, any>;
+    mapped?: Record<string, any>;
+    isValid?: boolean;
+    isDuplicate?: boolean;
+  }>;
+  ignoredHeaders?: string[];
+  signal?: AbortSignal;
+}): Promise<ImportMergePreviewSummary> {
+  return apiRequest<ImportMergePreviewSummary>('/api/imports/preview', {
+    method: 'POST',
+    signal: params.signal,
+    timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+    maxRetries: 1,
+    body: JSON.stringify({
+      rows: params.rows.slice(0, 2000),
+      ignoredHeaders: params.ignoredHeaders || []
+    })
+  });
+}
+
 export async function cancelImportJob(jobId: string): Promise<ImportJobSummary> {
   const job = await apiRequest<ImportJobSummary>(`/api/imports/jobs/${encodeURIComponent(jobId)}/cancel`, {
     method: 'POST',
@@ -562,23 +589,35 @@ export async function executeEnterpriseAsyncImport(params: RunEnterpriseImportPa
 }
 
 const CANONICAL_TO_HEADER_FALLBACK: Record<string, string> = {
-  woNumber: 'WO Number',
+  date: 'Date',
+  appointmentDate: 'Date',
   idCustomer: 'ID Customer',
   customerId: 'ID Customer',
+  woNumber: 'WO Number',
+  workOrderNumber: 'WO Number',
   customerName: 'Customer Name',
+  endUserName: 'Customer Name',
   customerPhone: 'Customer Phone',
-  streetName: 'Street Name',
-  clusterName: 'Cluster Name',
-  area: 'Area',
-  fatCode: 'FAT Code',
-  fdtCode: 'FDT Code',
+  customerContact1: 'Customer Phone',
+  customerContact2: 'Customer Phone2',
+  customerContact3: 'Customer Phone3',
   contactorName: 'Contactor Name',
   contractorName: 'Contactor Name',
-  appointmentDate: 'Appointment Date',
+  area: 'Area',
   slotTime: 'Slot Time',
+  streetName: 'Street Name',
+  streetAlternatif: 'Street Alternatif',
+  clusterName: 'Cluster Name',
+  fdtCode: 'FDT Code',
+  fatCode: 'FAT Code',
   ticketCategory: 'Ticket Category',
-  leaderName: 'Leader Name',
-  installerName: 'Installer Name'
+  initialTicketCategory: 'Ticket Category',
+  ticketDate: 'Date Report Agent',
+  statusWOAgent: 'Status WO Agent',
+  installationType: 'Instalation Type',
+  homepassType: 'Homepass Type',
+  homepassDetailId: 'Homepass ID',
+  oltCode: 'OLT Code'
 };
 
 function extractRawRecordFromError(err: ImportRowErrorRecord): Record<string, string> | null {
@@ -756,6 +795,8 @@ export function buildRepairParseResultFromErrors(params: {
       duplicateCount: enrichedRows.filter(r => r.isDuplicate).length,
       readyToImportCount: enrichedRows.filter(r => r.isValid && !r.isDuplicate).length,
       unrecognizedHeaders: engineResult.unrecognizedHeaders,
+      ignoredHeaders: engineResult.ignoredHeaders,
+      duplicateHeaders: engineResult.duplicateHeaders,
       detectedHeaders: engineResult.detectedHeaders,
       missingMandatoryHeaders: engineResult.missingMandatoryHeaders,
       headerCheckPassed: engineResult.headerCheckPassed,

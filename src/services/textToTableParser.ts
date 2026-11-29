@@ -10,6 +10,10 @@ import {
   MASTER_CANONICAL_FIELDS,
   parseExcelWorkbook
 } from './woFieldMappingEngine.ts';
+import {
+  analyzeImportHeaders,
+  isEmptyImportValue
+} from './importWhitelistCore.ts';
 
 export interface ParseOptions {
   customMappings?: HeaderMapping[];
@@ -135,6 +139,8 @@ export function parseWorkOrderFile(fileBuffer: ArrayBuffer, options: ParseOption
     duplicateCount: engineResult.duplicateCount,
     readyToImportCount: engineResult.readyToImportCount,
     unrecognizedHeaders: engineResult.unrecognizedHeaders,
+    ignoredHeaders: engineResult.ignoredHeaders,
+    duplicateHeaders: engineResult.duplicateHeaders,
     detectedHeaders: engineResult.detectedHeaders,
     missingMandatoryHeaders: engineResult.missingMandatoryHeaders,
     headerCheckPassed: engineResult.headerCheckPassed,
@@ -218,6 +224,8 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
       problematicCount: 0,
       duplicateCount: 0,
       unrecognizedHeaders: [],
+      ignoredHeaders: [],
+      duplicateHeaders: [],
       detectedHeaders: [],
       parsedRows: []
     };
@@ -247,6 +255,8 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
         problematicCount: 0,
         duplicateCount: 0,
         unrecognizedHeaders: [],
+        ignoredHeaders: [],
+        duplicateHeaders: [],
         detectedHeaders: [],
         parsedRows: []
       };
@@ -305,13 +315,21 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
 
         const rowObj: Record<string, string> = {};
         detectedHeaders.forEach((header, colIndex) => {
-          rowObj[header] = (cellValues[colIndex] ?? '').trim();
+          const cellVal = (cellValues[colIndex] ?? '').trim();
+          if (!(header in rowObj)) {
+            rowObj[header] = cellVal;
+          } else if (isEmptyImportValue(rowObj[header]) && !isEmptyImportValue(cellVal)) {
+            // Duplicate header: preserve first non-empty value without clobbering
+            rowObj[header] = cellVal;
+          }
         });
 
         rawRows.push(rowObj);
       }
     }
   }
+
+  const preHeaderAnalysis = analyzeImportHeaders(detectedHeaders);
 
   // Delegate to central WOFieldMappingEngine
   const engineResult = processRawImportWithEngine(
@@ -322,6 +340,10 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
     MASTER_CANONICAL_FIELDS
   );
 
+  const mergedDuplicateHeaders = Array.from(
+    new Set([...(engineResult.duplicateHeaders || []), ...preHeaderAnalysis.duplicateHeaders])
+  );
+
   return {
     totalDetected: engineResult.parsedRows.length,
     validCount: engineResult.validCount,
@@ -329,7 +351,9 @@ export function parseWorkOrderText(rawText: string, options: ParseOptions = {}):
     duplicateCount: engineResult.duplicateCount,
     readyToImportCount: engineResult.readyToImportCount,
     unrecognizedHeaders: engineResult.unrecognizedHeaders,
-    detectedHeaders: engineResult.detectedHeaders.length > 0 ? engineResult.detectedHeaders : detectedHeaders,
+    ignoredHeaders: engineResult.ignoredHeaders,
+    duplicateHeaders: mergedDuplicateHeaders,
+    detectedHeaders: detectedHeaders.length > 0 ? detectedHeaders : engineResult.detectedHeaders,
     missingMandatoryHeaders: engineResult.missingMandatoryHeaders,
     headerCheckPassed: engineResult.headerCheckPassed,
     parsedRows: engineResult.parsedRows,

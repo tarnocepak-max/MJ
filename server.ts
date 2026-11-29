@@ -265,6 +265,14 @@ import {
   MAX_IMPORT_JOB_ROWS
 } from './server/importJobService.ts';
 import {
+  extractWhitelistPayloadFromObject,
+  computeNonDestructiveCustomerMerge,
+  buildCustomerMergePreviewStats,
+  canonicalCustomerKey,
+  normalizeWoKeyForCompare,
+  matchWhitelistHeader
+} from './src/services/importWhitelistCore.ts';
+import {
   ALL_DELETION_CATEGORIES,
   getCategoryCountsSummary,
   getDeletionFacets,
@@ -5304,6 +5312,14 @@ export async function createExpressApp(options?: {
       } catch {}
     }
 
+    const sanitizedImportedRows = importedRows.map((item: any) => {
+      if (!item || typeof item !== 'object') return item;
+      return extractWhitelistPayloadFromObject(item, {
+        preserveInternalDistributionFields: true,
+        preserveExplicitTestOperationalFields: true
+      });
+    });
+
     const enrichTicketDistribution = (item: any, appDate: string) => {
       // Cegah distribusi ganda bila leader dan timestamp distribusi sudah terisi
       if (item.leaderName && item.distributedAt && item.distributionStatus === 'distributed') {
@@ -5352,17 +5368,43 @@ export async function createExpressApp(options?: {
       const invalidRows: Array<{ index: number; reason: string; rawWo?: string }> = [];
 
       const existingWoMap = new Map<string, any>();
+      const activeByCustomerMap = new Map<string, any[]>();
       db.tickets.forEach(t => {
-        if (t?.isDeleted) return;
-        const upper = (t.woNumber || t.workOrderNumber || '').trim().toUpperCase();
+        if (!t || t.isDeleted) return;
+        const upper = normalizeWoKeyForCompare(t.woNumber || t.workOrderNumber);
         if (upper) existingWoMap.set(upper, t);
+        if (!t.isArchived) {
+          const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
+          if (cid) {
+            if (!activeByCustomerMap.has(cid)) activeByCustomerMap.set(cid, []);
+            activeByCustomerMap.get(cid)!.push(t);
+          }
+        }
       });
 
       const nowIso = new Date().toISOString();
       const batchId = 'batch_' + Date.now();
       const newItems: any[] = [];
 
-      importedRows.forEach((item: any, idx: number) => {
+      const applyCustomerMergeForActiveRows = (custKey: string, sourceRow: Record<string, any>, excludeWoKey?: string) => {
+        if (!custKey) return 0;
+        const matchingRows = activeByCustomerMap.get(custKey) || [];
+        let touched = 0;
+        for (const activeExisting of matchingRows) {
+          const existingWoKey = normalizeWoKeyForCompare(activeExisting.woNumber || activeExisting.workOrderNumber);
+          if (excludeWoKey && existingWoKey === excludeWoKey) continue;
+          const mergeRes = computeNonDestructiveCustomerMerge(activeExisting, sourceRow);
+          if (mergeRes.fieldsFilled.length > 0) {
+            Object.assign(activeExisting, mergeRes.camelPatch);
+            activeExisting.updatedAt = nowIso;
+            activeExisting.updatedBy = req.user!.name;
+            touched++;
+          }
+        }
+        return touched;
+      };
+
+      sanitizedImportedRows.forEach((item: any, idx: number) => {
         if (!item || typeof item !== 'object') {
           invalidCount++;
           invalidRows.push({ index: idx + 1, reason: 'Baris data kosong atau bukan objek.' });
@@ -5377,7 +5419,7 @@ export async function createExpressApp(options?: {
           invalidRows.push({ index: idx + 1, reason: 'Nomor WO kosong atau kurang dari 3 karakter.', rawWo });
           return;
         }
-        const upperWo = rawWo.toUpperCase();
+        const upperWo = normalizeWoKeyForCompare(rawWo);
         const rawAppDate = item.appointmentDate;
         const hasRawAppDate = rawAppDate !== undefined && rawAppDate !== null && String(rawAppDate).trim() !== '' && String(rawAppDate).trim() !== '-' && String(rawAppDate).trim().toLowerCase() !== 'null';
         const appDate = normalizeAppointmentDate(rawAppDate);
@@ -5390,22 +5432,27 @@ export async function createExpressApp(options?: {
           });
           return;
         }
-        const rawCustId = (item.idCustomer || item.customerId || '').trim();
+        const rawCustId = String(item.idCustomer ?? item.customerId ?? '').trim();
         const custDigits = rawCustId.replace(/\D/g, '');
         const validCustId = custDigits.length === 7 ? custDigits : (rawCustId || '');
+        const custKey = canonicalCustomerKey(validCustId);
+        const sourceForMerge = { ...item, ...(appDate ? { appointmentDate: appDate, date: appDate } : {}), idCustomer: validCustId, customerId: validCustId };
 
         if (existingWoMap.has(upperWo)) {
-          // App Flow 1: Never overwrite or duplicate existing WO assignments on re-import
+          // Non-destructive customer merge across other active WOs with same ID Customer
+          applyCustomerMergeForActiveRows(custKey, sourceForMerge, upperWo);
+          // App Flow 1: Never overwrite non-empty existing fields on re-import
           if (policy === 'update_allowed') {
             const existing = existingWoMap.get(upperWo);
-            if (appDate) existing.appointmentDate = appDate;
-            if (item.slotTime) existing.slotTime = item.slotTime;
-            if (item.ticketCategory) existing.ticketCategory = item.ticketCategory;
-            if (item.customerPhone) existing.customerPhone = item.customerPhone;
-            if (item.remarksAgent) existing.remarksAgent = item.remarksAgent;
-            existing.updatedAt = nowIso;
-            existing.updatedBy = req.user!.name;
-            updatedCount++;
+            if (!existing.isArchived) {
+              const mergeRes = computeNonDestructiveCustomerMerge(existing, sourceForMerge);
+              if (mergeRes.fieldsFilled.length > 0) {
+                Object.assign(existing, mergeRes.camelPatch);
+                existing.updatedAt = nowIso;
+                existing.updatedBy = req.user!.name;
+                updatedCount++;
+              }
+            }
           } else {
             duplicatesIgnored++;
             if (!rejectedDuplicates.includes(rawWo)) {
@@ -5414,6 +5461,9 @@ export async function createExpressApp(options?: {
           }
           return;
         }
+
+        // Non-destructive empty-field merge against active WOs sharing the same ID Customer
+        applyCustomerMergeForActiveRows(custKey, sourceForMerge);
 
         const enriched = enrichTicketDistribution(item, appDate);
         if (enriched.distributionStatus === 'distributed') {
@@ -5434,6 +5484,8 @@ export async function createExpressApp(options?: {
           statusWOAgent: item.statusWOAgent || 'Pending',
           statusWOInstaller: item.statusWOInstaller || (item.installerName ? 'Assigned' : 'Unassigned'),
           statusWhatsApp: item.statusWhatsApp || 'not_prepared',
+          additionalFields: {},
+          unmappedHeaders: [],
           isArchived: false,
           isDeleted: false,
           importBatchId: batchId,
@@ -5443,6 +5495,10 @@ export async function createExpressApp(options?: {
         };
 
         existingWoMap.set(upperWo, newTicket);
+        if (custKey) {
+          if (!activeByCustomerMap.has(custKey)) activeByCustomerMap.set(custKey, []);
+          activeByCustomerMap.get(custKey)!.push(newTicket);
+        }
         newItems.push(newTicket);
         importedCount++;
       });
@@ -5498,7 +5554,7 @@ export async function createExpressApp(options?: {
     const batchId = 'batch_' + Date.now();
     let distributedCount = 0;
     let undistributedCount = 0;
-    const enrichedRows = importedRows.map((item: any) => {
+    const enrichedRows = sanitizedImportedRows.map((item: any) => {
       if (!item || typeof item !== 'object') return item;
       const appDate = normalizeAppointmentDate(item.appointmentDate);
       const enriched = enrichTicketDistribution(item, appDate || item.appointmentDate);
@@ -12642,23 +12698,30 @@ export async function createExpressApp(options?: {
         }
 
         const colHeaders = rawValues[0].map(h => (h ? String(h).trim() : ''));
-        const headerIndexMap = new Map<string, number>();
+        // Strict 22-Header Whitelist mapping for Google Sheets sync (first non-empty wins on duplicate headers)
+        const whitelistHeaderColumns: Array<{ idx: number; canonicalKey: string }> = [];
         colHeaders.forEach((h, idx) => {
-          if (h) headerIndexMap.set(h.toLowerCase(), idx);
+          if (!h) return;
+          const spec = matchWhitelistHeader(h);
+          if (spec) {
+            whitelistHeaderColumns.push({ idx, canonicalKey: spec.canonicalKey });
+          }
         });
 
-        const getVal = (row: string[], ...names: string[]) => {
-          for (const name of names) {
-            const idx = headerIndexMap.get(name.toLowerCase());
-            if (idx !== undefined && row[idx] !== undefined) {
-              const val = String(row[idx]).trim();
-              if (val) return val;
+        const extractSheetWhitelistRow = (row: string[]): Record<string, any> => {
+          const rawObj: Record<string, any> = {};
+          for (const { idx, canonicalKey } of whitelistHeaderColumns) {
+            const cellVal = row[idx] !== undefined ? String(row[idx]).trim() : '';
+            if (!cellVal) continue;
+            if (rawObj[canonicalKey] === undefined || String(rawObj[canonicalKey]).trim() === '') {
+              rawObj[canonicalKey] = cellVal;
             }
           }
-          return '';
+          return extractWhitelistPayloadFromObject(rawObj);
         };
 
         let existingWoMap = new Map<string, any>();
+        let activeByCustomerMap = new Map<string, any[]>();
         let authUsers: any[] = db.users || [];
         let authContractors: any[] = db.contractors || [];
 
@@ -12670,8 +12733,15 @@ export async function createExpressApp(options?: {
           ]);
           if (woRes.success && Array.isArray(woRes.data)) {
             woRes.data.forEach((t: any) => {
-              const key = String(t.woNumber || t.workOrderNumber || '').trim().toUpperCase();
+              const key = normalizeWoKeyForCompare(t.woNumber || t.workOrderNumber);
               if (key) existingWoMap.set(key, t);
+              if (!t.isDeleted && !t.isArchived) {
+                const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
+                if (cid) {
+                  if (!activeByCustomerMap.has(cid)) activeByCustomerMap.set(cid, []);
+                  activeByCustomerMap.get(cid)!.push(t);
+                }
+              }
             });
           } else if (!isLocalJsonModeAllowed()) {
             throw new Error('Database authoritative Supabase tidak dapat diakses saat membaca eksisting WO untuk Google Sheets sync.');
@@ -12680,112 +12750,108 @@ export async function createExpressApp(options?: {
           if (cRes.success && Array.isArray(cRes.data)) authContractors = cRes.data;
         } else {
           db.tickets.forEach(t => {
-            const key = (t.woNumber || t.workOrderNumber || '').trim().toUpperCase();
+            if (!t || t.isDeleted) return;
+            const key = normalizeWoKeyForCompare(t.woNumber || t.workOrderNumber);
             if (key) existingWoMap.set(key, t);
+            if (!t.isArchived) {
+              const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
+              if (cid) {
+                if (!activeByCustomerMap.has(cid)) activeByCustomerMap.set(cid, []);
+                activeByCustomerMap.get(cid)!.push(t);
+              }
+            }
           });
         }
 
         const nowIso = new Date().toISOString();
         const newSupabaseRows: any[] = [];
-        const updatedSupabaseRows: Array<{ id: string; updates: Record<string, any> }> = [];
+        const updatedSupabaseMap = new Map<string, Record<string, any>>();
+
+        const queueNonDestructiveSheetMerge = (existing: any, sourceRow: Record<string, any>): boolean => {
+          if (!existing || existing.isDeleted || existing.isArchived) return false;
+          const mergeRes = computeNonDestructiveCustomerMerge(existing, sourceRow);
+          if (mergeRes.fieldsFilled.length === 0) return false;
+          Object.assign(existing, mergeRes.camelPatch);
+          existing.updatedAt = nowIso;
+          existing.updatedBy = `Google Sheets Sync (${req.user!.name})`;
+          if (isSupabaseMode() && existing.id) {
+            const prev = updatedSupabaseMap.get(existing.id) || {};
+            updatedSupabaseMap.set(existing.id, {
+              ...prev,
+              ...mergeRes.camelPatch,
+              updatedAt: nowIso,
+              updatedBy: existing.updatedBy
+            });
+          }
+          return true;
+        };
 
         for (let i = 1; i < rawValues.length; i++) {
           const row = rawValues[i];
           if (!row || row.every(c => !c || String(c).trim() === '')) continue;
           processedCount++;
 
-          const woNumber = getVal(row, 'WO Number', 'Work Order Number', 'WO', 'Ticket WO');
+          const wl = extractSheetWhitelistRow(row);
+          const woNumber = String(wl.woNumber ?? wl.workOrderNumber ?? '').trim();
           if (!woNumber || woNumber.replace(/\s+/g, '').length < 3) {
             skippedCount++;
             continue;
           }
 
-          const upperWo = woNumber.trim().toUpperCase();
-          const rawCustId = getVal(row, 'ID Customer', 'Customer ID', 'Cust ID');
+          const upperWo = normalizeWoKeyForCompare(woNumber);
+          const rawCustId = String(wl.idCustomer ?? wl.customerId ?? '').trim();
           const custDigits = rawCustId.replace(/\D/g, '');
           const validCustId = custDigits.length === 7 ? custDigits : (rawCustId || '');
-          const rawSheetAppDate = getVal(row, 'Appointment Date', 'Date', 'Schedule Date');
+          const custKey = canonicalCustomerKey(validCustId);
+          const rawSheetAppDate = wl.appointmentDate || wl.date || '';
           const appDate = normalizeAppointmentDate(rawSheetAppDate);
           if (rawSheetAppDate && !appDate) {
             skippedCount++;
             continue;
           }
 
+          const normalizedIncoming: Record<string, any> = {
+            ...wl,
+            woNumber,
+            workOrderNumber: woNumber,
+            idCustomer: validCustId,
+            customerId: validCustId,
+            ...(appDate ? { appointmentDate: appDate, date: appDate } : {})
+          };
+
+          // Fill empty whitelisted fields on all active WOs sharing this ID Customer (non-destructive)
+          if (custKey) {
+            for (const matchingActive of activeByCustomerMap.get(custKey) || []) {
+              const mWoKey = normalizeWoKeyForCompare(matchingActive.woNumber || matchingActive.workOrderNumber);
+              if (mWoKey === upperWo) continue;
+              queueNonDestructiveSheetMerge(matchingActive, normalizedIncoming);
+            }
+          }
+
           if (existingWoMap.has(upperWo)) {
             const existing = existingWoMap.get(upperWo);
-            const patchUpdates: Record<string, any> = {};
-            // PRESERVE OPERATIONAL FIELDS: Do NOT wipe leader assignment, installerName, status, or report!
-            if (appDate) {
-              existing.appointmentDate = appDate;
-              patchUpdates.appointmentDate = appDate;
-            }
-            const slot = getVal(row, 'Slot Time', 'Time Slot');
-            if (slot) {
-              existing.slotTime = slot;
-              patchUpdates.slotTime = slot;
-            }
-            const phone = getVal(row, 'Customer Phone', 'Phone', 'Telp');
-            if (phone) {
-              existing.customerPhone = phone;
-              patchUpdates.customerPhone = phone;
-            }
-            const remarks = getVal(row, 'Remarks Agent', 'Agent Notes');
-            if (remarks) {
-              existing.remarksAgent = remarks;
-              patchUpdates.remarksAgent = remarks;
-            }
-            const cat = getVal(row, 'Ticket Category', 'Category');
-            if (cat) {
-              existing.ticketCategory = cat;
-              patchUpdates.ticketCategory = cat;
-            }
-
-            existing.updatedAt = nowIso;
-            existing.updatedBy = `Google Sheets Sync (${req.user!.name})`;
-            patchUpdates.updatedAt = nowIso;
-            patchUpdates.updatedBy = existing.updatedBy;
-            if (isSupabaseMode() && existing.id) {
-              updatedSupabaseRows.push({ id: existing.id, updates: patchUpdates });
-            } else {
+            if (queueNonDestructiveSheetMerge(existing, normalizedIncoming) && !isSupabaseMode()) {
               updatedCount++;
             }
           } else {
-            const rawNewTicket = {
+            const rawNewTicket: Record<string, any> = {
               id: 't-gs-' + Date.now() + '-' + Math.random().toString(36).substr(2, 4),
-              woNumber,
-              workOrderNumber: woNumber,
-              idCustomer: validCustId,
-              customerId: validCustId,
-              ticketNumber: getVal(row, 'Ticket Number', 'Ticket No') || ('TCK-' + woNumber.slice(-4)),
-              ticketDate: getVal(row, 'Ticket Date', 'Date') || nowIso.split('T')[0],
-              date: appDate || nowIso.split('T')[0],
-              appointmentDate: appDate,
+              ...normalizedIncoming,
+              date: appDate || normalizedIncoming.date || nowIso.split('T')[0],
+              appointmentDate: appDate || normalizedIncoming.appointmentDate || '',
               dateUpload: nowIso.replace('T', ' ').substring(0, 16),
               fileName: `GoogleSheets_${targetSheet}`,
-              agentId: getVal(row, 'Agent ID') || req.user!.username,
-              customerName: getVal(row, 'Customer Name', 'End User Name') || '-',
-              endUserName: getVal(row, 'Customer Name', 'End User Name') || '-',
-              customerPhone: getVal(row, 'Customer Phone', 'Phone') || '',
-              customerPhoneNormalized: normalizePhoneNumber(getVal(row, 'Customer Phone', 'Phone')),
-              customerContact2: getVal(row, 'Customer Phone 2', 'Customer Contact 2') || '',
-              slotTime: getVal(row, 'Slot Time') || '',
-              area: getVal(row, 'Area') || '',
-              clusterName: getVal(row, 'Cluster Name', 'Cluster') || '',
-              streetName: getVal(row, 'Street Name', 'Alamat') || '',
-              streetAlternatif: getVal(row, 'Street Alternatif', 'Patokan') || '',
-              contactorName: getVal(row, 'Contactor Name', 'Contractor Name', 'Vendor') || '',
-              contractorName: getVal(row, 'Contactor Name', 'Contractor Name', 'Vendor') || '',
-              leaderName: getVal(row, 'Leader Name', 'Corlap Name') || '',
-              installerName: getVal(row, 'Installer Name', 'Teknisi') || '',
-              installerContact: getVal(row, 'Installer Contact') || '',
-              fdtCode: getVal(row, 'FDT Code', 'FDT') || '',
-              fatCode: getVal(row, 'FAT Code', 'FAT') || '',
-              ticketCategory: getVal(row, 'Ticket Category') || 'New Installation FTTH',
-              statusWOAgent: getVal(row, 'Status WO Agent') || 'Pending',
-              statusWOInstaller: getVal(row, 'Status WO Installer') || 'Unassigned',
+              agentId: req.user!.username,
+              customerName: normalizedIncoming.customerName || normalizedIncoming.endUserName || '',
+              endUserName: normalizedIncoming.customerName || normalizedIncoming.endUserName || '',
+              customerPhone: normalizedIncoming.customerPhone || '',
+              customerPhoneNormalized: normalizePhoneNumber(normalizedIncoming.customerPhone || ''),
+              ticketCategory: normalizedIncoming.ticketCategory || 'New Installation FTTH',
+              statusWOAgent: normalizedIncoming.statusWOAgent || 'Pending',
+              statusWOInstaller: 'Unassigned',
               statusWhatsApp: 'not_prepared',
-              remarksWOInstaller: getVal(row, 'Remarks WO Installer') || '',
-              remarksAgent: getVal(row, 'Remarks Agent') || '',
+              additionalFields: {},
+              unmappedHeaders: [],
               isArchived: false,
               isDeleted: false,
               distributionStatus: 'sheets_synced',
@@ -12797,12 +12863,12 @@ export async function createExpressApp(options?: {
             const enrichedTicket = {
               ...rawNewTicket,
               contractorId: dist.contractorId || undefined,
-              contractorName: dist.contractorName || rawNewTicket.contractorName,
-              contactorName: dist.contactorName || rawNewTicket.contactorName,
+              contractorName: dist.contractorName || rawNewTicket.contractorName || '',
+              contactorName: dist.contactorName || rawNewTicket.contactorName || '',
               leaderId: dist.matched ? dist.leaderId : undefined,
-              leaderName: dist.matched ? dist.leaderName : rawNewTicket.leaderName,
+              leaderName: dist.matched ? dist.leaderName : undefined,
               leaderContact: dist.matched ? dist.leaderContact : undefined,
-              corlapName: dist.matched ? dist.corlapName : rawNewTicket.leaderName,
+              corlapName: dist.matched ? dist.corlapName : '',
               distributionStatus: dist.distributionStatus,
               distributionNotes: dist.distributionNotes
             };
@@ -12810,9 +12876,17 @@ export async function createExpressApp(options?: {
             if (isSupabaseMode()) {
               newSupabaseRows.push(enrichedTicket);
               existingWoMap.set(upperWo, enrichedTicket);
+              if (custKey) {
+                if (!activeByCustomerMap.has(custKey)) activeByCustomerMap.set(custKey, []);
+                activeByCustomerMap.get(custKey)!.push(enrichedTicket);
+              }
             } else {
               db.tickets.unshift(enrichedTicket);
               existingWoMap.set(upperWo, enrichedTicket);
+              if (custKey) {
+                if (!activeByCustomerMap.has(custKey)) activeByCustomerMap.set(custKey, []);
+                activeByCustomerMap.get(custKey)!.push(enrichedTicket);
+              }
               newCount++;
             }
           }
@@ -12830,10 +12904,10 @@ export async function createExpressApp(options?: {
               throw new Error(bulkRes.data.failedErrors[0] || `Sebagian (${bulkRes.data.failedCount}) WO dari Google Sheets gagal disimpan ke Supabase.`);
             }
           }
-          for (const item of updatedSupabaseRows) {
-            const upRes = await updateWorkOrderInSupabase(item.id, item.updates);
+          for (const [id, updates] of updatedSupabaseMap.entries()) {
+            const upRes = await updateWorkOrderInSupabase(id, updates);
             if (!upRes.success) {
-              throw new Error(upRes.error?.message || `Gagal memperbarui WO ${item.id} di Supabase.`);
+              throw new Error(upRes.error?.message || `Gagal memperbarui WO ${id} di Supabase.`);
             }
             updatedCount++;
           }
@@ -15033,8 +15107,12 @@ export async function createExpressApp(options?: {
         } catch {}
       }
 
-      const enrichedTickets = safeTickets.map((t: any) => {
-        if (!t || typeof t !== 'object') return t;
+      const enrichedTickets = safeTickets.map((rawTicket: any) => {
+        if (!rawTicket || typeof rawTicket !== 'object') return rawTicket;
+        const t = extractWhitelistPayloadFromObject(rawTicket, {
+          preserveInternalDistributionFields: true,
+          preserveExplicitTestOperationalFields: true
+        });
         const appDate = normalizeAppointmentDate(t.appointmentDate);
         const dist = resolveLeaderForWorkOrder(t, authUsers, authContractors);
         return {
@@ -15049,7 +15127,9 @@ export async function createExpressApp(options?: {
           leaderContact: dist.matched ? dist.leaderContact : undefined,
           corlapName: dist.matched ? dist.corlapName : '',
           distributionStatus: dist.distributionStatus,
-          distributionNotes: dist.distributionNotes
+          distributionNotes: dist.distributionNotes,
+          additionalFields: {},
+          unmappedHeaders: []
         };
       });
 
@@ -15069,9 +15149,18 @@ export async function createExpressApp(options?: {
         const existingSet = new Set(
           db.tickets
             .filter(t => !t.isDeleted)
-            .map(t => String(t.woNumber || '').trim().toUpperCase().replace(/\s+/g, ''))
+            .map(t => normalizeWoKeyForCompare(t.woNumber))
+            .filter(Boolean)
         );
         const existingIdSet = new Set(db.tickets.map(t => String(t.id || '')));
+        const activeByCustomerMap = new Map<string, any[]>();
+        db.tickets.forEach(t => {
+          if (!t || t.isDeleted || t.isArchived) return;
+          const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
+          if (!cid) return;
+          if (!activeByCustomerMap.has(cid)) activeByCustomerMap.set(cid, []);
+          activeByCustomerMap.get(cid)!.push(t);
+        });
 
         enrichedTickets.forEach((t: any, idx: number) => {
           if (!t || typeof t !== 'object') {
@@ -15081,7 +15170,7 @@ export async function createExpressApp(options?: {
           }
           const rawWoVal = t.woNumber ?? t.workOrderNumber ?? '';
           const rawWo = (typeof rawWoVal === 'string' || typeof rawWoVal === 'number') ? String(rawWoVal).trim() : '';
-          const norm = rawWo.toUpperCase().replace(/\s+/g, '');
+          const norm = normalizeWoKeyForCompare(rawWo);
           if (!norm || norm.length < 3) {
             invalidCount++;
             invalidRows.push({ index: idx + 1, reason: 'Nomor WO kosong atau kurang dari 3 karakter.', rawWo: String(rawWoVal) });
@@ -15106,6 +15195,20 @@ export async function createExpressApp(options?: {
             return;
           }
           seenInRequest.add(norm);
+
+          // Non-destructive empty-field merge against active WOs sharing the same ID Customer
+          const custKey = canonicalCustomerKey(rawCustVal);
+          if (custKey) {
+            for (const activeExisting of activeByCustomerMap.get(custKey) || []) {
+              const mergeRes = computeNonDestructiveCustomerMerge(activeExisting, t);
+              if (mergeRes.fieldsFilled.length > 0) {
+                Object.assign(activeExisting, mergeRes.camelPatch);
+                activeExisting.updatedAt = new Date().toISOString();
+                activeExisting.updatedBy = user.name;
+              }
+            }
+          }
+
           if (existingSet.has(norm)) {
             skippedDuplicates++;
             duplicateExistingWoNumbers.push(norm);
@@ -15122,12 +15225,18 @@ export async function createExpressApp(options?: {
             woNumber: norm,
             workOrderNumber: norm,
             id: finalId,
+            additionalFields: {},
+            unmappedHeaders: [],
             isDeleted: false,
             importBatchId: batchId,
             createdAt: t.createdAt || new Date().toISOString(),
             updatedAt: new Date().toISOString()
           };
           db.tickets.unshift(itemObj);
+          if (custKey && !itemObj.isArchived) {
+            if (!activeByCustomerMap.has(custKey)) activeByCustomerMap.set(custKey, []);
+            activeByCustomerMap.get(custKey)!.push(itemObj);
+          }
           importedLocalItems.push(itemObj);
           importedWoNumbers.push(norm);
           imported++;
@@ -15266,6 +15375,47 @@ export async function createExpressApp(options?: {
       error: { code: fallbackCode, message: fallbackMessage }
     });
   };
+
+  app.post('/api/imports/preview', requireImportPermission, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const body = req.body || {};
+      const rows = Array.isArray(body.rows) ? body.rows : null;
+      if (!rows || rows.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'INVALID_ROWS', message: 'Parameter rows wajib berupa array tidak kosong.' }
+        });
+      }
+      if (rows.length > 5000) {
+        return res.status(400).json({
+          success: false,
+          error: { code: 'PREVIEW_TOO_LARGE', message: 'Preview maksimal mendukung 5000 baris per permintaan.' }
+        });
+      }
+      const ignoredHeaders = Array.isArray(body.ignoredHeaders)
+        ? body.ignoredHeaders.filter((h: unknown): h is string => typeof h === 'string' && h.trim().length > 0)
+        : [];
+
+      if (isSupabaseMode()) {
+        const preview = await enterpriseImportEngine.previewImportMerge(rows, ignoredHeaders);
+        return res.json({ success: true, data: preview });
+      }
+      if (!isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: { code: 'DATABASE_UNAVAILABLE', message: 'Database authoritative Supabase tidak tersedia.' }
+        });
+      }
+      const preview = buildCustomerMergePreviewStats({
+        rows,
+        existingRecords: db.tickets.filter(t => !t?.isDeleted && !t?.isArchived),
+        ignoredHeaders
+      });
+      return res.json({ success: true, data: preview });
+    } catch (err: any) {
+      return handleImportRouteError(res, err, 'PREVIEW_IMPORT_FAILED', 'Gagal menyusun preview merge import.');
+    }
+  });
 
   app.post('/api/imports/jobs', requireImportPermission, async (req: AuthenticatedRequest, res: Response) => {
     try {

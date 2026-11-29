@@ -13,280 +13,280 @@ import {
 } from '../types/index.ts';
 import * as XLSX from 'xlsx';
 import { parseAppointmentDate, formatAppointmentDateDisplay, DateParseResult } from './appointmentDateParser.ts';
+import {
+  analyzeImportHeaders,
+  isEmptyImportValue,
+  matchWhitelistHeader,
+  normalizeImportHeaderName
+} from './importWhitelistCore.ts';
 
 /**
- * 46 Master Canonical Field Definitions covering BASE_DATA_WO (46 columns baseline)
- * and operational files such as data_wo_20261018.xlsx (45 columns).
+ * STRICT 22-HEADER IMPORT WHITELIST (Canonical Field Definitions)
+ * Only these 22 headers are accepted and processed by the MoraJaws import engine.
+ * Note: FDT Code and FAT Code appear exactly once each (zero duplicates).
  */
 export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
-  // --- A. Core Identification & Work Order ---
-  {
-    canonicalField: 'workOrderNumber',
-    displayLabel: 'WO Number',
-    aliases: ['wo number', 'no wo', 'nomor wo', 'work order number', 'wonumber', 'no. wo', 'wo_number', 'wo id'],
-    dataType: 'string',
-    category: 'core',
-    required: true,
-    validationRules: ['required', 'unique_wo_number', 'official_wo_format'],
-    sourceMapping: 'WO Number',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 1,
-    visible: true,
-    editableByRoles: ['super_admin']
-  },
-  {
-    canonicalField: 'ticketNumber',
-    displayLabel: 'Ticket Number',
-    aliases: ['ticket number', 'ticket id', 'no ticket', 'nomor tiket', 'ticket_number', 'tck number'],
-    dataType: 'string',
-    category: 'core',
-    required: false,
-    validationRules: ['alphanumeric_or_empty'],
-    sourceMapping: 'Ticket Number',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 2,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'ticketDate',
-    displayLabel: 'Date Report Agent',
-    aliases: ['ticket date', 'date report agent', 'report date agent', 'tgl lapor agent'],
-    dataType: 'date',
-    category: 'metadata',
-    required: false,
-    validationRules: ['iso_or_slash_date'],
-    sourceMapping: 'Date Report Agent',
-    normalizationRules: 'normalize_date_iso',
-    displayOrder: 3,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'initialTicketCategory',
-    displayLabel: 'Ticket Category',
-    aliases: ['ticket category', 'kategori tiket', 'category', 'jenis tiket', 'jenis wo', 'tipe wo', 'tipe tiket', 'ticket_category'],
-    dataType: 'string',
-    category: 'core',
-    required: false,
-    validationRules: ['standard_category'],
-    sourceMapping: 'Ticket Category',
-    normalizationRules: 'trim',
-    displayOrder: 4,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
   {
     canonicalField: 'date',
-    displayLabel: 'Date (Metadata)',
-    aliases: ['date', 'tanggal', 'tgl'],
+    displayLabel: 'Date',
+    aliases: ['date', 'appointment date', 'appointment_date', 'tanggal', 'tgl appointment', 'visit date', 'schedule date'],
     dataType: 'date',
-    category: 'metadata',
-    required: false,
+    category: 'core',
+    required: true,
     validationRules: ['iso_or_slash_date'],
     sourceMapping: 'Date',
     normalizationRules: 'normalize_date_iso',
-    displayOrder: 5,
+    displayOrder: 1,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
-  {
-    canonicalField: 'appointmentDate',
-    displayLabel: 'Appointment Date',
-    aliases: ['appointment date', 'tgl appointment', 'tanggal janji', 'visit date', 'schedule date'],
-    dataType: 'date',
-    category: 'core',
-    required: false,
-    validationRules: ['iso_or_slash_date'],
-    sourceMapping: 'Appointment Date',
-    normalizationRules: 'normalize_date_iso',
-    displayOrder: 6,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'appointmentType',
-    displayLabel: 'Appointment Type',
-    aliases: ['appointment type', 'tipe appointment', 'jenis appointment', 'visit type'],
-    dataType: 'string',
-    category: 'core',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Appointment Type',
-    normalizationRules: 'trim',
-    displayOrder: 7,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'slotTime',
-    displayLabel: 'Slot Time',
-    aliases: ['slot time', 'slot_time', 'waktu kunjungan', 'jadwal', 'slot', 'appointment time', 'jam kunjungan'],
-    dataType: 'time_slot',
-    category: 'core',
-    required: false,
-    validationRules: ['slot_format'],
-    sourceMapping: 'Slot Time',
-    normalizationRules: 'normalize_slot_time',
-    displayOrder: 8,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-
-  // --- B. Customer Identification & Contacts ---
   {
     canonicalField: 'customerId',
-    displayLabel: 'Customer ID (7 Digits)',
-    aliases: ['id customer', 'customer id', 'no pelanggan', 'id pelanggan', 'cust id', 'id_customer', 'customerid'],
+    displayLabel: 'ID Customer',
+    aliases: ['id customer', 'customer id', 'id_customer', 'customer_id', 'customerid', 'idcustomer', 'cust id', 'no pelanggan', 'id pelanggan'],
     dataType: 'string',
     category: 'customer',
     required: true,
     validationRules: ['required', 'exact_7_digits'],
     sourceMapping: 'ID Customer',
     normalizationRules: 'keep_digits_string',
-    displayOrder: 9,
+    displayOrder: 2,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
   {
+    canonicalField: 'workOrderNumber',
+    displayLabel: 'WO Number',
+    aliases: ['wo number', 'work order number', 'wo_number', 'work_order_number', 'wonumber', 'no wo', 'nomor wo', 'no. wo', 'wo id'],
+    dataType: 'string',
+    category: 'core',
+    required: true,
+    validationRules: ['required', 'unique_wo_number', 'official_wo_format'],
+    sourceMapping: 'WO Number',
+    normalizationRules: 'uppercase_trim',
+    displayOrder: 3,
+    visible: true,
+    editableByRoles: ['super_admin']
+  },
+  {
     canonicalField: 'endUserName',
     displayLabel: 'Customer Name',
-    aliases: ['customer name', 'nama customer', 'nama pelanggan', 'end user name', 'customer_name', 'name', 'nama'],
+    aliases: ['customer name', 'end user name', 'customer_name', 'end_user_name', 'customername', 'nama customer', 'nama pelanggan', 'nama'],
     dataType: 'string',
     category: 'customer',
     required: true,
     validationRules: ['required', 'min_length_2'],
     sourceMapping: 'Customer Name',
     normalizationRules: 'title_case_trim',
-    displayOrder: 10,
+    displayOrder: 4,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
   {
     canonicalField: 'customerContact1',
-    displayLabel: 'Customer Phone 1',
-    aliases: ['customer phone', 'no hp', 'no telp', 'nomor telepon', 'customer_phone', 'phone', 'contact', 'telepon', 'mobile', 'customer phone 1', 'customer contact 1'],
+    displayLabel: 'Customer Phone',
+    aliases: ['customer phone', 'customer phone 1', 'customer phone1', 'customer contact 1', 'customer_phone', 'customer_contact1', 'customerphone', 'no hp', 'no telp', 'nomor telepon', 'telepon', 'phone', 'mobile'],
     dataType: 'phone',
     category: 'customer',
     required: true,
     validationRules: ['required', 'valid_indonesian_phone'],
     sourceMapping: 'Customer Phone',
     normalizationRules: 'normalize_phone_id',
-    displayOrder: 11,
+    displayOrder: 5,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
   {
     canonicalField: 'customerContact2',
-    displayLabel: 'Customer Phone 2',
-    aliases: ['customer phone 2', 'customer phone2', 'customer contact 2', 'no hp 2', 'no telp 2', 'phone 2', 'phone2'],
+    displayLabel: 'Customer Phone2',
+    aliases: ['customer phone2', 'customer phone 2', 'customer contact 2', 'customer_phone2', 'customer_phone_2', 'customer_contact2', 'customerphone2', 'no hp 2', 'no telp 2', 'phone 2', 'phone2'],
     dataType: 'phone',
     category: 'customer',
     required: false,
     validationRules: ['valid_indonesian_phone_optional'],
     sourceMapping: 'Customer Phone2',
     normalizationRules: 'normalize_phone_id',
-    displayOrder: 12,
+    displayOrder: 6,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
   {
     canonicalField: 'customerContact3',
-    displayLabel: 'Customer Phone 3',
-    aliases: ['customer phone 3', 'customer phone3', 'customer contact 3', 'no hp 3', 'phone 3'],
+    displayLabel: 'Customer Phone3',
+    aliases: ['customer phone3', 'customer phone 3', 'customer contact 3', 'customer_phone3', 'customer_phone_3', 'customer_contact3', 'customerphone3', 'no hp 3', 'no telp 3', 'phone 3', 'phone3'],
     dataType: 'phone',
     category: 'customer',
     required: false,
     validationRules: ['valid_indonesian_phone_optional'],
     sourceMapping: 'Customer Phone3',
     normalizationRules: 'normalize_phone_id',
-    displayOrder: 13,
+    displayOrder: 7,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
-
-  // --- C. Location & Geographics ---
+  {
+    canonicalField: 'contractorName',
+    displayLabel: 'Contactor Name',
+    aliases: ['contactor name', 'contractor name', 'contactor_name', 'contractor_name', 'contactorname', 'contractorname', 'contractor', 'contactor', 'nama kontraktor', 'kategori kontraktor', 'kategori vendor', 'kategori mitra', 'vendor', 'mitra', 'kontraktor'],
+    dataType: 'string',
+    category: 'assignment',
+    required: true,
+    validationRules: ['match_known_contractor'],
+    sourceMapping: 'Contactor Name',
+    normalizationRules: 'match_contractor_dictionary',
+    displayOrder: 8,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
   {
     canonicalField: 'area',
-    displayLabel: 'Area / Coverage',
-    aliases: ['area', 'wilayah', 'regional', 'kota', 'city', 'zone', 'region'],
+    displayLabel: 'Area',
+    aliases: ['area', 'wilayah', 'regional', 'region', 'kota', 'city', 'zone'],
     dataType: 'string',
     category: 'location',
-    required: false,
+    required: true,
     validationRules: ['string'],
     sourceMapping: 'Area',
     normalizationRules: 'title_case_trim',
-    displayOrder: 14,
+    displayOrder: 9,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
   {
-    canonicalField: 'clusterName',
-    displayLabel: 'Cluster / Complex',
-    aliases: ['cluster name', 'cluster', 'nama cluster', 'perumahan', 'komplek', 'cluster_name'],
-    dataType: 'string',
-    category: 'location',
+    canonicalField: 'slotTime',
+    displayLabel: 'Slot Time',
+    aliases: ['slot time', 'slot_time', 'slottime', 'slot', 'waktu kunjungan', 'jadwal', 'appointment time', 'jam kunjungan', 'time slot'],
+    dataType: 'time_slot',
+    category: 'core',
     required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Cluster Name',
-    normalizationRules: 'title_case_trim',
-    displayOrder: 15,
+    validationRules: ['slot_format'],
+    sourceMapping: 'Slot Time',
+    normalizationRules: 'normalize_slot_time',
+    displayOrder: 10,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
   {
     canonicalField: 'streetName',
-    displayLabel: 'Primary Street Address',
-    aliases: ['street name', 'alamat', 'street', 'alamat pelanggan', 'address', 'street_name', 'jalan'],
+    displayLabel: 'Street Name',
+    aliases: ['street name', 'street_name', 'streetname', 'street', 'alamat', 'alamat pelanggan', 'jalan', 'nama jalan'],
     dataType: 'string',
     category: 'location',
-    required: false,
+    required: true,
     validationRules: ['string'],
     sourceMapping: 'Street Name',
     normalizationRules: 'trim',
-    displayOrder: 16,
+    displayOrder: 11,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
   {
     canonicalField: 'streetAlternatif',
-    displayLabel: 'Street Alternatif / Patokan',
-    aliases: ['street alternatif', 'alamat alternatif', 'patokan', 'landmark', 'alamat cadangan', 'street_alternatif'],
+    displayLabel: 'Street Alternatif',
+    aliases: ['street alternatif', 'street_alternatif', 'streetalternatif', 'street alternative', 'alamat alternatif', 'patokan', 'landmark', 'alamat cadangan'],
     dataType: 'string',
     category: 'location',
     required: false,
     validationRules: ['string'],
     sourceMapping: 'Street Alternatif',
     normalizationRules: 'trim',
+    displayOrder: 12,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'clusterName',
+    displayLabel: 'Cluster Name',
+    aliases: ['cluster name', 'cluster_name', 'clustername', 'cluster', 'nama cluster', 'perumahan', 'komplek'],
+    dataType: 'string',
+    category: 'location',
+    required: true,
+    validationRules: ['string'],
+    sourceMapping: 'Cluster Name',
+    normalizationRules: 'title_case_trim',
+    displayOrder: 13,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'fdtCode',
+    displayLabel: 'FDT Code',
+    aliases: ['fdt code', 'fdt_code', 'fdtcode', 'fdt', 'kode fdt', 'id fdt'],
+    dataType: 'string',
+    category: 'technical',
+    required: true,
+    validationRules: ['code_format'],
+    sourceMapping: 'FDT Code',
+    normalizationRules: 'uppercase_trim',
+    displayOrder: 14,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch', 'installer']
+  },
+  {
+    canonicalField: 'fatCode',
+    displayLabel: 'FAT Code',
+    aliases: ['fat code', 'fat_code', 'fatcode', 'fat', 'kode fat', 'id fat', 'odp code', 'odp'],
+    dataType: 'string',
+    category: 'technical',
+    required: true,
+    validationRules: ['code_format'],
+    sourceMapping: 'FAT Code',
+    normalizationRules: 'uppercase_trim',
+    displayOrder: 15,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch', 'installer']
+  },
+  {
+    canonicalField: 'initialTicketCategory',
+    displayLabel: 'Ticket Category',
+    aliases: ['ticket category', 'ticket_category', 'initial_ticket_category', 'ticketcategory', 'kategori tiket', 'category', 'jenis tiket', 'jenis wo', 'tipe wo', 'tipe tiket'],
+    dataType: 'string',
+    category: 'core',
+    required: false,
+    validationRules: ['standard_category'],
+    sourceMapping: 'Ticket Category',
+    normalizationRules: 'trim',
+    displayOrder: 16,
+    visible: true,
+    editableByRoles: ['super_admin', 'dispatch']
+  },
+  {
+    canonicalField: 'ticketDate',
+    displayLabel: 'Date Report Agent',
+    aliases: ['date report agent', 'date_report_agent', 'datereportagent', 'report date agent', 'tgl lapor agent', 'ticket date', 'ticket_date'],
+    dataType: 'date',
+    category: 'metadata',
+    required: false,
+    validationRules: ['iso_or_slash_date'],
+    sourceMapping: 'Date Report Agent',
+    normalizationRules: 'normalize_date_iso',
     displayOrder: 17,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
-
-  // --- D. Network & Hardware Infrastructure ---
   {
-    canonicalField: 'installationType',
-    displayLabel: 'Installation Type',
-    aliases: ['installation type', 'tipe instalasi', 'installation_type'],
-    dataType: 'string',
-    category: 'technical',
+    canonicalField: 'statusWOAgent',
+    displayLabel: 'Status WO Agent',
+    aliases: ['status wo agent', 'status_wo_agent', 'statuswoagent', 'status agent', 'wo agent status', 'agent status'],
+    dataType: 'status',
+    category: 'status',
     required: false,
     validationRules: ['string'],
-    sourceMapping: 'Installation Type',
+    sourceMapping: 'Status WO Agent',
     normalizationRules: 'trim',
     displayOrder: 18,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   },
   {
-    canonicalField: 'serviceType',
-    displayLabel: 'Service Type',
-    aliases: ['service type', 'layanan', 'tipe layanan', 'service_type'],
+    canonicalField: 'installationType',
+    displayLabel: 'Instalation Type',
+    aliases: ['instalation type', 'installation type', 'instalation_type', 'installation_type', 'instalationtype', 'installationtype', 'tipe instalasi'],
     dataType: 'string',
     category: 'technical',
     required: false,
     validationRules: ['string'],
-    sourceMapping: 'Service Type',
+    sourceMapping: 'Instalation Type',
     normalizationRules: 'trim',
     displayOrder: 19,
     visible: true,
@@ -295,9 +295,9 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'homepassType',
     displayLabel: 'Homepass Type',
-    aliases: ['homepass type', 'tipe homepass', 'homepass_type'],
+    aliases: ['homepass type', 'homepass_type', 'homepasstype', 'tipe homepass'],
     dataType: 'string',
-    category: 'technical',
+    category: 'location',
     required: false,
     validationRules: ['string'],
     sourceMapping: 'Homepass Type',
@@ -308,13 +308,13 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   },
   {
     canonicalField: 'homepassDetailId',
-    displayLabel: 'Homepass Detail ID',
-    aliases: ['homepass detail id', 'id homepass', 'homepass_id'],
+    displayLabel: 'Homepass ID',
+    aliases: ['homepass id', 'homepass_id', 'homepassid', 'homepass detail id', 'homepass_detail_id', 'id homepass'],
     dataType: 'string',
-    category: 'technical',
+    category: 'location',
     required: false,
     validationRules: ['string'],
-    sourceMapping: 'Homepass Detail ID',
+    sourceMapping: 'Homepass ID',
     normalizationRules: 'trim',
     displayOrder: 21,
     visible: true,
@@ -323,7 +323,7 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
   {
     canonicalField: 'oltCode',
     displayLabel: 'OLT Code',
-    aliases: ['olt code', 'olt', 'kode olt', 'olt_code'],
+    aliases: ['olt code', 'olt_code', 'oltcode', 'olt', 'kode olt'],
     dataType: 'string',
     category: 'technical',
     required: false,
@@ -331,344 +331,6 @@ export const MASTER_CANONICAL_FIELDS: CanonicalFieldConfig[] = [
     sourceMapping: 'OLT Code',
     normalizationRules: 'uppercase_trim',
     displayOrder: 22,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'fdtCode',
-    displayLabel: 'FDT Code',
-    aliases: ['fdt code', 'fdt', 'kode fdt', 'fdt_code'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['code_format'],
-    sourceMapping: 'FDT Code',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 23,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'fatCode',
-    displayLabel: 'FAT Code',
-    aliases: ['fat code', 'fat', 'kode fat', 'fat_code', 'odp code', 'odp'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['code_format'],
-    sourceMapping: 'FAT Code',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 24,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'plan',
-    displayLabel: 'Subscription Plan',
-    aliases: ['plan', 'paket', 'kecepatan', 'speed plan', 'paket langganan'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Plan',
-    normalizationRules: 'trim',
-    displayOrder: 25,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'serviceAgingMaintenance',
-    displayLabel: 'Service Aging Maintenance',
-    aliases: ['service aging maintenance', 'aging', 'service aging'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Service Aging Maintenance',
-    normalizationRules: 'trim',
-    displayOrder: 26,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'vendorName',
-    displayLabel: 'Vendor Name (Hardware)',
-    aliases: ['vendor name', 'hardware vendor', 'device vendor'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Vendor Name',
-    normalizationRules: 'trim',
-    displayOrder: 27,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'router',
-    displayLabel: 'Router Model',
-    aliases: ['router', 'router type', 'tipe router', 'model router'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Router',
-    normalizationRules: 'trim',
-    displayOrder: 28,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'stb1Sn',
-    displayLabel: 'STB 1 SN',
-    aliases: ['stb1 sn', 'stb 1 sn', 'stb 1 serial', 'stb1_sn'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'STB 1 SN',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 29,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'stb1Mac',
-    displayLabel: 'STB 1 MAC',
-    aliases: ['stb1 mac', 'stb 1 mac', 'stb1_mac'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'STB 1 MAC',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 30,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'stb2Sn',
-    displayLabel: 'STB 2 SN',
-    aliases: ['stb2 sn', 'stb 2 sn', 'stb2_sn'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'STB 2 SN',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 31,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'stb2Mac',
-    displayLabel: 'STB 2 MAC',
-    aliases: ['stb2 mac', 'stb 2 mac', 'stb2_mac'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'STB 2 MAC',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 32,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'stb3Sn',
-    displayLabel: 'STB 3 SN',
-    aliases: ['stb3 sn', 'stb 3 sn', 'stb3_sn'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'STB 3 SN',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 33,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'stb3Mac',
-    displayLabel: 'STB 3 MAC',
-    aliases: ['stb3 mac', 'stb 3 mac', 'stb3_mac'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'STB 3 MAC',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 34,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'ontSerialNumber',
-    displayLabel: 'ONT Serial Number',
-    aliases: ['ont serial number', 'ont sn', 'sn ont', 'serial ont', 'ont_sn'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'ONT Serial Number',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 35,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'ontMacAddress',
-    displayLabel: 'ONT MAC Address',
-    aliases: ['ont mac address', 'ont mac', 'mac ont', 'ont_mac'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'ONT MAC Address',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 36,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'rgSerialNumber',
-    displayLabel: 'RG Serial Number',
-    aliases: ['rg serial number', 'rg sn', 'sn rg', 'rg_sn'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'RG Serial Number',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 37,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-  {
-    canonicalField: 'rgMacAddress',
-    displayLabel: 'RG MAC Address',
-    aliases: ['rg mac address', 'rg mac', 'mac rg', 'rg_mac'],
-    dataType: 'string',
-    category: 'technical',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'RG MAC Address',
-    normalizationRules: 'uppercase_trim',
-    displayOrder: 38,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch', 'installer']
-  },
-
-  // --- E. Contractor, Leader, and Installer ---
-  {
-    canonicalField: 'contractorName',
-    displayLabel: 'Contractor Vendor',
-    aliases: ['contactor name', 'contractor name', 'nama kontraktor', 'kategori kontraktor', 'kategori vendor', 'kategori mitra', 'kat kontraktor', 'vendor', 'mitra', 'kontraktor', 'contractor', 'contactor'],
-    dataType: 'string',
-    category: 'assignment',
-    required: false,
-    validationRules: ['match_known_contractor'],
-    sourceMapping: 'Contactor Name',
-    normalizationRules: 'match_contractor_dictionary',
-    displayOrder: 39,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'corlapName',
-    displayLabel: 'Leader / Korlap Name',
-    aliases: ['corlap name', 'leader name', 'nama korlap', 'korlap', 'leader', 'nama leader'],
-    dataType: 'string',
-    category: 'assignment',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Corlap Name',
-    normalizationRules: 'title_case_trim',
-    displayOrder: 40,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'corlapContact',
-    displayLabel: 'Leader Contact',
-    aliases: ['corlap contact', 'leader contact', 'no korlap', 'no hp korlap'],
-    dataType: 'phone',
-    category: 'assignment',
-    required: false,
-    validationRules: ['valid_indonesian_phone_optional'],
-    sourceMapping: 'Corlap Contact',
-    normalizationRules: 'normalize_phone_id',
-    displayOrder: 41,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'installerName',
-    displayLabel: 'Assigned Installer / Teknisi',
-    aliases: ['installer name', 'teknisi', 'nama teknisi', 'installer', 'petugas', 'installer_name', 'technician'],
-    dataType: 'string',
-    category: 'assignment',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Installer Name',
-    normalizationRules: 'title_case_trim',
-    displayOrder: 42,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'installerContact',
-    displayLabel: 'Installer Contact 1',
-    aliases: ['installer contact', 'no teknisi', 'no hp teknisi', 'installer phone'],
-    dataType: 'phone',
-    category: 'assignment',
-    required: false,
-    validationRules: ['valid_indonesian_phone_optional'],
-    sourceMapping: 'Installer Contact',
-    normalizationRules: 'normalize_phone_id',
-    displayOrder: 43,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'installerContact2',
-    displayLabel: 'Installer Contact 2',
-    aliases: ['installer contact 2', 'no teknisi 2', 'installer phone 2'],
-    dataType: 'phone',
-    category: 'assignment',
-    required: false,
-    validationRules: ['valid_indonesian_phone_optional'],
-    sourceMapping: 'Installer Contact 2',
-    normalizationRules: 'normalize_phone_id',
-    displayOrder: 44,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'dateAssignAgent',
-    displayLabel: 'Date Assign Agent',
-    aliases: ['date assign agent', 'tgl assign agent', 'tanggal assign agent'],
-    dataType: 'date',
-    category: 'assignment',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Date Assign Agent',
-    normalizationRules: 'trim',
-    displayOrder: 45,
-    visible: true,
-    editableByRoles: ['super_admin', 'dispatch']
-  },
-  {
-    canonicalField: 'dateAssignTechnician',
-    displayLabel: 'Date Assign Teknisi',
-    aliases: ['date assign teknisi', 'date assign technician', 'tgl assign teknisi'],
-    dataType: 'date',
-    category: 'assignment',
-    required: false,
-    validationRules: ['string'],
-    sourceMapping: 'Date Assign Teknisi',
-    normalizationRules: 'trim',
-    displayOrder: 46,
     visible: true,
     editableByRoles: ['super_admin', 'dispatch']
   }
@@ -790,30 +452,44 @@ export function normalizeDate(rawDate: string | null | undefined): string {
 }
 
 /**
- * Match a raw table header string against master canonical aliases
+ * Match a raw table header string strictly against the 22-field whitelist.
+ * Handles leading/trailing whitespace, case differences, and dot/underscore/hyphen spacing
+ * without collapsing semantically different headers.
  */
 export function matchHeaderToCanonical(
   rawHeader: string,
   configs: CanonicalFieldConfig[] = MASTER_CANONICAL_FIELDS
 ): CanonicalFieldConfig | null {
   if (!rawHeader) return null;
-  const normalized = rawHeader.toLowerCase().trim().replace(/[_\s-]+/g, ' ');
+  const spec = matchWhitelistHeader(rawHeader);
+  if (spec) {
+    const found = configs.find(
+      c =>
+        c.canonicalField === spec.canonicalKey ||
+        c.sourceMapping?.toLowerCase() === spec.header.toLowerCase() ||
+        spec.ticketKeys.includes(c.canonicalField)
+    );
+    if (found) return found;
+  }
 
-  // 1. Direct canonicalField or sourceMapping check
+  const normalized = normalizeImportHeaderName(rawHeader);
+  if (!normalized) return null;
+  const whitelistSet = new Set(MASTER_CANONICAL_FIELDS.map(f => f.canonicalField));
+
   for (const cfg of configs) {
+    if (!whitelistSet.has(cfg.canonicalField)) continue;
     if (
-      cfg.canonicalField.toLowerCase() === normalized ||
-      (cfg.sourceMapping && cfg.sourceMapping.toLowerCase() === normalized)
+      normalizeImportHeaderName(cfg.canonicalField) === normalized ||
+      (cfg.sourceMapping && normalizeImportHeaderName(cfg.sourceMapping) === normalized)
     ) {
       return cfg;
     }
   }
 
-  // 2. Aliases exact match
   for (const cfg of configs) {
+    if (!whitelistSet.has(cfg.canonicalField)) continue;
     for (const alias of cfg.aliases) {
-      const normAlias = alias.toLowerCase().trim().replace(/[_\s-]+/g, ' ');
-      if (normAlias === normalized) {
+      if (normalizeImportHeaderName(alias) === normalized) {
         return cfg;
       }
     }
@@ -1371,6 +1047,8 @@ export function processRawImportWithEngine(
   duplicateCount: number;
   readyToImportCount: number;
   unrecognizedHeaders: string[];
+  ignoredHeaders: string[];
+  duplicateHeaders: string[];
   detectedHeaders: string[];
   missingMandatoryHeaders: string[];
   headerCheckPassed: boolean;
@@ -1385,6 +1063,8 @@ export function processRawImportWithEngine(
       duplicateCount: 0,
       readyToImportCount: 0,
       unrecognizedHeaders: [],
+      ignoredHeaders: [],
+      duplicateHeaders: [],
       detectedHeaders: [],
       missingMandatoryHeaders: [],
       headerCheckPassed: true,
@@ -1393,19 +1073,17 @@ export function processRawImportWithEngine(
     };
   }
 
-  // 1. Detect headers and check against canonical definitions
+  // 1. Detect headers and strictly classify against the 22-header whitelist
   const detectedHeaders = Object.keys(rawRows[0]);
+  const headerClassification = analyzeImportHeaders(detectedHeaders);
   const headerToCanonicalMap: Record<string, CanonicalFieldConfig | null> = {};
-  const unrecognizedHeaders: string[] = [];
+  const ignoredHeaders: string[] = [...headerClassification.ignoredHeaders];
 
   detectedHeaders.forEach((rawH, idx) => {
-    const isUnnamed = !rawH || rawH.trim() === '' || rawH.startsWith('__EMPTY');
+    const isUnnamed = !rawH || rawH.trim() === '' || rawH.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(rawH.trim());
     const headerLabel = isUnnamed ? `UNNAMED_COLUMN_${idx + 1}` : rawH;
-    const match = matchHeaderToCanonical(headerLabel, customConfigs);
+    const match = isUnnamed ? null : matchHeaderToCanonical(headerLabel, customConfigs);
     headerToCanonicalMap[rawH] = match;
-    if (!match && !isUnnamed) {
-      unrecognizedHeaders.push(rawH);
-    }
   });
 
   // 2. Strict Check for Mandatory Headers (BAGIAN 1 - A & B)
@@ -1417,14 +1095,13 @@ export function processRawImportWithEngine(
 
   const missingMandatoryHeaders: string[] = [];
   MANDATORY_IMPORT_COLUMNS.forEach(col => {
-    const directMatch = matchedCanonicalKeys.has(col.key);
+    const directMatch =
+      matchedCanonicalKeys.has(col.key) ||
+      (col.key === 'appointmentDate' && matchedCanonicalKeys.has('date'));
     if (!directMatch) {
       const aliasMatch = detectedHeaders.some(rawH => {
-        const cleanHeader = rawH.toLowerCase().trim().replace(/[\s\-_]+/g, '');
-        return col.aliases.some(a => {
-          const cleanAlias = a.toLowerCase().trim().replace(/[\s\-_]+/g, '');
-          return cleanHeader === cleanAlias || cleanHeader.includes(cleanAlias) || cleanAlias.includes(cleanHeader);
-        });
+        const cleanHeader = normalizeImportHeaderName(rawH);
+        return Boolean(cleanHeader) && col.aliases.some(a => normalizeImportHeaderName(a) === cleanHeader);
       });
       if (!aliasMatch) {
         missingMandatoryHeaders.push(col.label);
@@ -1453,186 +1130,130 @@ export function processRawImportWithEngine(
       additionalFields: {},
       unmappedHeaders: []
     };
-    const unrecognizedColumns: string[] = [];
+    const ignoredColumns: string[] = [];
     const validationErrors: string[] = [];
     let rowAppointmentDateMeta: DateParseResult | undefined = undefined;
     let rawAppointmentDateValue = '';
 
-    // Map each cell
-    Object.entries(row).forEach(([rawHeader, val], colIdx) => {
+    // Map ONLY the 22 whitelisted cells; first non-empty value wins on duplicate headers.
+    Object.entries(row).forEach(([rawHeader, val]) => {
       const rawVal = val !== undefined && val !== null ? String(val).trim() : '';
       const matchedConfig = headerToCanonicalMap[rawHeader];
-      const isUnnamed = !rawHeader || rawHeader.trim() === '' || rawHeader.startsWith('__EMPTY');
-      const safeKey = isUnnamed ? `UNNAMED_COLUMN_${colIdx + 1}` : rawHeader;
+      const isUnnamed = !rawHeader || rawHeader.trim() === '' || rawHeader.startsWith('__EMPTY') || /^unnamed_column_\d+$/i.test(rawHeader.trim());
 
       if (!matchedConfig) {
-        // PRESERVE IN ADDITIONAL FIELDS WITHOUT LOSING
-        mapped.additionalFields![safeKey] = rawVal;
         if (!isUnnamed) {
-          unrecognizedColumns.push(rawHeader);
+          ignoredColumns.push(rawHeader);
         }
         return;
       }
 
-      // Map to canonical field
+      if (isEmptyImportValue(rawVal)) {
+        return;
+      }
+
       switch (matchedConfig.canonicalField) {
         case 'workOrderNumber':
-          mapped.woNumber = rawVal.toUpperCase();
-          mapped.workOrderNumber = rawVal.toUpperCase();
-          break;
-        case 'ticketNumber':
-          mapped.ticketNumber = rawVal.toUpperCase();
+          if (!mapped.woNumber) {
+            mapped.woNumber = rawVal.toUpperCase();
+            mapped.workOrderNumber = rawVal.toUpperCase();
+          }
           break;
         case 'ticketDate':
-          mapped.ticketDate = normalizeDate(rawVal);
+          if (!mapped.ticketDate) {
+            mapped.ticketDate = normalizeDate(rawVal) || rawVal;
+          }
           break;
         case 'initialTicketCategory':
-          mapped.ticketCategory = rawVal;
-          mapped.initialTicketCategory = rawVal;
+          if (!mapped.ticketCategory) {
+            mapped.ticketCategory = rawVal;
+            mapped.initialTicketCategory = rawVal;
+          }
           break;
         case 'date':
         case 'appointmentDate': {
-          rawAppointmentDateValue = rawVal;
-          rowAppointmentDateMeta = parseAppointmentDate(rawVal);
-          if (rowAppointmentDateMeta.isValid && rowAppointmentDateMeta.date) {
-            mapped.appointmentDate = rowAppointmentDateMeta.date;
-            mapped.date = rowAppointmentDateMeta.date;
-          } else {
-            mapped.appointmentDate = undefined;
-            mapped.date = undefined;
+          if (!rawAppointmentDateValue) {
+            rawAppointmentDateValue = rawVal;
+            rowAppointmentDateMeta = parseAppointmentDate(rawVal);
+            if (rowAppointmentDateMeta.isValid && rowAppointmentDateMeta.date) {
+              mapped.appointmentDate = rowAppointmentDateMeta.date;
+              mapped.date = rowAppointmentDateMeta.date;
+            }
           }
           break;
         }
-        case 'appointmentType':
-          mapped.appointmentType = rawVal;
-          break;
         case 'slotTime':
-          mapped.slotTime = normalizeSlotTime(rawVal);
+          if (!mapped.slotTime) {
+            mapped.slotTime = normalizeSlotTime(rawVal);
+          }
           break;
         case 'customerId':
-          mapped.idCustomer = rawVal;
-          mapped.customerId = rawVal;
+          if (!mapped.idCustomer) {
+            mapped.idCustomer = rawVal;
+            mapped.customerId = rawVal;
+          }
           break;
         case 'endUserName':
-          mapped.customerName = rawVal;
-          mapped.endUserName = rawVal;
+          if (!mapped.customerName) {
+            mapped.customerName = rawVal;
+            mapped.endUserName = rawVal;
+          }
           break;
         case 'customerContact1': {
-          const { normalized } = normalizePhone(rawVal);
-          mapped.customerPhone = rawVal;
-          mapped.customerContact1 = rawVal;
-          mapped.customerPhoneNormalized = normalized;
+          if (!mapped.customerPhone) {
+            const { normalized } = normalizePhone(rawVal);
+            mapped.customerPhone = rawVal;
+            mapped.customerContact1 = rawVal;
+            mapped.customerPhoneNormalized = normalized;
+          }
           break;
         }
         case 'customerContact2':
-          mapped.customerContact2 = rawVal;
+          if (!mapped.customerContact2) mapped.customerContact2 = rawVal;
           break;
         case 'customerContact3':
-          mapped.customerContact3 = rawVal;
+          if (!mapped.customerContact3) mapped.customerContact3 = rawVal;
           break;
         case 'area':
-          mapped.area = rawVal;
+          if (!mapped.area) mapped.area = rawVal;
           break;
         case 'clusterName':
-          mapped.clusterName = rawVal;
+          if (!mapped.clusterName) mapped.clusterName = rawVal;
           break;
         case 'streetName':
-          mapped.streetName = rawVal;
+          if (!mapped.streetName) mapped.streetName = rawVal;
           break;
         case 'streetAlternatif':
-          mapped.streetAlternatif = rawVal;
+          if (!mapped.streetAlternatif) mapped.streetAlternatif = rawVal;
+          break;
+        case 'statusWOAgent':
+          if (!mapped.statusWOAgent) mapped.statusWOAgent = rawVal;
           break;
         case 'installationType':
-          mapped.installationType = rawVal;
-          break;
-        case 'serviceType':
-          mapped.serviceType = rawVal;
+          if (!mapped.installationType) mapped.installationType = rawVal;
           break;
         case 'homepassType':
-          mapped.homepassType = rawVal;
+          if (!mapped.homepassType) mapped.homepassType = rawVal;
           break;
         case 'homepassDetailId':
-          mapped.homepassDetailId = rawVal;
+          if (!mapped.homepassDetailId) mapped.homepassDetailId = rawVal;
           break;
         case 'oltCode':
-          mapped.oltCode = rawVal.toUpperCase();
+          if (!mapped.oltCode) mapped.oltCode = rawVal.toUpperCase();
           break;
         case 'fdtCode':
-          mapped.fdtCode = rawVal.toUpperCase();
+          if (!mapped.fdtCode) mapped.fdtCode = rawVal.toUpperCase();
           break;
         case 'fatCode':
-          mapped.fatCode = rawVal.toUpperCase();
-          break;
-        case 'plan':
-          mapped.plan = rawVal;
-          break;
-        case 'serviceAgingMaintenance':
-          mapped.serviceAgingMaintenance = rawVal;
-          break;
-        case 'vendorName':
-          mapped.vendorName = rawVal;
-          break;
-        case 'router':
-          mapped.router = rawVal;
-          break;
-        case 'stb1Sn':
-          mapped.stb1Sn = rawVal.toUpperCase();
-          break;
-        case 'stb1Mac':
-          mapped.stb1Mac = rawVal.toUpperCase();
-          break;
-        case 'stb2Sn':
-          mapped.stb2Sn = rawVal.toUpperCase();
-          break;
-        case 'stb2Mac':
-          mapped.stb2Mac = rawVal.toUpperCase();
-          break;
-        case 'stb3Sn':
-          mapped.stb3Sn = rawVal.toUpperCase();
-          break;
-        case 'stb3Mac':
-          mapped.stb3Mac = rawVal.toUpperCase();
-          break;
-        case 'ontSerialNumber':
-          mapped.ontSerialNumber = rawVal.toUpperCase();
-          break;
-        case 'ontMacAddress':
-          mapped.ontMacAddress = rawVal.toUpperCase();
-          break;
-        case 'rgSerialNumber':
-          mapped.rgSerialNumber = rawVal.toUpperCase();
-          break;
-        case 'rgMacAddress':
-          mapped.rgMacAddress = rawVal.toUpperCase();
+          if (!mapped.fatCode) mapped.fatCode = rawVal.toUpperCase();
           break;
         case 'contractorName':
-          mapped.contactorName = rawVal;
-          mapped.contractorName = rawVal;
-          break;
-        case 'corlapName':
-          mapped.corlapName = rawVal;
-          mapped.leaderName = rawVal;
-          break;
-        case 'corlapContact':
-          mapped.corlapContact = rawVal;
-          break;
-        case 'installerName':
-          mapped.installerName = rawVal;
-          break;
-        case 'installerContact':
-          mapped.installerContact = rawVal;
-          break;
-        case 'installerContact2':
-          mapped.installerContact2 = rawVal;
-          break;
-        case 'dateAssignAgent':
-          mapped.dateAssignAgent = rawVal;
-          break;
-        case 'dateAssignTechnician':
-          mapped.dateAssignTechnician = rawVal;
+          if (!mapped.contactorName) {
+            mapped.contactorName = rawVal;
+            mapped.contractorName = rawVal;
+          }
           break;
         default:
-          mapped.additionalFields![matchedConfig.canonicalField] = rawVal;
           break;
       }
     });
@@ -1640,6 +1261,8 @@ export function processRawImportWithEngine(
     // Run WODistributionEngine with merged contractors (including dynamically recognized contractors)
     const distResult = runWODistributionEngine(mapped, mergedContractors, mergedCoverageAreas, operatorRole, users);
     Object.assign(mapped, distResult.ticket);
+    mapped.additionalFields = {};
+    mapped.unmappedHeaders = [];
 
     // -------------------------------------------------------------
     // STRICT ROW VALIDATION (BAGIAN 1 - C & E)
@@ -1796,7 +1419,8 @@ export function processRawImportWithEngine(
       problematicColumns: Array.from(new Set(problematicColumns)),
       validationErrors,
       isDuplicate,
-      unrecognizedColumns,
+      unrecognizedColumns: [],
+      ignoredColumns: Array.from(new Set(ignoredColumns)),
       appointmentDateMeta: rowAppointmentDateMeta
     });
   });
@@ -1809,7 +1433,9 @@ export function processRawImportWithEngine(
     problematicCount,
     duplicateCount,
     readyToImportCount,
-    unrecognizedHeaders: Array.from(new Set(unrecognizedHeaders)),
+    unrecognizedHeaders: ignoredHeaders,
+    ignoredHeaders,
+    duplicateHeaders: headerClassification.duplicateHeaders,
     detectedHeaders,
     missingMandatoryHeaders,
     headerCheckPassed,

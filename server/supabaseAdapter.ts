@@ -14,6 +14,11 @@ import {
   getJakartaDateStringServer,
   type WoClassification
 } from './woClassificationService.ts';
+import {
+  canonicalCustomerKey,
+  computeNonDestructiveCustomerMerge,
+  extractWhitelistPayloadFromObject
+} from '../src/services/importWhitelistCore.ts';
 
 // ==============================================================================
 // MORAJAWS SUPABASE DATA ACCESS LAYER & HARDENED ADAPTER
@@ -673,9 +678,9 @@ export function ticketToPostgresRow(ticket: any): Record<string, any> {
     deleted_by: ticket.deletedBy || null,
     deletion_reason: ticket.deletionReason || null,
 
-    // Dynamic unmapped headers & batch
-    unmapped_headers: Array.isArray(ticket.unmappedHeaders) ? ticket.unmappedHeaders : [],
-    additional_fields: ticket.additionalFields && typeof ticket.additionalFields === 'object' ? ticket.additionalFields : {},
+    // Dynamic unmapped headers & batch (strict whitelist mode ignores extra columns)
+    unmapped_headers: [],
+    additional_fields: {},
     imported_at: ticket.importedAt || null,
     import_date: toDateOnlyString(ticket.importDate),
     import_batch_id: ticket.importBatchId || null,
@@ -4287,6 +4292,12 @@ export async function bulkImportWorkOrdersToSupabase(
         }
       }
 
+      const sanitizedTicket = extractWhitelistPayloadFromObject(t, {
+        preserveInternalDistributionFields: true,
+        preserveExplicitTestOperationalFields: true
+      });
+      if (t.createdAt && typeof t.createdAt === 'string') sanitizedTicket.createdAt = t.createdAt;
+
       if (validBatchMap.has(canonicalKey)) {
         result.skippedDuplicates++;
         result.duplicateInFileWoNumbers.push(normWo);
@@ -4294,8 +4305,8 @@ export async function bulkImportWorkOrdersToSupabase(
       }
 
       validBatchMap.set(canonicalKey, {
-        ...t,
-        appointmentDate: normalizedAppDate ?? undefined,
+        ...sanitizedTicket,
+        appointmentDate: normalizedAppDate ?? (sanitizedTicket.appointmentDate || undefined),
         canonicalKey,
         normWo,
         rawTrimmed
@@ -4321,7 +4332,80 @@ export async function bulkImportWorkOrdersToSupabase(
       };
     }
 
-    // 2. Query Supabase for existing WO numbers in chunks of 150
+    // 2. Non-destructive ID Customer merge for active existing WOs (Existing Non-Empty > Incoming)
+    const incomingCustomerIds = Array.from(
+      new Set(
+        uniqueCandidates
+          .map(c => canonicalCustomerKey(c.idCustomer ?? c.customerId))
+          .filter(Boolean)
+      )
+    );
+    if (incomingCustomerIds.length > 0) {
+      const activeByCustomer = new Map<string, Record<string, any>[]>();
+      for (let i = 0; i < incomingCustomerIds.length; i += 100) {
+        const cidSlice = incomingCustomerIds.slice(i, i + 100);
+        const [byIdCustRes, byCustIdRes] = await Promise.all([
+          client
+            .from('work_orders')
+            .select('*')
+            .eq('is_deleted', false)
+            .eq('is_archived', false)
+            .in('id_customer', cidSlice),
+          client
+            .from('work_orders')
+            .select('*')
+            .eq('is_deleted', false)
+            .eq('is_archived', false)
+            .in('customer_id', cidSlice)
+        ]);
+        const seenRowIds = new Set<string>();
+        const combinedRows = [...(byIdCustRes.data || []), ...(byCustIdRes.data || [])];
+        for (const row of combinedRows) {
+          if (!row?.id || seenRowIds.has(row.id)) continue;
+          seenRowIds.add(row.id);
+          const cid = canonicalCustomerKey(row.id_customer ?? row.customer_id);
+          if (!cid) continue;
+          if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
+          activeByCustomer.get(cid)!.push(row);
+        }
+      }
+
+      for (const candidate of uniqueCandidates) {
+        const cid = canonicalCustomerKey(candidate.idCustomer ?? candidate.customerId);
+        if (!cid) continue;
+        const matchedExistingRows = activeByCustomer.get(cid) || [];
+        for (const existingRow of matchedExistingRows) {
+          const mergeRes = computeNonDestructiveCustomerMerge(existingRow, candidate);
+          const patchKeys = Object.keys(mergeRes.postgresPatch);
+          if (patchKeys.length === 0) continue;
+
+          let safePatch = stripMissingWorkOrderOptionalColumns({
+            ...mergeRes.postgresPatch,
+            updated_at: new Date().toISOString(),
+            updated_by: importedBy || 'ImportMerge'
+          });
+          for (let attempt = 0; attempt <= WORK_ORDER_OPTIONAL_COMPAT_COLS.length; attempt++) {
+            const { error: patchErr } = await client
+              .from('work_orders')
+              .update(safePatch)
+              .eq('id', existingRow.id)
+              .eq('is_deleted', false)
+              .eq('is_archived', false);
+            if (!patchErr || !isMissingSchemaObjectError(patchErr)) {
+              if (!patchErr) {
+                Object.assign(existingRow, mergeRes.postgresPatch);
+              }
+              break;
+            }
+            const missingCol = recordMissingWorkOrderColumn(patchErr);
+            if (!missingCol || missingCol === 'payload') break;
+            safePatch = stripMissingWorkOrderOptionalColumns(safePatch, [missingCol]);
+          }
+        }
+      }
+    }
+
+    // 3. Query Supabase for existing WO numbers in chunks of 150
     const existingInDbCanonicalSet = new Set<string>();
     const checkChunkSize = 150;
 
@@ -4351,7 +4435,7 @@ export async function bulkImportWorkOrdersToSupabase(
       });
     }
 
-    // 3. Separate candidate rows: skip those already in DB, prepare fresh rows
+    // 4. Separate candidate rows: skip those already in DB, prepare fresh rows
     const rowsToInsert: Record<string, any>[] = [];
 
     for (const candidate of uniqueCandidates) {
@@ -4364,6 +4448,8 @@ export async function bulkImportWorkOrdersToSupabase(
             ...candidate,
             woNumber: candidate.normWo,
             workOrderNumber: candidate.normWo,
+            additionalFields: {},
+            unmappedHeaders: [],
             importBatchId: batchId || `batch_${Date.now()}`,
             importedAt: new Date().toISOString(),
             updatedBy: importedBy || 'Import'

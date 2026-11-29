@@ -12,9 +12,11 @@ import {
   ParsedRowData,
   ImportJobSummary,
   ImportHistoryRecord,
-  ImportRowErrorRecord
+  ImportRowErrorRecord,
+  ImportMergePreviewSummary
 } from '../../types/index.ts';
 import { MASTER_CANONICAL_FIELDS, isValidWoNumber } from '../../services/woFieldMappingEngine';
+import { ALLOWED_IMPORT_WHITELIST } from '../../services/importWhitelistCore';
 import { parseAppointmentDate } from '../../services/appointmentDateParser';
 import {
   executeEnterpriseAsyncImport,
@@ -31,7 +33,8 @@ import {
   syncImportJobIdToUrl,
   buildRepairParseResultFromErrors,
   listImportJobs,
-  listImportHistory
+  listImportHistory,
+  previewEnterpriseImport
 } from '../../services/enterpriseImportService';
 import { ImportJobMonitorPanel } from './ImportJobMonitorPanel';
 import {
@@ -153,6 +156,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
   const [isOpeningBatchWo, setIsOpeningBatchWo] = useState<boolean>(false);
   const [isPreparingRepair, setIsPreparingRepair] = useState<boolean>(false);
   const [unimportedLocalErrorRows, setUnimportedLocalErrorRows] = useState<ParsedRowData[]>([]);
+  const [mergePreview, setMergePreview] = useState<ImportMergePreviewSummary | null>(null);
+  const [isLoadingMergePreview, setIsLoadingMergePreview] = useState<boolean>(false);
+  const [showIgnoredHeadersDetail, setShowIgnoredHeadersDetail] = useState<boolean>(false);
   const jobAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const batchConfirmSectionRef = useRef<HTMLDivElement>(null);
@@ -254,6 +260,52 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
     const error = rows.filter(r => !r.isValid && !r.isDuplicate && r.statusType !== 'WO DUPLIKAT').length;
     const validPct = total > 0 ? ((valid / total) * 100).toFixed(1) : '0.0';
     return { total, valid, duplicate, error, validPct };
+  }, [parseResult]);
+
+  // Read-only backend customer-merge preview (zero DB writes)
+  useEffect(() => {
+    if (!parseResult || parseResult.parsedRows.length === 0) {
+      setMergePreview(parseResult?.mergePreview ?? null);
+      setIsLoadingMergePreview(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setIsLoadingMergePreview(true);
+      try {
+        const previewRows = parseResult.parsedRows.slice(0, 2000).map(r => ({
+          rowNumber: r.rowIndex + 1,
+          woNumber: r.mapped.woNumber || '',
+          idCustomer: r.mapped.idCustomer || r.mapped.customerId || '',
+          mapped: r.mapped,
+          isValid: r.isValid,
+          isDuplicate: r.isDuplicate
+        }));
+        const ignored = parseResult.ignoredHeaders || parseResult.unrecognizedHeaders || [];
+        const preview = await previewEnterpriseImport({
+          rows: previewRows,
+          ignoredHeaders: ignored,
+          signal: controller.signal
+        });
+        if (!controller.signal.aborted) {
+          setMergePreview(preview);
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError' && !controller.signal.aborted) {
+          setMergePreview(null);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingMergePreview(false);
+        }
+      }
+    }, 180);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [parseResult]);
 
   // Real Recent Import History merged from DB import_history, tickets, and auditLogs
@@ -733,31 +785,37 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
         }
       ];
     } else {
-      sheetName = 'BASE_DATA_WO_46';
-      fileName = 'BASE_DATA_WO_Template_46_Kolom.xlsx';
-      rows = [
-        {
-          'No': '1',
-          'WO Number': 'WO20267399350',
-          'Ticket Number': 'TCK-9950',
-          'Date': '2026-10-19',
-          'Appointment Date': '2026-10-19',
-          'ID Customer': '7399350',
-          'Customer Name': 'Budi Santoso',
-          'Customer Phone': '081299885566',
-          'Area': 'Jakarta Selatan',
-          'Cluster Name': 'Grand Melati Residence',
-          'Street Name': 'Jl. Kenanga No. 15',
-          'Contactor Name': 'PT Mitra Jaringan Solusi',
-          'Installer Name': 'Andi Saputra',
-          'Slot Time': '09:00 - 11:00 WIB',
-          'FDT Code': 'FDT-JS-015',
-          'FAT Code': 'FAT-JS-015-02',
-          'Ticket Category': 'New Installation FTTH',
-          'Status WO Agent': 'Assigned',
-          'Status WO Installer': 'Assigned'
-        }
-      ];
+      sheetName = 'WHITELIST_WO_22';
+      fileName = 'Template_Import_WO_Whitelist_22_Kolom.xlsx';
+      const sampleValues: Record<string, string> = {
+        'Date': '2026-11-29',
+        'ID Customer': '7399350',
+        'WO Number': 'WO20267399350',
+        'Customer Name': 'Budi Santoso',
+        'Customer Phone': '081299885566',
+        'Customer Phone2': '081299885577',
+        'Customer Phone3': '',
+        'Contactor Name': 'PT Mitra Jaringan Solusi',
+        'Area': 'Jakarta Selatan',
+        'Slot Time': '09:00 - 11:00 WIB',
+        'Street Name': 'Jl. Kenanga No. 15',
+        'Street Alternatif': 'Sebelah Apotek Kenanga',
+        'Cluster Name': 'Grand Melati Residence',
+        'FDT Code': 'FDT-JS-015',
+        'FAT Code': 'FAT-JS-015-02',
+        'Ticket Category': 'New Installation FTTH',
+        'Date Report Agent': '2026-11-28',
+        'Status WO Agent': 'Pending',
+        'Instalation Type': 'Aerial FTTH',
+        'Homepass Type': 'Residence',
+        'Homepass ID': 'HP-JKS-001234',
+        'OLT Code': 'OLT-JKS-01'
+      };
+      const templateRow: Record<string, string> = {};
+      ALLOWED_IMPORT_WHITELIST.forEach(spec => {
+        templateRow[spec.header] = sampleValues[spec.header] ?? '';
+      });
+      rows = [templateRow];
     }
 
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -1614,7 +1672,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   }`}
                 >
                   <Sliders className="w-3.5 h-3.5" />
-                  <span>Katalog 46 Kolom</span>
+                  <span>Katalog {ALLOWED_IMPORT_WHITELIST.length} Kolom Whitelist</span>
                 </button>
               </div>
 
@@ -2016,7 +2074,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     <span>Katalog Master Canonical Field WOFieldMappingEngine ({MASTER_CANONICAL_FIELDS.length} Master Fields)</span>
                   </h4>
                   <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
-                    Baseline 46 kolom mencakup Identitas, Jadwal Appointment, Hardware Jaringan (OLT/FDT/FAT/ONT/STB), Kontraktor, Leader, dan Teknisi.
+                    Strict Whitelist {ALLOWED_IMPORT_WHITELIST.length} kolom resmi: Jadwal, ID Pelanggan, Lokasi, Perangkat Jaringan (OLT/FDT/FAT/Homepass), Kontraktor, Area, dan Status Agen. Kolom di luar whitelist diabaikan otomatis.
                   </p>
                 </div>
                 <button
@@ -2305,16 +2363,102 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   </div>
                 )}
 
-                {/* Unnamed & Unrecognized Headers Notification */}
-                {parseResult.unrecognizedHeaders.length > 0 && (
-                  <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2">
-                    <Info className="w-4 h-4 shrink-0 mt-0.5" />
-                    <div>
-                      <p className="font-semibold">Kolom Khusus / Tanpa Nama Header Terdeteksi ({parseResult.unrecognizedHeaders.length}):</p>
-                      <p className="mt-0.5">
-                        Kolom: <span className="font-mono">{parseResult.unrecognizedHeaders.join(', ')}</span>. Seluruh nilai kolom disimpan utuh dalam <code className="font-mono text-xs">additionalFields</code> agar tidak ada data yang hilang.
-                      </p>
+                {/* Whitelist Ignored Headers Notification */}
+                {((parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0) || parseResult.unrecognizedHeaders.length > 0) && (() => {
+                  const ignoredList = parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0
+                    ? parseResult.ignoredHeaders
+                    : parseResult.unrecognizedHeaders;
+                  return (
+                    <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-amber-800 dark:text-amber-300 text-xs flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <Info className="w-4 h-4 shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="font-semibold">
+                            Header di Luar Whitelist Diabaikan Otomatis ({ignoredList.length} kolom):
+                          </p>
+                          <p className="mt-0.5 text-[11px] opacity-90">
+                            Hanya 22 kolom whitelist resmi yang diproses. Kolom tambahan tidak disimpan ke database dan tidak menghalangi import.
+                          </p>
+                          {showIgnoredHeadersDetail && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {ignoredList.map((h, i) => (
+                                <span
+                                  key={`${h}-${i}`}
+                                  className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 rounded text-[10.5px] font-mono"
+                                >
+                                  {h}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowIgnoredHeadersDetail(prev => !prev)}
+                        className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[10.5px] font-bold shrink-0 cursor-pointer"
+                      >
+                        {showIgnoredHeadersDetail ? 'Sembunyikan' : 'Lihat Daftar'}
+                      </button>
                     </div>
+                  );
+                })()}
+
+                {/* Server Read-Only Customer Merge Preview Strip */}
+                {(isLoadingMergePreview || mergePreview) && (
+                  <div className="p-3.5 rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F4F7FB] dark:bg-[#160d29] space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[#26364A] dark:text-white">
+                        <Database className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
+                        <span>Pratinjau Merge Berbasis ID Customer (Non-Destruktif)</span>
+                      </div>
+                      {isLoadingMergePreview && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Menganalisis record aktif...</span>
+                        </span>
+                      )}
+                    </div>
+                    {mergePreview && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
+                          <div className="text-[#8492A5]">ID Customer Cocok</div>
+                          <div className="font-mono font-extrabold tabular-nums text-sm text-[#5145A6] dark:text-[#DAB9FF]">
+                            {mergePreview.matchedCustomerIdCount}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
+                          <div className="text-[#8492A5]">WO Aktif Cocok</div>
+                          <div className="font-mono font-extrabold tabular-nums text-sm text-[#26364A] dark:text-white">
+                            {mergePreview.matchedWoCount}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
+                          <div className="text-[#8492A5]">Field Kosong Diisi</div>
+                          <div className="font-mono font-extrabold tabular-nums text-sm text-emerald-700 dark:text-emerald-300">
+                            {mergePreview.fieldsToFillCount}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
+                          <div className="text-[#8492A5]">Field Terisi Dijaga</div>
+                          <div className="font-mono font-extrabold tabular-nums text-sm text-[#2E7D8B] dark:text-[#9BE2E7]">
+                            {mergePreview.unchangedPopulatedFieldsCount}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
+                          <div className="text-[#8492A5]">WO Duplikat</div>
+                          <div className="font-mono font-extrabold tabular-nums text-sm text-amber-700 dark:text-amber-300">
+                            {mergePreview.duplicateWoCount}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
+                          <div className="text-[#8492A5]">Header Diabaikan</div>
+                          <div className="font-mono font-extrabold tabular-nums text-sm text-[#52647A] dark:text-[#CABDE8]">
+                            {mergePreview.ignoredHeadersCount}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -3122,21 +3266,26 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   </div>
                 </div>
 
-                {parseResult.unrecognizedHeaders && parseResult.unrecognizedHeaders.length > 0 && (
-                  <div className="p-3 bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs space-y-1">
-                    <div className="font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      <span>Header Tidak Terpetakan ({parseResult.unrecognizedHeaders.length}):</span>
+                {((parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0) || (parseResult.unrecognizedHeaders && parseResult.unrecognizedHeaders.length > 0)) && (() => {
+                  const ignoredModalList = parseResult.ignoredHeaders && parseResult.ignoredHeaders.length > 0
+                    ? parseResult.ignoredHeaders
+                    : parseResult.unrecognizedHeaders;
+                  return (
+                    <div className="p-3 bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-xs space-y-1">
+                      <div className="font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <span>Header Di Luar Whitelist Diabaikan ({ignoredModalList.length}):</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {ignoredModalList.map((h, i) => (
+                          <span key={`${h}-${i}`} className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 rounded text-[10.5px] font-mono">
+                            {h}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1">
-                      {parseResult.unrecognizedHeaders.map(h => (
-                        <span key={h} className="px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 rounded text-[10.5px] font-mono">
-                          {h}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {((parseResult.detectedContractors && parseResult.detectedContractors.length > 0) || newContractorsFound.length > 0) && (
                   <div className="space-y-1.5">
@@ -3897,8 +4046,8 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     <div className="flex items-center gap-2">
                       <FileDown className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
                       <div>
-                        <div className="font-bold text-[#26364A] dark:text-white">Template Master BASE_DATA_WO</div>
-                        <div className="text-[10px] text-[#8492A5]">46 Kolom resmi standar</div>
+                        <div className="font-bold text-[#26364A] dark:text-white">Template Import Whitelist WO</div>
+                        <div className="text-[10px] text-[#8492A5]">22 Kolom Whitelist resmi MoraJaws</div>
                       </div>
                     </div>
                     <Download className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
