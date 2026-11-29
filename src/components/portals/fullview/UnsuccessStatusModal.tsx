@@ -21,7 +21,12 @@ import {
   resolveUnsuccessCategories,
   UnsuccessOptionKey
 } from '../../../utils/fullviewWorkflow';
-import { MIN_UNSUCCESS_PHOTO_EVIDENCE } from '../../../utils/photoEvidenceValidation';
+import {
+  evaluateReportPhotoEvidenceRequirement,
+  type PhotoEvidenceEvaluation,
+  type SlotUploadStateInput
+} from '../../../utils/photoEvidenceValidation';
+import type { PhotoSlotsRecord, PhotoSlotKey, SlotUploadMeta } from './types';
 
 export interface UnsuccessStatusModalProps {
   isOpen: boolean;
@@ -31,6 +36,9 @@ export interface UnsuccessStatusModalProps {
   isMandatoryEvidenceReady: boolean;
   mandatoryPhotoCount: number;
   verifiedUploadedPhotoCount: number;
+  photoSlots?: PhotoSlotsRecord;
+  slotUploadState?: Partial<Record<PhotoSlotKey, SlotUploadMeta | SlotUploadStateInput>>;
+  photoEvidenceEval?: PhotoEvidenceEvaluation;
   isAnySlotUploading: boolean;
   isSubmittingReport: boolean;
   onChangeRemarks: (value: string) => void;
@@ -65,6 +73,9 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
   isMandatoryEvidenceReady,
   mandatoryPhotoCount,
   verifiedUploadedPhotoCount,
+  photoSlots,
+  slotUploadState,
+  photoEvidenceEval,
   isAnySlotUploading,
   isSubmittingReport,
   onChangeRemarks,
@@ -91,8 +102,24 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
     return selectedCategory.reasons.find(r => r.id === selectedReasonId) || null;
   }, [selectedCategory, selectedReasonId]);
 
-  const isUnsuccessEvidenceReady =
-    isMandatoryEvidenceReady && verifiedUploadedPhotoCount >= MIN_UNSUCCESS_PHOTO_EVIDENCE;
+  const evidenceRequirement = useMemo(() => {
+    const slotsSource = photoSlots ?? ticket.technicalReport?.photoSlots ?? [];
+    return evaluateReportPhotoEvidenceRequirement(
+      slotsSource,
+      selectedCategory?.matchedStatus?.name || 'PENDING',
+      slotUploadState
+    );
+  }, [photoSlots, ticket.technicalReport?.photoSlots, selectedCategory, slotUploadState]);
+
+  const effectiveEval = photoEvidenceEval ?? evidenceRequirement.evaluation;
+  const effectiveMandatoryReady = photoEvidenceEval
+    ? photoEvidenceEval.isMandatoryComplete
+    : isMandatoryEvidenceReady && effectiveEval.isMandatoryComplete;
+  const effectiveMandatoryCount = photoEvidenceEval?.mandatoryCount ?? mandatoryPhotoCount;
+  const effectiveVerifiedCount = photoEvidenceEval?.verifiedTotalCount ?? verifiedUploadedPhotoCount;
+  const uploadingCount = effectiveEval.uploadingCount;
+  const failedCount = effectiveEval.failedCount;
+  const isUnsuccessEvidenceReady = evidenceRequirement.isReady && !isAnySlotUploading;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -113,7 +140,15 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
   };
 
   const handleSave = async () => {
-    if (isSubmittingReport || isAnySlotUploading) return;
+    if (isSubmittingReport) return;
+    if (isAnySlotUploading || evidenceRequirement.failureReason === 'UPLOAD_IN_PROGRESS') {
+      setFormError(
+        evidenceRequirement.failureReason === 'UPLOAD_IN_PROGRESS'
+          ? `${evidenceRequirement.errorTitle}: ${evidenceRequirement.errorMessage}`
+          : 'Foto Masih Upload / Dihapus: Tunggu proses foto selesai sebelum menyimpan laporan.'
+      );
+      return;
+    }
     if (!selectedCategory || selectedCategory.flowType !== 'progress_report') {
       setFormError('Pilih kategori Unsuccess terlebih dahulu (Pending, Reschedule, atau Cancel).');
       return;
@@ -132,10 +167,8 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
       setFormError('Remarks wajib diisi untuk menjelaskan penyebab atau kondisi pekerjaan.');
       return;
     }
-    if (!isUnsuccessEvidenceReady) {
-      setFormError(
-        `Laporan Unsuccess membutuhkan minimal 4 foto evidence, termasuk seluruh foto wajib. (Wajib ${mandatoryPhotoCount}/3, Foto Valid: ${verifiedUploadedPhotoCount}/7)`
-      );
+    if (!evidenceRequirement.isReady) {
+      setFormError(`${evidenceRequirement.errorTitle}: ${evidenceRequirement.errorMessage}`);
       return;
     }
 
@@ -207,13 +240,14 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
           </span>
           <div className="flex items-center gap-1.5 flex-wrap">
             <span
+              data-testid="unsuccess-mandatory-photo-counter"
               className={`px-2 py-0.5 rounded-full font-bold border ${
-                isMandatoryEvidenceReady
+                effectiveMandatoryReady
                   ? 'bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700'
                   : 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border-[#F2BCC2] dark:border-rose-700'
               }`}
             >
-              Wajib: {mandatoryPhotoCount}/3
+              Wajib: {effectiveMandatoryCount}/3
             </span>
             <span
               data-testid="unsuccess-valid-photo-counter"
@@ -223,10 +257,53 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
                   : 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700'
               }`}
             >
-              Foto Valid: {verifiedUploadedPhotoCount}/7
+              Foto Valid: {effectiveVerifiedCount}/7
             </span>
+            {uploadingCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full font-bold border bg-[#EAE8FF] dark:bg-violet-950/60 text-[#5145A6] dark:text-violet-300 border-[#DCE3F2] dark:border-violet-700">
+                Upload: {uploadingCount}
+              </span>
+            )}
+            {failedCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full font-bold border bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 border-[#F2BCC2] dark:border-rose-700">
+                Gagal: {failedCount}
+              </span>
+            )}
           </div>
         </div>
+
+        {!isUnsuccessEvidenceReady && (
+          <div
+            data-testid="unsuccess-photo-requirement-warning"
+            className="p-3 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-800/60 flex items-center justify-between gap-2.5 text-xs text-[#9D661F] dark:text-amber-200"
+          >
+            <div className="flex items-start gap-2 min-w-0">
+              <Camera className="w-4 h-4 shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-0.5">
+                <div className="font-bold">
+                  {evidenceRequirement.errorTitle ||
+                    (isAnySlotUploading
+                      ? 'Foto Masih Upload'
+                      : 'Foto Evidence Minimum Belum Terpenuhi')}
+                </div>
+                <div className="text-[11px] leading-snug">
+                  {evidenceRequirement.errorMessage ||
+                    'Tunggu proses foto selesai sebelum menyimpan laporan.'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onGoToPhotos();
+              }}
+              className="mj-btn-installer-warning mj-btn-xs px-3 py-1.5 text-[11px] font-bold shrink-0 cursor-pointer"
+            >
+              Lengkapi Foto
+            </button>
+          </div>
+        )}
 
         {/* Strictly 3 Level-1 Category Cards: Pending, Reschedule, Cancel */}
         <div className="space-y-2">
@@ -345,32 +422,6 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
               />
             </div>
 
-            {!isUnsuccessEvidenceReady && (
-              <div
-                data-testid="unsuccess-photo-requirement-warning"
-                className="p-3 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-800/60 flex items-center justify-between gap-2.5 text-xs text-[#9D661F] dark:text-amber-200"
-              >
-                <div className="flex items-start gap-2 min-w-0">
-                  <Camera className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>
-                    Laporan Unsuccess membutuhkan minimal 4 foto evidence, termasuk seluruh foto wajib.{' '}
-                    <strong className="font-mono">
-                      (Wajib {mandatoryPhotoCount}/3 · Foto Valid: {verifiedUploadedPhotoCount}/7)
-                    </strong>
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onGoToPhotos();
-                  }}
-                  className="mj-btn-installer-warning mj-btn-xs px-3 py-1.5 text-[11px] font-bold shrink-0 cursor-pointer"
-                >
-                  Lengkapi Foto
-                </button>
-              </div>
-            )}
           </div>
         )}
 

@@ -487,6 +487,8 @@ test('End-to-End Express API: Check-In decoupling, Camera+GPS check-in, 4-photo 
       });
       assert.equal(failUnsuccess.status, 400, `${statusLabel} with 3 photos must return 400`);
       assert.equal(failUnsuccess.json.code, 'PHOTO_EVIDENCE_INCOMPLETE');
+      assert.equal(failUnsuccess.json.failureReason, 'UNSUCCESS_MIN_NOT_MET');
+      assert.equal(failUnsuccess.json.errorTitle, 'Foto Evidence Minimum Belum Terpenuhi');
       assert.equal(failUnsuccess.json.requiredCount, 4);
       assert.equal(failUnsuccess.json.verifiedTotalCount, 3);
     }
@@ -539,6 +541,45 @@ test('End-to-End Express API: Check-In decoupling, Camera+GPS check-in, 4-photo 
     assert.equal(pending4Res.status, 200);
     assert.equal(pending4Res.json.success, true);
     assert.equal(pending4Res.json.ticket?.statusWOInstaller, 'Pending Technical');
+
+    // 11. PENDING with 3 mandatory + 2 optional (5/7 photos incl. fat_port) MUST succeed
+    mock.setPhotoSlots([
+      houseCamSlot,
+      makeEvidenceSlot('fat_pole'),
+      makeEvidenceSlot('fat_attenuation'),
+      makeEvidenceSlot('fat_port'),
+      makeEvidenceSlot('opm')
+    ]);
+    const pending5Res = await apiCall('POST', '/api/tickets/wo-e2e-100/progress-report', {
+      reportStatusId: 'hs-pending',
+      reportStatusLabel: 'PENDING',
+      reasonReportId: 'hr-p1',
+      reasonReportLabel: 'Kendala Redaman Tinggi / LOS',
+      remarks: '5 foto valid termasuk fat_port'
+    });
+    assert.equal(pending5Res.status, 200);
+    assert.equal(pending5Res.json.success, true);
+
+    // 12. RESCHEDULE with 2 mandatory + 3 optional (5/7 total, 2/3 mandatory) MUST return MANDATORY_MISSING
+    mock.setPhotoSlots([
+      houseCamSlot,
+      makeEvidenceSlot('fat_pole'),
+      makeEvidenceSlot('fat_port'),
+      makeEvidenceSlot('customer_install'),
+      makeEvidenceSlot('opm')
+    ]);
+    const failMissingMandatory = await apiCall('POST', '/api/tickets/wo-e2e-100/progress-report', {
+      reportStatusId: 'hs-enroute',
+      reportStatusLabel: 'RESCHEDULE',
+      reasonReportId: 'hr-er1',
+      reasonReportLabel: 'Teknisi Sedang Menuju Lokasi',
+      remarks: '2/3 wajib + 3 opsional'
+    });
+    assert.equal(failMissingMandatory.status, 400);
+    assert.equal(failMissingMandatory.json.code, 'PHOTO_EVIDENCE_INCOMPLETE');
+    assert.equal(failMissingMandatory.json.failureReason, 'MANDATORY_MISSING');
+    assert.equal(failMissingMandatory.json.errorTitle, 'Foto Wajib Belum Lengkap');
+    assert.equal(failMissingMandatory.json.mandatoryCount, 2);
   } finally {
     const idx = SERVER_SESSIONS.findIndex(s => s.token === sessionToken);
     if (idx >= 0) SERVER_SESSIONS.splice(idx, 1);

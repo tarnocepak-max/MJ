@@ -141,34 +141,6 @@ function buildInitialPhotoSlots(ticket: Ticket): PhotoSlotsRecord {
     });
   }
 
-  const legacyPhotos = Array.isArray(ticket.technicalReport?.photos)
-    ? ticket.technicalReport!.photos
-    : [];
-  const legacyMapping: Array<{ slotKey: PhotoSlotKey; url?: string }> = [
-    { slotKey: 'opm', url: ticket.technicalReport?.photoAfterUrl || legacyPhotos[0] },
-    { slotKey: 'barcode_sn', url: legacyPhotos[1] },
-    { slotKey: 'fat_pole', url: ticket.technicalReport?.photoBeforeUrl || legacyPhotos[2] },
-    { slotKey: 'customer_install', url: legacyPhotos[3] }
-  ];
-
-  legacyMapping.forEach(item => {
-    if (!map[item.slotKey] && item.url) {
-      const def = PHOTO_SLOT_DEFINITIONS.find(d => d.slotKey === item.slotKey);
-      const isPersisted = isPersistedStoragePhotoUrl(item.url);
-      map[item.slotKey] = {
-        slotKey: item.slotKey,
-        title: def?.title || item.slotKey,
-        url: item.url,
-        capturedAt: ticket.technicalReport?.submittedAt
-          ? formatJakartaTimeOnly(ticket.technicalReport.submittedAt)
-          : undefined,
-        uploadedAt: isPersisted ? ticket.technicalReport?.submittedAt : undefined,
-        uploadStatus: isPersisted ? 'uploaded' : undefined,
-        statusTag: def?.verifiedTag || 'GPS OK'
-      };
-    }
-  });
-
   return map;
 }
 
@@ -433,10 +405,10 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 if (!draftSlot.url) return;
                 const existing = next[key];
                 const draftStatus = (draftSlot as Partial<TechnicalPhotoSlot>).uploadStatus;
+                // Only restore un-uploaded local retry drafts (failed / pending_offline);
+                // server-uploaded slots must always be sourced authoritatively from server photoSlots.
                 const canUseDraft =
-                  draftStatus === 'failed' ||
-                  draftStatus === 'pending_offline' ||
-                  isVerifiedPersistedPhotoSlot(draftSlot);
+                  draftStatus === 'failed' || draftStatus === 'pending_offline';
                 if (canUseDraft && (!existing || !isVerifiedPersistedPhotoSlot(existing))) {
                   next[key] = draftSlot;
                 }
@@ -750,7 +722,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   useEffect(() => {
     const serverSlots = activeTicket.technicalReport?.photoSlots;
     const isPartial = Boolean((activeTicket as any)?._isCriticalPartial);
-    if (!Array.isArray(serverSlots) || (serverSlots.length === 0 && isPartial)) return;
+    if (isPartial || !Array.isArray(serverSlots)) return;
     setPhotoSlots(prev => {
       const next = { ...prev };
       let changed = false;
@@ -761,28 +733,42 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         }
       });
 
-      serverByKey.forEach((s, slotKey) => {
+      (Object.keys(next) as PhotoSlotKey[]).forEach(slotKey => {
+        if (uploadingSlotKeysRef.current.has(slotKey)) return;
         const current = next[slotKey];
-        if (
-          !current ||
-          (current.uploadStatus !== 'uploading' &&
-            current.uploadStatus !== 'pending_offline' &&
-            current.uploadStatus !== 'failed') ||
-          (s.clientCaptureId && current.clientCaptureId === s.clientCaptureId)
-        ) {
+        const serverSlot = serverByKey.get(slotKey);
+
+        if (serverSlot) {
           if (
             !current ||
-            current.url !== s.url ||
-            current.storagePath !== s.storagePath ||
-            current.uploadedAt !== s.uploadedAt ||
-            current.capturedAtIso !== s.capturedAtIso ||
-            current.latitude !== s.latitude ||
-            current.longitude !== s.longitude ||
-            current.uploadStatus !== s.uploadStatus
+            (current.uploadStatus !== 'uploading' &&
+              current.uploadStatus !== 'pending_offline' &&
+              current.uploadStatus !== 'failed') ||
+            (serverSlot.clientCaptureId && current.clientCaptureId === serverSlot.clientCaptureId)
           ) {
-            next[slotKey] = s;
-            changed = true;
+            if (
+              !current ||
+              current.url !== serverSlot.url ||
+              current.storagePath !== serverSlot.storagePath ||
+              current.uploadedAt !== serverSlot.uploadedAt ||
+              current.capturedAtIso !== serverSlot.capturedAtIso ||
+              current.latitude !== serverSlot.latitude ||
+              current.longitude !== serverSlot.longitude ||
+              current.uploadStatus !== serverSlot.uploadStatus
+            ) {
+              next[slotKey] = serverSlot;
+              changed = true;
+            }
           }
+        } else if (
+          current &&
+          current.uploadStatus !== 'uploading' &&
+          current.uploadStatus !== 'pending_offline' &&
+          current.uploadStatus !== 'failed'
+        ) {
+          // Slot was removed on authoritative server state -> clear stale local copy
+          next[slotKey] = null;
+          changed = true;
         }
       });
 
@@ -1395,9 +1381,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       return false;
     }
 
-    if (isAnySlotUploading) {
+    if (deletingSlotKey !== null) {
       playErrorSound();
-      const msg = 'Masih ada foto bukti fisik yang sedang diunggah/dihapus. Tunggu hingga selesai sebelum Check-Out.';
+      const msg = 'Masih ada foto bukti fisik yang sedang dihapus. Tunggu hingga selesai sebelum Check-Out.';
       setReportError(msg);
       toast.warning(msg, 'Proses Foto Berjalan');
       return false;
@@ -1408,15 +1394,16 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       targetStatus,
       slotUploadState
     );
-    if (targetStatus ? !evidenceReq.isReady : !isMandatoryEvidenceReady) {
+    if (!evidenceReq.isReady) {
       playErrorSound();
-      const msg = targetStatus
-        ? evidenceReq.errorMessage
-        : buildPhotoEvidenceIncompleteErrorMessage(photoEvidenceEval);
+      const msg = evidenceReq.errorMessage;
       setReportError(msg);
       toast.error(
         msg,
-        evidenceReq.isUnsuccess ? 'Foto Unsuccess Kurang (Min. 4)' : 'Foto Bukti Wajib Kurang (Min. 3)'
+        evidenceReq.errorTitle ||
+          (evidenceReq.isUnsuccess
+            ? 'Foto Evidence Minimum Belum Terpenuhi'
+            : 'Foto Wajib Belum Lengkap')
       );
       if (photoAccordionRef.current) photoAccordionRef.current.open = true;
       photoAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1566,7 +1553,16 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         if ((res as any).code === 'CHECK_IN_REQUIRED') {
           toast.error(errMsg, 'Check-In Diperlukan');
         } else if ((res as any).code === 'PHOTO_EVIDENCE_INCOMPLETE') {
-          toast.error(errMsg, 'Foto Bukti Wajib Kurang');
+          const fallbackReq = evaluateReportPhotoEvidenceRequirement(
+            photoSlots,
+            payload.targetReportStatus,
+            slotUploadState
+          );
+          const resolvedTitle =
+            (res as any).errorTitle ||
+            fallbackReq.errorTitle ||
+            'Foto Evidence Belum Memenuhi Syarat';
+          toast.error(errMsg, resolvedTitle);
           if (photoAccordionRef.current) photoAccordionRef.current.open = true;
         } else {
           showGlobalError({
@@ -3303,6 +3299,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         isMandatoryEvidenceReady={isMandatoryEvidenceReady}
         mandatoryPhotoCount={mandatoryPhotoCount}
         verifiedUploadedPhotoCount={verifiedUploadedPhotoCount}
+        photoSlots={photoSlots}
+        slotUploadState={slotUploadState}
+        photoEvidenceEval={photoEvidenceEval}
         isAnySlotUploading={isAnySlotUploading}
         isSubmittingReport={isSubmittingReport}
         onChangeRemarks={val => {

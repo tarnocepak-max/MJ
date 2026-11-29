@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildPhotoEvidenceIncompleteErrorMessage,
   evaluatePhotoEvidenceCompleteness,
+  evaluateReportPhotoEvidenceRequirement,
   isPersistedStoragePhotoUrl,
   isVerifiedPersistedPhotoSlot,
   MANDATORY_PHOTO_SLOT_KEYS
@@ -131,5 +132,144 @@ test('evaluatePhotoEvidenceCompleteness excludes failed/uploading slots even whe
   );
   assert.equal(mixed.mandatoryCount, 1);
   assert.equal(mixed.verifiedTotalCount, 1);
+  assert.equal(mixed.uploadingCount, 1);
+  assert.equal(mixed.failedCount, 1);
   assert.equal(mixed.isMandatoryComplete, false);
 });
+
+test('Unsuccess photo validation covers all 8 production scenarios with accurate A/B/C/D failure classifications', () => {
+  const mandatorySlots = {
+    customer_house: makeSlot('customer_house'),
+    fat_pole: makeSlot('fat_pole'),
+    fat_attenuation: makeSlot('fat_attenuation')
+  };
+
+  // Case 1: Mandatory 3/3, total 3 (no optional) -> REJECTED with Condition B (NOT "Foto Bukti Wajib Kurang")
+  const case1 = evaluateReportPhotoEvidenceRequirement(mandatorySlots, 'PENDING');
+  assert.equal(case1.isReady, false);
+  assert.equal(case1.evaluation.mandatoryCount, 3);
+  assert.equal(case1.evaluation.verifiedTotalCount, 3);
+  assert.equal(case1.failureReason, 'UNSUCCESS_MIN_NOT_MET');
+  assert.equal(case1.errorTitle, 'Foto Evidence Minimum Belum Terpenuhi');
+  assert.doesNotMatch(case1.errorTitle, /Foto Bukti Wajib Kurang/i);
+
+  // Case 2: Mandatory 3/3, total 4 (1 optional) -> ALLOWED across Pending, Reschedule, Cancel
+  for (const status of ['PENDING', 'RESCHEDULE', 'CANCEL']) {
+    const case2 = evaluateReportPhotoEvidenceRequirement(
+      { ...mandatorySlots, fat_port: makeSlot('fat_port') },
+      status
+    );
+    assert.equal(case2.isReady, true, `${status} with 3/3 + 4/7 must pass`);
+    assert.equal(case2.evaluation.mandatoryCount, 3);
+    assert.equal(case2.evaluation.verifiedTotalCount, 4);
+    assert.equal(case2.failureReason, 'NONE');
+  }
+
+  // Case 3: Mandatory 3/3, total 5 (2 optional) -> ALLOWED (exact incident regression scenario!)
+  const case3 = evaluateReportPhotoEvidenceRequirement(
+    {
+      ...mandatorySlots,
+      fat_port: makeSlot('fat_port'),
+      opm: makeSlot('opm')
+    },
+    'PENDING'
+  );
+  assert.equal(case3.isReady, true);
+  assert.equal(case3.evaluation.mandatoryCount, 3);
+  assert.equal(case3.evaluation.verifiedTotalCount, 5);
+  assert.equal(case3.failureReason, 'NONE');
+
+  // Case 4: Mandatory 3/3, total 7 (all 4 optional) -> ALLOWED
+  const case4 = evaluateReportPhotoEvidenceRequirement(
+    {
+      ...mandatorySlots,
+      fat_port: makeSlot('fat_port'),
+      customer_install: makeSlot('customer_install'),
+      barcode_sn: makeSlot('barcode_sn'),
+      opm: makeSlot('opm')
+    },
+    'RESCHEDULE'
+  );
+  assert.equal(case4.isReady, true);
+  assert.equal(case4.evaluation.mandatoryCount, 3);
+  assert.equal(case4.evaluation.verifiedTotalCount, 7);
+
+  // Case 5: Mandatory 2/3, total 5 (3 optional) -> REJECTED with Condition A ("Foto Wajib Belum Lengkap")
+  const case5 = evaluateReportPhotoEvidenceRequirement(
+    {
+      customer_house: makeSlot('customer_house'),
+      fat_pole: makeSlot('fat_pole'),
+      fat_port: makeSlot('fat_port'),
+      customer_install: makeSlot('customer_install'),
+      opm: makeSlot('opm')
+    },
+    'CANCEL'
+  );
+  assert.equal(case5.isReady, false);
+  assert.equal(case5.evaluation.mandatoryCount, 2);
+  assert.equal(case5.evaluation.verifiedTotalCount, 5);
+  assert.equal(case5.failureReason, 'MANDATORY_MISSING');
+  assert.equal(case5.errorTitle, 'Foto Wajib Belum Lengkap');
+  assert.match(case5.errorMessage, /Foto Redaman FAT/);
+
+  // Case 6: 3/3 + 4 completed + 1 uploading pending (5 visible slots, 4 verified) -> Condition C ("Foto Masih Upload")
+  const case6 = evaluateReportPhotoEvidenceRequirement(
+    {
+      ...mandatorySlots,
+      fat_port: makeSlot('fat_port'),
+      opm: makeSlot('opm', { url: 'data:image/jpeg;base64,uploading', uploadStatus: 'uploading' })
+    },
+    'PENDING',
+    { opm: { status: 'uploading' } }
+  );
+  assert.equal(case6.isReady, false);
+  assert.equal(case6.evaluation.mandatoryCount, 3);
+  assert.equal(case6.evaluation.verifiedTotalCount, 4);
+  assert.equal(case6.evaluation.uploadingCount, 1);
+  assert.equal(case6.failureReason, 'UPLOAD_IN_PROGRESS');
+  assert.equal(case6.errorTitle, 'Foto Masih Upload');
+
+  // Case 7: 3/3 + 5 previews with only 3 completed (2 unuploaded data/blob/offline previews) -> REJECTED with verified=3
+  const case7 = evaluateReportPhotoEvidenceRequirement(
+    {
+      ...mandatorySlots,
+      fat_port: makeSlot('fat_port', { url: 'data:image/jpeg;base64,previewOnly', storagePath: undefined, uploadedAt: undefined, uploadStatus: undefined }),
+      opm: makeSlot('opm', { url: 'blob:https://example.com/temp-preview', uploadStatus: 'pending_offline' })
+    },
+    'PENDING'
+  );
+  assert.equal(case7.isReady, false);
+  assert.equal(case7.evaluation.mandatoryCount, 3);
+  assert.equal(case7.evaluation.verifiedTotalCount, 3);
+  assert.equal(case7.failureReason, 'UNSUCCESS_MIN_NOT_MET');
+  assert.equal(case7.errorTitle, 'Foto Evidence Minimum Belum Terpenuhi');
+
+  // Case 7b: Failed upload slot -> Condition D ("Upload Foto Gagal")
+  const case7Failed = evaluateReportPhotoEvidenceRequirement(
+    {
+      ...mandatorySlots,
+      fat_port: makeSlot('fat_port', { url: 'data:image/jpeg;base64,failed', uploadStatus: 'failed' })
+    },
+    'PENDING',
+    { fat_port: { status: 'failed' } }
+  );
+  assert.equal(case7Failed.isReady, false);
+  assert.equal(case7Failed.evaluation.mandatoryCount, 3);
+  assert.equal(case7Failed.evaluation.verifiedTotalCount, 3);
+  assert.equal(case7Failed.evaluation.failedCount, 1);
+  assert.equal(case7Failed.failureReason, 'UPLOAD_FAILED');
+  assert.equal(case7Failed.errorTitle, 'Upload Foto Gagal');
+
+  // Case 8: 3/3 + 4 after 1 deleted -> recalculated 3 and REJECTED
+  const afterDeleteSlots = {
+    ...mandatorySlots,
+    fat_port: null
+  };
+  const case8 = evaluateReportPhotoEvidenceRequirement(afterDeleteSlots, 'PENDING');
+  assert.equal(case8.isReady, false);
+  assert.equal(case8.evaluation.mandatoryCount, 3);
+  assert.equal(case8.evaluation.verifiedTotalCount, 3);
+  assert.equal(case8.failureReason, 'UNSUCCESS_MIN_NOT_MET');
+  assert.equal(case8.errorTitle, 'Foto Evidence Minimum Belum Terpenuhi');
+});
+

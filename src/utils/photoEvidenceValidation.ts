@@ -66,7 +66,22 @@ export interface PhotoEvidenceEvaluation {
   missingMandatorySlots: MandatoryPhotoSlotDescriptor[];
   missingMandatorySummary: string;
   verifiedByKey: Partial<Record<TechnicalPhotoSlotKey, boolean>>;
+  uploadingCount: number;
+  uploadingSlotKeys: TechnicalPhotoSlotKey[];
+  failedCount: number;
+  failedSlotKeys: TechnicalPhotoSlotKey[];
+  pendingOfflineCount: number;
+  pendingOfflineSlotKeys: TechnicalPhotoSlotKey[];
+  unpersistedPreviewCount: number;
+  unpersistedPreviewSlotKeys: TechnicalPhotoSlotKey[];
 }
+
+export type PhotoEvidenceFailureReason =
+  | 'NONE'
+  | 'UPLOAD_IN_PROGRESS'
+  | 'MANDATORY_MISSING'
+  | 'UPLOAD_FAILED'
+  | 'UNSUCCESS_MIN_NOT_MET';
 
 /**
  * Validates that a photo URL points to an actual persisted storage endpoint or HTTP(S) object URL,
@@ -127,6 +142,30 @@ export function isVerifiedPersistedPhotoSlot(
   return hasStoragePath || hasUploadedAt;
 }
 
+function resolveSlotStateBucket(
+  slot: Partial<TechnicalPhotoSlot> | null | undefined,
+  runtimeState?: SlotUploadStateInput | null
+): 'verified' | 'uploading' | 'failed' | 'pending_offline' | 'unpersisted_preview' | 'empty' {
+  const rt = runtimeState?.status;
+  if (rt === 'uploading') return 'uploading';
+  if (rt === 'failed') return 'failed';
+  if (rt === 'pending_offline') return 'pending_offline';
+
+  if (!slot) return 'empty';
+  const uploadStatus = slot.uploadStatus;
+  if (uploadStatus === 'uploading') return 'uploading';
+  if (uploadStatus === 'failed') return 'failed';
+  if (uploadStatus === 'pending_offline') return 'pending_offline';
+
+  if (isVerifiedPersistedPhotoSlot(slot, runtimeState)) {
+    return 'verified';
+  }
+  if (typeof slot.url === 'string' && slot.url.trim().length > 0) {
+    return 'unpersisted_preview';
+  }
+  return 'empty';
+}
+
 /**
  * Normalizes either a photoSlots array or a Record<PhotoSlotKey, TechnicalPhotoSlot | null>
  * into a deduplicated map keyed by canonical slotKey, then evaluates mandatory (#1, #2, #3)
@@ -140,14 +179,42 @@ export function evaluatePhotoEvidenceCompleteness(
     | undefined,
   runtimeUploadState?: Partial<Record<string, SlotUploadStateInput | undefined>> | null
 ): PhotoEvidenceEvaluation {
+  const rawByKey = new Map<TechnicalPhotoSlotKey, TechnicalPhotoSlot>();
   const verifiedMap = new Map<TechnicalPhotoSlotKey, TechnicalPhotoSlot>();
 
   const considerSlot = (candidate: unknown, fallbackKey?: string) => {
     if (!candidate || typeof candidate !== 'object') return;
     const raw = candidate as TechnicalPhotoSlot & Record<string, any>;
-    const key = (typeof raw.slotKey === 'string' && raw.slotKey.trim() ? raw.slotKey.trim() : fallbackKey || '') as TechnicalPhotoSlotKey;
+    const key = (
+      typeof raw.slotKey === 'string' && raw.slotKey.trim()
+        ? raw.slotKey.trim()
+        : fallbackKey || ''
+    ) as TechnicalPhotoSlotKey;
     if (!key || !ALLOWED_SLOT_KEY_SET.has(key)) return;
     const normalizedSlot: TechnicalPhotoSlot = raw.slotKey === key ? raw : { ...raw, slotKey: key };
+
+    // Track latest raw slot per key for uploading/failed/preview inspection
+    const prevRaw = rawByKey.get(key);
+    if (!prevRaw) {
+      rawByKey.set(key, normalizedSlot);
+    } else {
+      const prevTs = prevRaw.uploadedAt
+        ? Date.parse(prevRaw.uploadedAt)
+        : prevRaw.capturedAtIso
+        ? Date.parse(prevRaw.capturedAtIso)
+        : 0;
+      const nextTs = normalizedSlot.uploadedAt
+        ? Date.parse(normalizedSlot.uploadedAt)
+        : normalizedSlot.capturedAtIso
+        ? Date.parse(normalizedSlot.capturedAtIso)
+        : 0;
+      if (Number.isFinite(nextTs) && (!Number.isFinite(prevTs) || nextTs >= prevTs)) {
+        rawByKey.set(key, normalizedSlot);
+      } else if (!prevRaw.uploadedAt && !normalizedSlot.uploadedAt) {
+        rawByKey.set(key, normalizedSlot);
+      }
+    }
+
     const runtimeState = runtimeUploadState ? runtimeUploadState[key] : undefined;
     if (!isVerifiedPersistedPhotoSlot(normalizedSlot, runtimeState)) {
       return;
@@ -173,6 +240,21 @@ export function evaluatePhotoEvidenceCompleteness(
     for (const [k, v] of Object.entries(slotsInput)) {
       considerSlot(v, k);
     }
+  }
+
+  const uploadingSlotKeys: TechnicalPhotoSlotKey[] = [];
+  const failedSlotKeys: TechnicalPhotoSlotKey[] = [];
+  const pendingOfflineSlotKeys: TechnicalPhotoSlotKey[] = [];
+  const unpersistedPreviewSlotKeys: TechnicalPhotoSlotKey[] = [];
+
+  for (const key of ALL_PHOTO_SLOT_KEYS) {
+    const slot = verifiedMap.get(key) || rawByKey.get(key);
+    const runtimeState = runtimeUploadState ? runtimeUploadState[key] : undefined;
+    const bucket = resolveSlotStateBucket(slot, runtimeState);
+    if (bucket === 'uploading') uploadingSlotKeys.push(key);
+    else if (bucket === 'failed') failedSlotKeys.push(key);
+    else if (bucket === 'pending_offline') pendingOfflineSlotKeys.push(key);
+    else if (bucket === 'unpersisted_preview') unpersistedPreviewSlotKeys.push(key);
   }
 
   const mandatorySlots: TechnicalPhotoSlot[] = [];
@@ -218,7 +300,15 @@ export function evaluatePhotoEvidenceCompleteness(
     verifiedSlots,
     missingMandatorySlots,
     missingMandatorySummary,
-    verifiedByKey
+    verifiedByKey,
+    uploadingCount: uploadingSlotKeys.length,
+    uploadingSlotKeys,
+    failedCount: failedSlotKeys.length,
+    failedSlotKeys,
+    pendingOfflineCount: pendingOfflineSlotKeys.length,
+    pendingOfflineSlotKeys,
+    unpersistedPreviewCount: unpersistedPreviewSlotKeys.length,
+    unpersistedPreviewSlotKeys
   };
 }
 
@@ -270,7 +360,11 @@ export function buildUnsuccessPhotoEvidenceIncompleteErrorMessage(
     const missingText = evaluation.missingMandatorySummary || 'Foto Wajib #1, #2, dan #3';
     return `${baseMessage} Kurang foto wajib: ${missingText} (Wajib ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7).`;
   }
-  return `${baseMessage} Lengkapi minimal 1 foto tambahan pada slot #4-#7 (Foto Valid: ${evaluation.verifiedTotalCount}/7).`;
+  const previewOrOfflineNote =
+    evaluation.pendingOfflineCount + evaluation.unpersistedPreviewCount > 0
+      ? ` ${evaluation.pendingOfflineCount + evaluation.unpersistedPreviewCount} foto pratinjau/offline belum terunggah ke server.`
+      : '';
+  return `${baseMessage} Foto wajib sudah 3/3, lengkapi minimal 1 foto tambahan pada slot #4-#7 hingga minimal 4 foto valid terunggah (Foto Valid: ${evaluation.verifiedTotalCount}/7).${previewOrOfflineNote}`;
 }
 
 export interface ReportPhotoEvidenceRequirementResult {
@@ -278,6 +372,8 @@ export interface ReportPhotoEvidenceRequirementResult {
   isUnsuccess: boolean;
   requiredTotalCount: number;
   evaluation: PhotoEvidenceEvaluation;
+  failureReason: PhotoEvidenceFailureReason;
+  errorTitle: string;
   errorMessage: string;
 }
 
@@ -296,22 +392,69 @@ export function evaluateReportPhotoEvidenceRequirement(
     ? MIN_UNSUCCESS_PHOTO_EVIDENCE
     : MIN_COMPLETED_PHOTO_EVIDENCE;
 
-  const isReady = isUnsuccess
-    ? evaluation.isMandatoryComplete && evaluation.verifiedTotalCount >= MIN_UNSUCCESS_PHOTO_EVIDENCE
-    : evaluation.isMandatoryComplete;
+  // C. Foto Masih Upload (tunggu seluruh upload selesai sebelum validasi final/submit)
+  if (evaluation.uploadingCount > 0) {
+    return {
+      isReady: false,
+      isUnsuccess,
+      requiredTotalCount,
+      evaluation,
+      failureReason: 'UPLOAD_IN_PROGRESS',
+      errorTitle: 'Foto Masih Upload',
+      errorMessage: `Masih ada ${evaluation.uploadingCount} foto yang sedang diunggah ke server (Foto Wajib: ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7). Tunggu hingga proses upload selesai sebelum menyimpan laporan.`
+    };
+  }
 
-  const errorMessage = isReady
-    ? ''
-    : isUnsuccess
-    ? buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation)
-    : buildPhotoEvidenceIncompleteErrorMessage(evaluation);
+  // A. Foto Wajib Belum Lengkap (mandatory < 3)
+  if (!evaluation.isMandatoryComplete) {
+    return {
+      isReady: false,
+      isUnsuccess,
+      requiredTotalCount,
+      evaluation,
+      failureReason: 'MANDATORY_MISSING',
+      errorTitle: 'Foto Wajib Belum Lengkap',
+      errorMessage: isUnsuccess
+        ? buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation)
+        : buildPhotoEvidenceIncompleteErrorMessage(evaluation)
+    };
+  }
+
+  // D. Upload Gagal (ada foto gagal upload yang perlu retry/dibersihkan)
+  if (evaluation.failedCount > 0) {
+    return {
+      isReady: false,
+      isUnsuccess,
+      requiredTotalCount,
+      evaluation,
+      failureReason: 'UPLOAD_FAILED',
+      errorTitle: 'Upload Foto Gagal',
+      errorMessage: `Terdapat ${evaluation.failedCount} foto yang gagal diunggah dan belum tersimpan di server (Foto Wajib: ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7). Tekan Retry untuk mengunggah ulang atau hapus draft foto gagal.`
+    };
+  }
+
+  // B. Foto Evidence Minimum Belum Terpenuhi (mandatory 3/3 terpenuhi, tetapi Unsuccess total valid < 4)
+  if (isUnsuccess && evaluation.verifiedTotalCount < MIN_UNSUCCESS_PHOTO_EVIDENCE) {
+    return {
+      isReady: false,
+      isUnsuccess,
+      requiredTotalCount,
+      evaluation,
+      failureReason: 'UNSUCCESS_MIN_NOT_MET',
+      errorTitle: 'Foto Evidence Minimum Belum Terpenuhi',
+      errorMessage: buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation)
+    };
+  }
 
   return {
-    isReady,
+    isReady: true,
     isUnsuccess,
     requiredTotalCount,
     evaluation,
-    errorMessage
+    failureReason: 'NONE',
+    errorTitle: '',
+    errorMessage: ''
   };
 }
+
 

@@ -163,6 +163,16 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[#EAE8FF] dark:bg-[#f3eaff] text-[#5145A6] dark:text-[#58149c] border-[#DCE3F2] dark:border-[#d8ccf3]">
               Foto Valid: {verifiedCount} / {totalSlots} ({progressPct.toFixed(0)}%)
             </span>
+            {evaluation.uploadingCount > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[#EAE8FF] dark:bg-violet-50 text-[#5145A6] dark:text-[#58149c] border-[#DCE3F2] dark:border-violet-200">
+                Upload: {evaluation.uploadingCount}
+              </span>
+            )}
+            {evaluation.failedCount > 0 && (
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[#FCE9EB] dark:bg-rose-50 text-[#9B2C37] dark:text-[#ba1a1a] border-[#F3C5CA] dark:border-rose-200">
+                Gagal: {evaluation.failedCount}
+              </span>
+            )}
           </div>
         </div>
 

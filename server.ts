@@ -7303,17 +7303,24 @@ export async function createExpressApp(options?: {
         });
       }
 
-      const evidenceEval = evaluateServerTicketPhotoEvidence(ticket);
-      if (!evidenceEval.isMandatoryComplete) {
+      const evidenceReq = evaluateReportPhotoEvidenceRequirement(
+        Array.isArray(ticket?.technicalReport?.photoSlots) ? ticket.technicalReport.photoSlots : [],
+        'COMPLETE'
+      );
+      if (!evidenceReq.isReady) {
         return res.status(400).json({
           success: false,
           code: 'PHOTO_EVIDENCE_INCOMPLETE',
+          failureReason: evidenceReq.failureReason,
+          errorTitle: evidenceReq.errorTitle,
           requiredCount: MIN_CHECKOUT_PHOTO_EVIDENCE,
-          uploadedCount: evidenceEval.mandatoryCount,
-          mandatoryCount: evidenceEval.mandatoryCount,
-          verifiedTotalCount: evidenceEval.verifiedTotalCount,
-          missingMandatorySlots: evidenceEval.missingMandatorySlots,
-          error: buildPhotoEvidenceIncompleteErrorMessage(evidenceEval)
+          uploadedCount: evidenceReq.evaluation.mandatoryCount,
+          mandatoryCount: evidenceReq.evaluation.mandatoryCount,
+          verifiedTotalCount: evidenceReq.evaluation.verifiedTotalCount,
+          uploadingCount: evidenceReq.evaluation.uploadingCount,
+          failedCount: evidenceReq.evaluation.failedCount,
+          missingMandatorySlots: evidenceReq.evaluation.missingMandatorySlots,
+          error: evidenceReq.errorMessage
         });
       }
     }
@@ -8450,10 +8457,14 @@ export async function createExpressApp(options?: {
         return res.status(400).json({
           success: false,
           code: 'PHOTO_EVIDENCE_INCOMPLETE',
+          failureReason: evidenceReq.failureReason,
+          errorTitle: evidenceReq.errorTitle,
           requiredCount: evidenceReq.requiredTotalCount,
           uploadedCount: evidenceReq.evaluation.verifiedTotalCount,
           mandatoryCount: evidenceReq.evaluation.mandatoryCount,
           verifiedTotalCount: evidenceReq.evaluation.verifiedTotalCount,
+          uploadingCount: evidenceReq.evaluation.uploadingCount,
+          failedCount: evidenceReq.evaluation.failedCount,
           missingMandatorySlots: evidenceReq.evaluation.missingMandatorySlots,
           error: evidenceReq.errorMessage
         });

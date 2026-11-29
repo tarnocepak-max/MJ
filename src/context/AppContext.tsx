@@ -309,7 +309,14 @@ interface AppContextType {
         customerConsentConfirmed?: boolean;
       };
     }
-  ) => Promise<{ success: boolean; error?: string; code?: string; report?: ProgressReportEntry }>;
+  ) => Promise<{
+    success: boolean;
+    error?: string;
+    code?: string;
+    errorTitle?: string;
+    failureReason?: string;
+    report?: ProgressReportEntry;
+  }>;
   verifyTechnicalReport: (ticketId: string) => void;
   uploadWoPhotoEvidence: (
     ticketId: string,
@@ -2214,14 +2221,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     ? ({
                         ...currTr,
                         ...hydTr,
-                        photoSlots:
-                          Array.isArray(hydTr.photoSlots) && hydTr.photoSlots.length > 0
-                            ? hydTr.photoSlots
-                            : currTr.photoSlots,
-                        photos:
-                          Array.isArray(hydTr.photos) && hydTr.photos.length > 0
-                            ? hydTr.photos
-                            : currTr.photos
+                        photoSlots: Array.isArray(hydTr.photoSlots)
+                          ? hydTr.photoSlots
+                          : currTr.photoSlots,
+                        photos: Array.isArray(hydTr.photos)
+                          ? hydTr.photos
+                          : currTr.photos
                       } as TechnicalReport)
                     : undefined;
                 copy[idx] = {
@@ -4822,7 +4827,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         customerConsentConfirmed?: boolean;
       };
     }
-  ): Promise<{ success: boolean; error?: string; code?: string; report?: ProgressReportEntry }> => {
+  ): Promise<{
+    success: boolean;
+    error?: string;
+    code?: string;
+    errorTitle?: string;
+    failureReason?: string;
+    report?: ProgressReportEntry;
+  }> => {
     const ticket = getTicketById(ticketId);
     if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
 
@@ -4865,19 +4877,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
       // Completed requires 3 mandatory slots; Unsuccess (Pending/Reschedule/Cancel) requires >= 4 valid slots incl. 3 mandatory
-      const candidateSlots = Array.isArray(data.technicalTelemetry?.photoSlots) && data.technicalTelemetry!.photoSlots!.length > 0
+      const candidateSlots = Array.isArray(data.technicalTelemetry?.photoSlots)
         ? data.technicalTelemetry!.photoSlots!
         : (Array.isArray(ticket.technicalReport?.photoSlots) ? ticket.technicalReport!.photoSlots! : []);
       const evidenceReq = evaluateReportPhotoEvidenceRequirement(candidateSlots, data.reportStatus);
       if (!evidenceReq.isReady) {
         const msg = evidenceReq.errorMessage || buildPhotoEvidenceIncompleteErrorMessage(evidenceReq.evaluation);
-        toast.error(
-          msg,
-          evidenceReq.isUnsuccess ? 'Bukti Foto Unsuccess Kurang (Min. 4)' : 'Bukti Foto Wajib Kurang (Min. 3)'
-        );
         return {
           success: false,
           code: 'PHOTO_EVIDENCE_INCOMPLETE',
+          errorTitle: evidenceReq.errorTitle,
+          failureReason: evidenceReq.failureReason,
           error: msg
         };
       }
@@ -5122,8 +5132,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const errCode = json?.code || `HTTP_${resp.status}`;
           const errMsg = json?.error || json?.message || 'Gagal menyimpan progress report ke server.';
           setSyncStatus('ERROR');
-          toast.error('Gagal menyimpan progress report ke Supabase PostgreSQL: ' + errMsg, 'Penyimpanan Gagal');
-          return { success: false, code: errCode, error: errMsg };
+          if (errCode !== 'PHOTO_EVIDENCE_INCOMPLETE' && errCode !== 'CHECK_IN_REQUIRED') {
+            toast.error('Gagal menyimpan progress report ke Supabase PostgreSQL: ' + errMsg, 'Penyimpanan Gagal');
+          }
+          return {
+            success: false,
+            code: errCode,
+            errorTitle: json?.errorTitle,
+            failureReason: json?.failureReason,
+            error: errMsg
+          };
         }
         if (json.ticket && json.ticket.id) {
           setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...json.ticket } : t)));
