@@ -7,7 +7,14 @@ import {
   buildWhatsAppClickToChatUrl,
   normalizePhoneNumber
 } from '../services/whatsappService.ts';
-import { normalizeCanonicalReportStatus } from '../services/woLifecycleService.ts';
+import {
+  type CanonicalReportStatus,
+  normalizeCanonicalReportStatus
+} from '../services/woLifecycleService.ts';
+import {
+  formatInstallerStatusDisplay,
+  resolveUnifiedStatusVisual
+} from '../components/common/Badge.tsx';
 import { formatJakartaTimeOnly } from '../services/workSessionService.ts';
 import { isMeaningfulAddressValue } from './addressFormatter.ts';
 
@@ -333,4 +340,80 @@ export function formatFullviewTimeValue(iso?: string | null): string {
   if (!iso || !String(iso).trim()) return '-';
   const formatted = formatJakartaTimeOnly(iso);
   return formatted && formatted !== '-' ? `${formatted} WIB` : '-';
+}
+
+export type WorkOrderDisplayRole = 'installer' | 'leader' | 'dispatch' | 'super_admin';
+
+export interface WorkOrderHeaderBadgeSpec {
+  status: string;
+  variant: 'wo_installer' | 'report';
+  displayRole?: WorkOrderDisplayRole;
+}
+
+export interface WorkOrderHeaderStatusBadgesResolution {
+  primaryWorkStatus: WorkOrderHeaderBadgeSpec;
+  secondaryReportStatus: Exclude<CanonicalReportStatus, 'NONE'> | null;
+  hasDuplicateStatusSuppressed: boolean;
+}
+
+/**
+ * Presentation-layer deduplication for WO Detail & card status headers.
+ * Prevents rendering redundant duplicate badges (e.g. `[COMPLETE]` + `[COMPLETE]`)
+ * when `statusWOInstaller` and `canonicalReport` express the same terminal/report outcome,
+ * while preserving both badges when they represent distinct operational states
+ * (e.g. `IN PROGRESS` alongside a previous `PENDING` report) and keeping source fields intact.
+ */
+export function resolveWorkOrderHeaderStatusBadges(params: {
+  statusWOInstaller?: string | null;
+  canonicalReport?: CanonicalReportStatus | null;
+  displayRole?: WorkOrderDisplayRole;
+}): WorkOrderHeaderStatusBadgesResolution {
+  const installerStatusRaw = String(params.statusWOInstaller || '').trim();
+  const reportStatus =
+    params.canonicalReport && params.canonicalReport !== 'NONE'
+      ? params.canonicalReport
+      : null;
+
+  if (!reportStatus) {
+    return {
+      primaryWorkStatus: {
+        status: installerStatusRaw || 'Assigned',
+        variant: 'wo_installer',
+        displayRole: params.displayRole
+      },
+      secondaryReportStatus: null,
+      hasDuplicateStatusSuppressed: false
+    };
+  }
+
+  const formattedInstaller = formatInstallerStatusDisplay(installerStatusRaw, params.displayRole);
+  const installerVisual = resolveUnifiedStatusVisual(formattedInstaller, 'wo_installer');
+  const reportVisual = resolveUnifiedStatusVisual(reportStatus, 'report');
+  const installerCanonical = normalizeCanonicalReportStatus(installerStatusRaw);
+
+  const isSameVisualLabel =
+    installerVisual.label !== '-' && installerVisual.label === reportVisual.label;
+  const isSameCanonicalOutcome =
+    installerCanonical !== 'NONE' && installerCanonical === reportStatus;
+
+  if (isSameVisualLabel || isSameCanonicalOutcome) {
+    return {
+      primaryWorkStatus: {
+        status: reportStatus,
+        variant: 'report'
+      },
+      secondaryReportStatus: null,
+      hasDuplicateStatusSuppressed: true
+    };
+  }
+
+  return {
+    primaryWorkStatus: {
+      status: installerStatusRaw || 'Assigned',
+      variant: 'wo_installer',
+      displayRole: params.displayRole
+    },
+    secondaryReportStatus: reportStatus,
+    hasDuplicateStatusSuppressed: false
+  };
 }

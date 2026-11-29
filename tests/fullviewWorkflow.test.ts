@@ -6,7 +6,8 @@ import {
   extractLocationExtraMeta,
   formatFullviewTimeValue,
   resolveCompletedStatusHierarchy,
-  resolveUnsuccessCategories
+  resolveUnsuccessCategories,
+  resolveWorkOrderHeaderStatusBadges
 } from '../src/utils/fullviewWorkflow.ts';
 import { INITIAL_HIERARCHICAL_DROPLISTS } from '../src/services/supabaseConfigService.ts';
 import {
@@ -237,4 +238,79 @@ test('resolveUnifiedStatusVisual enforces unified Neon Exclusive color mapping f
     assert.match(UNIFIED_NEON_TONES[key].dot, /dark:/);
   }
 });
+
+test('resolveWorkOrderHeaderStatusBadges eliminates duplicate COMPLETE badge while preserving distinct statuses', () => {
+  // Exact reported bug: statusWOInstaller = COMPLETE and canonicalReport = COMPLETE
+  const duplicateComplete = resolveWorkOrderHeaderStatusBadges({
+    statusWOInstaller: 'COMPLETE',
+    canonicalReport: 'COMPLETE',
+    displayRole: 'installer'
+  });
+  assert.equal(duplicateComplete.hasDuplicateStatusSuppressed, true);
+  assert.deepEqual(duplicateComplete.primaryWorkStatus, {
+    status: 'COMPLETE',
+    variant: 'report'
+  });
+  assert.equal(duplicateComplete.secondaryReportStatus, null);
+  assert.equal(
+    resolveUnifiedStatusVisual(
+      duplicateComplete.primaryWorkStatus.status,
+      duplicateComplete.primaryWorkStatus.variant
+    ).label,
+    'COMPLETE'
+  );
+
+  // Equivalent completion synonyms (Completed / Installed + COMPLETE) also collapse to single COMPLETE badge
+  for (const syn of ['Completed', 'Installed', 'Done']) {
+    const res = resolveWorkOrderHeaderStatusBadges({
+      statusWOInstaller: syn,
+      canonicalReport: 'COMPLETE',
+      displayRole: 'installer'
+    });
+    assert.equal(res.hasDuplicateStatusSuppressed, true);
+    assert.equal(res.primaryWorkStatus.status, 'COMPLETE');
+    assert.equal(res.secondaryReportStatus, null);
+  }
+
+  // Non-complete redundant outcome pairs (Pending Technical + PENDING, Failed / Cancelled + CANCEL)
+  const duplicatePending = resolveWorkOrderHeaderStatusBadges({
+    statusWOInstaller: 'Pending Technical',
+    canonicalReport: 'PENDING',
+    displayRole: 'installer'
+  });
+  assert.equal(duplicatePending.hasDuplicateStatusSuppressed, true);
+  assert.equal(duplicatePending.primaryWorkStatus.status, 'PENDING');
+  assert.equal(duplicatePending.secondaryReportStatus, null);
+
+  // Distinct operational state + report state (e.g. In Progress during revision after prior PENDING report)
+  const distinctStates = resolveWorkOrderHeaderStatusBadges({
+    statusWOInstaller: 'In Progress',
+    canonicalReport: 'PENDING',
+    displayRole: 'installer'
+  });
+  assert.equal(distinctStates.hasDuplicateStatusSuppressed, false);
+  assert.deepEqual(distinctStates.primaryWorkStatus, {
+    status: 'In Progress',
+    variant: 'wo_installer',
+    displayRole: 'installer'
+  });
+  assert.equal(distinctStates.secondaryReportStatus, 'PENDING');
+
+  // No report submitted yet -> keeps installer operational status (Assigned -> REQUESTED for installer)
+  const preReport = resolveWorkOrderHeaderStatusBadges({
+    statusWOInstaller: 'Assigned',
+    canonicalReport: 'NONE',
+    displayRole: 'installer'
+  });
+  assert.equal(preReport.hasDuplicateStatusSuppressed, false);
+  assert.equal(preReport.secondaryReportStatus, null);
+  assert.equal(
+    resolveUnifiedStatusVisual(
+      formatInstallerStatusDisplay(preReport.primaryWorkStatus.status, preReport.primaryWorkStatus.displayRole),
+      preReport.primaryWorkStatus.variant
+    ).label,
+    'REQUESTED'
+  );
+});
+
 

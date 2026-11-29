@@ -7,7 +7,7 @@ import {
 } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
-import { StatusInstallerBadge, StatusApprovalBadge, StatusBadge } from '../common/Badge';
+import { StatusApprovalBadge, StatusBadge } from '../common/Badge';
 import {
   isTicketClosed,
   getTicketCanonicalApprovalStatus,
@@ -99,7 +99,8 @@ import { FloatingLiveChatModal } from './fullview/FloatingLiveChatModal';
 import {
   extractCustomerContacts,
   extractLocationExtraMeta,
-  formatFullviewTimeValue
+  formatFullviewTimeValue,
+  resolveWorkOrderHeaderStatusBadges
 } from '../../utils/fullviewWorkflow';
 import { HistoryReportTimeline } from '../reports/HistoryReportTimeline';
 import { buildTimelineEntriesFromTicket } from '../../utils/historyReportTimelineHelpers';
@@ -276,6 +277,11 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const ticketClosed = isTicketClosed(activeTicket);
   const canonicalApproval = getTicketCanonicalApprovalStatus(activeTicket);
   const canonicalReport = getTicketCanonicalReportStatus(activeTicket);
+  const headerStatusBadges = resolveWorkOrderHeaderStatusBadges({
+    statusWOInstaller: activeTicket.statusWOInstaller,
+    canonicalReport,
+    displayRole: 'installer'
+  });
   const latestRevisionReason =
     activeTicket.rejectionReason ||
     latestReport?.revisionReason ||
@@ -1937,24 +1943,33 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           {/* ============================================================ */}
           <section className="card-3d-lavender rounded-2xl p-4 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E]">
-              <div className="min-w-0 space-y-1">
+              <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0]">
                     Work Order
                   </span>
-                  <StatusInstallerBadge status={activeTicket.statusWOInstaller} displayRole="installer" />
-                  {canonicalReport !== 'NONE' && (
-                    <StatusBadge status={canonicalReport} variant="report" />
+                  <StatusBadge
+                    status={headerStatusBadges.primaryWorkStatus.status}
+                    variant={headerStatusBadges.primaryWorkStatus.variant}
+                    displayRole={headerStatusBadges.primaryWorkStatus.displayRole}
+                  />
+                  {headerStatusBadges.secondaryReportStatus && (
+                    <StatusBadge
+                      status={headerStatusBadges.secondaryReportStatus}
+                      variant="report"
+                    />
                   )}
-                  {activeTicket.approvalStatus && activeTicket.approvalStatus !== 'NONE' && (
+                </div>
+                {activeTicket.approvalStatus && activeTicket.approvalStatus !== 'NONE' && (
+                  <div className="flex items-center gap-2 flex-wrap">
                     <StatusApprovalBadge
                       status={activeTicket.approvalStatus}
                       dispatchApprovalStatus={activeTicket.dispatchApprovalStatus}
                       woAgentStatus={activeTicket.statusWOAgent}
                       reportStatus={canonicalReport !== 'NONE' ? canonicalReport : activeTicket.reportStatusLabel}
                     />
-                  )}
-                </div>
+                  </div>
+                )}
                 <div className="font-mono text-lg sm:text-xl font-extrabold text-[#26364A] dark:text-[#f5eeff] truncate">
                   {activeTicket.woNumber}
                 </div>

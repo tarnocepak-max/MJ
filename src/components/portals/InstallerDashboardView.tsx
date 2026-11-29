@@ -12,7 +12,8 @@ import {
 import { InstallerTicketFullview, FullviewFocusSection } from './InstallerTicketFullview';
 import { WorkOrderAddressBlock } from './WorkOrderAddressBlock';
 import { buildTicketAddressSearchHaystack } from '../../utils/addressFormatter';
-import { StatusInstallerBadge, StatusApprovalBadge, StatusBadge } from '../common/Badge';
+import { StatusApprovalBadge, StatusBadge } from '../common/Badge';
+import { resolveWorkOrderHeaderStatusBadges } from '../../utils/fullviewWorkflow';
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { AnimatedCount } from '../common/AnimatedCount';
@@ -1285,14 +1286,27 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
 
                   {/* Status Badges + Tech Strip */}
                   <div className="flex items-center justify-between gap-2 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl px-2.5 py-1.5 text-[11px] text-[#52647A] dark:text-[#C4B5D6]">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <StatusInstallerBadge status={ticket.statusWOInstaller || 'Assigned'} displayRole="installer" />
-                      {canonicalApproval === 'REVISION' && <StatusApprovalBadge status="REVISION" />}
-                      {bucket === 'selesai' && canonicalReport !== 'NONE' && (
-                        <StatusBadge status={canonicalReport} variant="report" />
-                      )}
-                      <span className="truncate font-medium hidden sm:inline">· {workTypeLabel}</span>
-                    </div>
+                    {(() => {
+                      const cardBadges = resolveWorkOrderHeaderStatusBadges({
+                        statusWOInstaller: ticket.statusWOInstaller || 'Assigned',
+                        canonicalReport: bucket === 'selesai' ? canonicalReport : 'NONE',
+                        displayRole: 'installer'
+                      });
+                      return (
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <StatusBadge
+                            status={cardBadges.primaryWorkStatus.status}
+                            variant={cardBadges.primaryWorkStatus.variant}
+                            displayRole={cardBadges.primaryWorkStatus.displayRole}
+                          />
+                          {canonicalApproval === 'REVISION' && <StatusApprovalBadge status="REVISION" />}
+                          {cardBadges.secondaryReportStatus && (
+                            <StatusBadge status={cardBadges.secondaryReportStatus} variant="report" />
+                          )}
+                          <span className="truncate font-medium hidden sm:inline">· {workTypeLabel}</span>
+                        </div>
+                      );
+                    })()}
                     <span className="font-mono shrink-0 text-[#5145A6] dark:text-[#DAB9FF] font-bold">
                       {bucket === 'dalam_proses'
                         ? `Foto ${photoCount}/${PHOTO_SLOT_DEFINITIONS.length}`
