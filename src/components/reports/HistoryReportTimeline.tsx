@@ -1,11 +1,11 @@
 import React, { useEffect, useId, useState } from 'react';
 import {
-  Activity,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
   Clock,
   FileSpreadsheet,
+  MessageSquare,
   MessageSquareText,
   ShieldCheck,
   User,
@@ -82,8 +82,6 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
         const panelId = `${instancePrefix}-panel-${idx}`;
         const headerId = `${instancePrefix}-header-${idx}`;
         const statusTint = getReportStatusSurfaceTint(entry.reportStatus);
-        const approvalUpper = String(entry.approvalStatus || '').trim().toUpperCase();
-        const isClosedResult = entry.ticketResult === 'Closed' || approvalUpper === 'APPROVED';
 
         return (
           <article
@@ -179,7 +177,6 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                         reportStatus={entry.reportStatus}
                         size="xs"
                       />
-                      <StatusBadge status={entry.statusWo} variant="wo_agent" size="xs" />
                       {entry.reasonReport &&
                         entry.reasonReport.toUpperCase() !== entry.reportStatus.toUpperCase() && (
                           <span className="text-[11px] font-semibold text-[#334155] dark:text-[#E8DDFF] truncate max-w-full">
@@ -188,18 +185,34 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                         )}
                     </div>
 
-                    {(entry.hasRemarks || entry.hasPicDispatch) && (
-                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[#52647A] dark:text-[#C4B5D6] min-w-0">
-                        {entry.hasRemarks && (
-                          <p className="min-w-0 flex-1 truncate italic" title={entry.remarksInstaller}>
-                            Remarks: &ldquo;{entry.remarksInstaller}&rdquo;
+                    {(entry.hasRemarksDispatch || entry.hasRemarks || entry.hasPicDispatch) && (
+                      <div className="space-y-1 min-w-0">
+                        {entry.hasRemarksDispatch && (
+                          <p
+                            className={`text-[11px] truncate font-medium ${
+                              entry.remarksDispatchType === 'revision'
+                                ? 'text-[#9B2C37] dark:text-rose-300'
+                                : 'text-[#047857] dark:text-emerald-300'
+                            }`}
+                            title={entry.remarksDispatch}
+                          >
+                            Dispatch: &ldquo;{entry.remarksDispatch}&rdquo;
                           </p>
                         )}
-                        {entry.hasPicDispatch && (
-                          <span className="inline-flex items-center gap-1 shrink-0 font-semibold text-[#5145A6] dark:text-[#DAB9FF]">
-                            <UserCheck className="w-3 h-3 shrink-0" />
-                            <span>PIC: {entry.picDispatch}</span>
-                          </span>
+                        {(entry.hasRemarks || entry.hasPicDispatch) && (
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[#52647A] dark:text-[#C4B5D6] min-w-0">
+                            {entry.hasRemarks && (
+                              <p className="min-w-0 flex-1 truncate italic" title={entry.remarksInstaller}>
+                                Installer: &ldquo;{entry.remarksInstaller}&rdquo;
+                              </p>
+                            )}
+                            {entry.hasPicDispatch && (
+                              <span className="inline-flex items-center gap-1 shrink-0 font-semibold text-[#5145A6] dark:text-[#DAB9FF]">
+                                <UserCheck className="w-3 h-3 shrink-0" />
+                                <span>PIC: {entry.picDispatch}</span>
+                              </span>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
@@ -208,7 +221,7 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                   /* EXPANDED FULL VERSION DETAILS */
                   <div className="px-3 py-3 sm:px-4 space-y-2.5 text-xs bg-white/70 dark:bg-[#160D29]/75 min-w-0">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {/* Report Installer */}
+                      {/* 1. Report Installer */}
                       <div className="rounded-xl p-2.5 bg-[#FAF7FF]/90 dark:bg-[#1E1238] border border-[#EAE0FA] dark:border-[#35105E] space-y-1 min-w-0">
                         <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6E5C94] dark:text-[#A79BC0]">
                           <ClipboardCheck className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
@@ -225,7 +238,7 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                         </div>
                       </div>
 
-                      {/* PIC Dispatch */}
+                      {/* 2. PIC Dispatch */}
                       <div className="rounded-xl p-2.5 bg-[#FAF7FF]/90 dark:bg-[#1E1238] border border-[#EAE0FA] dark:border-[#35105E] space-y-1 min-w-0">
                         <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6E5C94] dark:text-[#A79BC0]">
                           <UserCheck className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
@@ -241,7 +254,7 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                         )}
                       </div>
 
-                      {/* Approval Dispatch */}
+                      {/* 3. Approval Dispatch */}
                       <div className="rounded-xl p-2.5 bg-[#FAF7FF]/90 dark:bg-[#1E1238] border border-[#EAE0FA] dark:border-[#35105E] space-y-1 min-w-0">
                         <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6E5C94] dark:text-[#A79BC0]">
                           <ShieldCheck className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
@@ -258,25 +271,48 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                         </div>
                       </div>
 
-                      {/* Status WO */}
-                      <div className="rounded-xl p-2.5 bg-[#FAF7FF]/90 dark:bg-[#1E1238] border border-[#EAE0FA] dark:border-[#35105E] space-y-1 min-w-0">
-                        <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6E5C94] dark:text-[#A79BC0]">
-                          <Activity className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
-                          <span>Status WO</span>
+                      {/* 4. Remarks Dispatch */}
+                      <div
+                        data-testid="history-remarks-dispatch"
+                        className={`rounded-xl p-2.5 border space-y-1 min-w-0 ${
+                          entry.hasRemarksDispatch && entry.remarksDispatchType === 'revision'
+                            ? 'bg-[#FFF5F6]/90 dark:bg-rose-950/35 border-[#F4C7CE] dark:border-rose-800/55'
+                            : entry.hasRemarksDispatch && entry.remarksDispatchType === 'approval'
+                            ? 'bg-[#F2FBF7]/90 dark:bg-emerald-950/30 border-[#BDE8D3] dark:border-emerald-800/50'
+                            : 'bg-[#FAF7FF]/90 dark:bg-[#1E1238] border-[#EAE0FA] dark:border-[#35105E]'
+                        }`}
+                      >
+                        <div
+                          className={`flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider ${
+                            entry.hasRemarksDispatch && entry.remarksDispatchType === 'revision'
+                              ? 'text-[#BE123C] dark:text-rose-300'
+                              : entry.hasRemarksDispatch && entry.remarksDispatchType === 'approval'
+                              ? 'text-[#047857] dark:text-emerald-300'
+                              : 'text-[#6E5C94] dark:text-[#A79BC0]'
+                          }`}
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                          <span>Remarks Dispatch</span>
                         </div>
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <StatusBadge status={entry.statusWo} variant="wo_agent" size="xs" />
-                          {isClosedResult && (
-                            <span className="px-2 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#241145] text-[#5145A6] dark:text-[#D8B4FE] border border-[#C5BEEF] dark:border-[#5B289B]/40 text-[10px] font-bold uppercase tracking-wide">
-                              Ticket Closed
-                            </span>
-                          )}
-                        </div>
+                        <p
+                          className={`text-[11.5px] leading-relaxed break-words whitespace-pre-wrap ${
+                            entry.hasRemarksDispatch
+                              ? entry.remarksDispatchType === 'revision'
+                                ? 'font-medium text-[#881337] dark:text-rose-100'
+                                : 'font-medium text-[#065F46] dark:text-emerald-100'
+                              : 'text-[#8492A5] dark:text-[#A79BC0] italic'
+                          }`}
+                        >
+                          {entry.hasRemarksDispatch ? entry.remarksDispatch : 'Tidak ada remarks Dispatch'}
+                        </p>
                       </div>
                     </div>
 
-                    {/* Remarks Installer */}
-                    <div className="rounded-xl p-2.5 bg-[#F8F4FF]/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#35105E] space-y-1 min-w-0">
+                    {/* 5. Remarks Installer */}
+                    <div
+                      data-testid="history-remarks-installer"
+                      className="rounded-xl p-2.5 bg-[#F8F4FF]/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#35105E] space-y-1 min-w-0"
+                    >
                       <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6E5C94] dark:text-[#A79BC0]">
                         <MessageSquareText className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
                         <span>Remarks Installer</span>
@@ -291,18 +327,6 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                         {entry.hasRemarks ? entry.remarksInstaller : 'Tidak ada remarks tambahan.'}
                       </p>
                     </div>
-
-                    {/* Dispatch Revision Reason / Approval Notes */}
-                    {entry.revisionReason && (
-                      <div className="rounded-xl px-3 py-2 bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800/60 text-[#9B2C37] dark:text-rose-300 text-[11px] font-semibold break-words">
-                        Alasan Revisi Dispatch: &ldquo;{entry.revisionReason}&rdquo;
-                      </div>
-                    )}
-                    {!entry.revisionReason && entry.approvalNotes && (
-                      <div className="rounded-xl px-3 py-2 bg-[#E4F5EC]/80 dark:bg-emerald-950/40 border border-[#AEE0C6] dark:border-emerald-800/60 text-[#218A63] dark:text-emerald-300 text-[11px] font-semibold break-words">
-                        Catatan Dispatch: &ldquo;{entry.approvalNotes}&rdquo;
-                      </div>
-                    )}
                   </div>
                 )}
               </div>

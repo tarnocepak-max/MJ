@@ -28,6 +28,9 @@ export interface HistoryReportTimelineEntry {
   approvalTimestamp?: string;
   approvalNotes?: string;
   revisionReason?: string;
+  remarksDispatch: string;
+  hasRemarksDispatch: boolean;
+  remarksDispatchType: 'revision' | 'approval' | 'none';
   statusWo: string;
   ticketResult?: string;
 }
@@ -202,6 +205,15 @@ export function mapHistoryItemsToTimelineEntries(
     }
     seenKeys.add(stableKey);
 
+    const approvalNotes = normalizeDisplayText(item.approvalNotes) || undefined;
+    const revisionReason = normalizeDisplayText(item.revisionReason) || undefined;
+    const remarksDispatch = revisionReason || approvalNotes || '';
+    const remarksDispatchType: 'revision' | 'approval' | 'none' = revisionReason
+      ? 'revision'
+      : approvalNotes
+      ? 'approval'
+      : 'none';
+
     return {
       stableKey,
       id: normalizeDisplayText(item.id) || stableKey,
@@ -224,8 +236,11 @@ export function mapHistoryItemsToTimelineEntries(
       approvalStatus,
       dispatchApprovalStatus: normalizeDisplayText(item.dispatchApprovalStatus) || undefined,
       approvalTimestamp: normalizeDisplayText(item.approvalTimestamp) || undefined,
-      approvalNotes: normalizeDisplayText(item.approvalNotes) || undefined,
-      revisionReason: normalizeDisplayText(item.revisionReason) || undefined,
+      approvalNotes,
+      revisionReason,
+      remarksDispatch: remarksDispatch || '-',
+      hasRemarksDispatch: Boolean(remarksDispatch),
+      remarksDispatchType,
       statusWo,
       ticketResult: normalizeDisplayText(item.ticketResult) || undefined
     };
@@ -292,8 +307,11 @@ export function buildTimelineEntriesFromTicket(
       ticketResult: ticket.ticketResult,
       dispatchApprover: ticket.approvedBy || ticket.rejectedBy,
       approvalTimestamp: ticket.approvedAt || ticket.rejectedAt,
-      approvalNotes: ticket.approvalNotes,
-      revisionReason: ticket.rejectionReason,
+      approvalNotes: ticket.approvalStatus === 'APPROVED' ? ticket.approvalNotes : undefined,
+      revisionReason:
+        ticket.approvalStatus === 'REJECTED' || ticket.approvalStatus === 'REVISI'
+          ? ticket.rejectionReason
+          : undefined,
       finalWoStatus: ticket.statusWOAgent || 'In Progress'
     };
     clientItems.push(legacyItem);

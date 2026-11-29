@@ -704,8 +704,15 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
               ? t.rejectedAt
               : undefined
             : undefined),
-        approvalNotes: rep.approvalNotes || (isLatest ? t.approvalNotes : undefined),
-        revisionReason: rep.revisionReason || rep.rejectionReason || (isLatest ? t.rejectionReason : undefined),
+        approvalNotes:
+          rep.approvalNotes ||
+          (isLatest && repApproval === 'APPROVED' ? t.approvalNotes : undefined),
+        revisionReason:
+          rep.revisionReason ||
+          rep.rejectionReason ||
+          (isLatest && (repApproval === 'REJECTED' || repApproval === 'REVISI')
+            ? t.rejectionReason
+            : undefined),
         finalWoStatus:
           repApproval === 'APPROVED'
             ? repOutcome || 'Done'

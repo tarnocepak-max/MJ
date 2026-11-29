@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -69,8 +71,11 @@ test('formatHistoryTimestampShortWib formats UTC timestamps into Asia/Jakarta WI
   assert.equal(formatHistoryTimestampShortWib('invalid-date'), '-');
 });
 
-test('buildTimelineEntriesFromTicket maps versions newest-first with full operational fields', () => {
-  const ticket = makeBaseTicket();
+test('buildTimelineEntriesFromTicket maps versions newest-first with full operational fields and isolated Remarks Dispatch', () => {
+  const ticket = makeBaseTicket({
+    // Stale parent ticket rejectionReason must NOT leak into v2 (WAITING APPROVAL)
+    rejectionReason: 'Mohon lampirkan foto gerbang terkunci.'
+  });
   const entries = buildTimelineEntriesFromTicket(ticket);
 
   assert.equal(entries.length, 2);
@@ -84,7 +89,9 @@ test('buildTimelineEntriesFromTicket maps versions newest-first with full operat
   assert.equal(entries[0].hasRemarks, true);
   assert.equal(entries[0].hasPicDispatch, false);
   assert.equal(entries[0].approvalStatus, 'WAITING APPROVAL');
-  assert.equal(entries[0].statusWo, 'In Progress');
+  assert.equal(entries[0].hasRemarksDispatch, false);
+  assert.equal(entries[0].remarksDispatch, '-');
+  assert.equal(entries[0].remarksDispatchType, 'none');
 
   assert.equal(entries[1].versionNumber, 1);
   assert.equal(entries[1].isLatest, false);
@@ -93,6 +100,60 @@ test('buildTimelineEntriesFromTicket maps versions newest-first with full operat
   assert.equal(entries[1].hasPicDispatch, true);
   assert.equal(entries[1].approvalStatus, 'REVISION / REJECTED');
   assert.equal(entries[1].revisionReason, 'Mohon lampirkan foto gerbang terkunci.');
+  assert.equal(entries[1].hasRemarksDispatch, true);
+  assert.equal(entries[1].remarksDispatch, 'Mohon lampirkan foto gerbang terkunci.');
+  assert.equal(entries[1].remarksDispatchType, 'revision');
+});
+
+test('buildTimelineEntriesFromTicket isolates Remarks Dispatch per version when v2 is approved with new remark', () => {
+  const ticket = makeBaseTicket({
+    approvalStatus: 'APPROVED',
+    approvedBy: 'Rani Dispatch',
+    approvalNotes: 'Report telah diverifikasi, pekerjaan sesuai laporan teknisi.',
+    statusWOAgent: 'Done',
+    progressReports: [
+      {
+        id: 'rep-v2',
+        ticketId: 'wo-100',
+        timestamp: '2026-11-29T08:20:00.000Z',
+        submittedBy: 'Rayshansyah',
+        installerName: 'Rayshansyah',
+        reportStatus: 'COMPLETE',
+        reasonReport: 'Instalasi Sukses',
+        remarksReport: 'ONT aktif dan redaman -18 dBm.',
+        approvalStatus: 'APPROVED',
+        approvedBy: 'Rani Dispatch',
+        approvedAt: '2026-11-29T08:40:00.000Z',
+        approvalNotes: 'Report telah diverifikasi, pekerjaan sesuai laporan teknisi.',
+        versionNumber: 2
+      },
+      {
+        id: 'rep-v1',
+        ticketId: 'wo-100',
+        timestamp: '2026-11-29T04:10:00.000Z',
+        submittedBy: 'Rayshansyah',
+        installerName: 'Rayshansyah',
+        reportStatus: 'RESCHEDULE',
+        reasonReport: 'Akses Gedung Tutup',
+        remarksReport: 'Satpam minta datang sore hari.',
+        approvalStatus: 'REVISI',
+        rejectedBy: 'Dina Dispatch',
+        rejectedAt: '2026-11-29T05:00:00.000Z',
+        rejectionReason: 'Mohon lampirkan foto gerbang terkunci.',
+        versionNumber: 1
+      }
+    ]
+  });
+
+  const entries = buildTimelineEntriesFromTicket(ticket);
+  assert.equal(entries[0].remarksDispatch, 'Report telah diverifikasi, pekerjaan sesuai laporan teknisi.');
+  assert.equal(entries[0].remarksDispatchType, 'approval');
+  assert.equal(entries[0].remarksInstaller, 'ONT aktif dan redaman -18 dBm.');
+
+  // Older v1 remarksDispatch MUST remain intact and unchanged
+  assert.equal(entries[1].remarksDispatch, 'Mohon lampirkan foto gerbang terkunci.');
+  assert.equal(entries[1].remarksDispatchType, 'revision');
+  assert.equal(entries[1].remarksInstaller, 'Satpam minta datang sore hari.');
 });
 
 test('buildTimelineEntriesFromTicket falls back to legacy technicalReport when progressReports is empty', () => {
@@ -102,6 +163,7 @@ test('buildTimelineEntriesFromTicket falls back to legacy technicalReport when p
     statusWOAgent: 'Done',
     approvalStatus: 'APPROVED',
     approvedBy: 'Rani Dispatch',
+    approvalNotes: 'Terverifikasi sesuai foto OPM.',
     technicalReport: {
       id: 'tr-legacy-1',
       ticketId: 'wo-100',
@@ -119,7 +181,33 @@ test('buildTimelineEntriesFromTicket falls back to legacy technicalReport when p
   assert.equal(entries[0].versionNumber, 1);
   assert.equal(entries[0].picDispatch, 'Rani Dispatch');
   assert.equal(entries[0].approvalStatus, 'APPROVED');
-  assert.equal(entries[0].statusWo, 'Done');
+  assert.equal(entries[0].remarksDispatch, 'Terverifikasi sesuai foto OPM.');
+  assert.equal(entries[0].remarksDispatchType, 'approval');
+});
+
+test('HistoryReportTimeline replaces Status WO with Remarks Dispatch in exact card order', () => {
+  const src = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/reports/HistoryReportTimeline.tsx'),
+    'utf8'
+  );
+
+  // Status WO must not be rendered anywhere in History Report WO card
+  assert.doesNotMatch(src, /<span>Status WO<\/span>/);
+  assert.doesNotMatch(src, /variant="wo_agent"/);
+
+  // Exact 5-field order in expanded History card
+  const idxReport = src.indexOf('<span>Report Installer</span>');
+  const idxPic = src.indexOf('<span>PIC Dispatch</span>');
+  const idxApproval = src.indexOf('<span>Approval Dispatch</span>');
+  const idxRemarksDispatch = src.indexOf('<span>Remarks Dispatch</span>');
+  const idxRemarksInstaller = src.indexOf('<span>Remarks Installer</span>');
+
+  assert.ok(idxReport !== -1 && idxPic !== -1 && idxApproval !== -1 && idxRemarksDispatch !== -1 && idxRemarksInstaller !== -1);
+  assert.ok(idxReport < idxPic);
+  assert.ok(idxPic < idxApproval);
+  assert.ok(idxApproval < idxRemarksDispatch);
+  assert.ok(idxRemarksDispatch < idxRemarksInstaller);
+  assert.match(src, /Tidak ada remarks Dispatch/);
 });
 
 test('initial state expands only latest version and allows independent multi-card toggling', () => {
