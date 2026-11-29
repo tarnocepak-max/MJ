@@ -410,6 +410,12 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="sm:col-span-2 rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA] shrink-0">Alamat Pelanggan</span>
+                  <span className="font-semibold text-[#261442] dark:text-white sm:text-right break-words">
+                    {cleanText(ticket.streetName || ticket.address || ticket.streetAlternatif) || '-'}
+                  </span>
+                </div>
                 <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] px-3 py-2.5 flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">Leader / Korlap</span>
                   <span className="font-bold text-[#261442] dark:text-white text-right">{leader}</span>

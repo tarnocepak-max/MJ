@@ -63,6 +63,7 @@ import {
   getWorkOrdersFromSupabasePaginated,
   getWorkOrdersByImportJobFromSupabase,
   getClassifiedWorkOrdersFromSupabase,
+  getTicketMyRepublicDailyCandidatesFromSupabase,
   getWorkOrdersUpdatedSinceFromSupabase,
   getDeletedWorkOrderIdsSinceFromSupabase,
   getScopedActiveWorkOrderHeadsFromSupabase,
@@ -164,6 +165,10 @@ import {
   isWoCompletedOrClosedServer,
   type WoClassification
 } from './server/woClassificationService.ts';
+import {
+  buildTicketMyRepublicDailyMonitoringPayload,
+  getWibDayBoundsIso
+} from './src/services/ticketMyRepublicHelpers.ts';
 import {
   DEFAULT_SLA_THRESHOLD_CONFIG,
   normalizeSlaConfig,
@@ -9746,6 +9751,7 @@ export async function createExpressApp(options?: {
         previousTicketResult: ticket.ticketResult || 'Closed',
         previousApprovedAt: ticket.approvedAt || ticket.closedAt || '',
         previousApprovedBy: ticket.approvedBy || ticket.closedBy || '',
+        previousApprovedById: ticket.approvedById || ticket.closedById || undefined,
         previousApprovalNotes: ticket.approvalNotes || ticket.closeNotes || '',
         newApprovalStatus: nextApprovalStatus,
         newWoAgentStatus: 'In Progress',
@@ -10137,6 +10143,95 @@ export async function createExpressApp(options?: {
       return res.status(500).json({
         success: false,
         error: err?.message || 'Gagal memuat daftar Overdue Work Orders.'
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // TICKET MYREPUBLIC — DAILY DISPATCH APPROVAL MONITORING (Asia/Jakarta WIB)
+  // Superadmin: ALL WOs verified/approved today across all Dispatch accounts.
+  // Dispatch: ONLY WOs verified/approved today by the logged-in Dispatch user.id.
+  // ---------------------------------------------------------------------------
+  app.get('/api/work-orders/ticket-myrepublic', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = req.user!;
+      if (user.role !== 'super_admin' && user.role !== 'dispatch') {
+        await logServerAuditAsync(
+          'Access Denied (Ticket MyRepublic Restricted)',
+          'rbac',
+          req.originalUrl,
+          `User ${user.name} (${user.role}) ditolak mengakses endpoint Ticket MyRepublic Daily Approval Monitoring`,
+          user
+        );
+        return res.status(403).json({
+          success: false,
+          code: 'REQUIRE_DISPATCH_OR_ADMIN',
+          error: 'Akses Ditolak: Monitoring Ticket MyRepublic hanya tersedia untuk role Super Admin dan Dispatch.'
+        });
+      }
+
+      // Authoritative server-side WIB date & bounds (ignores any client-supplied date/userId/approvedById spoofing)
+      const todayWIB = getJakartaDateStringServer(getNow());
+      const wibBounds = getWibDayBoundsIso(todayWIB);
+
+      let rawTickets: any[] = [];
+      if (isSupabaseMode()) {
+        const sbResult = await getTicketMyRepublicDailyCandidatesFromSupabase({
+          startUtcIso: wibBounds.startIso,
+          includeArchived: false,
+          includeDeleted: false
+        });
+        if (!sbResult.success) {
+          if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({
+              success: false,
+              code: 'SUPABASE_UNAVAILABLE',
+              error: sbResult.error?.message || 'Database Supabase tidak dapat diakses.'
+            });
+          }
+          rawTickets = db.tickets || [];
+        } else {
+          rawTickets = sbResult.data || [];
+        }
+      } else {
+        if (!isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            code: 'SUPABASE_NOT_CONFIGURED',
+            error: 'Supabase belum dikonfigurasi pada mode produksi.'
+          });
+        }
+        rawTickets = db.tickets || [];
+      }
+
+      const payload = buildTicketMyRepublicDailyMonitoringPayload(
+        rawTickets,
+        {
+          role: user.role,
+          id: user.id,
+          authUserId: user.authUserId
+        },
+        todayWIB,
+        {
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+          sortBy: typeof req.query.sortBy === 'string' ? req.query.sortBy : 'approvalDate',
+          sortDir: typeof req.query.sortDir === 'string' ? req.query.sortDir : 'desc',
+          page: typeof req.query.page === 'string' ? Number(req.query.page) : 1,
+          limit: typeof req.query.limit === 'string' ? req.query.limit : 25
+        }
+      );
+
+      return res.json({
+        success: true,
+        ...payload,
+        timezone: 'Asia/Jakarta',
+        serverTime: getNow().toISOString()
+      });
+    } catch (err: any) {
+      console.error('[API /api/work-orders/ticket-myrepublic] Error:', err);
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Gagal memuat monitoring harian Ticket MyRepublic.'
       });
     }
   });

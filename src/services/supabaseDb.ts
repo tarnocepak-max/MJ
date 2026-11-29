@@ -1,5 +1,6 @@
 import { Ticket, User, Contractor, CoverageArea, TicketMessage, AuditLog, WOKpiSummary, ProgressReportHistoryItem, OverdueSummaryMetrics, WoClassificationSummary, RealtimeConnectionState, RealtimeDiagnosticLog, RealtimeStatusInfo } from '../types';
 import { authenticatedFetch, getAuthHeaders, getClientSessionIdentityKey, tryRefreshMoraJawsSession } from './authService';
+import type { TicketMyRepublicDailyMonitoringResult } from './ticketMyRepublicHelpers';
 
 // ==============================================================================
 // MORAJAWS SUPABASE REPOSITORY LAYER (SECURE BACKEND PROXY ADAPTER)
@@ -1437,6 +1438,65 @@ export class SupabaseRepository {
       return {
         success: false,
         error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghubungi endpoint Overdue WO' }
+      };
+    }
+  }
+
+  async fetchTicketMyRepublicDaily(
+    params?: {
+      search?: string;
+      sortBy?: string;
+      sortDir?: 'asc' | 'desc';
+      page?: number;
+      limit?: number | 'ALL';
+    },
+    signal?: AbortSignal
+  ): Promise<SupabaseResponse<TicketMyRepublicDailyMonitoringResult & { serverTime?: string }>> {
+    try {
+      const search = new URLSearchParams();
+      if (params?.search) search.set('search', params.search);
+      if (params?.sortBy) search.set('sortBy', params.sortBy);
+      if (params?.sortDir) search.set('sortDir', params.sortDir);
+      if (typeof params?.page === 'number' && params.page > 0) search.set('page', String(params.page));
+      if (params?.limit !== undefined) search.set('limit', String(params.limit));
+      const qs = search.toString();
+      const res = await authenticatedFetch(
+        `/api/work-orders/ticket-myrepublic${qs ? `?${qs}` : ''}`,
+        signal ? { signal } : {}
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || json.success !== true) {
+        return {
+          success: false,
+          error: normalizeProxyError(res.status, json, 'SELECT', 'work_orders', 'Gagal memuat monitoring Ticket MyRepublic')
+        };
+      }
+      return {
+        success: true,
+        data: {
+          tickets: Array.isArray(json.tickets) ? json.tickets : [],
+          total: Number(json.total || 0),
+          totalAuthorizedToday: Number(json.totalAuthorizedToday || 0),
+          page: Number(json.page || 1),
+          limit: json.limit === 'ALL' ? 'ALL' : Number(json.limit || 25),
+          totalPages: Number(json.totalPages || 1),
+          summary: json.summary,
+          operationalDateWIB: json.operationalDateWIB,
+          wibRange: json.wibRange,
+          roleScope: json.roleScope,
+          serverTime: json.serverTime
+        }
+      };
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        return {
+          success: false,
+          error: { code: 'ABORTED', message: 'Permintaan dibatalkan.' }
+        };
+      }
+      return {
+        success: false,
+        error: { code: 'NETWORK_ERROR', message: err?.message || 'Gagal menghubungi endpoint Ticket MyRepublic' }
       };
     }
   }

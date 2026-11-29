@@ -39,6 +39,63 @@ export function validateReopenReason(rawReason: unknown): ReopenReasonValidation
   return { valid: true, trimmed };
 }
 
+export interface WibDayBounds {
+  dateWIB: string;
+  startIso: string;
+  endIso: string;
+  startMs: number;
+  endMs: number;
+  label: string;
+}
+
+/**
+ * Computes exact UTC timestamps for a calendar day in Asia/Jakarta (WIB, fixed UTC+7):
+ * [YYYY-MM-DD 00:00:00.000 WIB, YYYY-MM-DD 23:59:59.999 WIB]
+ */
+export function getWibDayBoundsIso(dateWib: string): WibDayBounds {
+  const clean = /^\d{4}-\d{2}-\d{2}$/.test(String(dateWib || '').trim())
+    ? String(dateWib).trim()
+    : toWibDateOnly(new Date().toISOString()) || '1970-01-01';
+  const startDate = new Date(`${clean}T00:00:00.000+07:00`);
+  const endDate = new Date(`${clean}T23:59:59.999+07:00`);
+  return {
+    dateWIB: clean,
+    startIso: startDate.toISOString(),
+    endIso: endDate.toISOString(),
+    startMs: startDate.getTime(),
+    endMs: endDate.getTime(),
+    label: '00:00:00 – 23:59:59 WIB'
+  };
+}
+
+export function toWibDateOnly(isoStr?: string | null): string {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(d);
+  } catch {
+    return new Date(d.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  }
+}
+
+export function isTimestampInWibDate(
+  isoStr: string | null | undefined,
+  targetDateWIB: string
+): boolean {
+  if (!isoStr || !targetDateWIB) return false;
+  const parsed = new Date(isoStr);
+  const ms = parsed.getTime();
+  if (Number.isNaN(ms)) return false;
+  const bounds = getWibDayBoundsIso(targetDateWIB);
+  return ms >= bounds.startMs && ms <= bounds.endMs;
+}
+
 /**
  * Extracts chronological Dispatch Approval history (newest first), preserving legacy single-field approvals.
  */
@@ -86,6 +143,7 @@ export function getDispatchApprovalHistoryList(ticket: Ticket | null | undefined
           id: `reopen_prev_app_${r.id}`,
           timestamp: r.previousApprovedAt || r.timestamp,
           approvedBy: r.previousApprovedBy || 'Dispatch',
+          approvedById: (r as any).previousApprovedById || ticket.approvedById || ticket.closedById,
           approvalStatus: 'APPROVED',
           dispatchApprovalStatus:
             r.previousDispatchApprovalStatus || getDispatchApprovalOutcomeLabel(inferredAgent),
@@ -163,6 +221,36 @@ export function getReopenHistoryList(ticket: Ticket | null | undefined): ReopenH
   );
 }
 
+/**
+ * Strictly compares the approval's Dispatch account identity (`approvedById`)
+ * against the logged-in user's stable account identifiers (never display name).
+ */
+export function matchesDispatchApproverIdentity(
+  approval: DispatchApprovalHistoryEntry | null | undefined,
+  actorIds: Array<string | undefined | null>
+): boolean {
+  if (!approval) return false;
+  const approvedById = String(approval.approvedById || '').trim();
+  if (!approvedById) return false;
+
+  const validActorIds = new Set(
+    actorIds
+      .map(id => String(id || '').trim())
+      .filter(Boolean)
+  );
+  if (validActorIds.size === 0) return false;
+  return validActorIds.has(approvedById);
+}
+
+export interface EvaluateTicketMyRepublicOptions {
+  todayWIB?: string;
+  enforceTodayWIB?: boolean;
+  actorUserId?: string;
+  actorAuthUserId?: string;
+  actorUserIds?: Array<string | undefined | null>;
+  enforceActorScope?: boolean;
+}
+
 export interface TicketMyRepublicEvaluation {
   includeInTicketMyRepublic: boolean;
   hasDispatchApprovalData: boolean;
@@ -173,13 +261,17 @@ export interface TicketMyRepublicEvaluation {
   canActorReopen: boolean;
   ineligibleReason: string | null;
   latestApproval: DispatchApprovalHistoryEntry | null;
+  latestTodayApproval: DispatchApprovalHistoryEntry | null;
   latestReopen: ReopenHistoryEntry | null;
   reopenCount: number;
+  approvedOnTodayWIB: boolean;
+  matchesActorDispatchScope: boolean;
 }
 
 export function evaluateTicketMyRepublicStatus(
   ticket: Ticket | null | undefined,
-  actorRole?: UserRole | string
+  actorRole?: UserRole | string,
+  options: EvaluateTicketMyRepublicOptions = {}
 ): TicketMyRepublicEvaluation {
   if (!ticket || ticket.isDeleted || ticket.isArchived) {
     return {
@@ -192,8 +284,11 @@ export function evaluateTicketMyRepublicStatus(
       canActorReopen: false,
       ineligibleReason: 'Ticket tidak tersedia atau telah diarsipkan.',
       latestApproval: null,
+      latestTodayApproval: null,
       latestReopen: null,
-      reopenCount: 0
+      reopenCount: 0,
+      approvedOnTodayWIB: false,
+      matchesActorDispatchScope: false
     };
   }
 
@@ -209,9 +304,46 @@ export function evaluateTicketMyRepublicStatus(
   const hasReopenHistory = reopenList.length > 0;
   const isCurrentlyReopened = !isCurrentlyApproved && hasReopenHistory;
 
-  const includeInTicketMyRepublic = isCurrentlyApproved || hasReopenHistory;
+  const targetTodayWIB = String(options.todayWIB || '').trim();
+  const latestTodayApproval = targetTodayWIB
+    ? approvalList.find(a => isTimestampInWibDate(a.timestamp, targetTodayWIB)) || null
+    : null;
+  const approvedOnTodayWIB = Boolean(latestTodayApproval);
+
+  const actorIds = [
+    options.actorUserId,
+    options.actorAuthUserId,
+    ...(Array.isArray(options.actorUserIds) ? options.actorUserIds : [])
+  ].filter((v): v is string => Boolean(v && String(v).trim()));
+
+  const isDispatchRole = actorRole === 'dispatch';
+  const isSuperAdminRole = actorRole === 'super_admin';
+  const shouldEnforceToday = Boolean(options.enforceTodayWIB && targetTodayWIB);
+  const shouldEnforceActorScope =
+    isDispatchRole && Boolean(options.enforceActorScope || actorIds.length > 0);
+
+  const activeApprovalForScope = shouldEnforceToday ? latestTodayApproval : latestApproval;
+  const matchesActorDispatchScope = isSuperAdminRole
+    ? true
+    : isDispatchRole
+    ? shouldEnforceActorScope
+      ? matchesDispatchApproverIdentity(activeApprovalForScope, actorIds)
+      : true
+    : true;
+
+  let includeInTicketMyRepublic = isCurrentlyApproved || hasReopenHistory;
+
+  if (shouldEnforceToday) {
+    // Only include WOs with actual Dispatch approval/verification timestamp today (WIB)
+    includeInTicketMyRepublic = includeInTicketMyRepublic && approvedOnTodayWIB;
+  }
+
+  if (shouldEnforceActorScope) {
+    includeInTicketMyRepublic = includeInTicketMyRepublic && matchesActorDispatchScope;
+  }
+
   const isEligibleForReopen = isCurrentlyApproved;
-  const isAuthorizedActor = actorRole === 'dispatch' || actorRole === 'super_admin';
+  const isAuthorizedActor = isDispatchRole || isSuperAdminRole;
   const canActorReopen = isEligibleForReopen && isAuthorizedActor;
 
   let ineligibleReason: string | null = null;
@@ -232,9 +364,12 @@ export function evaluateTicketMyRepublicStatus(
     isEligibleForReopen,
     canActorReopen,
     ineligibleReason,
-    latestApproval,
+    latestApproval: activeApprovalForScope || latestApproval,
+    latestTodayApproval,
     latestReopen,
-    reopenCount: Math.max(reopenList.length, Number(ticket.reopenCount || 0))
+    reopenCount: Math.max(reopenList.length, Number(ticket.reopenCount || 0)),
+    approvedOnTodayWIB,
+    matchesActorDispatchScope
   };
 }
 
@@ -256,28 +391,17 @@ export interface TicketMyRepublicSummary {
   totalAlreadyReopened: number;
   approvedTodayWIB: number;
   reopenedTodayWIB: number;
-}
-
-function toWibDateOnly(isoStr?: string | null): string {
-  if (!isoStr) return '';
-  const d = new Date(isoStr);
-  if (Number.isNaN(d.getTime())) return '';
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Jakarta',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(d);
-  } catch {
-    return isoStr.slice(0, 10);
-  }
+  approvedDone: number;
+  approvedPending: number;
+  approvedReschedule: number;
+  approvedCancel: number;
 }
 
 export function computeTicketMyRepublicSummary(
   tickets: Ticket[],
   todayWIB: string,
-  actorRole?: UserRole | string
+  actorRole?: UserRole | string,
+  options: EvaluateTicketMyRepublicOptions = {}
 ): TicketMyRepublicSummary {
   let totalInCenter = 0;
   let totalApproved = 0;
@@ -285,20 +409,41 @@ export function computeTicketMyRepublicSummary(
   let totalAlreadyReopened = 0;
   let approvedTodayWIB = 0;
   let reopenedTodayWIB = 0;
+  let approvedDone = 0;
+  let approvedPending = 0;
+  let approvedReschedule = 0;
+  let approvedCancel = 0;
+
+  const evalOptions: EvaluateTicketMyRepublicOptions = {
+    ...options,
+    todayWIB: options.todayWIB || todayWIB
+  };
 
   for (const t of tickets || []) {
-    const evalState = evaluateTicketMyRepublicStatus(t, actorRole);
+    const evalState = evaluateTicketMyRepublicStatus(t, actorRole, evalOptions);
     if (!evalState.includeInTicketMyRepublic) continue;
 
     totalInCenter++;
-    if (evalState.isCurrentlyApproved) totalApproved++;
+    if (evalState.isCurrentlyApproved) {
+      totalApproved++;
+      const outcome =
+        normalizeDispatchWoAgentStatus(evalState.latestApproval?.woAgentStatus) ||
+        normalizeDispatchWoAgentStatus(evalState.latestApproval?.dispatchApprovalStatus) ||
+        normalizeDispatchWoAgentStatus(t.statusWOAgent) ||
+        normalizeDispatchWoAgentStatus(t.dispatchApprovalStatus) ||
+        'Done';
+      if (outcome === 'Done') approvedDone++;
+      else if (outcome === 'Pending') approvedPending++;
+      else if (outcome === 'Reschedule') approvedReschedule++;
+      else if (outcome === 'Cancel') approvedCancel++;
+    }
     if (evalState.isEligibleForReopen) totalEligibleForReopen++;
     if (evalState.hasReopenHistory) totalAlreadyReopened++;
 
-    if (evalState.latestApproval?.timestamp && toWibDateOnly(evalState.latestApproval.timestamp) === todayWIB) {
+    if (evalState.latestApproval?.timestamp && isTimestampInWibDate(evalState.latestApproval.timestamp, todayWIB)) {
       approvedTodayWIB++;
     }
-    if (evalState.latestReopen?.timestamp && toWibDateOnly(evalState.latestReopen.timestamp) === todayWIB) {
+    if (evalState.latestReopen?.timestamp && isTimestampInWibDate(evalState.latestReopen.timestamp, todayWIB)) {
       reopenedTodayWIB++;
     }
   }
@@ -309,10 +454,254 @@ export function computeTicketMyRepublicSummary(
     totalEligibleForReopen,
     totalAlreadyReopened,
     approvedTodayWIB,
-    reopenedTodayWIB
+    reopenedTodayWIB,
+    approvedDone,
+    approvedPending,
+    approvedReschedule,
+    approvedCancel
   };
 }
 
 export function getTicketMyRepublicAppointmentDate(ticket: Ticket): string {
   return getTicketAppointmentDate(ticket) || '';
 }
+
+function cleanDisplayText(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  const str = String(value).trim();
+  if (!str || str === '-' || str === 'null' || str === 'undefined') return '';
+  return str;
+}
+
+export function getTicketReportInstallerLabel(ticket: Ticket): string {
+  const latestReport = Array.isArray(ticket.progressReports) ? ticket.progressReports[0] : undefined;
+  return (
+    cleanDisplayText(
+      ticket.reportStatusLabel ||
+        latestReport?.reportStatusLabel ||
+        latestReport?.reportStatus ||
+        ticket.technicalReport?.workResult ||
+        ticket.statusWOInstaller
+    ) || '-'
+  );
+}
+
+export function getTicketRemarksInstallerText(ticket: Ticket): string {
+  const latestReport = Array.isArray(ticket.progressReports) ? ticket.progressReports[0] : undefined;
+  return (
+    cleanDisplayText(
+      ticket.remarksWOInstaller ||
+        latestReport?.remarksReport ||
+        ticket.technicalReport?.additionalNotes ||
+        ticket.technicalReport?.technicalDescription
+    ) || '-'
+  );
+}
+
+export function getTicketRemarksDispatchText(
+  ticket: Ticket,
+  latestApproval?: DispatchApprovalHistoryEntry | null
+): string {
+  return (
+    cleanDisplayText(
+      latestApproval?.approvalNotes ||
+        ticket.approvalNotes ||
+        ticket.remarksAgent ||
+        ticket.closeNotes
+    ) || '-'
+  );
+}
+
+export function getTicketCustomerAddressText(ticket: Ticket): string {
+  return (
+    cleanDisplayText(ticket.streetName || ticket.address || ticket.streetAlternatif) || '-'
+  );
+}
+
+export type TicketMyRepublicSortKey =
+  | 'approvalDate'
+  | 'woNumber'
+  | 'customerName'
+  | 'appointmentDate'
+  | 'contractor'
+  | 'area'
+  | 'picDispatch';
+
+export interface TicketMyRepublicDailyQueryParams {
+  search?: string;
+  sortBy?: TicketMyRepublicSortKey | string;
+  sortDir?: 'asc' | 'desc' | string;
+  page?: number;
+  limit?: number | 'ALL' | string;
+}
+
+export interface TicketMyRepublicDailyMonitoringResult {
+  tickets: Ticket[];
+  total: number;
+  totalAuthorizedToday: number;
+  page: number;
+  limit: number | 'ALL';
+  totalPages: number;
+  summary: TicketMyRepublicSummary;
+  operationalDateWIB: string;
+  wibRange: {
+    startIso: string;
+    endIso: string;
+    label: string;
+  };
+  roleScope: 'ALL_DISPATCH' | 'PERSONAL_DISPATCH';
+}
+
+/**
+ * Authoritative daily Ticket MyRepublic filter, deduplicator, KPI summary builder, sorter, and paginator.
+ * Used identically on the Express backend (source of truth) and in unit tests.
+ */
+export function buildTicketMyRepublicDailyMonitoringPayload(
+  rawTickets: Ticket[],
+  actor: { role: UserRole | string; id: string; authUserId?: string; firebaseUid?: string },
+  todayWIB: string,
+  query: TicketMyRepublicDailyQueryParams = {}
+): TicketMyRepublicDailyMonitoringResult {
+  const bounds = getWibDayBoundsIso(todayWIB);
+  const evalOptions: EvaluateTicketMyRepublicOptions = {
+    todayWIB,
+    enforceTodayWIB: true,
+    actorUserId: actor.id,
+    actorAuthUserId: actor.authUserId || actor.firebaseUid,
+    enforceActorScope: actor.role === 'dispatch'
+  };
+
+  // Deduplicate by ticket.id / woNumber while filtering strictly to today's WIB approvals within role scope
+  const deduped = new Map<string, { ticket: Ticket; evalState: TicketMyRepublicEvaluation }>();
+  for (const ticket of rawTickets || []) {
+    if (!ticket || !ticket.id) continue;
+    const evalState = evaluateTicketMyRepublicStatus(ticket, actor.role, evalOptions);
+    if (!evalState.includeInTicketMyRepublic) continue;
+
+    const dedupeKey = String(ticket.id || ticket.woNumber).trim();
+    if (!deduped.has(dedupeKey)) {
+      deduped.set(dedupeKey, { ticket, evalState });
+    }
+  }
+
+  const authorizedItems = Array.from(deduped.values());
+  const authorizedTickets = authorizedItems.map(item => item.ticket);
+  const summary = computeTicketMyRepublicSummary(authorizedTickets, todayWIB, actor.role, evalOptions);
+
+  const q = String(query.search || '').trim().toLowerCase();
+  const filteredItems = q
+    ? authorizedItems.filter(({ ticket, evalState }) => {
+        const fields = [
+          ticket.woNumber,
+          ticket.idCustomer,
+          ticket.customerId,
+          ticket.customerName,
+          ticket.streetName,
+          ticket.address,
+          ticket.area,
+          ticket.city,
+          ticket.clusterName,
+          ticket.contactorName,
+          ticket.contractorName,
+          ticket.installerName,
+          evalState.latestApproval?.approvedBy,
+          ticket.approvedBy,
+          getTicketReportInstallerLabel(ticket),
+          getTicketRemarksInstallerText(ticket),
+          getTicketRemarksDispatchText(ticket, evalState.latestApproval),
+          ticket.statusWOAgent
+        ];
+        return fields.some(val => String(val || '').toLowerCase().includes(q));
+      })
+    : authorizedItems;
+
+  const validSortKeys: TicketMyRepublicSortKey[] = [
+    'approvalDate',
+    'woNumber',
+    'customerName',
+    'appointmentDate',
+    'contractor',
+    'area',
+    'picDispatch'
+  ];
+  const sortBy: TicketMyRepublicSortKey = validSortKeys.includes(query.sortBy as TicketMyRepublicSortKey)
+    ? (query.sortBy as TicketMyRepublicSortKey)
+    : 'approvalDate';
+  const sortDir: 'asc' | 'desc' =
+    String(query.sortDir || '').toLowerCase() === 'asc' ? 'asc' : 'desc';
+  const dirMultiplier = sortDir === 'asc' ? 1 : -1;
+
+  const sortedItems = [...filteredItems].sort((a, b) => {
+    switch (sortBy) {
+      case 'woNumber':
+        return String(a.ticket.woNumber || '').localeCompare(String(b.ticket.woNumber || '')) * dirMultiplier;
+      case 'customerName':
+        return String(a.ticket.customerName || '').localeCompare(String(b.ticket.customerName || '')) * dirMultiplier;
+      case 'appointmentDate':
+        return (
+          (getTicketAppointmentDate(a.ticket) || '').localeCompare(
+            getTicketAppointmentDate(b.ticket) || ''
+          ) * dirMultiplier
+        );
+      case 'contractor':
+        return (
+          String(a.ticket.contactorName || a.ticket.contractorName || '').localeCompare(
+            String(b.ticket.contactorName || b.ticket.contractorName || '')
+          ) * dirMultiplier
+        );
+      case 'area':
+        return (
+          String(a.ticket.area || a.ticket.city || '').localeCompare(
+            String(b.ticket.area || b.ticket.city || '')
+          ) * dirMultiplier
+        );
+      case 'picDispatch':
+        return (
+          String(a.evalState.latestApproval?.approvedBy || a.ticket.approvedBy || '').localeCompare(
+            String(b.evalState.latestApproval?.approvedBy || b.ticket.approvedBy || '')
+          ) * dirMultiplier
+        );
+      case 'approvalDate':
+      default: {
+        const aMs = new Date(a.evalState.latestApproval?.timestamp || a.ticket.approvedAt || a.ticket.updatedAt || 0).getTime() || 0;
+        const bMs = new Date(b.evalState.latestApproval?.timestamp || b.ticket.approvedAt || b.ticket.updatedAt || 0).getTime() || 0;
+        const diff = (aMs - bMs) * dirMultiplier;
+        if (diff !== 0) return diff;
+        return String(a.ticket.woNumber || '').localeCompare(String(b.ticket.woNumber || ''));
+      }
+    }
+  });
+
+  const isAllLimit = String(query.limit || '').trim().toUpperCase() === 'ALL';
+  const numericLimit = isAllLimit
+    ? Math.max(1, sortedItems.length)
+    : Math.min(500, Math.max(1, Number(query.limit || 25) || 25));
+  const total = sortedItems.length;
+  const totalPages = isAllLimit ? 1 : Math.max(1, Math.ceil(total / numericLimit));
+  const requestedPage = Math.max(1, Number(query.page || 1) || 1);
+  const safePage = Math.min(requestedPage, totalPages);
+
+  const pagedTickets = isAllLimit
+    ? sortedItems.map(item => item.ticket)
+    : sortedItems
+        .slice((safePage - 1) * numericLimit, safePage * numericLimit)
+        .map(item => item.ticket);
+
+  return {
+    tickets: pagedTickets,
+    total,
+    totalAuthorizedToday: authorizedTickets.length,
+    page: safePage,
+    limit: isAllLimit ? 'ALL' : numericLimit,
+    totalPages,
+    summary,
+    operationalDateWIB: todayWIB,
+    wibRange: {
+      startIso: bounds.startIso,
+      endIso: bounds.endIso,
+      label: bounds.label
+    },
+    roleScope: actor.role === 'super_admin' ? 'ALL_DISPATCH' : 'PERSONAL_DISPATCH'
+  };
+}
+

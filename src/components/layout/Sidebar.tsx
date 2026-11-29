@@ -216,6 +216,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [isMiniMode]);
 
   const canAccessMenuId = (menuId: string): boolean => {
+    if (menuId === 'tickets') {
+      return ['super_admin', 'dispatch'].includes(userRole);
+    }
     if (menuId === 'overdue_wo') {
       return ['super_admin', 'dispatch', 'leader'].includes(userRole);
     }
@@ -251,13 +254,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [scopedTickets, todayWIB]);
 
   const unassignedCount = todayActiveTickets.filter(t => !t.installerName).length;
-  const myRepublicTicketsCount = useMemo(
-    () =>
-      (canCrossDateSearch ? tickets : scopedTickets).filter(
-        t => evaluateTicketMyRepublicStatus(t, userRole).includeInTicketMyRepublic
-      ).length,
-    [canCrossDateSearch, tickets, scopedTickets, userRole]
-  );
+  const myRepublicTicketsCount = useMemo(() => {
+    if (userRole !== 'super_admin' && userRole !== 'dispatch') return 0;
+    return tickets.filter(
+      t =>
+        evaluateTicketMyRepublicStatus(t, userRole, {
+          todayWIB,
+          enforceTodayWIB: true,
+          actorUserId: currentUser?.id,
+          actorAuthUserId: currentUser?.authUserId,
+          actorUserIds: [currentUser?.userId],
+          enforceActorScope: userRole === 'dispatch'
+        }).includeInTicketMyRepublic
+    ).length;
+  }, [tickets, userRole, todayWIB, currentUser?.id, currentUser?.authUserId, currentUser?.userId]);
   const butuhApprovalCount = useMemo(
     () =>
       (canCrossDateSearch ? tickets : scopedTickets).filter(

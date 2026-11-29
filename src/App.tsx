@@ -858,7 +858,20 @@ const MainLayout: React.FC = () => {
           />
         );
       }
-      case 'tickets':
+      case 'tickets': {
+        const canAccessTicketMyRepublic =
+          currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
+        if (!canAccessTicketMyRepublic) {
+          const redirectTarget = isInstaller ? 'installer_dashboard' : 'dashboard';
+          return (
+            <AccessDeniedRedirectView
+              title="Akses Ditolak: Ticket MyRepublic"
+              description={`Menu Ticket MyRepublic hanya tersedia untuk Super Admin dan Dispatch. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+              redirectTarget={redirectTarget}
+              onRedirect={setActiveTab}
+            />
+          );
+        }
         return (
           <TicketsTable
             onSelectTicket={handleOpenTicketDetail}
@@ -866,6 +879,7 @@ const MainLayout: React.FC = () => {
             onNavigate={tab => navigateTo(tab)}
           />
         );
+      }
       case 'overdue_wo': {
         const canAccessOverdue =
           currentUser.role === 'super_admin' ||

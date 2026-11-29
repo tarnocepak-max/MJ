@@ -2283,6 +2283,66 @@ export async function getClassifiedWorkOrdersFromSupabase(
 }
 
 /**
+ * Fetches Work Orders updated since the start of the operational WIB day (`00:00:00+07:00`)
+ * for Ticket MyRepublic Daily Approval Monitoring.
+ * Uses DB-level `is_deleted = false`, `is_archived = false`, and `updated_at >= startUtcIso`
+ * pushdown + deterministic 1,000-row chunked pagination so large historical tables are never scanned.
+ */
+export async function getTicketMyRepublicDailyCandidatesFromSupabase(options: {
+  startUtcIso: string;
+  includeDeleted?: boolean;
+  includeArchived?: boolean;
+}): Promise<SupabaseOpResult<any[]>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+
+  try {
+    const CHUNK_SIZE = 1000;
+    const MAX_CHUNKS = 20;
+    const allRows: any[] = [];
+
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK_SIZE;
+      const end = start + CHUNK_SIZE - 1;
+
+      let query = client.from('work_orders').select('*');
+      if (!options.includeDeleted) {
+        query = query.eq('is_deleted', false);
+      }
+      if (!options.includeArchived) {
+        query = query.eq('is_archived', false);
+      }
+      if (options.startUtcIso) {
+        query = query.gte('updated_at', options.startUtcIso);
+      }
+
+      const { data, error } = await query
+        .order('updated_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(start, end);
+
+      if (error) {
+        const classified = classifySupabaseError(error);
+        console.error('[Supabase DAL] getTicketMyRepublicDailyCandidates error:', classified.message);
+        return { success: false, error: classified };
+      }
+
+      const rows = Array.isArray(data) ? data : [];
+      allRows.push(...rows);
+      if (rows.length < CHUNK_SIZE) {
+        break;
+      }
+    }
+
+    return { success: true, data: allRows.map(postgresRowToTicket) };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
+}
+
+/**
  * Fetches a single Work Order by ID.
  */
 export async function getWorkOrderByIdFromSupabase(id: string): Promise<SupabaseOpResult<any | null>> {

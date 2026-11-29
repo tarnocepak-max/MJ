@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -20,16 +21,28 @@ import {
 import { Ticket } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
+import { supabaseDb } from '../../services/supabaseDb';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { formatIndonesianWODate } from '../../services/woDateFilterEngine';
 import { formatJakartaTimestamp } from '../../services/workSessionService';
 import { KPI_FILTER_LABELS, matchesKpiFilter } from '../../services/woLifecycleService';
 import {
   TicketMyRepublicEvaluation,
-  computeTicketMyRepublicSummary,
-  evaluateTicketMyRepublicStatus
+  TicketMyRepublicSortKey,
+  TicketMyRepublicSummary,
+  evaluateTicketMyRepublicStatus,
+  getTicketCustomerAddressText,
+  getTicketRemarksDispatchText,
+  getTicketRemarksInstallerText,
+  getTicketReportInstallerLabel,
+  getWibDayBoundsIso
 } from '../../services/ticketMyRepublicHelpers';
-import { StatusApprovalBadge, getNeonBadgeToneClasses } from '../common/Badge';
+import {
+  StatusAgentBadge,
+  StatusApprovalBadge,
+  StatusBadge,
+  getNeonBadgeToneClasses
+} from '../common/Badge';
 import { PaginationBar } from '../common/PaginationBar';
 import { LoadingSkeleton } from '../common/LoadingSkeleton';
 import { DispatchApprovalReviewModal } from './DispatchApprovalReviewModal';
@@ -41,26 +54,37 @@ interface TicketsTableProps {
   onNavigate?: (tab: string) => void;
 }
 
-type SortKey =
-  | 'approvalDate'
-  | 'woNumber'
-  | 'customerName'
-  | 'appointmentDate'
-  | 'contractor'
-  | 'area';
-
+type SortKey = TicketMyRepublicSortKey;
 type SortDirection = 'asc' | 'desc';
 
 interface EvaluatedRow {
   ticket: Ticket;
   evalState: TicketMyRepublicEvaluation;
   appointmentDate: string;
+  address: string;
   contractor: string;
   area: string;
   installer: string;
-  leader: string;
+  reportInstaller: string;
+  remarksInstaller: string;
+  remarksDispatch: string;
+  picDispatch: string;
+  approvalTimestamp: string;
   approvalTimestampMs: number;
 }
+
+const EMPTY_SUMMARY: TicketMyRepublicSummary = {
+  totalInCenter: 0,
+  totalApproved: 0,
+  totalEligibleForReopen: 0,
+  totalAlreadyReopened: 0,
+  approvedTodayWIB: 0,
+  reopenedTodayWIB: 0,
+  approvedDone: 0,
+  approvedPending: 0,
+  approvedReschedule: 0,
+  approvedCancel: 0
+};
 
 function cleanText(value: unknown): string {
   if (value === undefined || value === null) return '';
@@ -71,51 +95,166 @@ function cleanText(value: unknown): string {
 
 export const TicketsTable: React.FC<TicketsTableProps> = () => {
   const {
-    tickets,
-    scopedTickets,
+    tickets: contextTickets,
     currentUser,
     todayWIB,
-    refreshActiveTickets,
     reopenTicket,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
-    isDataLoading,
     isProgressiveHydrating
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('approvalDate');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number | 'ALL'>(25);
+
+  const [serverTickets, setServerTickets] = useState<Ticket[]>([]);
+  const [serverSummary, setServerSummary] = useState<TicketMyRepublicSummary>(EMPTY_SUMMARY);
+  const [serverTotal, setServerTotal] = useState(0);
+  const [totalAuthorizedToday, setTotalAuthorizedToday] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [operationalDateWIB, setOperationalDateWIB] = useState(todayWIB);
+  const [wibLabel, setWibLabel] = useState(() => getWibDayBoundsIso(todayWIB).label);
+
+  const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   const [reviewTicketId, setReviewTicketId] = useState<string | null>(null);
   const [reopenTargetTicketId, setReopenTargetTicketId] = useState<string | null>(null);
 
-  const baseTicketsPool = useMemo(() => {
-    const canViewAllDates =
-      currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
-    return canViewAllDates ? tickets : scopedTickets;
-  }, [currentUser.role, tickets, scopedTickets]);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const hasLoadedOnceRef = useRef(false);
 
-  const summary = useMemo(
-    () => computeTicketMyRepublicSummary(baseTicketsPool, todayWIB, currentUser.role),
-    [baseTicketsPool, todayWIB, currentUser.role]
+  // Debounce search query smoothly without firing excessive API calls
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Reset to page 1 when search, sort, pageSize, or drilldown changes
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [debouncedSearch, sortKey, sortDir, pageSize, activeKpiDrilldown]);
+
+  // Revalidate debounced when realtime context tickets update (approval/reopen/SSE)
+  const approvalFingerprint = useMemo(() => {
+    return contextTickets
+      .filter(t => t.approvedAt || t.reopenedAt || t.approvalStatus === 'APPROVED')
+      .slice(0, 60)
+      .map(t => `${t.id}:${t.updatedAt || ''}:${t.approvalStatus || ''}:${t.reopenedAt || ''}`)
+      .join('|');
+  }, [contextTickets]);
+
+  const firstFingerprintRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (firstFingerprintRef.current === null) {
+      firstFingerprintRef.current = approvalFingerprint;
+      return;
+    }
+    if (firstFingerprintRef.current === approvalFingerprint) return;
+    firstFingerprintRef.current = approvalFingerprint;
+
+    const timer = window.setTimeout(() => {
+      setReloadNonce(n => n + 1);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [approvalFingerprint]);
+
+  const fetchDailyMonitoring = useCallback(
+    async (mode: 'initial' | 'manual' | 'sync' = 'sync') => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      if (!hasLoadedOnceRef.current || mode === 'initial') {
+        setIsLoading(true);
+      } else if (mode === 'manual') {
+        setIsRefreshing(true);
+      }
+      setLoadError(null);
+
+      try {
+        const res = await supabaseDb.fetchTicketMyRepublicDaily(
+          {
+            search: debouncedSearch,
+            sortBy: sortKey,
+            sortDir,
+            page: currentPage,
+            limit: pageSize
+          },
+          controller.signal
+        );
+
+        if (controller.signal.aborted) return;
+
+        if (!res.success || !res.data) {
+          if (res.error?.code === 'ABORTED') return;
+          setLoadError(res.error?.message || 'Gagal memuat data Ticket MyRepublic.');
+          return;
+        }
+
+        hasLoadedOnceRef.current = true;
+        setServerTickets(res.data.tickets || []);
+        setServerSummary(res.data.summary || EMPTY_SUMMARY);
+        setServerTotal(Number(res.data.total || 0));
+        setTotalAuthorizedToday(Number(res.data.totalAuthorizedToday || 0));
+        setTotalPages(Math.max(1, Number(res.data.totalPages || 1)));
+        if (res.data.operationalDateWIB) {
+          setOperationalDateWIB(res.data.operationalDateWIB);
+        }
+        if (res.data.wibRange?.label) {
+          setWibLabel(res.data.wibRange.label);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    },
+    [debouncedSearch, sortKey, sortDir, currentPage, pageSize]
   );
 
+  useEffect(() => {
+    void fetchDailyMonitoring(hasLoadedOnceRef.current ? 'sync' : 'initial');
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, [fetchDailyMonitoring, todayWIB, reloadNonce]);
+
   const evaluatedRows = useMemo<EvaluatedRow[]>(() => {
+    const seenIds = new Set<string>();
     const rows: EvaluatedRow[] = [];
-    for (const ticket of baseTicketsPool) {
-      const evalState = evaluateTicketMyRepublicStatus(ticket, currentUser.role);
+    const evalOpts = {
+      todayWIB: operationalDateWIB || todayWIB,
+      enforceTodayWIB: true,
+      actorUserId: currentUser.id,
+      actorAuthUserId: currentUser.authUserId,
+      actorUserIds: [currentUser.userId],
+      enforceActorScope: currentUser.role === 'dispatch'
+    };
+
+    for (const ticket of serverTickets) {
+      if (!ticket || !ticket.id || seenIds.has(ticket.id)) continue;
+      const evalState = evaluateTicketMyRepublicStatus(ticket, currentUser.role, evalOpts);
       if (!evalState.includeInTicketMyRepublic) continue;
 
       if (activeKpiDrilldown && !matchesKpiFilter(ticket, activeKpiDrilldown.filterKey)) {
         continue;
       }
 
+      seenIds.add(ticket.id);
       const approvalTs = evalState.latestApproval?.timestamp || ticket.approvedAt || ticket.updatedAt || '';
       const approvalMs = approvalTs ? new Date(approvalTs).getTime() : 0;
 
@@ -123,73 +262,39 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
         ticket,
         evalState,
         appointmentDate: getTicketAppointmentDate(ticket) || '',
+        address: getTicketCustomerAddressText(ticket),
         contractor: cleanText(ticket.contactorName || ticket.contractorName) || '-',
         area: cleanText(ticket.area || ticket.city || ticket.clusterName) || '-',
         installer: cleanText(ticket.installerName) || '-',
-        leader: cleanText(ticket.leaderName) || '-',
+        reportInstaller: getTicketReportInstallerLabel(ticket),
+        remarksInstaller: getTicketRemarksInstallerText(ticket),
+        remarksDispatch: getTicketRemarksDispatchText(ticket, evalState.latestApproval),
+        picDispatch: cleanText(evalState.latestApproval?.approvedBy || ticket.approvedBy) || '-',
+        approvalTimestamp: approvalTs,
         approvalTimestampMs: Number.isFinite(approvalMs) ? approvalMs : 0
       });
     }
+
     return rows;
-  }, [baseTicketsPool, currentUser.role, activeKpiDrilldown, todayWIB]);
-
-  const filteredAndSortedRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = q
-      ? evaluatedRows.filter(row => {
-          const wo = String(row.ticket.woNumber || '').toLowerCase();
-          const custId = String(row.ticket.idCustomer || '').toLowerCase();
-          const custName = String(row.ticket.customerName || '').toLowerCase();
-          return wo.includes(q) || custId.includes(q) || custName.includes(q);
-        })
-      : evaluatedRows;
-
-    const dirMultiplier = sortDir === 'asc' ? 1 : -1;
-    return [...filtered].sort((a, b) => {
-      switch (sortKey) {
-        case 'woNumber':
-          return String(a.ticket.woNumber || '').localeCompare(String(b.ticket.woNumber || '')) * dirMultiplier;
-        case 'customerName':
-          return String(a.ticket.customerName || '').localeCompare(String(b.ticket.customerName || '')) * dirMultiplier;
-        case 'appointmentDate':
-          return a.appointmentDate.localeCompare(b.appointmentDate) * dirMultiplier;
-        case 'contractor':
-          return a.contractor.localeCompare(b.contractor) * dirMultiplier;
-        case 'area':
-          return a.area.localeCompare(b.area) * dirMultiplier;
-        case 'approvalDate':
-        default: {
-          const diff = (a.approvalTimestampMs - b.approvalTimestampMs) * dirMultiplier;
-          if (diff !== 0) return diff;
-          return String(a.ticket.woNumber || '').localeCompare(String(b.ticket.woNumber || ''));
-        }
-      }
-    });
-  }, [evaluatedRows, searchQuery, sortKey, sortDir]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery, sortKey, sortDir, pageSize, activeKpiDrilldown]);
-
-  const totalItems = filteredAndSortedRows.length;
-  const totalPages =
-    pageSize === 'ALL' ? 1 : Math.max(1, Math.ceil(totalItems / Math.max(1, pageSize)));
-  const safePage = Math.min(currentPage, totalPages);
-
-  const paginatedRows = useMemo(() => {
-    if (pageSize === 'ALL') return filteredAndSortedRows;
-    const start = (safePage - 1) * pageSize;
-    return filteredAndSortedRows.slice(start, start + pageSize);
-  }, [filteredAndSortedRows, pageSize, safePage]);
+  }, [
+    serverTickets,
+    operationalDateWIB,
+    todayWIB,
+    currentUser.role,
+    currentUser.id,
+    currentUser.authUserId,
+    currentUser.userId,
+    activeKpiDrilldown
+  ]);
 
   const reviewTicket = useMemo(
-    () => (reviewTicketId ? baseTicketsPool.find(t => t.id === reviewTicketId) || null : null),
-    [reviewTicketId, baseTicketsPool]
+    () => (reviewTicketId ? serverTickets.find(t => t.id === reviewTicketId) || null : null),
+    [reviewTicketId, serverTickets]
   );
 
   const reopenTargetTicket = useMemo(
-    () => (reopenTargetTicketId ? baseTicketsPool.find(t => t.id === reopenTargetTicketId) || null : null),
-    [reopenTargetTicketId, baseTicketsPool]
+    () => (reopenTargetTicketId ? serverTickets.find(t => t.id === reopenTargetTicketId) || null : null),
+    [reopenTargetTicketId, serverTickets]
   );
 
   const handleSortToggle = (key: SortKey) => {
@@ -203,12 +308,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
-    setIsRefreshing(true);
-    try {
-      await refreshActiveTickets();
-    } finally {
-      setIsRefreshing(false);
-    }
+    await fetchDailyMonitoring('manual');
   };
 
   const renderSortIcon = (key: SortKey) => {
@@ -222,18 +322,21 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
     );
   };
 
-  const renderTicketStatusBadge = (row: EvaluatedRow) => {
-    const { evalState } = row;
+  const renderActualStatusBlock = (row: EvaluatedRow) => {
+    const { ticket, evalState } = row;
     if (evalState.isCurrentlyReopened) {
       const amberStyle = getNeonBadgeToneClasses('amber_neon');
       return (
         <div className="space-y-1">
-          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border whitespace-nowrap transition-all duration-200 backdrop-blur-sm ${amberStyle.container}`}>
+          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap transition-all duration-200 backdrop-blur-sm ${amberStyle.container}`}>
             <RotateCcw className="w-3 h-3 shrink-0" />
             <span>Re-opened (Active)</span>
           </span>
+          <div className="flex flex-wrap items-center gap-1">
+            <StatusAgentBadge status={ticket.statusWOAgent || 'In Progress'} />
+          </div>
           {evalState.latestReopen && (
-            <div className="text-[10.5px] text-[#7A6A93] dark:text-[#CEC0E8] leading-snug">
+            <div className="text-[10px] text-[#7A6A93] dark:text-[#CEC0E8] leading-snug tabular-nums">
               {formatJakartaTimestamp(evalState.latestReopen.timestamp)}
             </div>
           )}
@@ -244,12 +347,15 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
     const emeraldStyle = getNeonBadgeToneClasses('emerald_neon');
     return (
       <div className="space-y-1">
-        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border whitespace-nowrap transition-all duration-200 backdrop-blur-sm ${emeraldStyle.container}`}>
+        <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap transition-all duration-200 backdrop-blur-sm ${emeraldStyle.container}`}>
           <CheckCircle2 className="w-3 h-3 shrink-0" />
-          <span>Approved / Closed</span>
+          <span>Closed / Approved</span>
         </span>
+        <div className="flex flex-wrap items-center gap-1">
+          <StatusAgentBadge status={ticket.statusWOAgent || 'Done'} />
+        </div>
         {evalState.reopenCount > 0 && (
-          <div className="text-[10.5px] text-[#7A6A93] dark:text-[#CEC0E8]">
+          <div className="text-[10px] text-[#7A6A93] dark:text-[#CEC0E8]">
             Pernah di-reopen {evalState.reopenCount}x
           </div>
         )}
@@ -261,7 +367,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
     const { ticket, evalState } = row;
     const containerClass =
       layout === 'card'
-        ? 'flex flex-col sm:flex-row sm:items-center gap-2 pt-3 border-t border-[#E8DDF7] dark:border-[#35105E]'
+        ? 'flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-3 border-t border-[#E8DDF7] dark:border-[#35105E]'
         : 'flex flex-col items-start gap-1.5';
 
     return (
@@ -274,7 +380,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
               className="btn-3d-lilac px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap dark:bg-[#2A164E] dark:text-[#EEDBFF] dark:border-[#4B2C8A]"
             >
               <Eye className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF]" />
-              <span>Review Approval</span>
+              <span>Review</span>
             </button>
           )}
 
@@ -285,59 +391,74 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
               className="btn-3d-secondary px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap text-[#9D661F] border-[#F2CF95] bg-[#FFF8EB] hover:bg-[#FEF0D1] dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-700"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              <span>Re-open Ticket</span>
+              <span>Re-open</span>
             </button>
           )}
         </div>
 
         {evalState.isCurrentlyReopened && evalState.latestReopen && (
           <div
-            className="text-[10.5px] text-[#8B5A19] dark:text-amber-200/90 leading-snug max-w-[230px]"
+            className="text-[10.5px] text-[#8B5A19] dark:text-amber-200/90 leading-snug max-w-[210px]"
             title={evalState.latestReopen.reason}
           >
             <span className="font-semibold">
-              Sudah di-reopen • {evalState.latestReopen.performedBy}
+              Re-opened • {evalState.latestReopen.performedBy}
             </span>
             <p className="truncate opacity-85">{evalState.latestReopen.reason}</p>
           </div>
-        )}
-
-        {!evalState.isCurrentlyReopened && !evalState.canActorReopen && evalState.ineligibleReason && (
-          <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] leading-snug max-w-[220px]">
-            {evalState.ineligibleReason}
-          </span>
         )}
       </div>
     );
   };
 
+  const isSuperAdmin = currentUser.role === 'super_admin';
+  const scopeBadgeLabel = isSuperAdmin
+    ? 'Scope: Semua Dispatch (All Area & Vendor)'
+    : `Scope: Verifikasi Pribadi (${currentUser.name})`;
+
+  const displayedTotalItems = activeKpiDrilldown ? evaluatedRows.length : serverTotal;
+  const safePage = Math.min(currentPage, totalPages);
+
   return (
     <section
-      aria-label="Ticket MyRepublic — Dispatch Approval Review & Re-open Center"
+      aria-label="Ticket MyRepublic — Monitoring Approval Harian Dispatch"
       className="space-y-5 overflow-x-hidden pb-6"
     >
       {/* 1. Header */}
       <div className="rounded-[22px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-lg backdrop-blur-xl p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="min-w-0 space-y-1.5">
+          <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[#F0EAFE] text-[#7135B5] border border-[#E8DDF7] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/50">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Dispatch Approval Review &amp; Re-open Center
+                Daily Approval Monitoring
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-[#FDFBFF] dark:bg-[#160D29] text-[#5B4B73] dark:text-[#CEC0E8] border border-[#E8DDF7] dark:border-[#35105E] font-mono text-[10.5px] font-bold tabular-nums">
-                WIB: {todayWIB}
+              <span className="px-2.5 py-0.5 rounded-full bg-[#FDFBFF] dark:bg-[#160D29] text-[#5B4B73] dark:text-[#CEC0E8] border border-[#E8DDF7] dark:border-[#35105E] font-mono text-[10.5px] font-bold tabular-nums">
+                WIB: {operationalDateWIB} ({wibLabel})
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#E8F8F2] dark:bg-emerald-950/60 text-[#0F6E4A] dark:text-emerald-200 border border-[#BCEBD7] dark:border-emerald-700/60 text-[10.5px] font-bold tabular-nums">
+                Total Hari Ini: {totalAuthorizedToday} WO
               </span>
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#261442] dark:text-white tracking-tight">
-              Ticket MyRepublic
-            </h1>
+
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#261442] dark:text-white tracking-tight">
+                Ticket MyRepublic
+              </h1>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-[#F5F0FE] text-[#58149C] border border-[#E8DDF7] dark:bg-[#2A164E] dark:text-[#EEDBFF] dark:border-[#4B2C8A]">
+                <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>{scopeBadgeLabel}</span>
+              </span>
+            </div>
+
             <p className="text-xs sm:text-sm text-[#5B4B73] dark:text-[#CEC0E8] max-w-2xl">
-              Pusat peninjauan hasil approval Dispatch dan pengelolaan pembukaan kembali ticket.
+              {isSuperAdmin
+                ? 'Monitoring seluruh Work Order yang telah diverifikasi atau di-approve oleh semua akun Dispatch pada hari ini (00:00–23:59 WIB).'
+                : 'Monitoring Work Order yang telah Anda verifikasi atau approve hari ini (00:00–23:59 WIB) beserta detail hasil laporan teknisi dan status WO aktual.'}
             </p>
           </div>
 
-          {/* Search & Refresh Controls ONLY */}
+          {/* Search & Refresh Controls */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
             <div className="relative flex items-center min-w-0 sm:w-72">
               <Search className="w-4 h-4 text-[#81758F] dark:text-[#A78BFA] absolute left-3 pointer-events-none" />
@@ -346,8 +467,8 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Cari WO Number, Customer ID, Nama..."
-                aria-label="Cari Ticket MyRepublic berdasarkan WO Number, Customer ID, atau Nama Pelanggan"
+                placeholder="Cari WO, Customer, Area, PIC..."
+                aria-label="Cari Ticket MyRepublic berdasarkan WO Number, Customer ID, Nama, Area, atau PIC Dispatch"
                 className="w-full pl-9 pr-8 py-2 min-h-[40px] rounded-xl text-xs bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white placeholder:text-[#8A7BA0] dark:placeholder:text-[#8E7AB8] border border-[#E8DDF7] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[#7135B5]/35 dark:focus:ring-[#A380FE]/45"
               />
               {searchQuery && (
@@ -375,21 +496,22 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
               >
                 <option value="approvalDate:desc">Approval Terbaru</option>
                 <option value="approvalDate:asc">Approval Terlama</option>
-                <option value="appointmentDate:desc">Appointment Terbaru</option>
                 <option value="woNumber:asc">WO Number (A–Z)</option>
                 <option value="customerName:asc">Customer (A–Z)</option>
+                <option value="area:asc">Area (A–Z)</option>
+                <option value="picDispatch:asc">PIC Dispatch (A–Z)</option>
               </select>
             )}
 
             <button
               type="button"
               onClick={handleRefresh}
-              disabled={isRefreshing || isDataLoading}
+              disabled={isRefreshing || isLoading}
               className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
             >
               <RefreshCw
                 className={`w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] ${
-                  isRefreshing || isDataLoading || isProgressiveHydrating ? 'animate-spin' : ''
+                  isRefreshing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
                 }`}
               />
               <span>Refresh</span>
@@ -414,12 +536,12 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
         )}
       </div>
 
-      {/* 2. Summary Cards (100% Real Data) */}
+      {/* 2. Compact KPI Cards (Strictly Derived From Same Scoped Daily Dataset) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="rounded-[20px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] p-4 sm:p-5 shadow-[0_12px_30px_-10px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-md flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8]">
-              Total Ticket Approved
+              Total Verified Hari Ini
             </span>
             <div className="w-8 h-8 rounded-xl bg-[#E4F5EC] dark:bg-emerald-950/60 flex items-center justify-center">
               <CheckCircle2 className="w-4 h-4 text-[#16A36A] dark:text-emerald-400" />
@@ -427,19 +549,22 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="font-display text-3xl sm:text-4xl font-extrabold text-[#261442] dark:text-white tabular-nums">
-              {summary.totalApproved}
+              {serverSummary.totalInCenter}
             </span>
             <span className="text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF]">Ticket</span>
           </div>
-          <div className="mt-2 text-[11.5px] text-[#5B4B73] dark:text-[#CEC0E8] tabular-nums">
-            {summary.approvedTodayWIB} disetujui hari ini ({todayWIB})
+          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] tabular-nums">
+            <span>Done: <strong>{serverSummary.approvedDone}</strong></span>
+            <span>Pending: <strong>{serverSummary.approvedPending}</strong></span>
+            <span>Resch: <strong>{serverSummary.approvedReschedule}</strong></span>
+            <span>Cancel: <strong>{serverSummary.approvedCancel}</strong></span>
           </div>
         </div>
 
         <div className="rounded-[20px] bg-gradient-to-br from-[#F4EEFE] via-white/95 to-[#F0EAFE] dark:from-[#261447] dark:via-[#1E1238] dark:to-[#180E30] border border-[#DFD0FA] dark:border-[#4B2C8A] p-4 sm:p-5 shadow-[0_12px_30px_-10px_rgba(113,53,181,0.14),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-md flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#58149C] dark:text-[#DAB9FF]">
-              Ticket Eligible for Re-open
+              Approved &amp; Siap Re-open
             </span>
             <div className="w-8 h-8 rounded-xl bg-[#F0EAFE] dark:bg-[#35105E] flex items-center justify-center">
               <ShieldCheck className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF]" />
@@ -447,21 +572,21 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="font-display text-3xl sm:text-4xl font-extrabold text-[#261442] dark:text-white tabular-nums">
-              {summary.totalEligibleForReopen}
+              {serverSummary.totalEligibleForReopen}
             </span>
-            <span className="text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF]">Siap Review</span>
+            <span className="text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF]">Closed</span>
           </div>
           <div className="mt-2 text-[11.5px] text-[#5B4B73] dark:text-[#CEC0E8]">
-            {currentUser.role === 'dispatch' || currentUser.role === 'super_admin'
-              ? 'Dapat dibuka kembali oleh Dispatch / Superadmin'
-              : 'Hanya dapat dibuka kembali oleh Dispatch / Superadmin'}
+            {isSuperAdmin
+              ? 'Approval aktif hari ini dari seluruh Dispatch'
+              : 'Approval aktif Anda hari ini yang dapat di-reopen'}
           </div>
         </div>
 
         <div className="rounded-[20px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] p-4 sm:p-5 shadow-[0_12px_30px_-10px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-md flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8]">
-              Ticket Already Re-opened
+              Re-opened Hari Ini
             </span>
             <div className="w-8 h-8 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/60 flex items-center justify-center">
               <RotateCcw className="w-4 h-4 text-[#B45309] dark:text-amber-400" />
@@ -469,45 +594,82 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
           </div>
           <div className="mt-3 flex items-baseline gap-2">
             <span className="font-display text-3xl sm:text-4xl font-extrabold text-[#261442] dark:text-white tabular-nums">
-              {summary.totalAlreadyReopened}
+              {serverSummary.totalAlreadyReopened}
             </span>
             <span className="text-xs font-bold text-[#9D661F] dark:text-amber-300">Re-opened</span>
           </div>
           <div className="mt-2 text-[11.5px] text-[#5B4B73] dark:text-[#CEC0E8] tabular-nums">
-            {summary.reopenedTodayWIB} di-reopen hari ini ({todayWIB})
+            {serverSummary.reopenedTodayWIB} dibuka kembali hari ini ({operationalDateWIB})
           </div>
         </div>
       </div>
 
       {/* 3. Main Data Container */}
       <div className="rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg">
-        {isDataLoading && baseTicketsPool.length === 0 ? (
+        {isLoading ? (
           <div className="p-6">
             <LoadingSkeleton rows={6} />
           </div>
-        ) : totalItems === 0 ? (
+        ) : loadError ? (
+          <div className="p-8 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl mx-auto bg-[#FFF1F2] dark:bg-rose-950/60 border border-[#FECDD3] dark:border-rose-800 flex items-center justify-center">
+              <AlertCircle className="w-6 h-6 text-[#BE123C] dark:text-rose-300" />
+            </div>
+            <h2 className="font-display text-base font-bold text-[#261442] dark:text-white">
+              Gagal Memuat Monitoring Ticket MyRepublic
+            </h2>
+            <p className="text-xs text-[#5B4B73] dark:text-[#CEC0E8] max-w-md mx-auto">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="btn-3d-lilac px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Coba Lagi</span>
+            </button>
+          </div>
+        ) : evaluatedRows.length === 0 ? (
           <div className="p-10 text-center space-y-2.5">
             <div className="w-12 h-12 rounded-2xl mx-auto bg-[#F0EAFE] dark:bg-[#2A164E] border border-[#E8DDF7] dark:border-[#4B2C8A] flex items-center justify-center">
               <TicketIcon className="w-6 h-6 text-[#7135B5] dark:text-[#DAB9FF]" />
             </div>
             <h2 className="font-display text-base font-bold text-[#261442] dark:text-white">
-              {searchQuery
+              {debouncedSearch
                 ? 'Ticket tidak ditemukan'
-                : 'Belum ada Ticket Approved Dispatch'}
+                : isSuperAdmin
+                ? 'Belum ada Ticket di-Approve Hari Ini'
+                : 'Belum ada Ticket yang Anda Approve Hari Ini'}
             </h2>
             <p className="text-xs text-[#5B4B73] dark:text-[#CEC0E8] max-w-md mx-auto">
-              {searchQuery
-                ? `Tidak ada ticket pada Ticket MyRepublic yang cocok dengan pencarian "${searchQuery}".`
-                : 'Work Order yang telah disetujui (APPROVED) oleh Dispatch pada Antrean Verifikasi QC akan muncul otomatis di sini.'}
+              {debouncedSearch
+                ? `Tidak ada ticket hari ini (${operationalDateWIB} WIB) yang cocok dengan pencarian "${debouncedSearch}".`
+                : isSuperAdmin
+                ? `Work Order yang diverifikasi / di-approve oleh Dispatch pada ${operationalDateWIB} (00:00–23:59 WIB) akan tampil otomatis di sini.`
+                : `Work Order yang Anda verifikasi / approve pada ${operationalDateWIB} (00:00–23:59 WIB) akan tampil otomatis di sini.`}
             </p>
           </div>
         ) : isCompactUI ? (
-          /* Mobile Responsive Card View (Strictly Read-Only Review + Eligible Re-open ONLY) */
+          /* Mobile Responsive Card View — Compact, Zero Horizontal Overflow */
           <div className="p-3.5 space-y-3 bg-[#FDFBFF]/70 dark:bg-[#160D29]/50">
-            {paginatedRows.map(row => {
-              const { ticket, evalState, appointmentDate, contractor, area, installer, leader } = row;
-              const approvalDateStr = evalState.latestApproval?.timestamp
-                ? formatJakartaTimestamp(evalState.latestApproval.timestamp)
+            {evaluatedRows.map(row => {
+              const {
+                ticket,
+                evalState,
+                appointmentDate,
+                address,
+                contractor,
+                area,
+                installer,
+                reportInstaller,
+                remarksInstaller,
+                remarksDispatch,
+                picDispatch,
+                approvalTimestamp
+              } = row;
+              const approvalDateStr = approvalTimestamp
+                ? formatJakartaTimestamp(approvalTimestamp)
                 : '-';
 
               return (
@@ -517,17 +679,28 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[#261442] text-white dark:bg-[#35105E] dark:text-[#EEDBFF] inline-block">
+                      <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[#261442] text-white dark:bg-[#35105E] dark:text-[#EEDBFF] inline-block max-w-full truncate">
                         {ticket.woNumber}
                       </span>
                       <h3 className="font-display text-sm font-extrabold text-[#261442] dark:text-white mt-1.5 truncate">
                         {ticket.customerName}
                       </h3>
                       <div className="font-mono text-[11px] text-[#5B4B73] dark:text-[#CEC0E8]">
-                        ID: {ticket.idCustomer || '-'}
+                        ID: {ticket.idCustomer || ticket.customerId || '-'}
                       </div>
                     </div>
-                    <div className="shrink-0">{renderTicketStatusBadge(row)}</div>
+                    <div className="shrink-0 text-right">{renderActualStatusBlock(row)}</div>
+                  </div>
+
+                  <div className="text-[11.5px] text-[#5B4B73] dark:text-[#CEC0E8] bg-[#FAF7FF] dark:bg-[#160D29]/70 rounded-xl px-3 py-2 border border-[#EFE6FA] dark:border-[#35105E] space-y-1">
+                    <div className="flex items-start gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
+                      <span className="break-words leading-snug">{address}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                      <span>Area: <strong className="text-[#261442] dark:text-white">{area}</strong></span>
+                      <span>Vendor: <strong className="text-[#261442] dark:text-white">{contractor}</strong></span>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-[11.5px] bg-[#F8F4FE] dark:bg-[#160D29] rounded-xl p-3 border border-[#EFE6FA] dark:border-[#35105E]">
@@ -538,50 +711,42 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">Contractor</span>
-                      <span className="font-semibold text-[#261442] dark:text-white truncate block">
-                        {contractor}
-                      </span>
+                      <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">Installer</span>
+                      <span className="font-semibold text-[#261442] dark:text-white truncate block">{installer}</span>
                     </div>
-                    <div>
-                      <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">Area</span>
-                      <span className="font-semibold text-[#261442] dark:text-white truncate block">{area}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">Installer / Leader</span>
-                      <span className="font-semibold text-[#261442] dark:text-white truncate block">
-                        {installer} / {leader}
-                      </span>
-                    </div>
-                    <div className="col-span-2 pt-1 border-t border-[#E8DDF7]/70 dark:border-[#35105E] flex flex-wrap items-center justify-between gap-1.5">
-                      <div>
-                        <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
-                          Dispatch Approval
-                        </span>
-                        <div className="mt-0.5 flex items-center gap-1.5 flex-wrap">
-                          <StatusApprovalBadge
-                            status={ticket.approvalStatus || 'APPROVED'}
-                            dispatchApprovalStatus={
-                              evalState.latestApproval?.dispatchApprovalStatus || ticket.dispatchApprovalStatus
-                            }
-                            woAgentStatus={evalState.latestApproval?.woAgentStatus || ticket.statusWOAgent}
-                            reportStatus={ticket.reportStatusLabel}
-                          />
-                          {evalState.latestApproval?.approvedBy && (
-                            <span className="text-[10.5px] font-semibold text-[#5B4B73] dark:text-[#CEC0E8]">
-                              oleh {evalState.latestApproval.approvedBy}
-                            </span>
-                          )}
-                        </div>
+
+                    <div className="col-span-2 pt-1.5 border-t border-[#E8DDF7]/70 dark:border-[#35105E] space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA]">Report Installer</span>
+                        <StatusBadge status={reportInstaller} variant="report" />
                       </div>
-                      <div className="text-right">
-                        <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
-                          Approval Date
-                        </span>
-                        <span className="font-mono text-[10.5px] font-semibold text-[#261442] dark:text-white">
+                      <p className="text-[11px] text-[#261442] dark:text-[#E9DDFC] line-clamp-2 break-words">
+                        <span className="text-[#7A6A93] dark:text-[#A78BFA] font-semibold">Remarks Installer: </span>
+                        {remarksInstaller}
+                      </p>
+                    </div>
+
+                    <div className="col-span-2 pt-1.5 border-t border-[#E8DDF7]/70 dark:border-[#35105E] space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <StatusApprovalBadge
+                          status={ticket.approvalStatus || 'APPROVED'}
+                          dispatchApprovalStatus={
+                            evalState.latestApproval?.dispatchApprovalStatus || ticket.dispatchApprovalStatus
+                          }
+                          woAgentStatus={evalState.latestApproval?.woAgentStatus || ticket.statusWOAgent}
+                          reportStatus={ticket.reportStatusLabel}
+                        />
+                        <span className="font-mono text-[10.5px] font-semibold text-[#261442] dark:text-white tabular-nums">
                           {approvalDateStr}
                         </span>
                       </div>
+                      <div className="text-[11px] text-[#5B4B73] dark:text-[#CEC0E8]">
+                        PIC Dispatch: <strong className="text-[#261442] dark:text-white">{picDispatch}</strong>
+                      </div>
+                      <p className="text-[11px] text-[#261442] dark:text-[#E9DDFC] line-clamp-2 break-words">
+                        <span className="text-[#7A6A93] dark:text-[#A78BFA] font-semibold">Remarks Dispatch: </span>
+                        {remarksDispatch}
+                      </p>
                     </div>
                   </div>
 
@@ -591,9 +756,9 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
             })}
           </div>
         ) : (
-          /* Desktop Table (10 Required Columns) */
+          /* Desktop Table — Clean 7-Column Layout Covering All Required Fields */
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[1080px]">
+            <table className="w-full text-left border-collapse min-w-[1100px]">
               <thead>
                 <tr className="bg-[#F6F1FE] dark:bg-[#160D29] border-b border-[#E8DDF7] dark:border-[#35105E] text-[11px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#DAB9FF]">
                   <th className="py-3.5 px-4 whitespace-nowrap">
@@ -602,7 +767,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
                       onClick={() => handleSortToggle('woNumber')}
                       className="inline-flex items-center gap-1 hover:text-[#261442] dark:hover:text-white cursor-pointer"
                     >
-                      <span>WO Number</span>
+                      <span>WO &amp; Jadwal</span>
                       {renderSortIcon('woNumber')}
                     </button>
                   </th>
@@ -612,18 +777,8 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
                       onClick={() => handleSortToggle('customerName')}
                       className="inline-flex items-center gap-1 hover:text-[#261442] dark:hover:text-white cursor-pointer"
                     >
-                      <span>Customer / Customer ID</span>
+                      <span>Pelanggan &amp; Alamat</span>
                       {renderSortIcon('customerName')}
-                    </button>
-                  </th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => handleSortToggle('appointmentDate')}
-                      className="inline-flex items-center gap-1 hover:text-[#261442] dark:hover:text-white cursor-pointer"
-                    >
-                      <span>Appointment Date</span>
-                      {renderSortIcon('appointmentDate')}
                     </button>
                   </th>
                   <th className="py-3.5 px-4 whitespace-nowrap">
@@ -632,96 +787,109 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
                       onClick={() => handleSortToggle('contractor')}
                       className="inline-flex items-center gap-1 hover:text-[#261442] dark:hover:text-white cursor-pointer"
                     >
-                      <span>Contractor / Vendor</span>
+                      <span>Vendor &amp; Area</span>
                       {renderSortIcon('contractor')}
                     </button>
                   </th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => handleSortToggle('area')}
-                      className="inline-flex items-center gap-1 hover:text-[#261442] dark:hover:text-white cursor-pointer"
-                    >
-                      <span>Area</span>
-                      {renderSortIcon('area')}
-                    </button>
-                  </th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Installer / Leader</th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Dispatch Approval</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Report &amp; Remarks Installer</th>
                   <th className="py-3.5 px-4 whitespace-nowrap">
                     <button
                       type="button"
                       onClick={() => handleSortToggle('approvalDate')}
                       className="inline-flex items-center gap-1 hover:text-[#261442] dark:hover:text-white cursor-pointer"
                     >
-                      <span>Approval Date</span>
+                      <span>Verifikasi &amp; Remarks Dispatch</span>
                       {renderSortIcon('approvalDate')}
                     </button>
                   </th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Ticket Status</th>
-                  <th className="py-3.5 px-4 whitespace-nowrap">Action</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Status WO Aktual</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE6FA] dark:divide-[#2F1859] text-xs">
-                {paginatedRows.map(row => {
-                  const { ticket, evalState, appointmentDate, contractor, area, installer, leader } = row;
+                {evaluatedRows.map(row => {
+                  const {
+                    ticket,
+                    evalState,
+                    appointmentDate,
+                    address,
+                    contractor,
+                    area,
+                    installer,
+                    reportInstaller,
+                    remarksInstaller,
+                    remarksDispatch,
+                    picDispatch,
+                    approvalTimestamp
+                  } = row;
                   return (
                     <tr
                       key={ticket.id}
                       className="hover:bg-[#F9F5FF] dark:hover:bg-[#241547]/70 transition-colors align-top"
                     >
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="font-mono text-xs font-extrabold text-[#261442] dark:text-white">
+                      {/* 1. WO & Jadwal */}
+                      <td className="py-3.5 px-4 whitespace-nowrap space-y-1">
+                        <div className="font-mono text-xs font-extrabold text-[#261442] dark:text-white">
                           {ticket.woNumber}
-                        </span>
-                      </td>
-
-                      <td className="py-3.5 px-4 max-w-[220px]">
-                        <div className="font-bold text-[#261442] dark:text-white truncate" title={ticket.customerName}>
-                          {ticket.customerName}
                         </div>
-                        <div className="font-mono text-[11px] text-[#7A6A93] dark:text-[#CEC0E8] mt-0.5">
-                          {ticket.idCustomer || '-'}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5 font-semibold text-[#261442] dark:text-white">
-                          <Calendar className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+                        <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#5B4B73] dark:text-[#CEC0E8]">
+                          <Calendar className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
                           <span>{appointmentDate ? formatIndonesianWODate(appointmentDate) : '-'}</span>
                         </div>
                         {cleanText(ticket.slotTime) && (
-                          <div className="text-[11px] text-[#7A6A93] dark:text-[#CEC0E8] mt-0.5">
+                          <div className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA]">
                             {ticket.slotTime}
                           </div>
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 max-w-[170px]">
+                      {/* 2. Pelanggan, ID & Alamat */}
+                      <td className="py-3.5 px-4 max-w-[240px] space-y-1">
+                        <div className="font-bold text-[#261442] dark:text-white truncate" title={ticket.customerName}>
+                          {ticket.customerName}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#7A6A93] dark:text-[#CEC0E8]">
+                          ID: {ticket.idCustomer || ticket.customerId || '-'}
+                        </div>
+                        <div
+                          className="text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] line-clamp-2 leading-snug"
+                          title={address}
+                        >
+                          {address}
+                        </div>
+                      </td>
+
+                      {/* 3. Contractor/Vendor, Area & Installer */}
+                      <td className="py-3.5 px-4 max-w-[200px] space-y-1">
                         <div className="inline-flex items-center gap-1.5 font-semibold text-[#261442] dark:text-white truncate max-w-full" title={contractor}>
                           <Building2 className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
                           <span className="truncate">{contractor}</span>
                         </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 max-w-[150px]">
-                        <div className="inline-flex items-center gap-1.5 text-[#261442] dark:text-white truncate max-w-full" title={area}>
-                          <MapPin className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+                        <div className="inline-flex items-center gap-1.5 text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] truncate max-w-full" title={area}>
+                          <MapPin className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
                           <span className="truncate">{area}</span>
                         </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 max-w-[180px]">
-                        <div className="font-semibold text-[#261442] dark:text-white truncate" title={installer}>
-                          {installer}
-                        </div>
-                        <div className="text-[11px] text-[#7A6A93] dark:text-[#CEC0E8] truncate mt-0.5" title={leader}>
-                          Leader: {leader}
+                        <div className="text-[11px] text-[#7A6A93] dark:text-[#A78BFA] truncate" title={installer}>
+                          Teknisi: <strong className="text-[#261442] dark:text-white">{installer}</strong>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="space-y-1">
+                      {/* 4. Report Installer & Remarks Installer */}
+                      <td className="py-3.5 px-4 max-w-[220px] space-y-1.5">
+                        <div>
+                          <StatusBadge status={reportInstaller} variant="report" />
+                        </div>
+                        <p
+                          className="text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] line-clamp-2 leading-snug"
+                          title={remarksInstaller}
+                        >
+                          {remarksInstaller}
+                        </p>
+                      </td>
+
+                      {/* 5. Approval Status, PIC Dispatch, Timestamp WIB & Remarks Dispatch */}
+                      <td className="py-3.5 px-4 max-w-[250px] space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <StatusApprovalBadge
                             status={ticket.approvalStatus || 'APPROVED'}
                             dispatchApprovalStatus={
@@ -730,28 +898,29 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
                             woAgentStatus={evalState.latestApproval?.woAgentStatus || ticket.statusWOAgent}
                             reportStatus={ticket.reportStatusLabel}
                           />
-                          {evalState.latestApproval?.approvedBy && (
-                            <div className="inline-flex items-center gap-1 text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] block">
-                              <UserCheck className="w-3 h-3 shrink-0" />
-                              <span>{evalState.latestApproval.approvedBy}</span>
-                            </div>
-                          )}
                         </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[#261442] dark:text-white tabular-nums">
-                          <Clock className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
-                          <span>
-                            {evalState.latestApproval?.timestamp
-                              ? formatJakartaTimestamp(evalState.latestApproval.timestamp)
-                              : '-'}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#5B4B73] dark:text-[#CEC0E8]">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[#261442] dark:text-white">
+                            <UserCheck className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+                            <span>{picDispatch}</span>
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[10.5px] tabular-nums">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>{approvalTimestamp ? formatJakartaTimestamp(approvalTimestamp) : '-'}</span>
                           </span>
                         </div>
+                        <p
+                          className="text-[11px] text-[#261442] dark:text-[#E9DDFC] bg-[#F8F4FE]/85 dark:bg-[#160D29]/75 border border-[#EFE6FA] dark:border-[#35105E] rounded-lg px-2 py-1 line-clamp-2 leading-snug"
+                          title={remarksDispatch}
+                        >
+                          {remarksDispatch}
+                        </p>
                       </td>
 
-                      <td className="py-3.5 px-4 whitespace-nowrap">{renderTicketStatusBadge(row)}</td>
+                      {/* 6. Status WO Aktual */}
+                      <td className="py-3.5 px-4 whitespace-nowrap">{renderActualStatusBlock(row)}</td>
 
+                      {/* 7. Actions */}
                       <td className="py-3.5 px-4">{renderRowActions(row, 'table')}</td>
                     </tr>
                   );
@@ -761,11 +930,11 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
           </div>
         )}
 
-        {totalItems > 0 && (
+        {displayedTotalItems > 0 && !loadError && (
           <PaginationBar
             currentPage={safePage}
             totalPages={totalPages}
-            totalItems={totalItems}
+            totalItems={displayedTotalItems}
             pageSize={pageSize}
             pageSizeOptions={[10, 25, 50]}
             onPageChange={setCurrentPage}
@@ -793,6 +962,9 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
             return { success: false, error: 'Ticket tidak ditemukan.' };
           }
           const res = await reopenTicket(reopenTargetTicket.id, reason);
+          if (res.success) {
+            setReloadNonce(n => n + 1);
+          }
           return { success: res.success, error: res.error };
         }}
       />

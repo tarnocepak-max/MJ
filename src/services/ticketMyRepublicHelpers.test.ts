@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import { Ticket } from '../types/index.ts';
 import {
   MIN_REOPEN_REASON_LENGTH,
+  buildTicketMyRepublicDailyMonitoringPayload,
   computeTicketMyRepublicSummary,
   evaluateTicketMyRepublicStatus,
   getDispatchApprovalHistoryList,
+  getWibDayBoundsIso,
   isEligibleForVerificationQueue,
+  isTimestampInWibDate,
   validateReopenReason
 } from './ticketMyRepublicHelpers';
 
@@ -164,3 +167,303 @@ test('evaluateTicketMyRepublicStatus enforces RBAC and prevents double re-open w
   assert.equal(summary.approvedTodayWIB, 2);
   assert.equal(summary.reopenedTodayWIB, 1);
 });
+
+test('WIB boundary & timestamp filtering: includes [00:00:00, 23:59:59.999 WIB] and excludes yesterday/tomorrow', () => {
+  const targetWIB = '2026-11-29';
+  const bounds = getWibDayBoundsIso(targetWIB);
+  assert.equal(bounds.startIso, '2026-11-28T17:00:00.000Z');
+  assert.equal(bounds.endIso, '2026-11-29T16:59:59.999Z');
+
+  // 2026-11-28T16:59:59.999Z = 2026-11-28 23:59:59.999 WIB (yesterday) -> EXCLUDED
+  assert.equal(isTimestampInWibDate('2026-11-28T16:59:59.999Z', targetWIB), false);
+  // 2026-11-28T17:00:00.000Z = 2026-11-29 00:00:00.000 WIB (start of today) -> INCLUDED
+  assert.equal(isTimestampInWibDate('2026-11-28T17:00:00.000Z', targetWIB), true);
+  // 2026-11-29T16:59:59.999Z = 2026-11-29 23:59:59.999 WIB (end of today) -> INCLUDED
+  assert.equal(isTimestampInWibDate('2026-11-29T16:59:59.999Z', targetWIB), true);
+  // 2026-11-29T17:00:00.000Z = 2026-11-30 00:00:00.000 WIB (tomorrow) -> EXCLUDED
+  assert.equal(isTimestampInWibDate('2026-11-29T17:00:00.000Z', targetWIB), false);
+});
+
+test('Daily monitoring filters strictly by Dispatch approval timestamp today WIB (ignoring appointmentDate & installer submit date)', () => {
+  const targetWIB = '2026-11-29';
+
+  // 1. Old appointmentDate (7 days ago), approved TODAY at 00:00 WIB -> INCLUDED
+  const oldApptApprovedToday = makeBaseTicket({
+    id: 't-old-appt-app-today',
+    woNumber: 'WO-OLD-APPT-001',
+    appointmentDate: '2026-11-22',
+    date: '2026-11-22',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Done',
+    statusWOAgent: 'Done',
+    ticketResult: 'Closed',
+    approvedAt: '2026-11-28T17:00:00.000Z', // 00:00:00 WIB 2026-11-29
+    approvedBy: 'Dina Dispatch',
+    approvedById: 'disp-1'
+  });
+
+  // 2. Today appointmentDate, NOT approved yet (installer submitted today) -> EXCLUDED
+  const todayApptNotApproved = makeBaseTicket({
+    id: 't-today-not-app',
+    woNumber: 'WO-TODAY-OPEN-002',
+    appointmentDate: '2026-11-29',
+    date: '2026-11-29',
+    approvalStatus: 'BUTUH APPROVAL',
+    ticketResult: 'Open',
+    progressReports: [
+      {
+        id: 'rep-today',
+        ticketId: 't-today-not-app',
+        timestamp: '2026-11-29T03:00:00.000Z',
+        submittedBy: 'Teknisi A',
+        reportStatus: 'COMPLETE',
+        reasonReport: '-',
+        remarksReport: 'Done hari ini',
+        approvalStatus: 'BUTUH APPROVAL'
+      }
+    ]
+  });
+
+  // 3. Approved YESTERDAY at 23:59:59 WIB -> EXCLUDED
+  const approvedYesterday = makeBaseTicket({
+    id: 't-app-yesterday',
+    woNumber: 'WO-YEST-003',
+    appointmentDate: '2026-11-29',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Done',
+    statusWOAgent: 'Done',
+    ticketResult: 'Closed',
+    approvedAt: '2026-11-28T16:59:59.999Z', // 23:59:59 WIB 2026-11-28
+    approvedBy: 'Dina Dispatch',
+    approvedById: 'disp-1'
+  });
+
+  // 4. Approved YESTERDAY and reopened TODAY without re-approval today -> EXCLUDED
+  const yesterdayAppReopenedToday = makeBaseTicket({
+    id: 't-yest-reopened-today',
+    woNumber: 'WO-YEST-REOPEN-004',
+    approvalStatus: 'BUTUH APPROVAL',
+    statusWOAgent: 'In Progress',
+    ticketResult: 'Open',
+    reopenCount: 1,
+    reopenedAt: '2026-11-29T02:00:00.000Z',
+    approvalHistory: [
+      {
+        id: 'app-yest',
+        timestamp: '2026-11-28T10:00:00.000Z', // 17:00 WIB yesterday
+        approvedBy: 'Dina Dispatch',
+        approvedById: 'disp-1',
+        approvalStatus: 'APPROVED',
+        dispatchApprovalStatus: 'Approved - Done',
+        woAgentStatus: 'Done',
+        ticketResult: 'Closed'
+      }
+    ],
+    reopenHistory: [
+      {
+        id: 'reopen-today',
+        timestamp: '2026-11-29T02:00:00.000Z',
+        performedBy: 'Dina Dispatch',
+        performedById: 'disp-1',
+        reason: 'Validasi ulang foto FAT'
+      }
+    ]
+  });
+
+  const superAdminPayload = buildTicketMyRepublicDailyMonitoringPayload(
+    [oldApptApprovedToday, todayApptNotApproved, approvedYesterday, yesterdayAppReopenedToday],
+    { role: 'super_admin', id: 'sa-1' },
+    targetWIB
+  );
+
+  assert.equal(superAdminPayload.tickets.length, 1);
+  assert.equal(superAdminPayload.tickets[0].id, 't-old-appt-app-today');
+  assert.equal(superAdminPayload.totalAuthorizedToday, 1);
+  assert.equal(superAdminPayload.summary.totalInCenter, 1);
+});
+
+test('Role Data Scope: Superadmin sees ALL Dispatch accounts today; Dispatch sees ONLY own user.id (even with identical display names)', () => {
+  const targetWIB = '2026-11-29';
+
+  const approvedByDisp1 = makeBaseTicket({
+    id: 't-d1',
+    woNumber: 'WO-D1-001',
+    area: 'Jakarta Selatan',
+    contactorName: 'PT Alpha Fiber',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Done',
+    statusWOAgent: 'Done',
+    ticketResult: 'Closed',
+    approvedAt: '2026-11-29T02:00:00.000Z', // 09:00 WIB
+    approvedBy: 'Dina Dispatch',
+    approvedById: 'disp-user-1'
+  });
+
+  // Same display name ("Dina Dispatch"), DIFFERENT user.id!
+  const approvedByDisp2SameName = makeBaseTicket({
+    id: 't-d2',
+    woNumber: 'WO-D2-002',
+    area: 'Jakarta Barat',
+    contactorName: 'PT Beta Net',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Pending',
+    statusWOAgent: 'Pending',
+    ticketResult: 'Closed',
+    approvedAt: '2026-11-29T03:00:00.000Z', // 10:00 WIB
+    approvedBy: 'Dina Dispatch',
+    approvedById: 'disp-user-2'
+  });
+
+  // Legacy record with missing approvedById (only display name) -> Superadmin sees it, Dispatch MUST NOT
+  const approvedWithoutId = makeBaseTicket({
+    id: 't-no-id',
+    woNumber: 'WO-NOID-003',
+    area: 'Depok',
+    contactorName: 'PT Gamma Tel',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Cancel',
+    statusWOAgent: 'Cancel',
+    ticketResult: 'Closed',
+    approvedAt: '2026-11-29T04:00:00.000Z',
+    approvedBy: 'Dina Dispatch',
+    approvedById: undefined
+  });
+
+  const pool = [approvedByDisp1, approvedByDisp2SameName, approvedWithoutId];
+
+  // Superadmin gets ALL 3 across all Dispatch accounts, areas, and contractors
+  const superAdminRes = buildTicketMyRepublicDailyMonitoringPayload(
+    pool,
+    { role: 'super_admin', id: 'sa-1' },
+    targetWIB
+  );
+  assert.equal(superAdminRes.roleScope, 'ALL_DISPATCH');
+  assert.equal(superAdminRes.totalAuthorizedToday, 3);
+  assert.deepEqual(
+    superAdminRes.tickets.map(t => t.id),
+    ['t-no-id', 't-d2', 't-d1']
+  );
+  assert.equal(superAdminRes.summary.totalInCenter, 3);
+  assert.equal(superAdminRes.summary.approvedDone, 1);
+  assert.equal(superAdminRes.summary.approvedPending, 1);
+  assert.equal(superAdminRes.summary.approvedCancel, 1);
+
+  // Dispatch 1 gets ONLY t-d1 (exact user.id match), never t-d2 (same display name) or t-no-id
+  const dispatch1Res = buildTicketMyRepublicDailyMonitoringPayload(
+    pool,
+    { role: 'dispatch', id: 'disp-user-1' },
+    targetWIB
+  );
+  assert.equal(dispatch1Res.roleScope, 'PERSONAL_DISPATCH');
+  assert.equal(dispatch1Res.totalAuthorizedToday, 1);
+  assert.deepEqual(dispatch1Res.tickets.map(t => t.id), ['t-d1']);
+  assert.equal(dispatch1Res.summary.totalInCenter, 1);
+  assert.equal(dispatch1Res.summary.approvedDone, 1);
+  assert.equal(dispatch1Res.summary.approvedPending, 0);
+
+  // Dispatch 2 gets ONLY t-d2
+  const dispatch2Res = buildTicketMyRepublicDailyMonitoringPayload(
+    pool,
+    { role: 'dispatch', id: 'disp-user-2' },
+    targetWIB
+  );
+  assert.equal(dispatch2Res.totalAuthorizedToday, 1);
+  assert.deepEqual(dispatch2Res.tickets.map(t => t.id), ['t-d2']);
+  assert.equal(dispatch2Res.summary.approvedPending, 1);
+});
+
+test('Same-day re-open and re-approval deduplicates WO rows while preserving latest approval & history', () => {
+  const targetWIB = '2026-11-29';
+
+  const reapprovedSameDay = makeBaseTicket({
+    id: 't-reapp-1',
+    woNumber: 'WO-REAPP-001',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Done',
+    statusWOAgent: 'Done',
+    ticketResult: 'Closed',
+    approvedAt: '2026-11-29T06:00:00.000Z',
+    approvedBy: 'Dispatch B',
+    approvedById: 'disp-b',
+    approvalNotes: 'Re-approved setelah foto FAT diperbaiki',
+    reopenCount: 1,
+    approvalHistory: [
+      {
+        id: 'app-2',
+        timestamp: '2026-11-29T06:00:00.000Z',
+        approvedBy: 'Dispatch B',
+        approvedById: 'disp-b',
+        approvalStatus: 'APPROVED',
+        dispatchApprovalStatus: 'Approved - Done',
+        woAgentStatus: 'Done',
+        ticketResult: 'Closed',
+        approvalNotes: 'Re-approved setelah foto FAT diperbaiki'
+      },
+      {
+        id: 'app-1',
+        timestamp: '2026-11-29T02:00:00.000Z',
+        approvedBy: 'Dispatch A',
+        approvedById: 'disp-a',
+        approvalStatus: 'APPROVED',
+        dispatchApprovalStatus: 'Approved - Done',
+        woAgentStatus: 'Done',
+        ticketResult: 'Closed',
+        approvalNotes: 'Initial approval'
+      }
+    ],
+    reopenHistory: [
+      {
+        id: 'reopen-1',
+        timestamp: '2026-11-29T04:00:00.000Z',
+        performedBy: 'Dispatch A',
+        performedById: 'disp-a',
+        reason: 'Foto FAT buram, perlu revisi'
+      }
+    ]
+  });
+
+  // Duplicate reference in input array is deduplicated to 1 row
+  const saRes = buildTicketMyRepublicDailyMonitoringPayload(
+    [reapprovedSameDay, reapprovedSameDay],
+    { role: 'super_admin', id: 'sa-1' },
+    targetWIB
+  );
+  assert.equal(saRes.tickets.length, 1);
+  assert.equal(saRes.summary.totalInCenter, 1);
+  assert.equal(saRes.summary.totalAlreadyReopened, 1);
+  assert.equal(getDispatchApprovalHistoryList(saRes.tickets[0]).length, 2);
+
+  // Latest today approval belongs to Dispatch B
+  const dispBRes = buildTicketMyRepublicDailyMonitoringPayload(
+    [reapprovedSameDay],
+    { role: 'dispatch', id: 'disp-b' },
+    targetWIB
+  );
+  assert.equal(dispBRes.tickets.length, 1);
+
+  const dispARes = buildTicketMyRepublicDailyMonitoringPayload(
+    [reapprovedSameDay],
+    { role: 'dispatch', id: 'disp-a' },
+    targetWIB
+  );
+  assert.equal(dispARes.tickets.length, 0);
+});
+
+test('Backend & routing RBAC contract: /api/work-orders/ticket-myrepublic restricts non-Dispatch/Admin and enforces server identity', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+  const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+
+  const routeIdx = serverSrc.indexOf("app.get('/api/work-orders/ticket-myrepublic'");
+  assert.ok(routeIdx !== -1, 'GET /api/work-orders/ticket-myrepublic route must exist in server.ts');
+  const routeSlice = serverSrc.slice(routeIdx, routeIdx + 2600);
+  assert.ok(routeSlice.includes("user.role !== 'super_admin' && user.role !== 'dispatch'"));
+  assert.ok(routeSlice.includes('res.status(403)'));
+  assert.ok(routeSlice.includes('getJakartaDateStringServer(getNow())'));
+  assert.ok(routeSlice.includes('buildTicketMyRepublicDailyMonitoringPayload'));
+  assert.ok(routeSlice.includes('id: user.id'));
+
+  assert.ok(appSrc.includes('Akses Ditolak: Ticket MyRepublic'));
+});
+
