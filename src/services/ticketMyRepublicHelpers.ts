@@ -10,7 +10,7 @@ import {
   normalizeDispatchWoAgentStatus,
   isTicketClosed
 } from './woLifecycleService';
-import { getTicketAppointmentDate } from './appointmentDateParser';
+import { getTicketAppointmentDate, parseAppointmentDate } from './appointmentDateParser';
 
 export const MIN_REOPEN_REASON_LENGTH = 10;
 
@@ -704,4 +704,409 @@ export function buildTicketMyRepublicDailyMonitoringPayload(
     roleScope: actor.role === 'super_admin' ? 'ALL_DISPATCH' : 'PERSONAL_DISPATCH'
   };
 }
+
+// =============================================================================
+// TICKET MYREPUBLIC — WO ASSIGNED TAB HELPERS (12-Column Operational View)
+// =============================================================================
+
+const UNASSIGNED_PLACEHOLDER_VALUES = new Set([
+  '-',
+  'null',
+  'undefined',
+  'unassigned',
+  'belum assign',
+  'belum ditentukan',
+  'none',
+  'n/a',
+  'na'
+]);
+
+export function cleanMeaningfulField(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  const str = String(value).trim();
+  if (!str || UNASSIGNED_PLACEHOLDER_VALUES.has(str.toLowerCase())) return '';
+  return str;
+}
+
+/**
+ * Determines whether an active Work Order has an actual technician/installer assignment.
+ * Excludes deleted, archived, and Unassigned WOs without inventing new assignment statuses.
+ */
+export function isTicketAssignedToTechnician(ticket: Ticket | null | undefined): boolean {
+  if (!ticket || ticket.isDeleted || ticket.isArchived) return false;
+
+  const installerStatusLower = String(ticket.statusWOInstaller || '').trim().toLowerCase();
+  if (installerStatusLower === 'unassigned' || installerStatusLower === 'belum assign') {
+    return false;
+  }
+
+  const anyTicket = ticket as any;
+  const hasInstallerId = Boolean(
+    cleanMeaningfulField(ticket.installerId) ||
+      cleanMeaningfulField(anyTicket.installerUserId) ||
+      cleanMeaningfulField(ticket.installerUid) ||
+      cleanMeaningfulField(ticket.assignedToUid) ||
+      cleanMeaningfulField(anyTicket.assignedToId)
+  );
+  const hasTechnicianName = Boolean(
+    cleanMeaningfulField(ticket.installerName) ||
+      cleanMeaningfulField(ticket.assignedTo)
+  );
+
+  return hasInstallerId || hasTechnicianName;
+}
+
+export function getTicketAssignedTechnicianName(ticket: Ticket): string {
+  const anyTicket = ticket as any;
+  return (
+    cleanMeaningfulField(ticket.installerName) ||
+    cleanMeaningfulField(ticket.assignedTo) ||
+    cleanMeaningfulField(ticket.installerId) ||
+    cleanMeaningfulField(anyTicket.installerUserId) ||
+    cleanMeaningfulField(ticket.installerUid) ||
+    '-'
+  );
+}
+
+export function getTicketContractorDisplay(ticket: Ticket): string {
+  return (
+    cleanDisplayText(ticket.contractorName || ticket.contactorName || ticket.vendorName) || '-'
+  );
+}
+
+export function getTicketAreaDisplay(ticket: Ticket): string {
+  return cleanDisplayText(ticket.area || ticket.city) || '-';
+}
+
+export function getTicketClusterDisplay(ticket: Ticket): string {
+  const anyTicket = ticket as any;
+  return cleanDisplayText(ticket.clusterName || anyTicket.cluster) || '-';
+}
+
+export function getTicketCreatedWoDateWIB(ticket: Ticket): string {
+  const anyTicket = ticket as any;
+  const candidates = [
+    anyTicket.tanggalWo,
+    ticket.ticketDate,
+    ticket.date,
+    ticket.dateUpload,
+    ticket.createdAt
+  ];
+
+  for (const candidate of candidates) {
+    const clean = cleanDisplayText(candidate);
+    if (!clean) continue;
+    const parsed = parseAppointmentDate(clean);
+    if (parsed.isValid && parsed.date) return parsed.date;
+    const wibDate = toWibDateOnly(clean);
+    if (wibDate) return wibDate;
+  }
+
+  return '';
+}
+
+export function getTicketStatusWoDisplay(ticket: Ticket): string {
+  return (
+    cleanDisplayText(ticket.statusWOAgent) ||
+    cleanDisplayText(ticket.statusWOInstaller) ||
+    'Assigned'
+  );
+}
+
+export function getTicketApprovalVerificationLabel(ticket: Ticket): string {
+  const dispatchApproval = cleanDisplayText(ticket.dispatchApprovalStatus);
+  if (dispatchApproval && dispatchApproval.toUpperCase() !== 'NONE') {
+    return dispatchApproval;
+  }
+  const approval = cleanDisplayText(ticket.approvalStatus);
+  if (approval && approval.toUpperCase() !== 'NONE') {
+    return approval;
+  }
+  const reportLabel = cleanDisplayText(ticket.reportStatusLabel);
+  if (reportLabel && reportLabel.toUpperCase() !== 'NONE') {
+    return reportLabel;
+  }
+  return 'Belum Verifikasi';
+}
+
+/**
+ * Resolves the WO Assigned pool strictly within authorized Superadmin / Dispatch role scope.
+ */
+export function scopeWoAssignedPool(
+  allTickets: Ticket[],
+  scopedTickets: Ticket[],
+  actorRole?: UserRole | string
+): Ticket[] {
+  if (actorRole !== 'super_admin' && actorRole !== 'dispatch') {
+    return [];
+  }
+
+  const source =
+    actorRole === 'super_admin'
+      ? (Array.isArray(allTickets) && allTickets.length > 0 ? allTickets : scopedTickets)
+      : (Array.isArray(scopedTickets) && scopedTickets.length > 0 ? scopedTickets : allTickets);
+
+  const deduped = new Map<string, Ticket>();
+  for (const ticket of source || []) {
+    if (!isTicketAssignedToTechnician(ticket)) continue;
+    const key = String(ticket.id || ticket.woNumber || '').trim();
+    if (!key || deduped.has(key)) continue;
+    deduped.set(key, ticket);
+  }
+
+  return Array.from(deduped.values());
+}
+
+export type WoAssignedSortKey =
+  | 'woNumber'
+  | 'tanggalWo'
+  | 'idCustomer'
+  | 'customerName'
+  | 'contractorName'
+  | 'area'
+  | 'cluster'
+  | 'installer'
+  | 'appointmentDate'
+  | 'slotTime'
+  | 'statusWo'
+  | 'statusApproval';
+
+export type WoAssignedSortDirection = 'asc' | 'desc';
+
+export interface WoAssignedFilterState {
+  searchQuery: string;
+  area: string;
+  contractor: string;
+  cluster: string;
+  installer: string;
+  tanggalWo: string;
+  appointmentDate: string;
+}
+
+export interface WoAssignedRowItem {
+  ticket: Ticket;
+  woNumber: string;
+  tanggalWo: string;
+  idCustomer: string;
+  customerName: string;
+  contractorName: string;
+  area: string;
+  cluster: string;
+  installer: string;
+  appointmentDate: string;
+  slotTime: string;
+  statusWo: string;
+  statusApproval: string;
+}
+
+export function toWoAssignedRow(ticket: Ticket): WoAssignedRowItem {
+  return {
+    ticket,
+    woNumber: cleanDisplayText(ticket.woNumber || ticket.workOrderNumber) || '-',
+    tanggalWo: getTicketCreatedWoDateWIB(ticket),
+    idCustomer: cleanDisplayText(ticket.idCustomer || ticket.customerId) || '-',
+    customerName: cleanDisplayText(ticket.customerName || ticket.endUserName) || '-',
+    contractorName: getTicketContractorDisplay(ticket),
+    area: getTicketAreaDisplay(ticket),
+    cluster: getTicketClusterDisplay(ticket),
+    installer: getTicketAssignedTechnicianName(ticket),
+    appointmentDate: getTicketAppointmentDate(ticket) || '',
+    slotTime: cleanDisplayText(ticket.slotTime) || '-',
+    statusWo: getTicketStatusWoDisplay(ticket),
+    statusApproval: getTicketApprovalVerificationLabel(ticket)
+  };
+}
+
+export function filterAndSortWoAssignedTickets(
+  pool: Ticket[],
+  filters: WoAssignedFilterState,
+  sortBy: WoAssignedSortKey = 'appointmentDate',
+  sortDir: WoAssignedSortDirection = 'desc'
+): WoAssignedRowItem[] {
+  const q = String(filters.searchQuery || '').trim().toLowerCase();
+  const areaFilter = String(filters.area || 'ALL').trim().toLowerCase();
+  const contractorFilter = String(filters.contractor || 'ALL').trim().toLowerCase();
+  const clusterFilter = String(filters.cluster || 'ALL').trim().toLowerCase();
+  const installerFilter = String(filters.installer || 'ALL').trim().toLowerCase();
+  const tanggalWoFilter = String(filters.tanggalWo || '').trim();
+  const apptDateFilter = String(filters.appointmentDate || '').trim();
+
+  const rows: WoAssignedRowItem[] = [];
+  for (const ticket of pool || []) {
+    if (!isTicketAssignedToTechnician(ticket)) continue;
+    const row = toWoAssignedRow(ticket);
+
+    if (q) {
+      const matchesSearch =
+        row.woNumber.toLowerCase().includes(q) ||
+        row.customerName.toLowerCase().includes(q) ||
+        row.idCustomer.toLowerCase().includes(q) ||
+        String(ticket.customerId || '').toLowerCase().includes(q);
+      if (!matchesSearch) continue;
+    }
+
+    if (areaFilter && areaFilter !== 'all' && row.area.toLowerCase() !== areaFilter) {
+      continue;
+    }
+    if (
+      contractorFilter &&
+      contractorFilter !== 'all' &&
+      row.contractorName.toLowerCase() !== contractorFilter
+    ) {
+      continue;
+    }
+    if (clusterFilter && clusterFilter !== 'all' && row.cluster.toLowerCase() !== clusterFilter) {
+      continue;
+    }
+    if (
+      installerFilter &&
+      installerFilter !== 'all' &&
+      row.installer.toLowerCase() !== installerFilter
+    ) {
+      continue;
+    }
+    if (tanggalWoFilter && row.tanggalWo !== tanggalWoFilter) {
+      continue;
+    }
+    if (apptDateFilter && row.appointmentDate !== apptDateFilter) {
+      continue;
+    }
+
+    rows.push(row);
+  }
+
+  const multiplier = sortDir === 'asc' ? 1 : -1;
+  rows.sort((a, b) => {
+    const valA = String(a[sortBy] || '');
+    const valB = String(b[sortBy] || '');
+    const cmp = valA.localeCompare(valB, 'id', { numeric: true, sensitivity: 'base' });
+    if (cmp !== 0) return cmp * multiplier;
+    return a.woNumber.localeCompare(b.woNumber, 'id', { numeric: true });
+  });
+
+  return rows;
+}
+
+export interface TicketMyRepublicWoAssignedQueryParams {
+  search?: string;
+  area?: string;
+  contractor?: string;
+  cluster?: string;
+  installer?: string;
+  tanggalWo?: string;
+  appointmentDate?: string;
+  sortBy?: WoAssignedSortKey | string;
+  sortDir?: WoAssignedSortDirection | string;
+  page?: number;
+  limit?: number | 'ALL' | string;
+}
+
+export interface TicketMyRepublicWoAssignedResult {
+  tickets: Ticket[];
+  total: number;
+  totalAssigned: number;
+  page: number;
+  limit: number | 'ALL';
+  totalPages: number;
+  facets: {
+    areas: string[];
+    contractors: string[];
+    clusters: string[];
+    installers: string[];
+  };
+  roleScope: 'ALL_ASSIGNED';
+}
+
+const VALID_WO_ASSIGNED_SORT_KEYS: WoAssignedSortKey[] = [
+  'woNumber',
+  'tanggalWo',
+  'idCustomer',
+  'customerName',
+  'contractorName',
+  'area',
+  'cluster',
+  'installer',
+  'appointmentDate',
+  'slotTime',
+  'statusWo',
+  'statusApproval'
+];
+
+/**
+ * Authoritative server/client payload builder for Ticket MyRepublic -> WO Assigned tab.
+ * Strictly excludes Unassigned/deleted/archived WOs, restricts to Superadmin/Dispatch,
+ * builds facet dropdown options, applies 6 filters + search + 12-column sort, and paginates.
+ */
+export function buildTicketMyRepublicWoAssignedPayload(
+  rawTickets: Ticket[],
+  actor: { role: UserRole | string; id?: string },
+  query: TicketMyRepublicWoAssignedQueryParams = {}
+): TicketMyRepublicWoAssignedResult {
+  const pool = scopeWoAssignedPool(rawTickets, rawTickets, actor.role);
+
+  const areaSet = new Set<string>();
+  const contractorSet = new Set<string>();
+  const clusterSet = new Set<string>();
+  const installerSet = new Set<string>();
+
+  for (const ticket of pool) {
+    const row = toWoAssignedRow(ticket);
+    if (row.area !== '-') areaSet.add(row.area);
+    if (row.contractorName !== '-') contractorSet.add(row.contractorName);
+    if (row.cluster !== '-') clusterSet.add(row.cluster);
+    if (row.installer !== '-') installerSet.add(row.installer);
+  }
+
+  const sortBy: WoAssignedSortKey = VALID_WO_ASSIGNED_SORT_KEYS.includes(
+    query.sortBy as WoAssignedSortKey
+  )
+    ? (query.sortBy as WoAssignedSortKey)
+    : 'appointmentDate';
+  const sortDir: WoAssignedSortDirection =
+    String(query.sortDir || '').toLowerCase() === 'asc' ? 'asc' : 'desc';
+
+  const filters: WoAssignedFilterState = {
+    searchQuery: String(query.search || ''),
+    area: String(query.area || 'ALL'),
+    contractor: String(query.contractor || 'ALL'),
+    cluster: String(query.cluster || 'ALL'),
+    installer: String(query.installer || 'ALL'),
+    tanggalWo: String(query.tanggalWo || ''),
+    appointmentDate: String(query.appointmentDate || '')
+  };
+
+  const filteredRows = filterAndSortWoAssignedTickets(pool, filters, sortBy, sortDir);
+
+  const isAllLimit = String(query.limit || '').trim().toUpperCase() === 'ALL';
+  const numericLimit = isAllLimit
+    ? Math.max(1, filteredRows.length)
+    : Math.min(500, Math.max(1, Number(query.limit || 25) || 25));
+  const total = filteredRows.length;
+  const totalPages = isAllLimit ? 1 : Math.max(1, Math.ceil(total / numericLimit));
+  const requestedPage = Math.max(1, Number(query.page || 1) || 1);
+  const safePage = Math.min(requestedPage, totalPages);
+
+  const pagedTickets = isAllLimit
+    ? filteredRows.map(r => r.ticket)
+    : filteredRows
+        .slice((safePage - 1) * numericLimit, safePage * numericLimit)
+        .map(r => r.ticket);
+
+  return {
+    tickets: pagedTickets,
+    total,
+    totalAssigned: pool.length,
+    page: safePage,
+    limit: isAllLimit ? 'ALL' : numericLimit,
+    totalPages,
+    facets: {
+      areas: Array.from(areaSet).sort((a, b) => a.localeCompare(b)),
+      contractors: Array.from(contractorSet).sort((a, b) => a.localeCompare(b)),
+      clusters: Array.from(clusterSet).sort((a, b) => a.localeCompare(b)),
+      installers: Array.from(installerSet).sort((a, b) => a.localeCompare(b))
+    },
+    roleScope: 'ALL_ASSIGNED'
+  };
+}
+
 

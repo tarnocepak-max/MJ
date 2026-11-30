@@ -64,6 +64,7 @@ import {
   getWorkOrdersByImportJobFromSupabase,
   getClassifiedWorkOrdersFromSupabase,
   getTicketMyRepublicDailyCandidatesFromSupabase,
+  getTicketMyRepublicAssignedCandidatesFromSupabase,
   getWorkOrdersUpdatedSinceFromSupabase,
   getDeletedWorkOrderIdsSinceFromSupabase,
   getScopedActiveWorkOrderHeadsFromSupabase,
@@ -169,6 +170,7 @@ import {
 } from './server/woClassificationService.ts';
 import {
   buildTicketMyRepublicDailyMonitoringPayload,
+  buildTicketMyRepublicWoAssignedPayload,
   getWibDayBoundsIso
 } from './src/services/ticketMyRepublicHelpers.ts';
 import {
@@ -10387,6 +10389,96 @@ export async function createExpressApp(options?: {
       return res.status(500).json({
         success: false,
         error: err?.message || 'Gagal memuat monitoring harian Ticket MyRepublic.'
+      });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // TICKET MYREPUBLIC — WO ASSIGNED TAB (Assigned to Technician/Installer)
+  // Superadmin & Dispatch only (server-enforced RBAC, zero Unassigned/deleted/archived)
+  // ---------------------------------------------------------------------------
+  app.get('/api/work-orders/ticket-myrepublic/assigned', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = req.user!;
+      if (user.role !== 'super_admin' && user.role !== 'dispatch') {
+        await logServerAuditAsync(
+          'Access Denied (Ticket MyRepublic WO Assigned Restricted)',
+          'rbac',
+          req.originalUrl,
+          `User ${user.name} (${user.role}) ditolak mengakses endpoint Ticket MyRepublic WO Assigned`,
+          user
+        );
+        return res.status(403).json({
+          success: false,
+          code: 'REQUIRE_DISPATCH_OR_ADMIN',
+          error: 'Akses Ditolak: Monitoring Ticket MyRepublic hanya tersedia untuk role Super Admin dan Dispatch.'
+        });
+      }
+
+      const todayWIB = getJakartaDateStringServer(getNow());
+
+      let rawTickets: any[] = [];
+      if (isSupabaseMode()) {
+        const sbResult = await getTicketMyRepublicAssignedCandidatesFromSupabase({
+          includeArchived: false,
+          includeDeleted: false
+        });
+        if (!sbResult.success) {
+          if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({
+              success: false,
+              code: 'SUPABASE_UNAVAILABLE',
+              error: sbResult.error?.message || 'Database Supabase tidak dapat diakses.'
+            });
+          }
+          rawTickets = db.tickets || [];
+        } else {
+          rawTickets = sbResult.data || [];
+        }
+      } else {
+        if (!isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            code: 'SUPABASE_NOT_CONFIGURED',
+            error: 'Supabase belum dikonfigurasi pada mode produksi.'
+          });
+        }
+        rawTickets = db.tickets || [];
+      }
+
+      const payload = buildTicketMyRepublicWoAssignedPayload(
+        rawTickets,
+        {
+          role: user.role,
+          id: user.id
+        },
+        {
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+          area: typeof req.query.area === 'string' ? req.query.area : 'ALL',
+          contractor: typeof req.query.contractor === 'string' ? req.query.contractor : 'ALL',
+          cluster: typeof req.query.cluster === 'string' ? req.query.cluster : 'ALL',
+          installer: typeof req.query.installer === 'string' ? req.query.installer : 'ALL',
+          tanggalWo: typeof req.query.tanggalWo === 'string' ? req.query.tanggalWo : '',
+          appointmentDate: typeof req.query.appointmentDate === 'string' ? req.query.appointmentDate : '',
+          sortBy: typeof req.query.sortBy === 'string' ? req.query.sortBy : 'appointmentDate',
+          sortDir: typeof req.query.sortDir === 'string' ? req.query.sortDir : 'desc',
+          page: typeof req.query.page === 'string' ? Number(req.query.page) : 1,
+          limit: typeof req.query.limit === 'string' ? req.query.limit : 25
+        }
+      );
+
+      return res.json({
+        success: true,
+        ...payload,
+        operationalDateWIB: todayWIB,
+        timezone: 'Asia/Jakarta',
+        serverTime: getNow().toISOString()
+      });
+    } catch (err: any) {
+      console.error('[API /api/work-orders/ticket-myrepublic/assigned] Error:', err);
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Gagal memuat data WO Assigned Ticket MyRepublic.'
       });
     }
   });

@@ -2348,6 +2348,79 @@ export async function getTicketMyRepublicDailyCandidatesFromSupabase(options: {
 }
 
 /**
+ * Fetches active non-deleted, non-archived Work Orders excluding explicit 'Unassigned'
+ * rows for Ticket MyRepublic -> WO Assigned tab using lightweight list columns
+ * and deterministic 1,000-row chunked pagination.
+ */
+export async function getTicketMyRepublicAssignedCandidatesFromSupabase(options: {
+  includeDeleted?: boolean;
+  includeArchived?: boolean;
+} = {}): Promise<SupabaseOpResult<any[]>> {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
+  }
+
+  try {
+    const CHUNK_SIZE = 1000;
+    const MAX_CHUNKS = 20;
+    const allRows: any[] = [];
+    let forceWildcardSelect = false;
+
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK_SIZE;
+      const end = start + CHUNK_SIZE - 1;
+
+      let data: any[] | null = null;
+      let error: any = null;
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const selectCols = forceWildcardSelect ? '*' : getCompatWorkOrderListColumns();
+        let query = client.from('work_orders').select(selectCols);
+        if (!options.includeDeleted) {
+          query = query.eq('is_deleted', false);
+        }
+        if (!options.includeArchived) {
+          query = query.eq('is_archived', false);
+        }
+        query = query.or('status_wo_installer.is.null,status_wo_installer.neq.Unassigned');
+
+        const res = await query
+          .order('updated_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(start, end);
+
+        data = res.data as any;
+        error = res.error;
+        if (!error || !isMissingSchemaObjectError(error) || forceWildcardSelect) {
+          break;
+        }
+        const recorded = recordMissingWorkOrderColumn(error);
+        if (!recorded) {
+          forceWildcardSelect = true;
+        }
+      }
+
+      if (error) {
+        const classified = classifySupabaseError(error);
+        console.error('[Supabase DAL] getTicketMyRepublicAssignedCandidates error:', classified.message);
+        return { success: false, error: classified };
+      }
+
+      const rows = Array.isArray(data) ? data : [];
+      allRows.push(...rows);
+      if (rows.length < CHUNK_SIZE) {
+        break;
+      }
+    }
+
+    return { success: true, data: allRows.map(postgresRowToTicket) };
+  } catch (err: any) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
+}
+
+/**
  * Fetches a single Work Order by ID.
  */
 export async function getWorkOrderByIdFromSupabase(id: string): Promise<SupabaseOpResult<any | null>> {

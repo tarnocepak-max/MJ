@@ -1,6 +1,9 @@
 import { Ticket, User, Contractor, CoverageArea, TicketMessage, AuditLog, WOKpiSummary, ProgressReportHistoryItem, OverdueSummaryMetrics, WoClassificationSummary, RealtimeConnectionState, RealtimeDiagnosticLog, RealtimeStatusInfo } from '../types';
 import { authenticatedFetch, getAuthHeaders, getClientSessionIdentityKey, tryRefreshMoraJawsSession } from './authService';
-import type { TicketMyRepublicDailyMonitoringResult } from './ticketMyRepublicHelpers';
+import type {
+  TicketMyRepublicDailyMonitoringResult,
+  TicketMyRepublicWoAssignedResult
+} from './ticketMyRepublicHelpers';
 import { apiFetchJson, DEFAULT_API_TIMEOUT_MS, HEAVY_API_TIMEOUT_MS } from '../utils/apiClient';
 
 // ==============================================================================
@@ -1575,6 +1578,75 @@ export class SupabaseRepository {
         operationalDateWIB: json.operationalDateWIB,
         wibRange: json.wibRange,
         roleScope: json.roleScope,
+        serverTime: json.serverTime
+      }
+    };
+  }
+
+  async fetchTicketMyRepublicAssigned(
+    params?: {
+      search?: string;
+      area?: string;
+      contractor?: string;
+      cluster?: string;
+      installer?: string;
+      tanggalWo?: string;
+      appointmentDate?: string;
+      sortBy?: string;
+      sortDir?: 'asc' | 'desc';
+      page?: number;
+      limit?: number | 'ALL';
+    },
+    signal?: AbortSignal
+  ): Promise<SupabaseResponse<TicketMyRepublicWoAssignedResult & { operationalDateWIB?: string; serverTime?: string }>> {
+    const search = new URLSearchParams();
+    if (params?.search) search.set('search', params.search);
+    if (params?.area && params.area !== 'ALL') search.set('area', params.area);
+    if (params?.contractor && params.contractor !== 'ALL') search.set('contractor', params.contractor);
+    if (params?.cluster && params.cluster !== 'ALL') search.set('cluster', params.cluster);
+    if (params?.installer && params.installer !== 'ALL') search.set('installer', params.installer);
+    if (params?.tanggalWo) search.set('tanggalWo', params.tanggalWo);
+    if (params?.appointmentDate) search.set('appointmentDate', params.appointmentDate);
+    if (params?.sortBy) search.set('sortBy', params.sortBy);
+    if (params?.sortDir) search.set('sortDir', params.sortDir);
+    if (typeof params?.page === 'number' && params.page > 0) search.set('page', String(params.page));
+    if (params?.limit !== undefined) search.set('limit', String(params.limit));
+    const qs = search.toString();
+
+    const { ok, status, json, networkError, networkCode, cancelled } = await fetchJsonSafe(
+      `/api/work-orders/ticket-myrepublic/assigned${qs ? `?${qs}` : ''}`,
+      signal ? { signal } : {},
+      DEFAULT_API_TIMEOUT_MS
+    );
+    if (cancelled) {
+      return { success: false, error: { code: 'ABORTED', message: 'Permintaan dibatalkan.' } };
+    }
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'SELECT', 'work_orders', 'Gagal memuat WO Assigned Ticket MyRepublic')
+      };
+    }
+    return {
+      success: true,
+      data: {
+        tickets: Array.isArray(json.tickets) ? json.tickets : [],
+        total: Number(json.total || 0),
+        totalAssigned: Number(json.totalAssigned || 0),
+        page: Number(json.page || 1),
+        limit: json.limit === 'ALL' ? 'ALL' : Number(json.limit || 25),
+        totalPages: Number(json.totalPages || 1),
+        facets: {
+          areas: Array.isArray(json.facets?.areas) ? json.facets.areas : [],
+          contractors: Array.isArray(json.facets?.contractors) ? json.facets.contractors : [],
+          clusters: Array.isArray(json.facets?.clusters) ? json.facets.clusters : [],
+          installers: Array.isArray(json.facets?.installers) ? json.facets.installers : []
+        },
+        roleScope: json.roleScope || 'ALL_ASSIGNED',
+        operationalDateWIB: json.operationalDateWIB,
         serverTime: json.serverTime
       }
     };

@@ -4,12 +4,18 @@ import { Ticket } from '../types/index.ts';
 import {
   MIN_REOPEN_REASON_LENGTH,
   buildTicketMyRepublicDailyMonitoringPayload,
+  buildTicketMyRepublicWoAssignedPayload,
+  cleanMeaningfulField,
   computeTicketMyRepublicSummary,
   evaluateTicketMyRepublicStatus,
+  filterAndSortWoAssignedTickets,
   getDispatchApprovalHistoryList,
   getWibDayBoundsIso,
   isEligibleForVerificationQueue,
+  isTicketAssignedToTechnician,
   isTimestampInWibDate,
+  scopeWoAssignedPool,
+  toWoAssignedRow,
   validateReopenReason
 } from './ticketMyRepublicHelpers';
 
@@ -466,4 +472,216 @@ test('Backend & routing RBAC contract: /api/work-orders/ticket-myrepublic restri
 
   assert.ok(appSrc.includes('Akses Ditolak: Ticket MyRepublic'));
 });
+
+test('WO Assigned: includes only active WOs with valid technician/installer assignment and excludes Unassigned, deleted, archived', () => {
+  const assignedWithId = makeBaseTicket({
+    id: 't-assigned-id',
+    woNumber: 'WO-ASSIGN-001',
+    installerId: 'inst-1',
+    installerName: 'Andi Saputra',
+    statusWOAgent: 'Assigned',
+    statusWOInstaller: 'Assigned'
+  });
+
+  const assignedLegacyName = makeBaseTicket({
+    id: 't-assigned-legacy',
+    woNumber: 'WO-ASSIGN-002',
+    installerId: undefined,
+    assignedTo: 'Rudi Teknisi',
+    statusWOAgent: 'In Progress',
+    statusWOInstaller: 'In Progress'
+  });
+
+  const unassignedExplicit = makeBaseTicket({
+    id: 't-unassigned-1',
+    woNumber: 'WO-UNASSIGN-003',
+    installerId: undefined,
+    installerName: undefined,
+    assignedTo: undefined,
+    statusWOAgent: 'Pending',
+    statusWOInstaller: 'Unassigned'
+  });
+
+  const unassignedPlaceholder = makeBaseTicket({
+    id: 't-unassigned-placeholder',
+    woNumber: 'WO-UNASSIGN-004',
+    installerId: '-',
+    installerName: 'Belum Assign',
+    assignedTo: 'null',
+    statusWOInstaller: 'Assigned'
+  });
+
+  const unassignedStatusWithName = makeBaseTicket({
+    id: 't-unassigned-status',
+    woNumber: 'WO-UNASSIGN-005',
+    installerId: 'inst-1',
+    installerName: 'Andi Saputra',
+    statusWOInstaller: 'Unassigned'
+  });
+
+  const deletedAssigned = makeBaseTicket({
+    id: 't-deleted',
+    woNumber: 'WO-DEL-006',
+    installerId: 'inst-1',
+    installerName: 'Andi Saputra',
+    statusWOInstaller: 'Assigned',
+    isDeleted: true
+  });
+
+  const archivedAssigned = makeBaseTicket({
+    id: 't-archived',
+    woNumber: 'WO-ARCH-007',
+    installerId: 'inst-1',
+    installerName: 'Andi Saputra',
+    statusWOInstaller: 'Assigned',
+    isArchived: true
+  });
+
+  assert.equal(cleanMeaningfulField('Unassigned'), '');
+  assert.equal(cleanMeaningfulField('Andi Saputra'), 'Andi Saputra');
+  assert.equal(isTicketAssignedToTechnician(assignedWithId), true);
+  assert.equal(isTicketAssignedToTechnician(assignedLegacyName), true);
+  assert.equal(isTicketAssignedToTechnician(unassignedExplicit), false);
+  assert.equal(isTicketAssignedToTechnician(unassignedPlaceholder), false);
+  assert.equal(isTicketAssignedToTechnician(unassignedStatusWithName), false);
+  assert.equal(isTicketAssignedToTechnician(deletedAssigned), false);
+  assert.equal(isTicketAssignedToTechnician(archivedAssigned), false);
+
+  const pool = [
+    assignedWithId,
+    assignedLegacyName,
+    unassignedExplicit,
+    unassignedPlaceholder,
+    unassignedStatusWithName,
+    deletedAssigned,
+    archivedAssigned
+  ];
+
+  // Role scope: Superadmin & Dispatch allowed; Leader & Installer excluded
+  assert.equal(scopeWoAssignedPool(pool, pool, 'super_admin').length, 2);
+  assert.equal(scopeWoAssignedPool(pool, pool, 'dispatch').length, 2);
+  assert.equal(scopeWoAssignedPool(pool, pool, 'leader').length, 0);
+  assert.equal(scopeWoAssignedPool(pool, pool, 'installer').length, 0);
+});
+
+test('WO Assigned: 12-column mapping, search, 6 filters, sorting, and server payload pagination work deterministically', () => {
+  const t1 = makeBaseTicket({
+    id: 'wo-1',
+    woNumber: 'WO-20261129-101',
+    date: '2026-11-28',
+    idCustomer: '1112223',
+    customerName: 'Sari Indah',
+    contractorName: 'PT Alpha Fiber',
+    contactorName: 'PT Alpha Fiber',
+    area: 'Jakarta Selatan',
+    clusterName: 'Kemang Timur',
+    installerId: 'inst-a',
+    installerName: 'Bambang',
+    appointmentDate: '2026-11-29',
+    slotTime: '09:00 - 11:00',
+    statusWOAgent: 'In Progress',
+    statusWOInstaller: 'On Site',
+    approvalStatus: 'NONE'
+  });
+
+  const t2 = makeBaseTicket({
+    id: 'wo-2',
+    woNumber: 'WO-20261129-102',
+    date: '2026-11-29',
+    idCustomer: '7654321',
+    customerName: 'Agus Pratama',
+    contractorName: 'PT Beta Net',
+    contactorName: 'PT Beta Net',
+    area: 'Jakarta Barat',
+    clusterName: 'Puri Indah',
+    installerId: 'inst-b',
+    installerName: 'Cahyo',
+    appointmentDate: '2026-11-30',
+    slotTime: '13:00 - 15:00',
+    statusWOAgent: 'Done',
+    statusWOInstaller: 'Completed',
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Done'
+  });
+
+  const row1 = toWoAssignedRow(t1);
+  assert.equal(row1.woNumber, 'WO-20261129-101');
+  assert.equal(row1.tanggalWo, '2026-11-28');
+  assert.equal(row1.idCustomer, '1112223');
+  assert.equal(row1.customerName, 'Sari Indah');
+  assert.equal(row1.contractorName, 'PT Alpha Fiber');
+  assert.equal(row1.area, 'Jakarta Selatan');
+  assert.equal(row1.cluster, 'Kemang Timur');
+  assert.equal(row1.installer, 'Bambang');
+  assert.equal(row1.appointmentDate, '2026-11-29');
+  assert.equal(row1.slotTime, '09:00 - 11:00');
+  assert.equal(row1.statusWo, 'In Progress');
+  assert.equal(row1.statusApproval, 'Belum Verifikasi');
+
+  const filteredBySearch = filterAndSortWoAssignedTickets(
+    [t1, t2],
+    {
+      searchQuery: '7654321',
+      area: 'ALL',
+      contractor: 'ALL',
+      cluster: 'ALL',
+      installer: 'ALL',
+      tanggalWo: '',
+      appointmentDate: ''
+    },
+    'woNumber',
+    'asc'
+  );
+  assert.equal(filteredBySearch.length, 1);
+  assert.equal(filteredBySearch[0].ticket.id, 'wo-2');
+
+  const filteredByMulti = filterAndSortWoAssignedTickets(
+    [t1, t2],
+    {
+      searchQuery: '',
+      area: 'Jakarta Selatan',
+      contractor: 'PT Alpha Fiber',
+      cluster: 'Kemang Timur',
+      installer: 'Bambang',
+      tanggalWo: '2026-11-28',
+      appointmentDate: '2026-11-29'
+    },
+    'customerName',
+    'asc'
+  );
+  assert.equal(filteredByMulti.length, 1);
+  assert.equal(filteredByMulti[0].ticket.id, 'wo-1');
+
+  // Server payload deduplicates, generates sorted facets, and paginates deterministically
+  const payload = buildTicketMyRepublicWoAssignedPayload(
+    [t1, t2, t1],
+    { role: 'dispatch', id: 'disp-1' },
+    { sortBy: 'woNumber', sortDir: 'asc', page: 2, limit: 1 }
+  );
+  assert.equal(payload.totalAssigned, 2);
+  assert.equal(payload.total, 2);
+  assert.equal(payload.totalPages, 2);
+  assert.equal(payload.page, 2);
+  assert.equal(payload.tickets.length, 1);
+  assert.equal(payload.tickets[0].id, 'wo-2');
+  assert.deepEqual(payload.facets.areas, ['Jakarta Barat', 'Jakarta Selatan']);
+  assert.deepEqual(payload.facets.contractors, ['PT Alpha Fiber', 'PT Beta Net']);
+  assert.deepEqual(payload.facets.clusters, ['Kemang Timur', 'Puri Indah']);
+  assert.deepEqual(payload.facets.installers, ['Bambang', 'Cahyo']);
+});
+
+test('Backend RBAC contract: /api/work-orders/ticket-myrepublic/assigned restricts non-Dispatch/Admin', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+
+  const routeIdx = serverSrc.indexOf("app.get('/api/work-orders/ticket-myrepublic/assigned'");
+  assert.ok(routeIdx !== -1, 'GET /api/work-orders/ticket-myrepublic/assigned route must exist in server.ts');
+  const routeSlice = serverSrc.slice(routeIdx, routeIdx + 2200);
+  assert.ok(routeSlice.includes("user.role !== 'super_admin' && user.role !== 'dispatch'"));
+  assert.ok(routeSlice.includes('res.status(403)'));
+  assert.ok(routeSlice.includes('buildTicketMyRepublicWoAssignedPayload'));
+  assert.ok(routeSlice.includes('getTicketMyRepublicAssignedCandidatesFromSupabase'));
+});
+
 

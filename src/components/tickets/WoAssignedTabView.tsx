@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
@@ -18,23 +19,28 @@ import {
 import { Ticket } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
+import { supabaseDb } from '../../services/supabaseDb';
 import { formatIndonesianWODate } from '../../services/woDateFilterEngine';
 import {
   WoAssignedFilterState,
   WoAssignedRowItem,
   WoAssignedSortDirection,
   WoAssignedSortKey,
-  filterAndSortWoAssignedTickets,
-  scopeWoAssignedPool,
   toWoAssignedRow
 } from '../../services/ticketMyRepublicHelpers';
-import { StatusApprovalBadge, StatusBadge } from '../common/Badge';
+import {
+  StatusAgentBadge,
+  StatusApprovalBadge,
+  getNeonBadgeToneClasses
+} from '../common/Badge';
 import { PaginationBar } from '../common/PaginationBar';
 import { LoadingSkeleton } from '../common/LoadingSkeleton';
 import { AnimatedCount } from '../common/AnimatedCount';
 
 export interface WoAssignedTabViewProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
+  onTotalAssignedChange?: (totalAssigned: number) => void;
+  externalReloadNonce?: number;
 }
 
 const DEFAULT_FILTERS: WoAssignedFilterState = {
@@ -47,7 +53,7 @@ const DEFAULT_FILTERS: WoAssignedFilterState = {
   appointmentDate: ''
 };
 
-const COLUMNS: { key: WoAssignedSortKey; label: string; minWidth?: string }[] = [
+const COLUMNS: { key: WoAssignedSortKey; label: string }[] = [
   { key: 'woNumber', label: 'WO Number' },
   { key: 'tanggalWo', label: 'Tanggal WO' },
   { key: 'idCustomer', label: 'ID Customer' },
@@ -62,14 +68,13 @@ const COLUMNS: { key: WoAssignedSortKey; label: string; minWidth?: string }[] = 
   { key: 'statusApproval', label: 'Status Approval / Verification' }
 ];
 
-export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTicket }) => {
+export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
+  onSelectTicket,
+  onTotalAssignedChange,
+  externalReloadNonce = 0
+}) => {
   const {
-    tickets,
-    scopedTickets,
-    currentUser,
-    isDataLoading,
-    dataLoadError,
-    refreshActiveTickets,
+    tickets: contextTickets,
     contractorsList,
     areasList,
     isProgressiveHydrating
@@ -77,23 +82,188 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
   const { isCompactUI } = useResponsiveViewport();
 
   const [filters, setFilters] = useState<WoAssignedFilterState>(DEFAULT_FILTERS);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sortKey, setSortKey] = useState<WoAssignedSortKey>('appointmentDate');
   const [sortDir, setSortDir] = useState<WoAssignedSortDirection>('desc');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number | 'ALL'>(25);
-  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const assignedPool = useMemo(
-    () => scopeWoAssignedPool(tickets, scopedTickets, currentUser?.role),
-    [tickets, scopedTickets, currentUser?.role]
+  const [serverTickets, setServerTickets] = useState<Ticket[]>([]);
+  const [serverTotal, setServerTotal] = useState(0);
+  const [serverTotalAssigned, setServerTotalAssigned] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [serverFacets, setServerFacets] = useState<{
+    areas: string[];
+    contractors: string[];
+    clusters: string[];
+    installers: string[];
+  }>({
+    areas: [],
+    contractors: [],
+    clusters: [],
+    installers: []
+  });
+
+  const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const hasLoadedOnceRef = useRef(false);
+
+  // Debounce search input cleanly to avoid redundant server requests while typing
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(filters.searchQuery.trim());
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [filters.searchQuery]);
+
+  // Reset pagination whenever filters, sort, or page size change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    debouncedSearch,
+    filters.area,
+    filters.contractor,
+    filters.cluster,
+    filters.installer,
+    filters.tanggalWo,
+    filters.appointmentDate,
+    sortKey,
+    sortDir,
+    pageSize
+  ]);
+
+  // Auto-revalidate debounced when realtime assignment/progress updates arrive in AppContext
+  const assignmentFingerprint = useMemo(() => {
+    return contextTickets
+      .filter(
+        t =>
+          !t.isDeleted &&
+          !t.isArchived &&
+          (t.installerId || t.installerName || t.assignedTo || t.statusWOInstaller !== 'Unassigned')
+      )
+      .slice(0, 80)
+      .map(
+        t =>
+          `${t.id}:${t.updatedAt || ''}:${t.installerId || ''}:${t.installerName || ''}:${t.statusWOAgent || ''}:${t.statusWOInstaller || ''}:${t.approvalStatus || ''}`
+      )
+      .join('|');
+  }, [contextTickets]);
+
+  const firstFingerprintRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (firstFingerprintRef.current === null) {
+      firstFingerprintRef.current = assignmentFingerprint;
+      return;
+    }
+    if (firstFingerprintRef.current === assignmentFingerprint) return;
+    firstFingerprintRef.current = assignmentFingerprint;
+
+    const timer = window.setTimeout(() => {
+      setReloadNonce(n => n + 1);
+    }, 380);
+    return () => window.clearTimeout(timer);
+  }, [assignmentFingerprint]);
+
+  const fetchAssignedWorkOrders = useCallback(
+    async (mode: 'initial' | 'manual' | 'sync' = 'sync') => {
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      if (!hasLoadedOnceRef.current || mode === 'initial') {
+        setIsLoading(true);
+      } else if (mode === 'manual') {
+        setIsRefreshing(true);
+      }
+      setLoadError(null);
+
+      try {
+        const res = await supabaseDb.fetchTicketMyRepublicAssigned(
+          {
+            search: debouncedSearch,
+            area: filters.area,
+            contractor: filters.contractor,
+            cluster: filters.cluster,
+            installer: filters.installer,
+            tanggalWo: filters.tanggalWo,
+            appointmentDate: filters.appointmentDate,
+            sortBy: sortKey,
+            sortDir,
+            page: currentPage,
+            limit: pageSize
+          },
+          controller.signal
+        );
+
+        if (controller.signal.aborted) return;
+
+        if (!res.success || !res.data) {
+          if (res.error?.code === 'ABORTED') return;
+          setLoadError(res.error?.message || 'Gagal memuat data WO Assigned Ticket MyRepublic.');
+          return;
+        }
+
+        hasLoadedOnceRef.current = true;
+        setServerTickets(res.data.tickets || []);
+        setServerTotal(Number(res.data.total || 0));
+        const nextTotalAssigned = Number(res.data.totalAssigned || 0);
+        setServerTotalAssigned(nextTotalAssigned);
+        onTotalAssignedChange?.(nextTotalAssigned);
+        setTotalPages(Math.max(1, Number(res.data.totalPages || 1)));
+        setServerFacets(
+          res.data.facets || {
+            areas: [],
+            contractors: [],
+            clusters: [],
+            installers: []
+          }
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    },
+    [
+      debouncedSearch,
+      filters.area,
+      filters.contractor,
+      filters.cluster,
+      filters.installer,
+      filters.tanggalWo,
+      filters.appointmentDate,
+      sortKey,
+      sortDir,
+      currentPage,
+      pageSize,
+      onTotalAssignedChange
+    ]
   );
 
-  // Build dropdown options from live assigned pool merged with active master lists
+  useEffect(() => {
+    void fetchAssignedWorkOrders(hasLoadedOnceRef.current ? 'sync' : 'initial');
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, [fetchAssignedWorkOrders, reloadNonce, externalReloadNonce]);
+
+  const rows = useMemo<WoAssignedRowItem[]>(
+    () => (serverTickets || []).map(toWoAssignedRow),
+    [serverTickets]
+  );
+
   const filterOptions = useMemo(() => {
-    const areas = new Set<string>();
-    const contractors = new Set<string>();
-    const clusters = new Set<string>();
-    const installers = new Set<string>();
+    const areas = new Set<string>(serverFacets.areas || []);
+    const contractors = new Set<string>(serverFacets.contractors || []);
+    const clusters = new Set<string>(serverFacets.clusters || []);
+    const installers = new Set<string>(serverFacets.installers || []);
 
     for (const a of areasList || []) {
       const clean = String(a || '').trim();
@@ -104,30 +274,13 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
       if (clean && clean !== '-') contractors.add(clean);
     }
 
-    for (const t of assignedPool) {
-      const row = toWoAssignedRow(t);
-      if (row.area !== '-') areas.add(row.area);
-      if (row.contractorName !== '-') contractors.add(row.contractorName);
-      if (row.cluster !== '-') clusters.add(row.cluster);
-      if (row.installer !== '-') installers.add(row.installer);
-    }
-
     return {
       areas: Array.from(areas).sort((a, b) => a.localeCompare(b)),
       contractors: Array.from(contractors).sort((a, b) => a.localeCompare(b)),
       clusters: Array.from(clusters).sort((a, b) => a.localeCompare(b)),
       installers: Array.from(installers).sort((a, b) => a.localeCompare(b))
     };
-  }, [assignedPool, areasList, contractorsList]);
-
-  const filteredRows = useMemo<WoAssignedRowItem[]>(
-    () => filterAndSortWoAssignedTickets(assignedPool, filters, sortKey, sortDir),
-    [assignedPool, filters, sortKey, sortDir]
-  );
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [filters, sortKey, sortDir, pageSize]);
+  }, [serverFacets, areasList, contractorsList]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
@@ -141,16 +294,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
     return count;
   }, [filters]);
 
-  const totalItems = filteredRows.length;
-  const totalPages =
-    pageSize === 'ALL' ? 1 : Math.max(1, Math.ceil(totalItems / Math.max(1, pageSize)));
   const safePage = Math.min(currentPage, totalPages);
-
-  const paginatedRows = useMemo(() => {
-    if (pageSize === 'ALL') return filteredRows;
-    const start = (safePage - 1) * pageSize;
-    return filteredRows.slice(start, start + pageSize);
-  }, [filteredRows, pageSize, safePage]);
 
   const handleSortToggle = (key: WoAssignedSortKey) => {
     if (sortKey === key) {
@@ -163,17 +307,13 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
 
   const handleResetFilters = () => {
     setFilters(DEFAULT_FILTERS);
+    setDebouncedSearch('');
     setCurrentPage(1);
   };
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
-    setIsRefreshing(true);
-    try {
-      await refreshActiveTickets();
-    } finally {
-      setIsRefreshing(false);
-    }
+    await fetchAssignedWorkOrders('manual');
   };
 
   const renderSortIcon = (key: WoAssignedSortKey) => {
@@ -189,16 +329,28 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
 
   const renderApprovalCell = (row: WoAssignedRowItem) => {
     const t = row.ticket;
-    if (t.dispatchApprovalStatus || t.approvalStatus) {
+    const hasApproval =
+      (t.dispatchApprovalStatus && String(t.dispatchApprovalStatus).trim().toUpperCase() !== 'NONE') ||
+      (t.approvalStatus && String(t.approvalStatus).trim().toUpperCase() !== 'NONE');
+
+    if (hasApproval) {
       return (
         <StatusApprovalBadge
-          status={(t.dispatchApprovalStatus || t.approvalStatus || row.statusApproval) as any}
+          status={t.approvalStatus || t.dispatchApprovalStatus}
+          dispatchApprovalStatus={t.dispatchApprovalStatus}
+          woAgentStatus={t.statusWOAgent}
+          reportStatus={t.reportStatusLabel}
         />
       );
     }
+
+    const neutralStyle = getNeonBadgeToneClasses('slate_neutral');
     return (
-      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#EDF3F8] text-[#52647A] border border-[#DDE6F0] dark:bg-[#2A164E] dark:text-[#CEC0E8] dark:border-[#4B2C8A] whitespace-nowrap">
-        {row.statusApproval}
+      <span
+        className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-full text-[9.5px] sm:text-[10px] leading-[13px] sm:leading-[14px] font-bold uppercase tracking-wide border whitespace-nowrap transition-all duration-200 backdrop-blur-sm ${neutralStyle.container}`}
+      >
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${neutralStyle.dot}`} />
+        <span className="truncate">{row.statusApproval}</span>
       </span>
     );
   };
@@ -214,10 +366,10 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
               <span>WO Assigned</span>
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-[#EEDBFF] border border-[#E8DDF7] dark:border-[#35105E] tabular-nums">
-              <span>Total:</span>
-              <AnimatedCount value={totalItems} />
+              <span>Menampilkan:</span>
+              <AnimatedCount value={serverTotal} isLoading={isLoading} />
               <span className="text-[#7A6A93] dark:text-[#A78BFA]">
-                / <AnimatedCount value={assignedPool.length} /> WO
+                / <AnimatedCount value={serverTotalAssigned} isLoading={isLoading} /> WO
               </span>
             </span>
           </div>
@@ -268,12 +420,12 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
             <button
               type="button"
               onClick={handleRefresh}
-              disabled={isRefreshing || isDataLoading}
+              disabled={isRefreshing || isLoading}
               className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
             >
               <RefreshCw
                 className={`w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] ${
-                  isRefreshing || isDataLoading || isProgressiveHydrating ? 'animate-spin' : ''
+                  isRefreshing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
                 }`}
               />
               <span>Refresh</span>
@@ -403,27 +555,33 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
         </div>
       </div>
 
-      {/* Error Banner */}
-      {dataLoadError && (
-        <div className="rounded-2xl bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-[#9B2C37] dark:text-rose-200">
-          <span className="font-semibold">Gagal memuat data terbaru: {dataLoadError}</span>
-          <button
-            type="button"
-            onClick={handleRefresh}
-            className="px-3 py-1.5 rounded-lg bg-white/80 dark:bg-rose-900/50 border border-[#F3C5CA] dark:border-rose-700 font-bold cursor-pointer"
-          >
-            Coba Lagi
-          </button>
-        </div>
-      )}
-
       {/* Main Data Container */}
       <div className="rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg">
-        {isDataLoading && assignedPool.length === 0 ? (
+        {isLoading ? (
           <div className="p-6">
             <LoadingSkeleton rows={6} />
           </div>
-        ) : totalItems === 0 ? (
+        ) : loadError ? (
+          <div className="p-8 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl mx-auto bg-[#FFF1F2] dark:bg-rose-950/60 border border-[#FECDD3] dark:border-rose-800 flex items-center justify-center">
+              <AlertCircle className="w-6 h-6 text-[#BE123C] dark:text-rose-300" />
+            </div>
+            <h2 className="font-display text-base font-bold text-[#261442] dark:text-white">
+              Gagal Memuat Data WO Assigned
+            </h2>
+            <p className="text-xs text-[#5B4B73] dark:text-[#CEC0E8] max-w-md mx-auto">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="btn-3d-lilac px-4 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Coba Lagi</span>
+            </button>
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-10 text-center space-y-2.5">
             <div className="w-12 h-12 rounded-2xl mx-auto bg-[#F0EAFE] dark:bg-[#2A164E] border border-[#E8DDF7] dark:border-[#4B2C8A] flex items-center justify-center">
               <Wrench className="w-6 h-6 text-[#7135B5] dark:text-[#DAB9FF]" />
@@ -452,24 +610,27 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
         ) : isCompactUI ? (
           /* Mobile Responsive Card View */
           <div className="p-3.5 space-y-3 bg-[#FDFBFF]/70 dark:bg-[#160D29]/50">
-            {paginatedRows.map(row => (
+            {rows.map(row => (
               <article
                 key={row.ticket.id}
                 onClick={() => onSelectTicket?.(row.ticket)}
                 className={`rounded-2xl bg-white dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] p-4 space-y-3 shadow-sm ${
-                  onSelectTicket ? 'cursor-pointer hover:border-[#7135B5]/50 dark:hover:border-[#A380FE]/50 transition-colors' : ''
+                  onSelectTicket
+                    ? 'cursor-pointer hover:border-[#7135B5]/50 dark:hover:border-[#A380FE]/50 transition-colors'
+                    : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[#261442] text-white dark:bg-[#35105E] dark:text-[#EEDBFF] inline-block">
+                    <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[#261442] text-white dark:bg-[#35105E] dark:text-[#EEDBFF] inline-block max-w-full truncate">
                       {row.woNumber}
                     </span>
                     <h3 className="font-display text-sm font-extrabold text-[#261442] dark:text-white mt-1.5 truncate">
                       {row.customerName}
                     </h3>
                     <div className="font-mono text-[11px] text-[#5B4B73] dark:text-[#CEC0E8]">
-                      ID Customer: {row.idCustomer} · Tanggal WO: {row.tanggalWo ? formatIndonesianWODate(row.tanggalWo) : '-'}
+                      ID Customer: {row.idCustomer} · Tanggal WO:{' '}
+                      {row.tanggalWo ? formatIndonesianWODate(row.tanggalWo) : '-'}
                     </div>
                   </div>
                   <div className="shrink-0">{renderApprovalCell(row)}</div>
@@ -477,32 +638,43 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
 
                 <div className="grid grid-cols-2 gap-2 text-[11.5px] bg-[#F8F4FE] dark:bg-[#160D29] rounded-xl p-3 border border-[#EFE6FA] dark:border-[#35105E]">
                   <div>
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">Contractor</span>
+                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
+                      Contractor
+                    </span>
                     <span className="font-semibold text-[#261442] dark:text-white truncate block">
                       {row.contractorName}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">Area / Cluster</span>
+                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
+                      Area / Cluster
+                    </span>
                     <span className="font-semibold text-[#261442] dark:text-white truncate block">
                       {row.area} · {row.cluster}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">Installer / Technician</span>
+                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
+                      Installer / Technician
+                    </span>
                     <span className="font-semibold text-[#261442] dark:text-white truncate block">
                       {row.installer}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">Appointment &amp; Slot</span>
+                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
+                      Appointment &amp; Slot
+                    </span>
                     <span className="font-semibold text-[#261442] dark:text-white truncate block">
-                      {row.appointmentDate ? formatIndonesianWODate(row.appointmentDate) : '-'} ({row.slotTime})
+                      {row.appointmentDate ? formatIndonesianWODate(row.appointmentDate) : '-'} (
+                      {row.slotTime})
                     </span>
                   </div>
                   <div className="col-span-2 pt-1 border-t border-[#E8DDF7]/70 dark:border-[#35105E] flex items-center justify-between gap-2">
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA]">Status WO</span>
-                    <StatusBadge status={row.statusWo} />
+                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA]">
+                      Status WO
+                    </span>
+                    <StatusAgentBadge status={row.statusWo} />
                   </div>
                 </div>
               </article>
@@ -511,7 +683,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
         ) : (
           /* Desktop Table — Strictly 12 Required Columns in Exact Order */
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[1320px]">
+            <table className="w-full text-left border-collapse min-w-[1340px]">
               <thead>
                 <tr className="bg-[#F6F1FE] dark:bg-[#160D29] border-b border-[#E8DDF7] dark:border-[#35105E] text-[11px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#DAB9FF]">
                   {COLUMNS.map(col => (
@@ -529,7 +701,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EFE6FA] dark:divide-[#2F1859] text-xs">
-                {paginatedRows.map(row => (
+                {rows.map(row => (
                   <tr
                     key={row.ticket.id}
                     onClick={() => onSelectTicket?.(row.ticket)}
@@ -549,12 +721,18 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
                       {row.idCustomer}
                     </td>
                     <td className="py-3 px-3.5 max-w-[190px]">
-                      <span className="font-bold text-[#261442] dark:text-white truncate block" title={row.customerName}>
+                      <span
+                        className="font-bold text-[#261442] dark:text-white truncate block"
+                        title={row.customerName}
+                      >
                         {row.customerName}
                       </span>
                     </td>
                     <td className="py-3 px-3.5 max-w-[165px]">
-                      <span className="font-semibold text-[#261442] dark:text-white truncate block" title={row.contractorName}>
+                      <span
+                        className="font-semibold text-[#261442] dark:text-white truncate block"
+                        title={row.contractorName}
+                      >
                         {row.contractorName}
                       </span>
                     </td>
@@ -564,12 +742,18 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
                       </span>
                     </td>
                     <td className="py-3 px-3.5 max-w-[140px]">
-                      <span className="text-[#5B4B73] dark:text-[#CEC0E8] truncate block" title={row.cluster}>
+                      <span
+                        className="text-[#5B4B73] dark:text-[#CEC0E8] truncate block"
+                        title={row.cluster}
+                      >
                         {row.cluster}
                       </span>
                     </td>
                     <td className="py-3 px-3.5 max-w-[170px]">
-                      <span className="font-semibold text-[#261442] dark:text-white truncate block" title={row.installer}>
+                      <span
+                        className="font-semibold text-[#261442] dark:text-white truncate block"
+                        title={row.installer}
+                      >
                         {row.installer}
                       </span>
                     </td>
@@ -580,7 +764,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
                       {row.slotTime}
                     </td>
                     <td className="py-3 px-3.5 whitespace-nowrap">
-                      <StatusBadge status={row.statusWo} />
+                      <StatusAgentBadge status={row.statusWo} />
                     </td>
                     <td className="py-3 px-3.5 whitespace-nowrap">{renderApprovalCell(row)}</td>
                   </tr>
@@ -590,11 +774,11 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({ onSelectTi
           </div>
         )}
 
-        {totalItems > 0 && (
+        {serverTotal > 0 && !loadError && (
           <PaginationBar
             currentPage={safePage}
             totalPages={totalPages}
-            totalItems={totalItems}
+            totalItems={serverTotal}
             pageSize={pageSize}
             pageSizeOptions={[10, 25, 50]}
             onPageChange={setCurrentPage}

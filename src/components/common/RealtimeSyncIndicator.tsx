@@ -1,19 +1,22 @@
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
-import { GlobalSyncState } from '../../services/globalRealtimeSyncService';
+import { GlobalSyncStateKey } from '../../services/globalRealtimeSyncService';
+
+export type RealtimeSyncIndicatorState = GlobalSyncStateKey | 'live';
 
 export interface RealtimeSyncIndicatorProps {
-  state: GlobalSyncState;
+  state: RealtimeSyncIndicatorState;
   lastUpdatedAt?: string | null;
   variant?: 'pill' | 'compact' | 'inline';
   showTime?: boolean;
   onClick?: () => void;
   title?: string;
   className?: string;
-  labels?: Partial<Record<GlobalSyncState, string>>;
+  labels?: Partial<Record<RealtimeSyncIndicatorState, string>>;
 }
 
-const DEFAULT_LABELS: Record<GlobalSyncState, string> = {
+const DEFAULT_LABELS: Record<RealtimeSyncIndicatorState, string> = {
+  connected: 'Live SSE',
   live: 'Live',
   syncing: 'Syncing',
   polling: 'Polling',
@@ -22,15 +25,18 @@ const DEFAULT_LABELS: Record<GlobalSyncState, string> = {
   error: 'Sync Error'
 };
 
+const LIVE_STYLE = {
+  pill: 'bg-[#E4F5EC] text-[#218A63] border-[#B7E4CC] dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
+  dot: 'bg-[#218A63] dark:bg-emerald-400 animate-pulse',
+  text: 'text-[#218A63] dark:text-emerald-300'
+};
+
 const STATE_STYLES: Record<
-  GlobalSyncState,
+  RealtimeSyncIndicatorState,
   { pill: string; dot: string; text: string }
 > = {
-  live: {
-    pill: 'bg-[#E4F5EC] text-[#218A63] border-[#B7E4CC] dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30',
-    dot: 'bg-[#218A63] dark:bg-emerald-400 animate-pulse',
-    text: 'text-[#218A63] dark:text-emerald-300'
-  },
+  connected: LIVE_STYLE,
+  live: LIVE_STYLE,
   syncing: {
     pill: 'bg-[#F0EDFF] text-[#5145A6] border-[#DCE3F2] dark:bg-[#35105E]/70 dark:text-[#DAB9FF] dark:border-[#7135B5]/50',
     dot: 'bg-[#6657C8] dark:bg-[#DAB9FF] animate-pulse',

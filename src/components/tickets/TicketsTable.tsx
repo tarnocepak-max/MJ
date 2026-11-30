@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Ticket as TicketIcon,
   UserCheck,
+  Wrench,
   X
 } from 'lucide-react';
 import { Ticket } from '../../types/index.ts';
@@ -45,14 +46,19 @@ import {
 } from '../common/Badge';
 import { PaginationBar } from '../common/PaginationBar';
 import { LoadingSkeleton } from '../common/LoadingSkeleton';
+import { AnimatedCount } from '../common/AnimatedCount';
+import { RealtimeSyncIndicator } from '../common/RealtimeSyncIndicator';
 import { DispatchApprovalReviewModal } from './DispatchApprovalReviewModal';
 import { ReopenTicketModal } from './ReopenTicketModal';
+import { WoAssignedTabView } from './WoAssignedTabView';
 
 interface TicketsTableProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onOpenWhatsApp?: (ticket: Ticket) => void;
   onNavigate?: (tab: string) => void;
 }
+
+type TicketMyRepublicSubTab = 'approval_today' | 'wo_assigned';
 
 type SortKey = TicketMyRepublicSortKey;
 type SortDirection = 'asc' | 'desc';
@@ -93,7 +99,7 @@ function cleanText(value: unknown): string {
   return str;
 }
 
-export const TicketsTable: React.FC<TicketsTableProps> = () => {
+export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) => {
   const {
     tickets: contextTickets,
     currentUser,
@@ -101,9 +107,16 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
     reopenTicket,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
-    isProgressiveHydrating
+    isProgressiveHydrating,
+    globalSyncStatus,
+    lastSyncTime
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
+
+  const [activeSubTab, setActiveSubTab] = useState<TicketMyRepublicSubTab>('approval_today');
+  const [woAssignedCount, setWoAssignedCount] = useState<number>(0);
+  const [isWoAssignedCountLoading, setIsWoAssignedCountLoading] = useState<boolean>(true);
+  const woAssignedCountAbortRef = useRef<AbortController | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -232,6 +245,62 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
       abortControllerRef.current?.abort();
     };
   }, [fetchDailyMonitoring, todayWIB, reloadNonce]);
+
+  // Keep WO Assigned tab badge count synced from authoritative backend even while viewing Approval Today
+  const assignmentCountFingerprint = useMemo(() => {
+    return contextTickets
+      .filter(
+        t =>
+          !t.isDeleted &&
+          !t.isArchived &&
+          (t.installerId || t.installerName || t.assignedTo || t.statusWOInstaller !== 'Unassigned')
+      )
+      .slice(0, 60)
+      .map(
+        t =>
+          `${t.id}:${t.updatedAt || ''}:${t.installerId || ''}:${t.installerName || ''}:${t.statusWOInstaller || ''}`
+      )
+      .join('|');
+  }, [contextTickets]);
+
+  const fetchWoAssignedBadgeCount = useCallback(async () => {
+    if (woAssignedCountAbortRef.current) {
+      woAssignedCountAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    woAssignedCountAbortRef.current = controller;
+
+    try {
+      const res = await supabaseDb.fetchTicketMyRepublicAssigned(
+        { page: 1, limit: 1 },
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+      if (res.success && res.data) {
+        setWoAssignedCount(Number(res.data.totalAssigned || 0));
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsWoAssignedCountLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSubTab !== 'approval_today') return;
+    const timer = window.setTimeout(() => {
+      void fetchWoAssignedBadgeCount();
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      woAssignedCountAbortRef.current?.abort();
+    };
+  }, [activeSubTab, assignmentCountFingerprint, reloadNonce, fetchWoAssignedBadgeCount]);
+
+  const handleWoAssignedCountSync = useCallback((nextTotalAssigned: number) => {
+    setWoAssignedCount(nextTotalAssigned);
+    setIsWoAssignedCountLoading(false);
+  }, []);
 
   const evaluatedRows = useMemo<EvaluatedRow[]>(() => {
     const seenIds = new Set<string>();
@@ -412,33 +481,51 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
   };
 
   const isSuperAdmin = currentUser.role === 'super_admin';
-  const scopeBadgeLabel = isSuperAdmin
-    ? 'Scope: Semua Dispatch (All Area & Vendor)'
-    : `Scope: Verifikasi Pribadi (${currentUser.name})`;
+  const scopeBadgeLabel =
+    activeSubTab === 'wo_assigned'
+      ? isSuperAdmin
+        ? 'Scope: Semua WO Assigned (All Area & Contractor)'
+        : 'Scope: Monitoring WO Assigned Operasional'
+      : isSuperAdmin
+      ? 'Scope: Semua Dispatch (All Area & Vendor)'
+      : `Scope: Verifikasi Pribadi (${currentUser.name})`;
 
   const displayedTotalItems = activeKpiDrilldown ? evaluatedRows.length : serverTotal;
   const safePage = Math.min(currentPage, totalPages);
 
   return (
     <section
-      aria-label="Ticket MyRepublic — Monitoring Approval Harian Dispatch"
+      aria-label="Ticket MyRepublic — Monitoring Approval Harian & WO Assigned"
       className="space-y-5 overflow-x-hidden pb-6"
     >
-      {/* 1. Header */}
-      <div className="rounded-[22px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-lg backdrop-blur-xl p-5 sm:p-6">
+      {/* 1. Header & Integrated Tab Switcher */}
+      <div className="rounded-[22px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-lg backdrop-blur-xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[#F0EAFE] text-[#7135B5] border border-[#E8DDF7] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/50">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Daily Approval Monitoring
+                {activeSubTab === 'approval_today' ? 'Daily Approval Monitoring' : 'Assigned Work Orders'}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-[#FDFBFF] dark:bg-[#160D29] text-[#5B4B73] dark:text-[#CEC0E8] border border-[#E8DDF7] dark:border-[#35105E] font-mono text-[10.5px] font-bold tabular-nums">
                 WIB: {operationalDateWIB} ({wibLabel})
               </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#E8F8F2] dark:bg-emerald-950/60 text-[#0F6E4A] dark:text-emerald-200 border border-[#BCEBD7] dark:border-emerald-700/60 text-[10.5px] font-bold tabular-nums">
-                Total Hari Ini: {totalAuthorizedToday} WO
-              </span>
+              {activeSubTab === 'approval_today' ? (
+                <span className="px-2.5 py-0.5 rounded-full bg-[#E8F8F2] dark:bg-emerald-950/60 text-[#0F6E4A] dark:text-emerald-200 border border-[#BCEBD7] dark:border-emerald-700/60 text-[10.5px] font-bold tabular-nums">
+                  Total Hari Ini: <AnimatedCount value={totalAuthorizedToday} isLoading={isLoading} /> WO
+                </span>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full bg-[#E8F8F2] dark:bg-emerald-950/60 text-[#0F6E4A] dark:text-emerald-200 border border-[#BCEBD7] dark:border-emerald-700/60 text-[10.5px] font-bold tabular-nums">
+                  Total Assigned: <AnimatedCount value={woAssignedCount} isLoading={isWoAssignedCountLoading} /> WO
+                </span>
+              )}
+              <RealtimeSyncIndicator
+                state={globalSyncStatus.state}
+                lastUpdatedAt={lastSyncTime}
+                showTime
+                variant="pill"
+                title={globalSyncStatus.detailLabel}
+              />
             </div>
 
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -452,75 +539,134 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
             </div>
 
             <p className="text-xs sm:text-sm text-[#5B4B73] dark:text-[#CEC0E8] max-w-2xl">
-              {isSuperAdmin
+              {activeSubTab === 'wo_assigned'
+                ? 'Daftar seluruh Work Order MyRepublic aktif yang telah memiliki assignment teknisi/installer beserta Contractor, Area, Cluster, dan status verifikasinya.'
+                : isSuperAdmin
                 ? 'Monitoring seluruh Work Order yang telah diverifikasi atau di-approve oleh semua akun Dispatch pada hari ini (00:00–23:59 WIB).'
                 : 'Monitoring Work Order yang telah Anda verifikasi atau approve hari ini (00:00–23:59 WIB) beserta detail hasil laporan teknisi dan status WO aktual.'}
             </p>
           </div>
 
-          {/* Search & Refresh Controls */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-            <div className="relative flex items-center min-w-0 sm:w-72">
-              <Search className="w-4 h-4 text-[#81758F] dark:text-[#A78BFA] absolute left-3 pointer-events-none" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Cari WO, Customer, Area, PIC..."
-                aria-label="Cari Ticket MyRepublic berdasarkan WO Number, Customer ID, Nama, Area, atau PIC Dispatch"
-                className="w-full pl-9 pr-8 py-2 min-h-[40px] rounded-xl text-xs bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white placeholder:text-[#8A7BA0] dark:placeholder:text-[#8E7AB8] border border-[#E8DDF7] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[#7135B5]/35 dark:focus:ring-[#A380FE]/45"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="Hapus pencarian"
-                  className="absolute right-2.5 p-1 rounded-md text-[#7A6A93] hover:text-[#261442] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
+          {/* Search & Refresh Controls for Approval Today */}
+          {activeSubTab === 'approval_today' && (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+              <div className="relative flex items-center min-w-0 sm:w-72">
+                <Search className="w-4 h-4 text-[#81758F] dark:text-[#A78BFA] absolute left-3 pointer-events-none" />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  placeholder="Cari WO, Customer, Area, PIC..."
+                  aria-label="Cari Ticket MyRepublic berdasarkan WO Number, Customer ID, Nama, Area, atau PIC Dispatch"
+                  className="w-full pl-9 pr-8 py-2 min-h-[40px] rounded-xl text-xs bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white placeholder:text-[#8A7BA0] dark:placeholder:text-[#8E7AB8] border border-[#E8DDF7] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[#7135B5]/35 dark:focus:ring-[#A380FE]/45"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Hapus pencarian"
+                    className="absolute right-2.5 p-1 rounded-md text-[#7A6A93] hover:text-[#261442] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {isCompactUI && (
+                <select
+                  value={`${sortKey}:${sortDir}`}
+                  onChange={e => {
+                    const [k, d] = e.target.value.split(':') as [SortKey, SortDirection];
+                    setSortKey(k);
+                    setSortDir(d);
+                  }}
+                  aria-label="Urutkan Ticket MyRepublic"
+                  className="px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white border border-[#E8DDF7] dark:border-[#35105E] cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5" />
-                </button>
+                  <option value="approvalDate:desc">Approval Terbaru</option>
+                  <option value="approvalDate:asc">Approval Terlama</option>
+                  <option value="woNumber:asc">WO Number (A–Z)</option>
+                  <option value="customerName:asc">Customer (A–Z)</option>
+                  <option value="area:asc">Area (A–Z)</option>
+                  <option value="picDispatch:asc">PIC Dispatch (A–Z)</option>
+                </select>
               )}
-            </div>
 
-            {isCompactUI && (
-              <select
-                value={`${sortKey}:${sortDir}`}
-                onChange={e => {
-                  const [k, d] = e.target.value.split(':') as [SortKey, SortDirection];
-                  setSortKey(k);
-                  setSortDir(d);
-                }}
-                aria-label="Urutkan Ticket MyRepublic"
-                className="px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white border border-[#E8DDF7] dark:border-[#35105E] cursor-pointer"
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isRefreshing || isLoading}
+                className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
               >
-                <option value="approvalDate:desc">Approval Terbaru</option>
-                <option value="approvalDate:asc">Approval Terlama</option>
-                <option value="woNumber:asc">WO Number (A–Z)</option>
-                <option value="customerName:asc">Customer (A–Z)</option>
-                <option value="area:asc">Area (A–Z)</option>
-                <option value="picDispatch:asc">PIC Dispatch (A–Z)</option>
-              </select>
-            )}
-
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={isRefreshing || isLoading}
-              className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
-            >
-              <RefreshCw
-                className={`w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] ${
-                  isRefreshing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
-                }`}
-              />
-              <span>Refresh</span>
-            </button>
-          </div>
+                <RefreshCw
+                  className={`w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] ${
+                    isRefreshing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
+                  }`}
+                />
+                <span>Refresh</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {activeKpiDrilldown && (
-          <div className="mt-4 pt-3 border-t border-[#E8DDF7] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-xs">
+        {/* Integrated Sub-Tab Switcher: Approval Today & WO Assigned */}
+        <div
+          role="tablist"
+          aria-label="Kategori Ticket MyRepublic"
+          className="pt-3 border-t border-[#EFE6FA] dark:border-[#35105E] flex flex-wrap items-center gap-2"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'approval_today'}
+            onClick={() => setActiveSubTab('approval_today')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+              activeSubTab === 'approval_today'
+                ? 'bg-[#7135B5] text-white border-[#7135B5] shadow-[0_6px_18px_-6px_rgba(113,53,181,0.55)] dark:bg-[#7135B5] dark:text-white dark:border-[#A380FE]'
+                : 'bg-[#F8F4FE] text-[#5B4B73] border-[#E8DDF7] hover:bg-[#F0EAFE] dark:bg-[#160D29] dark:text-[#CEC0E8] dark:border-[#35105E] dark:hover:bg-[#2A164E]'
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>Approval Today</span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums ${
+                activeSubTab === 'approval_today'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-white text-[#7135B5] border border-[#E8DDF7] dark:bg-[#2A164E] dark:text-[#DAB9FF] dark:border-[#4B2C8A]'
+              }`}
+            >
+              <AnimatedCount value={serverSummary.totalInCenter} isLoading={isLoading} />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'wo_assigned'}
+            onClick={() => setActiveSubTab('wo_assigned')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+              activeSubTab === 'wo_assigned'
+                ? 'bg-[#7135B5] text-white border-[#7135B5] shadow-[0_6px_18px_-6px_rgba(113,53,181,0.55)] dark:bg-[#7135B5] dark:text-white dark:border-[#A380FE]'
+                : 'bg-[#F8F4FE] text-[#5B4B73] border-[#E8DDF7] hover:bg-[#F0EAFE] dark:bg-[#160D29] dark:text-[#CEC0E8] dark:border-[#35105E] dark:hover:bg-[#2A164E]'
+            }`}
+          >
+            <Wrench className="w-3.5 h-3.5 shrink-0" />
+            <span>WO Assigned</span>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums ${
+                activeSubTab === 'wo_assigned'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-white text-[#7135B5] border border-[#E8DDF7] dark:bg-[#2A164E] dark:text-[#DAB9FF] dark:border-[#4B2C8A]'
+              }`}
+            >
+              <AnimatedCount value={woAssignedCount} isLoading={isWoAssignedCountLoading} />
+            </span>
+          </button>
+        </div>
+
+        {activeSubTab === 'approval_today' && activeKpiDrilldown && (
+          <div className="pt-3 border-t border-[#E8DDF7] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#F0EAFE] dark:bg-[#2A164E] text-[#58149C] dark:text-[#EEDBFF] font-semibold">
               Filter Dashboard Aktif:{' '}
               {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
@@ -536,76 +682,90 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
         )}
       </div>
 
-      {/* 2. Compact KPI Cards (Strictly Derived From Same Scoped Daily Dataset) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-[20px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] p-4 sm:p-5 shadow-[0_12px_30px_-10px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-md flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8]">
-              Total Verified Hari Ini
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-[#E4F5EC] dark:bg-emerald-950/60 flex items-center justify-center">
-              <CheckCircle2 className="w-4 h-4 text-[#16A36A] dark:text-emerald-400" />
+      {activeSubTab === 'wo_assigned' ? (
+        <WoAssignedTabView
+          onSelectTicket={onSelectTicket}
+          onTotalAssignedChange={handleWoAssignedCountSync}
+          externalReloadNonce={reloadNonce}
+        />
+      ) : (
+        <>
+          {/* 2. Compact KPI Cards (Strictly Derived From Same Scoped Daily Dataset) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="rounded-[20px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] p-4 sm:p-5 shadow-[0_12px_30px_-10px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-md flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8]">
+                  Total Verified Hari Ini
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-[#E4F5EC] dark:bg-emerald-950/60 flex items-center justify-center">
+                  <CheckCircle2 className="w-4 h-4 text-[#16A36A] dark:text-emerald-400" />
+                </div>
+              </div>
+              <div className="mt-3 flex items-baseline gap-2">
+                <AnimatedCount
+                  value={serverSummary.totalInCenter}
+                  isLoading={isLoading}
+                  className="font-display text-3xl sm:text-4xl font-extrabold text-[#261442] dark:text-white tabular-nums"
+                />
+                <span className="text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF]">Ticket</span>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] tabular-nums">
+                <span>Done: <strong><AnimatedCount value={serverSummary.approvedDone} isLoading={isLoading} /></strong></span>
+                <span>Pending: <strong><AnimatedCount value={serverSummary.approvedPending} isLoading={isLoading} /></strong></span>
+                <span>Resch: <strong><AnimatedCount value={serverSummary.approvedReschedule} isLoading={isLoading} /></strong></span>
+                <span>Cancel: <strong><AnimatedCount value={serverSummary.approvedCancel} isLoading={isLoading} /></strong></span>
+              </div>
+            </div>
+
+            <div className="rounded-[20px] bg-gradient-to-br from-[#F4EEFE] via-white/95 to-[#F0EAFE] dark:from-[#261447] dark:via-[#1E1238] dark:to-[#180E30] border border-[#DFD0FA] dark:border-[#4B2C8A] p-4 sm:p-5 shadow-[0_12px_30px_-10px_rgba(113,53,181,0.14),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-md flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#58149C] dark:text-[#DAB9FF]">
+                  Approved &amp; Siap Re-open
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-[#F0EAFE] dark:bg-[#35105E] flex items-center justify-center">
+                  <ShieldCheck className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF]" />
+                </div>
+              </div>
+              <div className="mt-3 flex items-baseline gap-2">
+                <AnimatedCount
+                  value={serverSummary.totalEligibleForReopen}
+                  isLoading={isLoading}
+                  className="font-display text-3xl sm:text-4xl font-extrabold text-[#261442] dark:text-white tabular-nums"
+                />
+                <span className="text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF]">Closed</span>
+              </div>
+              <div className="mt-2 text-[11.5px] text-[#5B4B73] dark:text-[#CEC0E8]">
+                {isSuperAdmin
+                  ? 'Approval aktif hari ini dari seluruh Dispatch'
+                  : 'Approval aktif Anda hari ini yang dapat di-reopen'}
+              </div>
+            </div>
+
+            <div className="rounded-[20px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] p-4 sm:p-5 shadow-[0_12px_30px_-10px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-md flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8]">
+                  Re-opened Hari Ini
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/60 flex items-center justify-center">
+                  <RotateCcw className="w-4 h-4 text-[#B45309] dark:text-amber-400" />
+                </div>
+              </div>
+              <div className="mt-3 flex items-baseline gap-2">
+                <AnimatedCount
+                  value={serverSummary.totalAlreadyReopened}
+                  isLoading={isLoading}
+                  className="font-display text-3xl sm:text-4xl font-extrabold text-[#261442] dark:text-white tabular-nums"
+                />
+                <span className="text-xs font-bold text-[#9D661F] dark:text-amber-300">Re-opened</span>
+              </div>
+              <div className="mt-2 text-[11.5px] text-[#5B4B73] dark:text-[#CEC0E8] tabular-nums">
+                <AnimatedCount value={serverSummary.reopenedTodayWIB} isLoading={isLoading} /> dibuka kembali hari ini ({operationalDateWIB})
+              </div>
             </div>
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="font-display text-3xl sm:text-4xl font-extrabold text-[#261442] dark:text-white tabular-nums">
-              {serverSummary.totalInCenter}
-            </span>
-            <span className="text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF]">Ticket</span>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] tabular-nums">
-            <span>Done: <strong>{serverSummary.approvedDone}</strong></span>
-            <span>Pending: <strong>{serverSummary.approvedPending}</strong></span>
-            <span>Resch: <strong>{serverSummary.approvedReschedule}</strong></span>
-            <span>Cancel: <strong>{serverSummary.approvedCancel}</strong></span>
-          </div>
-        </div>
 
-        <div className="rounded-[20px] bg-gradient-to-br from-[#F4EEFE] via-white/95 to-[#F0EAFE] dark:from-[#261447] dark:via-[#1E1238] dark:to-[#180E30] border border-[#DFD0FA] dark:border-[#4B2C8A] p-4 sm:p-5 shadow-[0_12px_30px_-10px_rgba(113,53,181,0.14),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-md flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#58149C] dark:text-[#DAB9FF]">
-              Approved &amp; Siap Re-open
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-[#F0EAFE] dark:bg-[#35105E] flex items-center justify-center">
-              <ShieldCheck className="w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF]" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="font-display text-3xl sm:text-4xl font-extrabold text-[#261442] dark:text-white tabular-nums">
-              {serverSummary.totalEligibleForReopen}
-            </span>
-            <span className="text-xs font-bold text-[#7135B5] dark:text-[#DAB9FF]">Closed</span>
-          </div>
-          <div className="mt-2 text-[11.5px] text-[#5B4B73] dark:text-[#CEC0E8]">
-            {isSuperAdmin
-              ? 'Approval aktif hari ini dari seluruh Dispatch'
-              : 'Approval aktif Anda hari ini yang dapat di-reopen'}
-          </div>
-        </div>
-
-        <div className="rounded-[20px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] p-4 sm:p-5 shadow-[0_12px_30px_-10px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-md flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8]">
-              Re-opened Hari Ini
-            </span>
-            <div className="w-8 h-8 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/60 flex items-center justify-center">
-              <RotateCcw className="w-4 h-4 text-[#B45309] dark:text-amber-400" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="font-display text-3xl sm:text-4xl font-extrabold text-[#261442] dark:text-white tabular-nums">
-              {serverSummary.totalAlreadyReopened}
-            </span>
-            <span className="text-xs font-bold text-[#9D661F] dark:text-amber-300">Re-opened</span>
-          </div>
-          <div className="mt-2 text-[11.5px] text-[#5B4B73] dark:text-[#CEC0E8] tabular-nums">
-            {serverSummary.reopenedTodayWIB} dibuka kembali hari ini ({operationalDateWIB})
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Main Data Container */}
-      <div className="rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg">
+          {/* 3. Main Data Container */}
+          <div className="rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg">
         {isLoading ? (
           <div className="p-6">
             <LoadingSkeleton rows={6} />
@@ -968,6 +1128,8 @@ export const TicketsTable: React.FC<TicketsTableProps> = () => {
           return { success: res.success, error: res.error };
         }}
       />
+        </>
+      )}
     </section>
   );
 };
