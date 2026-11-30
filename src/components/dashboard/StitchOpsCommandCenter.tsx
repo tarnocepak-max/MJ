@@ -732,53 +732,16 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         </div>
       </div>
 
-      {/* 1. Compact Command Utility Bar (Vendor/Area filters live in DashboardKpiSummaryCards above) */}
-      <div className="card-3d-lavender rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
+      {/* 1. Compact Leader Filter & Export Bar (Primary Import/Sync/Health controls live in DashboardCommandHub above) */}
+      <div className="card-3d-lavender rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-display text-sm font-extrabold text-[#26364A] dark:text-white tracking-tight">
-            Command Utility
+            Filter Leader &amp; Export Matriks
           </h2>
-          <button
-            type="button"
-            onClick={handleForceResync}
-            disabled={isSyncing || isKpiLoading}
-            title={`Klik untuk sinkronisasi manual Supabase & KPI hari ini${lastKpiWib ? ` (Update: ${lastKpiWib} WIB)` : ''}${globalSyncStatus.detailLabel ? ` — ${globalSyncStatus.detailLabel}` : ''}`}
-            className="px-3 py-1.5 rounded-lg bg-[#F8FAFD] hover:bg-white dark:bg-[#160d29] dark:hover:bg-[#2a194b] border border-[#DDE6F0] dark:border-[#3b1d78] text-[#26364A] dark:text-white text-[11px] font-bold inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-60 whitespace-nowrap"
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                globalSyncStatus.state === 'connected'
-                  ? 'bg-emerald-500 dark:bg-emerald-400 animate-pulse'
-                  : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                  ? 'bg-amber-500 dark:bg-amber-400 animate-pulse'
-                  : 'bg-rose-500 dark:bg-rose-400'
-              }`}
-            />
-            <span>
-              {isSyncing
-                ? 'SYNCING...'
-                : globalSyncStatus.label.toUpperCase()}
+          {lastKpiWib && (
+            <span className="text-[11px] font-mono text-[#52647A] dark:text-[#cabde8] tabular-nums">
+              Update: {lastKpiWib} WIB
             </span>
-          </button>
-          {currentUser.role === 'super_admin' && (
-            <>
-              <button
-                type="button"
-                onClick={() => onNavigate('import')}
-                className="btn-3d-maroon px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <CloudDownload className="w-3.5 h-3.5 text-white dark:text-[#FFD8E4]" />
-                <span>+ Import Data WO</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('system_health')}
-                className="btn-3d-maroon px-3 py-1.5 rounded-lg text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <Database className="w-3.5 h-3.5 text-white dark:text-[#FFD8E4]" />
-                <span>Database Sync Health</span>
-              </button>
-            </>
           )}
         </div>
 

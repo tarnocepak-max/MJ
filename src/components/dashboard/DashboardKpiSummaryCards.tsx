@@ -1600,14 +1600,106 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     <section aria-label="WO Lifecycle KPI Summary" className="space-y-4">
       {sectionMode !== 'perspectives_only' && (
         <>
-          {/* Position 1: Monitoring Status Operasional */}
+          {/* Position 1: KPI Monitoring Section Header & Filters */}
           <div data-testid="dashboard-monitoring-operational" className="space-y-3.5">
+            {sectionMode === 'unified_compact' ? (
+              <div className="card-3d-lavender rounded-2xl px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <div className="w-8 h-8 rounded-lg bg-[#EAE8FF] dark:bg-[#2E1459] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                    <Activity className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#26364A] dark:text-white">
+                        Ringkasan KPI Operasional
+                      </h2>
+                      <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
+                        Approval: <AnimatedCount value={c.approvalRatePct} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={c.completionRatePct} suffix="%" isLoading={showLoadingPlaceholder} />
+                      </span>
+                    </div>
+                    {lastKpiWibLabel && (
+                      <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] font-mono tabular-nums">
+                        Update KPI: {lastKpiWibLabel} WIB · Klik kartu untuk drill-down
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {isGlobalRole ? (
+                    <>
+                      <div className="relative w-full sm:w-auto">
+                        <Building2 className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          aria-label="Filter Vendor Kontraktor"
+                          value={kpiContractorFilter}
+                          onChange={(e) => setKpiContractorFilter(e.target.value)}
+                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
+                        >
+                          <option value="ALL">Semua Vendor / Kontraktor</option>
+                          {contractorsList.map(vendor => (
+                            <option key={vendor} value={vendor}>
+                              {vendor}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="relative w-full sm:w-auto">
+                        <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          aria-label="Filter Area"
+                          value={kpiAreaFilter}
+                          onChange={(e) => setKpiAreaFilter(e.target.value)}
+                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
+                        >
+                          <option value="ALL">Semua Area</option>
+                          {areasList.map(area => (
+                            <option key={area} value={area}>
+                              {area}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs text-[#52647A] dark:text-[#E9D5FF]">
+                      <Filter className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE]" />
+                      <span>
+                        Scope:{' '}
+                        <strong className="text-[#26364A] dark:text-white">
+                          {currentUser.contractor || 'Semua Vendor'} {currentUser.area ? `· ${currentUser.area}` : ''}
+                        </strong>
+                      </span>
+                    </div>
+                  )}
+
+                  {onOpenHistoryReport && (
+                    <button
+                      type="button"
+                      onClick={onOpenHistoryReport}
+                      className="btn-3d-primary inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl text-xs font-bold cursor-pointer whitespace-nowrap"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                      <span>History Progress</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => refreshKpiSummary()}
+                    disabled={isKpiLoading}
+                    aria-label="Muat ulang KPI"
+                    className="btn-3d-lilac inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isKpiLoading && !kpiSummary ? 'animate-spin' : ''}`} />
+                    <span>Refresh</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
             <div
-              className={`rounded-2xl bg-gradient-to-br ${
-                sectionMode === 'unified_compact'
-                  ? 'from-[#FDFBFF] via-[#F7F2FF] to-[#F0EAFE] text-[#261442] p-3.5 sm:p-4 border-[#E8DDF7]'
-                  : 'from-white/95 via-[#F4F7FB]/92 to-[#EAE8FF]/88 text-[#26364A] p-4 sm:p-5 border-[#CFDCE8]'
-              } dark:from-[#240C45] dark:via-[#35105E] dark:to-[#1A0933] dark:text-white border dark:border-[#7135B5]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_4px_0_#DDE6F0,0_14px_28px_-10px_rgba(38,54,74,0.10)] dark:shadow-[0_6px_0_#130626,0_14px_28px_-8px_rgba(36,12,69,0.45)]`}
+              className="rounded-2xl bg-gradient-to-br from-white/95 via-[#F4F7FB]/92 to-[#EAE8FF]/88 text-[#26364A] p-4 sm:p-5 border-[#CFDCE8] dark:from-[#240C45] dark:via-[#35105E] dark:to-[#1A0933] dark:text-white border dark:border-[#7135B5]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_4px_0_#DDE6F0,0_14px_28px_-10px_rgba(38,54,74,0.10)] dark:shadow-[0_6px_0_#130626,0_14px_28px_-8px_rgba(36,12,69,0.45)]"
             >
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                 <div className="space-y-1">
@@ -1635,9 +1727,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
                           globalSyncStatus.state === 'connected'
-                            ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
+                            ? 'bg-[#218A63] dark:bg-emerald-400'
                             : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                            ? 'bg-[#C88735] animate-pulse'
+                            ? 'bg-[#C88735]'
                             : 'bg-[#D45B66]'
                         }`}
                       />
@@ -1753,6 +1845,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                 </div>
               )}
             </div>
+            )}
 
             {/* Error State Banner */}
             {kpiError && (

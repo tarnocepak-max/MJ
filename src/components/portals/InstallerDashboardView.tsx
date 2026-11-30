@@ -17,6 +17,7 @@ import { resolveWorkOrderHeaderStatusBadges } from '../../utils/fullviewWorkflow
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { DashboardCommandHub } from '../dashboard/DashboardCommandHub';
 import {
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus,
@@ -121,6 +122,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     isDataLoading,
     kpiError,
     globalSyncStatus,
+    refreshDatabaseData,
     refreshKpiSummary,
     setActiveKpiDrilldown,
     sendTicketMessage,
@@ -134,6 +136,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   const [fullviewFocusSection, setFullviewFocusSection] = useState<FullviewFocusSection | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState('');
   const [checkInCameraTicket, setCheckInCameraTicket] = useState<Ticket | null>(null);
+  const [isSyncingNow, setIsSyncingNow] = useState(false);
 
   // Help / Emergency Modal
   const [modalTargetTicketId, setModalTargetTicketId] = useState<string | null>(null);
@@ -475,121 +478,132 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       ]
     : [];
 
+  const handleInstallerSync = async () => {
+    if (isSyncingNow) return;
+    setIsSyncingNow(true);
+    try {
+      await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+      toast.success('Tugas hari ini dan KPI lapangan telah disinkronkan.');
+    } catch {
+      toast.error('Gagal menyinkronkan data tugas.');
+    } finally {
+      setIsSyncingNow(false);
+    }
+  };
+
   return (
     <div className="max-w-lg md:max-w-3xl lg:max-w-5xl mx-auto space-y-4 pb-24 sm:pb-8">
       {/* =============================================================== */}
-      {/* 1. TECHNICIAN GREETING HERO + 3-TILE PERFORMANCE STRIP          */}
+      {/* 1. UNIVERSAL FIELD OPERATIONS COMMAND HUB (Amber / Orange)      */}
       {/* =============================================================== */}
-      <section className="card-3d-lavender mj-banner-glossy-3d rounded-2xl p-4 sm:p-5 space-y-3.5 relative overflow-hidden">
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#DDE6F0] dark:border-[#35105E]">
-            <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] font-mono font-semibold">
-              {shortTodayLabel}
-            </span>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                onClick={() => setIsChangePasswordModalOpen(true)}
-                className="mj-btn-xs px-2 py-1 text-[10.5px] font-bold gap-1 cursor-pointer bg-[#F0EDFF] text-[#5145A6] border border-[#6657C8]/25 hover:bg-[#E4DFFF] dark:bg-[#22123F] dark:text-[#DAB9FF] dark:border-[#7135B5]/40"
-                title="Ganti Password Akun"
-              >
-                <KeyRound className="w-3 h-3" />
-                <span>Password</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsOfflineModalOpen(true)}
-                className={`mj-btn-xs px-2.5 py-1 text-[10.5px] font-bold gap-1.5 cursor-pointer ${
-                  isOnline ? 'mj-btn-installer-success' : 'mj-btn-installer-warning'
-                }`}
-                title="Status Availability & Jaringan"
-              >
-                {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-                <span>{isOnline ? 'SIAP KERJA · ONLINE' : 'MODE OFFLINE'}</span>
-              </button>
-            </div>
+      <DashboardCommandHub
+        role="installer"
+        headline={`Halo, ${firstName}`}
+        metadataItems={[
+          shortTodayLabel,
+          currentUser.username ? `@${currentUser.username}` : null,
+          getWibGreeting(),
+          derivedArea,
+          currentUser.contractor || null
+        ]}
+        syncStatus={globalSyncStatus}
+        isSyncing={isSyncingNow}
+        onSyncClick={handleInstallerSync}
+        utilitySlot={
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setIsChangePasswordModalOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[40px] sm:min-h-[38px] rounded-xl text-[11px] font-bold cursor-pointer bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A] hover:bg-[#FEF3C7] dark:bg-[#2E1E0C] dark:text-[#FCD34D] dark:border-[#F59E0B]/40 whitespace-nowrap"
+              title="Ganti Password Akun"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>Password</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsOfflineModalOpen(true)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] sm:min-h-[38px] rounded-xl text-[11px] font-bold cursor-pointer border whitespace-nowrap ${
+                isOnline
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/45 dark:text-emerald-300 dark:border-emerald-500/35'
+                  : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/45 dark:text-amber-300 dark:border-amber-500/35'
+              }`}
+              title="Status Availability & Jaringan"
+            >
+              {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+              <span>{isOnline ? 'SIAP KERJA' : 'OFFLINE'}</span>
+            </button>
           </div>
-
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="relative w-12 h-12 rounded-2xl bg-gradient-to-br from-[#5145A6] via-[#6657C8] to-[#2E7D8B] dark:from-[#58149C] dark:to-[#2D115B] text-white font-display font-extrabold text-sm flex items-center justify-center shrink-0 shadow-sm border border-[#BDE4E8]/60 dark:border-[#A380FE]/30">
-              {getInitials(currentUser.name)}
-              <span
-                className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-[#1E1238] ${
-                  isOnline ? 'bg-emerald-500' : 'bg-amber-500'
-                }`}
-              />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h1 className="font-display font-extrabold text-base sm:text-lg text-[#26364A] dark:text-[#f5eeff] truncate">
-                  Halo, {firstName}
-                </h1>
-                <span className="px-2 py-0.5 rounded-md bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DCE3F2] dark:border-[#4B386B] font-mono text-[10px] font-bold shrink-0">
-                  @{currentUser.username}
-                </span>
-              </div>
-              <p className="text-xs text-[#52647A] dark:text-[#C4B5D6] truncate mt-0.5 font-medium">
-                {getWibGreeting()} · {derivedArea}
-                {currentUser.contractor ? ` · ${currentUser.contractor}` : ''}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* 3-Tile Compact Field Performance Strip */}
-        <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1">
-          <button
-            type="button"
-            onClick={() => handleFieldKpiDrillDown('total_today')}
-            className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] hover:bg-[#EDF3F8] dark:hover:bg-[#2A194B] border border-[#DDE6F0] dark:border-[#35105E] hover:border-[#65B8C4]/70 dark:hover:border-[#A380FE]/60 p-2.5 sm:p-3 space-y-1.5 text-left transition-all cursor-pointer active:scale-[0.985]"
-            title="Lihat seluruh WO hari ini di Daftar Tugas"
-          >
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] truncate">
-                Target Hari Ini
-              </span>
-              <span className="font-mono text-[10px] font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
-                <AnimatedCount value={summary.progressPct} suffix="%" isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />
-              </span>
-            </div>
-            <div className="font-display font-extrabold text-sm sm:text-base text-[#26364A] dark:text-[#f5eeff] tabular-nums">
-              <AnimatedCount value={summary.selesai} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />/<AnimatedCount value={summary.totalToday} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /> <span className="text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">WO</span>
-            </div>
-            <div className="w-full h-1.5 rounded-full bg-[#EDF3F8] dark:bg-[#2A194B] overflow-hidden">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#65B8C4] to-[#6657C8] dark:from-[#58149C] dark:to-[#A380FE] transition-all duration-300"
-                style={{ width: `${summary.progressPct}%` }}
-              />
-            </div>
-          </button>
-
-          <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-2.5 sm:p-3 flex flex-col justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] flex items-center gap-1 truncate">
-              <Clock className="w-3 h-3 text-[#2E7D8B] dark:text-[#A380FE] shrink-0" />
-              <span>Rata SLA</span>
-            </span>
-            <div className="font-display font-extrabold text-sm sm:text-base text-[#26364A] dark:text-[#f5eeff] tabular-nums truncate mt-1">
-              {summary.avgSlaLabel}
-            </div>
-            <span className="text-[10px] text-[#8492A5] dark:text-[#A79BC0] truncate">
-              Target ≤ 90m
-            </span>
-          </div>
-
-          <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-2.5 sm:p-3 flex flex-col justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] flex items-center gap-1 truncate">
-              <Gauge className="w-3 h-3 text-[#5145A6] dark:text-[#A380FE] shrink-0" />
-              <span>OPM Avg</span>
-            </span>
-            <div className="font-mono font-extrabold text-sm sm:text-base text-[#218A63] dark:text-emerald-400 tabular-nums truncate mt-1">
-              {summary.avgOpmLabel}
-            </div>
-            <span className="text-[10px] text-[#8492A5] dark:text-[#A79BC0] truncate">
-              SOP -15..-24
-            </span>
-          </div>
-        </div>
-      </section>
+        }
+        primaryAction={
+          activeHeroTicket && !activeHeroTicket.checkInAt
+            ? {
+                id: 'installer_checkin',
+                label: `Check-In ${activeHeroTicket.woNumber}`,
+                icon: <Camera className="w-4 h-4" />,
+                onClick: () => setCheckInCameraTicket(activeHeroTicket)
+              }
+            : activeHeroTicket && heroGuidance
+            ? {
+                id: 'installer_continue',
+                label: heroGuidance.buttonLabel,
+                icon: <ArrowRight className="w-4 h-4" />,
+                onClick: () => handleOpenFullview(activeHeroTicket, heroGuidance.section)
+              }
+            : {
+                id: 'installer_tasks',
+                label: 'Buka Tugas Saya',
+                icon: <Wrench className="w-4 h-4" />,
+                badgeCount: summary.tugasBaru,
+                onClick: () => handleNavigateBucket('tugas_baru')
+              }
+        }
+        quickActions={[
+          {
+            id: 'installer_all_tasks',
+            label: 'Tugas Saya',
+            icon: <ClipboardList className="w-3.5 h-3.5" />,
+            badgeCount: summary.totalToday,
+            onClick: () => handleNavigateBucket('tugas_baru')
+          },
+          {
+            id: 'installer_livechat',
+            label: 'LiveChat',
+            icon: <MessageSquare className="w-3.5 h-3.5" />,
+            onClick: () => onNavigateTab('installer_chat', 'all')
+          },
+          {
+            id: 'installer_sync',
+            label: 'Refresh Data',
+            icon: <RefreshCw className="w-3.5 h-3.5" />,
+            loading: isSyncingNow,
+            onClick: handleInstallerSync
+          }
+        ]}
+        summaryMetrics={[
+          {
+            id: 'installer_target',
+            label: 'Target Hari Ini',
+            textValue: `${summary.selesai}/${summary.totalToday} WO`,
+            hint: `${summary.progressPct}% Selesai`,
+            tone: 'accent',
+            onClick: () => handleFieldKpiDrillDown('total_today')
+          },
+          {
+            id: 'installer_sla',
+            label: 'Rata SLA',
+            textValue: summary.avgSlaLabel,
+            hint: 'Target ≤ 90m'
+          },
+          {
+            id: 'installer_opm',
+            label: 'OPM Avg',
+            textValue: summary.avgOpmLabel,
+            hint: 'SOP -15..-24',
+            tone: 'success'
+          }
+        ]}
+      />
 
       {/* =============================================================== */}
       {/* 2. HIGHLIGHTED PEKERJAAN AKTIF HERO CARD                        */}

@@ -1,24 +1,30 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   ClipboardCheck,
+  CloudDownload,
   Database,
   Eye,
   Layers,
   LayoutGrid,
+  MapPin,
   MessageSquare,
-  RefreshCw
+  RefreshCw,
+  Ticket as TicketIcon,
+  Zap
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import { computeClientKpiSummary } from '../../services/woLifecycleService';
-import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
+import { formatAppointmentDateDisplay, getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { DropdownActionItem } from '../common/ActionDropdownMenu';
 import { StitchOpsCommandCenter } from './StitchOpsCommandCenter';
 import { StitchDispatchWorkspace } from './StitchDispatchWorkspace';
 import { DispatchVerificationDesk } from './DispatchVerificationDesk';
+import { DashboardCommandHub, CommandHubAction, CommandHubSummaryMetric } from './DashboardCommandHub';
 import { AnimatedCount } from '../common/AnimatedCount';
 
 export type OpsCommandViewTab = 'overview' | 'verification' | 'queue';
@@ -48,9 +54,12 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     kpiSummary,
     isKpiLoading,
     isDataLoading,
+    overdueSummary,
     todayWIB,
     globalSyncStatus,
     refreshDatabaseData,
+    refreshKpiSummary,
+    hasPermission,
     kpiContractorFilter,
     kpiAreaFilter,
     setActiveKpiDrilldown,
@@ -130,9 +139,10 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
   }, [scopedTickets, todayWIB]);
 
   const handleCloudSyncClick = async () => {
+    if (isSyncingNow) return;
     setIsSyncingNow(true);
     try {
-      await refreshDatabaseData();
+      await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
     } finally {
       setIsSyncingNow(false);
     }
@@ -167,45 +177,219 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     onNavigate(roleActionTarget);
   };
 
-  const hasDedicatedStitchHeader = activeView === 'overview' || activeView === 'verification';
+  const commandHubConfig = useMemo(() => {
+    const formattedDate = formatAppointmentDateDisplay(todayWIB) || todayWIB;
+    const isDispatch = currentUser.role === 'dispatch';
+    const canImport = currentUser.role === 'super_admin' || hasPermission('import_data');
+    const canSystemHealth = currentUser.role === 'super_admin' || hasPermission('system_health');
+
+    if (isDispatch) {
+      const primaryAction: CommandHubAction = {
+        id: 'dispatch_verification',
+        label: 'Antrean Verifikasi QC',
+        icon: <ClipboardCheck className="w-4 h-4" />,
+        badgeCount: counts.butuhApproval,
+        onClick: () => onChangeView('verification')
+      };
+
+      const quickActions: CommandHubAction[] = [
+        {
+          id: 'dispatch_tickets',
+          label: 'Ticket MyRepublic',
+          icon: <TicketIcon className="w-3.5 h-3.5" />,
+          onClick: () => onNavigate('tickets')
+        },
+        ...(canImport
+          ? [
+              {
+                id: 'dispatch_import',
+                label: 'Import WO',
+                icon: <CloudDownload className="w-3.5 h-3.5" />,
+                onClick: () => onNavigate('import')
+              }
+            ]
+          : []),
+        {
+          id: 'dispatch_overdue',
+          label: 'Overdue WO',
+          icon: <AlertTriangle className="w-3.5 h-3.5" />,
+          badgeCount: overdueSummary.totalOverdue,
+          onClick: () => onNavigate('overdue_wo')
+        },
+        {
+          id: 'dispatch_sameday',
+          label: 'Sameday Input',
+          icon: <Zap className="w-3.5 h-3.5" />,
+          onClick: () => onNavigate('form_sameday')
+        }
+      ];
+
+      const summaryMetrics: CommandHubSummaryMetric[] = [
+        {
+          id: 'dispatch_today',
+          label: 'Active Today',
+          value: counts.totalToday,
+          valueSuffix: ' WO',
+          hint: `${counts.assigned} Assigned`,
+          isLoading: showLoadingPlaceholder,
+          onClick: () => resolvedDrillDown('total_today')
+        },
+        {
+          id: 'dispatch_checkin',
+          label: 'On-Site',
+          value: counts.checkedInProgress,
+          hint: `${completionPct}% Done`,
+          tone: 'accent',
+          isLoading: showLoadingPlaceholder,
+          onClick: () => resolvedDrillDown('checked_in_progress')
+        },
+        {
+          id: 'dispatch_overdue',
+          label: 'Overdue',
+          value: overdueSummary.totalOverdue,
+          hint: overdueSummary.totalOverdue > 0 ? 'Perlu Triage' : 'Aman',
+          tone: overdueSummary.totalOverdue > 0 ? 'danger' : 'success',
+          isLoading: showLoadingPlaceholder,
+          onClick: () => onNavigate('overdue_wo')
+        }
+      ];
+
+      return {
+        headline: currentUser.name ? `Operasional Dispatch · ${currentUser.name}` : 'Pusat Kendali Dispatch',
+        metadataItems: [
+          formattedDate,
+          kpiAreaFilter !== 'ALL' ? `Area: ${kpiAreaFilter}` : currentUser.area ? `Area: ${currentUser.area}` : null,
+          kpiContractorFilter !== 'ALL' ? `Vendor: ${kpiContractorFilter}` : null
+        ],
+        primaryAction,
+        quickActions,
+        summaryMetrics
+      };
+    }
+
+    // Superadmin (and central fallback)
+    const primaryAction: CommandHubAction = canImport
+      ? {
+          id: 'admin_import',
+          label: '+ Import Data WO',
+          icon: <CloudDownload className="w-4 h-4" />,
+          onClick: () => onNavigate('import')
+        }
+      : {
+          id: 'admin_tickets',
+          label: 'Buka Master WO',
+          icon: <Layers className="w-4 h-4" />,
+          onClick: () => onNavigate('tickets')
+        };
+
+    const quickActions: CommandHubAction[] = [
+      {
+        id: 'admin_maps',
+        label: 'Monitoring Maps',
+        icon: <MapPin className="w-3.5 h-3.5" />,
+        onClick: () => onNavigate('monitoring_maps')
+      },
+      ...(canSystemHealth
+        ? [
+            {
+              id: 'admin_health',
+              label: 'Sync Health',
+              icon: <Database className="w-3.5 h-3.5" />,
+              onClick: () => onNavigate('system_health')
+            }
+          ]
+        : []),
+      {
+        id: 'admin_overdue',
+        label: 'Overdue WO',
+        icon: <AlertTriangle className="w-3.5 h-3.5" />,
+        badgeCount: overdueSummary.totalOverdue,
+        onClick: () => onNavigate('overdue_wo')
+      },
+      {
+        id: 'admin_tickets_nav',
+        label: 'Ticket Master',
+        icon: <TicketIcon className="w-3.5 h-3.5" />,
+        onClick: () => onNavigate('tickets')
+      }
+    ];
+
+    const summaryMetrics: CommandHubSummaryMetric[] = [
+      {
+        id: 'admin_today',
+        label: 'WO Hari Ini',
+        value: counts.totalToday,
+        hint: `${effectiveSummary.byVendor.length} Mitra`,
+        isLoading: showLoadingPlaceholder,
+        onClick: () => resolvedDrillDown('total_today')
+      },
+      {
+        id: 'admin_done',
+        label: 'Approved Done',
+        value: completedCount,
+        hint: `${completionPct}% Selesai`,
+        tone: 'success',
+        isLoading: showLoadingPlaceholder,
+        onClick: () => resolvedDrillDown('approved_done')
+      },
+      {
+        id: 'admin_qa',
+        label: 'Antrean QA',
+        value: counts.butuhApproval,
+        hint: counts.butuhApproval > 0 ? 'Menunggu Review' : 'Clear',
+        tone: counts.butuhApproval > 0 ? 'warning' : 'default',
+        isLoading: showLoadingPlaceholder,
+        onClick: () => onChangeView('verification')
+      }
+    ];
+
+    return {
+      headline: currentUser.name ? `Kendali Operasional · ${currentUser.name}` : 'Kendali Operasional MoraJaws',
+      metadataItems: [
+        formattedDate,
+        kpiContractorFilter !== 'ALL' ? `Vendor: ${kpiContractorFilter}` : null,
+        kpiAreaFilter !== 'ALL' ? `Area: ${kpiAreaFilter}` : null,
+        `${effectiveSummary.byVendor.length} Vendor Terpantau`
+      ],
+      primaryAction,
+      quickActions,
+      summaryMetrics
+    };
+  }, [
+    currentUser,
+    todayWIB,
+    kpiContractorFilter,
+    kpiAreaFilter,
+    hasPermission,
+    counts,
+    completedCount,
+    completionPct,
+    overdueSummary.totalOverdue,
+    effectiveSummary.byVendor.length,
+    showLoadingPlaceholder
+  ]);
 
   return (
-    <section aria-label="MoraJaws Ops Command Center" className="space-y-5">
-      {/* Top Hero Header & 3D Tab Switcher (compact switcher bar when Stitch Overview or Verification Desk is active to avoid duplicate H1 headers) */}
-      <div className={`flex flex-col xl:flex-row ${hasDedicatedStitchHeader ? 'xl:items-center justify-end' : 'xl:items-end justify-between'} gap-4`}>
-        {!hasDedicatedStitchHeader && (
-          <div className="space-y-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="px-2.5 py-0.5 bg-[#EAE8FF] dark:bg-[#7135b5] text-[#5145A6] dark:text-white border border-[#DCE3F2] dark:border-transparent text-[10px] font-extrabold font-mono uppercase tracking-wider rounded-md shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_2px_0_#CFDCE8] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_2px_0_#35105e] whitespace-nowrap">
-                OPS COMMAND · V4.2
-              </span>
-              <span className="text-[11px] font-mono font-semibold text-[#52647A] dark:text-[#cabde8]">
-                Canonical 46-Column Architecture
-              </span>
-              <span className="hidden sm:inline text-[#CFDCE8] dark:text-[#5b35b1]">|</span>
-              <span className="text-[11px] font-mono font-semibold text-[#2E7D8B] dark:text-[#dab9ff] tabular-nums">
-                todayWIB: {todayWIB} · Auto-Rollover Active
-              </span>
-            </div>
+    <section aria-label="MoraJaws Ops Command Center" className="space-y-4">
+      {/* Position #1: Universal Dashboard Command Hub (Strictly before all KPI cards & analytics) */}
+      <DashboardCommandHub
+        role={currentUser.role}
+        headline={commandHubConfig.headline}
+        metadataItems={commandHubConfig.metadataItems}
+        syncStatus={globalSyncStatus}
+        isSyncing={isSyncingNow}
+        onSyncClick={handleCloudSyncClick}
+        primaryAction={commandHubConfig.primaryAction}
+        quickActions={commandHubConfig.quickActions}
+        summaryMetrics={commandHubConfig.summaryMetrics}
+      />
 
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#26364A] dark:text-white tracking-tight leading-tight">
-              MoraJaws Ops Command &amp; Live Telemetry
-            </h1>
-            <p className="text-xs sm:text-sm text-[#52647A] dark:text-[#cabde8] max-w-2xl leading-relaxed">
-              Pusat kendali operasional Work Order FTTH real-time untuk{' '}
-              <span className="font-semibold text-[#5145A6] dark:text-[#dab9ff]">
-                {currentUser.name}
-              </span>
-              .
-            </p>
-          </div>
-        )}
-
-        {/* Debossed Tactile View Switcher */}
+      {/* Compact Workspace View Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"
           aria-label="Ops Command View Switcher"
-          className="mj-tactile-tab-bar p-1.5 flex flex-wrap sm:flex-nowrap items-center gap-1.5 max-w-full overflow-x-auto shrink-0"
+          className="mj-tactile-tab-bar p-1 flex flex-wrap sm:flex-nowrap items-center gap-1 max-w-full overflow-x-auto"
         >
           <button
             type="button"
@@ -264,7 +448,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         </div>
       </div>
 
-      {/* TAB 1: ROLE-ADAPTIVE STITCH COMMAND CENTER (Position 1 & 2 Priority Cards first, then Command Workspace) */}
+      {/* TAB 1: KPI CARDS FIRST BELOW COMMAND HUB, THEN ROLE-ADAPTIVE WORKSPACE */}
       {activeView === 'overview' && (
         <>
           {overviewTopSlot}

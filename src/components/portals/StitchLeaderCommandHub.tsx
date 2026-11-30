@@ -70,6 +70,7 @@ import {
   type SearchableInstallerOption
 } from '../common/SearchableInstallerSelect';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { DashboardCommandHub } from '../dashboard/DashboardCommandHub';
 
 export interface StitchLeaderCommandHubProps {
   onNavigate: (tab: string) => void;
@@ -1079,134 +1080,87 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   return (
     <div className="flex flex-col w-full space-y-4 pb-6">
       {/* ==================================================================== */}
-      {/* 1. LEADER COMMAND HUB HEADER SUB-BAR & SCOPE BANNER                  */}
+      {/* 1. UNIVERSAL LEADER COMMAND HUB (Emerald / Teal Field Command)       */}
       {/* ==================================================================== */}
-      <section className="w-full bg-white dark:bg-[#1A0E2E] mj-banner-glossy-3d rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(38,54,74,0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.05),0_8px_18px_-4px_rgba(53,16,94,0.07)] border border-[#DDE6F0] dark:border-[#35105E] relative overflow-hidden">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-[#DDF4F4] dark:bg-[#2B174D] flex items-center justify-center text-[#2E7D8B] dark:text-[#dab9ff] shadow-[inset_0_1px_2px_rgba(255,255,255,0.9),0_2px_6px_rgba(46,125,139,0.12)] shrink-0">
-              <ShieldCheck className="w-6 h-6" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10.5px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]">
-                  LEADER COMMAND HUB
-                </span>
-                <span className="text-xs text-[#52647A] dark:text-[#CEC0E8] flex items-center gap-1.5 font-medium" title={globalSyncStatus.detailLabel}>
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      globalSyncStatus.state === 'connected'
-                        ? 'bg-emerald-500 animate-pulse'
-                        : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                        ? 'bg-amber-500 animate-pulse'
-                        : 'bg-rose-500'
-                    }`}
-                  />
-                  {globalSyncStatus.state === 'connected'
-                    ? 'Live Geofence & SSE Telemetry'
-                    : globalSyncStatus.label}
-                </span>
-                <span className="text-[11px] font-mono text-[#8492A5] dark:text-[#A78BFA] hidden sm:inline">
-                  · {formatAppointmentDateDisplay(todayWIB)}
-                </span>
-              </div>
-              <h1
-                className="text-base sm:text-lg font-extrabold text-[#26364A] dark:text-white tracking-tight mt-0.5 truncate"
-                style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
-              >
-                Vendor {displayContractor} • Sektor {displayArea}
-                {metrics.clusterNames.length > 0 && ` (${metrics.clusterNames.slice(0, 3).join(', ')})`}
-              </h1>
-            </div>
-          </div>
-
-          {/* 3D Tactile Quick Actions */}
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
-            <button
-              type="button"
-              onClick={() => openQuickAssignModal()}
-              className="mj-btn-leader-primary px-4 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Disposisi Instan WO</span>
-              <span className="ml-0.5 px-1.5 py-0.5 bg-white/20 rounded-full text-[10.5px] font-mono tabular-nums">
-                <AnimatedCount value={metrics.unassignedTickets.length} suffix=" New" isLoading={showLoadingPlaceholder} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigate('monitoring_maps')}
-              className="mj-btn-leader-neutral px-3.5 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <MapIcon className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
-              <span>Buka Monitoring Maps</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportDailyRecap}
-              className="mj-btn-leader-neutral px-3.5 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <ExternalLink className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
-              <span>Ekspor Rekap Harian</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Sub-bar Operational Notice Tag */}
-        <div className="mt-3.5 pt-3 border-t border-[#DDE6F0] dark:border-[#35105E]/80 flex flex-wrap items-center justify-between text-xs text-[#52647A] dark:text-[#CEC0E8] gap-2">
-          <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
-            <span className="flex items-center gap-1.5">
-              <Users2 className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
-              <strong className="text-[#26364A] dark:text-white tabular-nums">
-                <AnimatedCount value={myInstallers.length} suffix=" Teknisi Bertugas" isLoading={showLoadingPlaceholder} />
-              </strong>
-              <span className="text-[11px] text-[#8492A5] dark:text-[#A78BFA]">
-                (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} /> Check-In Foto Valid)
-              </span>
-            </span>
-
-            <span className="text-[#CBD5E1] dark:text-[#5B35B1] hidden sm:inline">•</span>
-
-            <span className="flex items-center gap-1.5">
-              <PieChart className="w-4 h-4 text-[#2E7D8B] dark:text-[#A78BFA]" />
-              <span>
-                Kuota Sektor:{' '}
-                <strong className="text-[#26364A] dark:text-white tabular-nums">
-                  <AnimatedCount value={metrics.assignedCount} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} />
-                </strong>
-              </span>
-              <span className="px-1.5 py-0.5 text-[10.5px] rounded bg-[#DDF4F4] dark:bg-[#35105E] text-[#2E7D8B] dark:text-[#dab9ff] font-bold tabular-nums">
-                <AnimatedCount value={metrics.capacityFillPct} suffix="% Terisi" isLoading={showLoadingPlaceholder} />
-              </span>
-            </span>
-
-            <span className="text-[#CBD5E1] dark:text-[#5B35B1] hidden sm:inline">•</span>
-
-            <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-semibold">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>RBAC Leader {displayArea} Active</span>
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleManualSync}
-            disabled={isRefreshingNow}
-            className="font-mono text-[11px] text-[#52647A] dark:text-[#A78BFA] hover:text-[#5145A6] dark:hover:text-white flex items-center gap-1.5 cursor-pointer"
-            title="Sinkronkan ulang data telemetri"
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                syncStatus === 'SAVED' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'
-              }`}
-            />
-            <span>{isRefreshingNow ? 'MENYINKRONKAN...' : lastSyncDisplay}</span>
-            <RefreshCw className={`w-3 h-3 ${isRefreshingNow ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </section>
+      <DashboardCommandHub
+        role="leader"
+        headline={`Vendor ${displayContractor} · Sektor ${displayArea}`}
+        metadataItems={[
+          formatAppointmentDateDisplay(todayWIB),
+          metrics.clusterNames.length > 0 ? metrics.clusterNames.slice(0, 3).join(', ') : null,
+          `RBAC Leader ${displayArea}`
+        ]}
+        syncStatus={globalSyncStatus}
+        isSyncing={isRefreshingNow}
+        onSyncClick={handleManualSync}
+        syncActionLabel={isRefreshingNow ? 'Menyinkronkan...' : lastSyncDisplay}
+        primaryAction={{
+          id: 'leader_quick_assign',
+          label: 'Disposisi Instan WO',
+          icon: <Plus className="w-4 h-4" />,
+          badgeCount: metrics.unassignedTickets.length,
+          badgeSuffix: ' New',
+          onClick: () => openQuickAssignModal()
+        }}
+        quickActions={[
+          {
+            id: 'leader_maps',
+            label: 'Monitoring Maps',
+            icon: <MapIcon className="w-3.5 h-3.5" />,
+            onClick: () => onNavigate('monitoring_maps')
+          },
+          {
+            id: 'leader_recap',
+            label: 'Rekap Harian',
+            icon: <ExternalLink className="w-3.5 h-3.5" />,
+            onClick: handleExportDailyRecap
+          },
+          {
+            id: 'leader_assign_page',
+            label: 'Assign WO',
+            icon: <UserCheck className="w-3.5 h-3.5" />,
+            onClick: () =>
+              onSwitchLeaderTab
+                ? onSwitchLeaderTab('wo_assignment', 'unassigned')
+                : onNavigate('wo_assignment')
+          },
+          {
+            id: 'leader_reassign_page',
+            label: 'Reassign',
+            icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
+            onClick: () =>
+              onSwitchLeaderTab ? onSwitchLeaderTab('reassign_wo') : onNavigate('reassign_wo')
+          }
+        ]}
+        summaryMetrics={[
+          {
+            id: 'leader_techs',
+            label: 'Teknisi Bertugas',
+            value: myInstallers.length,
+            hint: `${metrics.houseValidCount} Foto Valid`,
+            tone: 'accent',
+            isLoading: showLoadingPlaceholder
+          },
+          {
+            id: 'leader_quota',
+            label: 'Kuota Terisi',
+            value: metrics.capacityFillPct,
+            valueSuffix: '%',
+            hint: `${metrics.assignedCount}/${metrics.totalDailyCapacity} WO`,
+            tone: metrics.capacityFillPct >= 90 ? 'warning' : 'success',
+            isLoading: showLoadingPlaceholder
+          },
+          {
+            id: 'leader_unassigned',
+            label: 'Belum Assign',
+            value: metrics.unassignedTickets.length,
+            hint: metrics.unassignedTickets.length > 0 ? 'Perlu Disposisi' : 'Semua Terbagi',
+            tone: metrics.unassignedTickets.length > 0 ? 'warning' : 'default',
+            isLoading: showLoadingPlaceholder,
+            onClick: () => navigateWithDrilldown('unassigned', 'unassigned')
+          }
+        ]}
+      />
 
       {/* ==================================================================== */}
       {/* 2. PRIMARY 3D FLOATING KPI GRID (6 Tactile Cards)                    */}
