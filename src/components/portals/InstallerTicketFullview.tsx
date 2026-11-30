@@ -67,7 +67,6 @@ import {
   Timer,
   AlertTriangle,
   User,
-  Wrench,
   Trash2,
   Package,
   SlidersHorizontal,
@@ -167,7 +166,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     hierarchicalStatuses,
     chatCategories,
     setTicketChatCategory,
-    ticketActivities,
     markTicketEditing,
     loadTicketDetailOnDemand
   } = useApp();
@@ -1745,12 +1743,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     reportStatus && reasonReport && remarksReport.trim() && isMandatoryEvidenceReady && !isAnySlotUploading
   );
 
-  const relatedActivities = useMemo(() => {
-    return (ticketActivities || [])
-      .filter(a => a.ticketId === activeTicket.id || a.woNumber === activeTicket.woNumber)
-      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [ticketActivities, activeTicket.id, activeTicket.woNumber]);
-
   const lightboxMatchedSlot = useMemo(() => {
     if (!lightboxState) return undefined;
     if (lightboxState.slotDef) {
@@ -2842,34 +2834,11 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             </button>
 
             {showHistorySection && (
-              <div className="px-3.5 sm:px-4 pb-4 pt-3 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-3">
+              <div className="px-3.5 sm:px-4 pb-4 pt-3 border-t border-[#DDE6F0] dark:border-[#35105E]">
                 <HistoryReportTimeline
                   entries={progressHistoryEntries}
                   contextKey={activeTicket.id}
                 />
-
-                {relatedActivities.length > 0 && (
-                  <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-1.5">
-                    <div className="font-mono text-[10px] uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] font-semibold flex items-center justify-between">
-                      <span>Log Aktivitas Terbaru</span>
-                      <Wrench className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
-                    </div>
-                    {relatedActivities.slice(0, 4).map(act => (
-                      <div
-                        key={act.id}
-                        className="p-2 rounded bg-[#F8FAFD] dark:bg-[#160D29] text-[11px] border-l-2 border-[#6657C8] dark:border-[#7135b5]"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-[#26364A] dark:text-[#f5eeff] font-semibold">
-                          <span className="truncate">{act.performedBy || 'Sistem'}</span>
-                          <span className="font-mono text-[9.5px] text-[#8492A5] dark:text-[#A79BC0] shrink-0">
-                            {formatJakartaTimeOnly(act.timestamp)}
-                          </span>
-                        </div>
-                        <p className="text-[#52647A] dark:text-[#C4B5D6] leading-snug mt-0.5">{act.description}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
           </section>
