@@ -9,6 +9,15 @@ import { supabaseDb, formatSupabaseErrorMessage } from './supabaseDb';
 
 const NAV_SETTING_KEY = 'navigation_config';
 
+const REMOVED_NAV_MENU_IDS = new Set(['schedule', 'schedule_calendar', 'management_data_portal']);
+const REMOVED_NAV_MENU_LABELS = new Set(['schedule', 'jadwal & kalender']);
+
+function isRemovedLegacyNavItem(id: any, label: any): boolean {
+  const normId = String(id || '').trim().toLowerCase();
+  const normLabel = String(label || '').trim().toLowerCase();
+  return !normId || REMOVED_NAV_MENU_IDS.has(normId) || REMOVED_NAV_MENU_LABELS.has(normLabel);
+}
+
 /**
  * Normalize navigation configuration to handle legacy aliases and missing defaults.
  */
@@ -18,27 +27,44 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
   }
 
   const rawCategories = Array.isArray(raw.categories) ? raw.categories : DEFAULT_NAVIGATION_CONFIG.categories;
-  const categories: NavigationCategory[] = rawCategories.map((c: any, idx: number) => ({
-    id: c.id || `cat_${idx + 1}`,
-    name: c.name || c.title || `Kategori ${idx + 1}`,
-    icon: c.icon || 'FolderTree',
-    order: typeof c.order === 'number' ? c.order : idx + 1,
-    visible: c.visible !== undefined ? Boolean(c.visible) : c.active !== undefined ? Boolean(c.active) : true,
-    mode: c.mode || (c.isAccordion === false ? 'static' : 'accordion'),
-    allowMultipleOpen: c.allowMultipleOpen !== undefined ? Boolean(c.allowMultipleOpen) : true
-  }));
+  const seenCategoryIds = new Set<string>();
+  const categories: NavigationCategory[] = [];
+  for (let idx = 0; idx < rawCategories.length; idx++) {
+    const c = rawCategories[idx];
+    if (!c) continue;
+    const id = c.id || `cat_${idx + 1}`;
+    if (seenCategoryIds.has(id)) continue;
+    seenCategoryIds.add(id);
+    categories.push({
+      id,
+      name: c.name || c.title || `Kategori ${idx + 1}`,
+      icon: c.icon || 'FolderTree',
+      order: typeof c.order === 'number' ? c.order : idx + 1,
+      visible: c.visible !== undefined ? Boolean(c.visible) : c.active !== undefined ? Boolean(c.active) : true,
+      mode: c.mode || (c.isAccordion === false ? 'static' : 'accordion'),
+      allowMultipleOpen: c.allowMultipleOpen !== undefined ? Boolean(c.allowMultipleOpen) : true
+    });
+  }
 
   const rawStandalone = Array.isArray(raw.standaloneMenus) ? raw.standaloneMenus : DEFAULT_NAVIGATION_CONFIG.standaloneMenus;
-  const standaloneMenus: NavigationStandaloneMenu[] = rawStandalone.map((m: any, idx: number) => ({
-    id: m.id,
-    name: m.name || m.label || m.id,
-    icon: m.icon || 'LayoutDashboard',
-    order: typeof m.order === 'number' ? m.order : idx + 1,
-    visible: m.visible !== undefined ? Boolean(m.visible) : m.active !== undefined ? Boolean(m.active) : true,
-    roles: Array.isArray(m.roles) ? m.roles : undefined,
-    badgeKey: m.badgeKey,
-    badgeColor: m.badgeColor
-  }));
+  const seenStandaloneIds = new Set<string>();
+  const standaloneMenus: NavigationStandaloneMenu[] = [];
+  for (let idx = 0; idx < rawStandalone.length; idx++) {
+    const m = rawStandalone[idx];
+    if (!m || isRemovedLegacyNavItem(m.id, m.name || m.label)) continue;
+    if (seenStandaloneIds.has(m.id)) continue;
+    seenStandaloneIds.add(m.id);
+    standaloneMenus.push({
+      id: m.id,
+      name: m.name || m.label || m.id,
+      icon: m.icon || 'LayoutDashboard',
+      order: typeof m.order === 'number' ? m.order : idx + 1,
+      visible: m.visible !== undefined ? Boolean(m.visible) : m.active !== undefined ? Boolean(m.active) : true,
+      roles: Array.isArray(m.roles) ? m.roles : undefined,
+      badgeKey: m.badgeKey,
+      badgeColor: m.badgeColor
+    });
+  }
 
   const liveChatMenu = standaloneMenus.find(
     m => m.id === 'contact_centre' || String(m.name || '').trim().toLowerCase() === 'livechat'
@@ -69,11 +95,18 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
   }
 
   const rawSubmenus = Array.isArray(raw.submenuItems) ? raw.submenuItems : DEFAULT_NAVIGATION_CONFIG.submenuItems;
-  const submenuItems: NavigationSubmenuItem[] = rawSubmenus.map((s: any, idx: number) => {
-    const rawCatId = s.categoryId || s.parentCategoryId || 'cat_tambahan';
+  const seenSubmenuIds = new Set<string>();
+  const submenuItems: NavigationSubmenuItem[] = [];
+  for (let idx = 0; idx < rawSubmenus.length; idx++) {
+    const s = rawSubmenus[idx];
+    if (!s || isRemovedLegacyNavItem(s.id, s.name || s.label)) continue;
+    if (seenSubmenuIds.has(s.id)) continue;
+    seenSubmenuIds.add(s.id);
+
+    const rawCatId = s.categoryId || s.parentCategoryId || 'system_admin';
     const isReportDataWoLegacyCat =
       s.id === 'report_data_wo' &&
-      (rawCatId === 'reports_analytics' || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan');
+      (!rawCatId || rawCatId === 'reports_analytics' || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan');
     const resolvedCategoryId = isReportDataWoLegacyCat ? 'work_order_ops' : rawCatId;
     const resolvedOrder = isReportDataWoLegacyCat && s.order === 1
       ? 4
@@ -81,19 +114,34 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
       ? s.order
       : idx + 1;
 
-    return {
+    submenuItems.push({
       id: s.id,
       name: s.name || s.label || s.id,
       icon: s.icon || 'FileSpreadsheet',
       categoryId: resolvedCategoryId,
       order: resolvedOrder,
       visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
-      roles: Array.isArray(s.roles) ? s.roles : undefined,
+      roles: Array.isArray(s.roles) && s.roles.length > 0
+        ? s.roles
+        : s.id === 'report_data_wo'
+        ? ['super_admin', 'dispatch']
+        : undefined,
       badgeKey: s.badgeKey,
       badgeColor: s.badgeColor,
       highlight: Boolean(s.highlight)
-    };
-  });
+    });
+  }
+
+  // Ensure canonical category exists if any migrated submenu targets it (e.g. work_order_ops)
+  for (const sub of submenuItems) {
+    if (!seenCategoryIds.has(sub.categoryId)) {
+      const canonicalCat = DEFAULT_NAVIGATION_CONFIG.categories.find(c => c.id === sub.categoryId);
+      if (canonicalCat) {
+        seenCategoryIds.add(canonicalCat.id);
+        categories.push({ ...canonicalCat });
+      }
+    }
+  }
 
   const accordionSettings = {
     allowMultipleOpen:

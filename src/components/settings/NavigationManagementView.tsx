@@ -327,7 +327,7 @@ export const NavigationManagementView: React.FC = () => {
                 )}
               </div>
               <p className="text-xs text-[#52647A] dark:text-[#D8B4FE]/80 mt-1">
-                Kelola 3 Kategori Accordion, 7 Menu Mandiri, susunan submenu, mode accordion, serta drag &amp; drop reordering. Seluruh konfigurasi tersimpan permanen di Supabase PostgreSQL.
+                Kelola {draftConfig.categories.length} Kategori Accordion, {draftConfig.standaloneMenus.length} Menu Mandiri, susunan submenu, mode accordion, serta drag &amp; drop reordering. Seluruh konfigurasi tersimpan permanen di Supabase PostgreSQL.
               </p>
             </div>
           </div>
@@ -378,7 +378,7 @@ export const NavigationManagementView: React.FC = () => {
           }`}
         >
           <LayoutDashboard className="w-4 h-4 text-[#5145A6] dark:text-[#A855F7]" />
-          <span>Menu Mandiri (7 Menu)</span>
+          <span>Menu Mandiri ({draftConfig.standaloneMenus.length} Menu)</span>
           <span className="px-1.5 py-0.2 rounded-full bg-white border border-[#C5BEEF] text-[#5145A6] dark:border-transparent dark:bg-[#160D29] text-[10px] dark:text-[#D8B4FE]">
             {draftConfig.standaloneMenus.length}
           </span>
@@ -393,7 +393,7 @@ export const NavigationManagementView: React.FC = () => {
           }`}
         >
           <Layers className="w-4 h-4 text-[#5145A6] dark:text-[#A855F7]" />
-          <span>Kategori Accordion (3 Kategori)</span>
+          <span>Kategori Accordion ({draftConfig.categories.length} Kategori)</span>
           <span className="px-1.5 py-0.2 rounded-full bg-white border border-[#C5BEEF] text-[#5145A6] dark:border-transparent dark:bg-[#160D29] text-[10px] dark:text-[#D8B4FE]">
             {draftConfig.categories.length}
           </span>
@@ -438,7 +438,7 @@ export const NavigationManagementView: React.FC = () => {
                 <span>Pengaturan Menu Mandiri (Standalone Menu)</span>
               </h3>
               <p className="text-xs text-[#52647A] dark:text-[#D8B4FE]/70 mt-0.5">
-                7 menu utama yang berdiri sendiri, tampil sejajar di navigasi tanpa parent category dan tanpa accordion. Anda dapat mengubah nama, ikon, urutan, serta visibilitasnya.
+                Menu utama yang berdiri sendiri, tampil sejajar di navigasi tanpa parent category dan tanpa accordion. Anda dapat mengubah nama, ikon, urutan, serta visibilitasnya.
               </p>
             </div>
             <div className="text-[11px] text-[#5145A6] dark:text-[#D8B4FE]/80 font-mono bg-[#EAE8FF] border border-[#C5BEEF] dark:border-transparent dark:bg-[#35105E]/60 px-3 py-1 rounded-lg">
@@ -566,10 +566,10 @@ export const NavigationManagementView: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E2E8F0] dark:border-[#35105E]">
             <div>
               <h3 className="text-sm font-bold text-[#26364A] dark:text-white flex items-center gap-2">
-                <span>Pengaturan Kategori Accordion (3 Kategori Utama)</span>
+                <span>Pengaturan Kategori Accordion ({draftConfig.categories.length} Kategori)</span>
               </h3>
               <p className="text-xs text-[#52647A] dark:text-[#D8B4FE]/70 mt-0.5">
-                Kategori utama: Contractor &amp; Area, Installer, dan Menu Tambahan. Setiap kategori menggunakan accordion collapse independen.
+                Kategori utama meliputi Work Order Operations, Contractor &amp; Field Operations, Reports &amp; Analytics, Database &amp; Data Integrity, dan System Administration.
               </p>
             </div>
             <button
@@ -1286,7 +1286,7 @@ export const NavigationManagementView: React.FC = () => {
       >
         <p className="text-xs text-[#52647A] dark:text-[#D8B4FE]/85 leading-relaxed">
           {confirmDialog?.type === 'reset'
-            ? 'Kembalikan konfigurasi seluruh navigasi MoraJaws (3 Kategori Accordion & 7 Menu Mandiri) ke standar awal? Pengaturan di Supabase PostgreSQL akan diperbarui.'
+            ? 'Kembalikan konfigurasi seluruh navigasi MoraJaws ke standar terbaru (Work Order Operations termasuk Report Data WO, tanpa menu Schedule standalone)? Pengaturan di Supabase PostgreSQL akan diperbarui.'
             : confirmDialog?.type === 'delete_standalone'
             ? `Menu mandiri "${confirmDialog.name}" akan dihapus dari konfigurasi navigasi. Halaman dan fungsinya tetap aman di sistem.`
             : confirmDialog?.type === 'delete_submenu'

@@ -62,6 +62,7 @@ import {
 } from '../common/InteractiveTableHeader';
 import { TableSelectionToolbar } from '../common/TableSelectionToolbar';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
+import { isRemovedScheduleMenu } from '../../utils/navigationDocSanitizer';
 
 const AVAILABLE_ICONS: { name: string; label: string; component: React.ElementType }[] = [
   { name: 'LayoutDashboard', label: 'Dashboard', component: LayoutDashboard },
@@ -124,6 +125,7 @@ export const NavigationConfigView: React.FC = () => {
     deleteStandaloneMenu,
     setAllowMultipleOpenGroups,
     saveNavigationConfig,
+    cancelNavigationChanges,
     resetNavigationConfig,
     reloadNavigationFromSupabase,
     isCloudSyncing,
@@ -159,7 +161,7 @@ export const NavigationConfigView: React.FC = () => {
   const [deletingCategory, setDeletingCategory] = useState<NavCategoryConfig | null>(null);
   const [deletingSubmenu, setDeletingSubmenu] = useState<NavSubmenuItem | null>(null);
   const [deleteSubmenuAction, setDeleteSubmenuAction] = useState<'move' | 'disable'>('move');
-  const [deleteTargetCategoryId, setDeleteTargetCategoryId] = useState<string>('menu_tambahan');
+  const [deleteTargetCategoryId, setDeleteTargetCategoryId] = useState<string>('system_admin');
 
   // Submenu Edit / Add State
   const [editingSubmenuId, setEditingSubmenuId] = useState<string | null>(null);
@@ -169,7 +171,7 @@ export const NavigationConfigView: React.FC = () => {
   const [showAddSubmenuModal, setShowAddSubmenuModal] = useState(false);
   const [newSubmenuLabel, setNewSubmenuLabel] = useState('');
   const [newSubmenuIcon, setNewSubmenuIcon] = useState('FileText');
-  const [newSubmenuCategoryId, setNewSubmenuCategoryId] = useState('contractor_area');
+  const [newSubmenuCategoryId, setNewSubmenuCategoryId] = useState('work_order_ops');
   const [newSubmenuRoles, setNewSubmenuRoles] = useState<string[]>(['super_admin', 'dispatch', 'leader']);
 
   // Standalone Menu Edit State
@@ -194,14 +196,11 @@ export const NavigationConfigView: React.FC = () => {
     contractor_field_ops: true,
     reports_analytics: false,
     database_integrity: false,
-    system_admin: false,
-    contractor_area: true,
-    installer: false,
-    menu_tambahan: true
+    system_admin: false
   });
   const [expandedCategoryPreview, setExpandedCategoryPreview] = useState<Record<string, boolean>>({
     work_order_ops: true,
-    contractor_area: true
+    contractor_field_ops: true
   });
 
   // Tab 2 (Menu Mandiri) Filter & Sort State
@@ -216,11 +215,9 @@ export const NavigationConfigView: React.FC = () => {
   const [submenuRoleFilter, setSubmenuRoleFilter] = useState<string>('all');
   const [submenuStatusFilter, setSubmenuStatusFilter] = useState<string>('all');
   const [submenuSort, setSubmenuSort] = useState<SortState>({ column: null, direction: null });
-  const [collapsedSubmenuGroups, setCollapsedSubmenuGroups] = useState<Record<string, boolean>>({
-    menu_tambahan: false
-  });
+  const [collapsedSubmenuGroups, setCollapsedSubmenuGroups] = useState<Record<string, boolean>>({});
   const [selectedSubmenuIds, setSelectedSubmenuIds] = useState<string[]>([]);
-  const [batchTargetCategoryId, setBatchTargetCategoryId] = useState<string>('menu_tambahan');
+  const [batchTargetCategoryId, setBatchTargetCategoryId] = useState<string>('work_order_ops');
 
   // Filtered categories and standalone menus
   const sortedCategories = useMemo(() => {
@@ -520,6 +517,22 @@ export const NavigationConfigView: React.FC = () => {
               <Eye className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
               <span>Pratinjau per Role</span>
             </button>
+
+            {isSuperadmin && hasUnsavedNavChanges && (
+              <button
+                type="button"
+                onClick={() => {
+                  cancelNavigationChanges();
+                  toast.info('Perubahan draft konfigurasi navigasi dibatalkan.');
+                }}
+                disabled={isSaving}
+                className="mj-btn-superadmin-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold gap-2 cursor-pointer"
+                title="Batalkan perubahan draft yang belum disimpan"
+              >
+                <X className="w-4 h-4" />
+                <span>Batalkan</span>
+              </button>
+            )}
 
             {isSuperadmin && (
               <button
@@ -981,7 +994,11 @@ export const NavigationConfigView: React.FC = () => {
                       {isSuperadmin && (
                         <button
                           type="button"
-                          onClick={() => setDeletingCategory(cat)}
+                          onClick={() => {
+                            const fallbackTarget = sortedCategories.find(c => c.id !== cat.id)?.id || 'system_admin';
+                            setDeleteTargetCategoryId(fallbackTarget);
+                            setDeletingCategory(cat);
+                          }}
                           className="w-8 h-8 inline-flex items-center justify-center rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 dark:border-rose-800/70 transition-colors cursor-pointer"
                           title="Hapus Kategori"
                         >
@@ -1598,7 +1615,13 @@ export const NavigationConfigView: React.FC = () => {
             {isSuperadmin && (
               <button
                 type="button"
-                onClick={() => setShowAddSubmenuModal(true)}
+                onClick={() => {
+                  const defaultTargetCat = sortedCategories.some(c => c.id === newSubmenuCategoryId)
+                    ? newSubmenuCategoryId
+                    : sortedCategories[0]?.id || 'work_order_ops';
+                  setNewSubmenuCategoryId(defaultTargetCat);
+                  setShowAddSubmenuModal(true);
+                }}
                 className="mj-btn-superadmin-primary px-4 py-2 min-h-[38px] rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -2540,17 +2563,23 @@ export const NavigationConfigView: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                if (!newSubmenuLabel.trim()) {
+                const trimmedLabel = newSubmenuLabel.trim();
+                if (!trimmedLabel) {
                   toast.warning('Label submenu tidak boleh kosong.');
                   return;
                 }
+                const normalizedId = trimmedLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+                if (isRemovedScheduleMenu(normalizedId, trimmedLabel)) {
+                  toast.warning('Menu Schedule telah dinonaktifkan dari navigasi MoraJaws.');
+                  return;
+                }
                 addSubmenu({
-                  label: newSubmenuLabel.trim(),
+                  label: trimmedLabel,
                   icon: newSubmenuIcon,
                   categoryId: newSubmenuCategoryId,
                   roles: newSubmenuRoles
                 });
-                toast.success(`Submenu "${newSubmenuLabel.trim()}" ditambahkan.`);
+                toast.success(`Submenu "${trimmedLabel}" ditambahkan.`);
                 setNewSubmenuLabel('');
                 setShowAddSubmenuModal(false);
               }}
@@ -2725,7 +2754,12 @@ export const NavigationConfigView: React.FC = () => {
                   </>
                 ) : (
                   sortedStandaloneMenus
-                    .filter(m => m.visible !== false && (!m.roles || (Array.isArray(m.roles) && m.roles.includes(previewRole))))
+                    .filter(
+                      m =>
+                        m.visible !== false &&
+                        !isRemovedScheduleMenu(m.id, m.label) &&
+                        (!m.roles || (Array.isArray(m.roles) && m.roles.includes(previewRole)))
+                    )
                     .map((m, idx) => {
                       const IconComp = getIconComp(m.icon);
                       return (
@@ -2752,7 +2786,10 @@ export const NavigationConfigView: React.FC = () => {
                     .filter(c => c.isActive !== false)
                     .map(c => {
                       const subs = (submenusByCategory.get(c.id) || []).filter(
-                        s => s.visible !== false && (!s.roles || (Array.isArray(s.roles) && s.roles.includes(previewRole)))
+                        s =>
+                          s.visible !== false &&
+                          !isRemovedScheduleMenu(s.id, s.label) &&
+                          (!s.roles || (Array.isArray(s.roles) && s.roles.includes(previewRole)))
                       );
                       if (subs.length === 0) return null;
 

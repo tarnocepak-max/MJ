@@ -1,0 +1,426 @@
+import {
+  NavCategoryConfig,
+  NavSubmenuItem,
+  NavigationConfigDoc,
+  StandaloneMenuItem
+} from '../types';
+import {
+  DEFAULT_CANONICAL_CATEGORIES,
+  DEFAULT_NAVIGATION_DOC,
+  DEFAULT_STANDALONE_MENUS,
+  DEFAULT_SUBMENU_ITEMS
+} from '../constants/defaultConfig';
+
+const LEGACY_CATEGORY_IDS = new Set([
+  'contractor_area',
+  'cat_contractor_area',
+  'installer',
+  'cat_installer',
+  'menu_tambahan',
+  'cat_tambahan',
+  'app_setting',
+  'administration'
+]);
+
+const CANONICAL_CATEGORY_IDS = new Set(DEFAULT_CANONICAL_CATEGORIES.map(c => c.id));
+
+const REMOVED_MENU_IDS = new Set([
+  'schedule',
+  'schedule_calendar',
+  'management_data_portal',
+  'reason_report',
+  'rootcause',
+  'setting_droplist_reason',
+  'setting_droplist_rootcause'
+]);
+
+const REMOVED_STANDALONE_LABELS = new Set(['schedule', 'jadwal & kalender']);
+
+const REMOVED_SUBMENU_IDS = new Set([
+  ...REMOVED_MENU_IDS,
+  'settings',
+  'master_data',
+  'master_data_config',
+  'app_settings'
+]);
+
+const REMOVED_SUBMENU_LABELS = new Set([
+  'reason report',
+  'rootcause',
+  'root cause',
+  'pengaturan aplikasi',
+  'konfigurasi master data',
+  'pengaturan aplikasi (morajaws)',
+  'pengaturan sistem',
+  'schedule',
+  'jadwal & kalender'
+]);
+
+const DEFAULT_SUBMENU_BY_ID = new Map<string, NavSubmenuItem>(
+  DEFAULT_SUBMENU_ITEMS.map(item => [item.id, item])
+);
+
+const DEFAULT_CATEGORY_BY_ID = new Map<string, NavCategoryConfig>(
+  DEFAULT_CANONICAL_CATEGORIES.map(cat => [cat.id, cat])
+);
+
+const WORK_ORDER_OPS_IDS = new Set(['verification_desk', 'import', 'form_sameday', 'report_data_wo']);
+
+export function isRemovedScheduleMenu(id?: string, label?: string): boolean {
+  const normId = String(id || '').trim().toLowerCase();
+  const normLabel = String(label || '').trim().toLowerCase();
+  return (
+    normId === 'schedule' ||
+    normId === 'schedule_calendar' ||
+    normLabel === 'schedule' ||
+    normLabel === 'jadwal & kalender'
+  );
+}
+
+export function sanitizeNavCategories(categories?: NavCategoryConfig[]): NavCategoryConfig[] {
+  if (!Array.isArray(categories) || categories.length === 0) {
+    return DEFAULT_CANONICAL_CATEGORIES.map(c => ({ ...c }));
+  }
+
+  const seen = new Set<string>();
+  const incomingCanonical = new Map<string, NavCategoryConfig>();
+  const customCategories: NavCategoryConfig[] = [];
+
+  for (const cat of categories) {
+    if (!cat || !cat.id) continue;
+    const rawId = String(cat.id).trim();
+    const lowerId = rawId.toLowerCase();
+    if (seen.has(lowerId)) continue;
+    seen.add(lowerId);
+
+    if (LEGACY_CATEGORY_IDS.has(lowerId)) {
+      continue;
+    }
+
+    if (CANONICAL_CATEGORY_IDS.has(rawId)) {
+      incomingCanonical.set(rawId, { ...cat });
+    } else {
+      customCategories.push({ ...cat });
+    }
+  }
+
+  const mergedCanonical: NavCategoryConfig[] = DEFAULT_CANONICAL_CATEGORIES.map(def => {
+    const existing = incomingCanonical.get(def.id);
+    if (!existing) return { ...def };
+    return {
+      ...def,
+      ...existing,
+      id: def.id,
+      name: existing.name?.trim() ? existing.name : def.name,
+      order: typeof existing.order === 'number' ? existing.order : def.order,
+      isActive: existing.isActive !== undefined ? Boolean(existing.isActive) : def.isActive,
+      mode: existing.mode || def.mode,
+      allowMultipleOpen:
+        existing.allowMultipleOpen !== undefined ? Boolean(existing.allowMultipleOpen) : def.allowMultipleOpen
+    };
+  });
+
+  return [...mergedCanonical, ...customCategories].sort((a, b) => (a.order || 99) - (b.order || 99));
+}
+
+export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): StandaloneMenuItem[] {
+  if (!Array.isArray(items)) {
+    return DEFAULT_STANDALONE_MENUS.map(m => ({ ...m }));
+  }
+
+  const seen = new Set<string>();
+  const cleaned = items
+    .filter(item => {
+      if (!item || !item.id) return false;
+      const id = String(item.id).trim().toLowerCase();
+      const label = String(item.label || '').trim().toLowerCase();
+      if (seen.has(id)) return false;
+      if (id === 'management_data_portal' || id === 'schedule' || id === 'schedule_calendar') return false;
+      if (REMOVED_STANDALONE_LABELS.has(label)) return false;
+      seen.add(id);
+      return true;
+    })
+    .map(item => {
+      const rawRoles = Array.isArray(item.roles) ? item.roles : ['super_admin'];
+      const roles = Array.from(
+        new Set(rawRoles.filter(r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'))
+      );
+      if (item.id === 'import') {
+        return {
+          ...item,
+          roles: ['super_admin']
+        };
+      }
+      if (item.id === 'monitoring_maps') {
+        return {
+          ...item,
+          roles: roles.filter(r => r !== 'installer')
+        };
+      }
+      return {
+        ...item,
+        roles: roles.length > 0 ? roles : ['super_admin']
+      };
+    });
+
+  const liveChatItem = cleaned.find(
+    i =>
+      i?.id === 'contact_centre' ||
+      ['livechat', 'live chat'].includes(String(i?.label || '').trim().toLowerCase())
+  );
+  const existingOverdue = cleaned.find(i => i?.id === 'overdue_wo');
+
+  if (!existingOverdue) {
+    const ticketsItem = cleaned.find(i => i?.id === 'tickets');
+    const targetLiveChatOrder = ticketsItem ? Number(ticketsItem.order || 2) + 0.5 : 2.5;
+    const overdueOrder = liveChatItem ? Number(liveChatItem.order || 4) : 4;
+    if (liveChatItem && Number(liveChatItem.order || 0) > targetLiveChatOrder) {
+      liveChatItem.order = targetLiveChatOrder;
+    }
+    cleaned.push({
+      id: 'overdue_wo',
+      label: 'Overdue WO',
+      icon: 'AlertTriangle',
+      order: overdueOrder,
+      visible: true,
+      roles: ['super_admin', 'dispatch', 'leader']
+    });
+  } else if (String(existingOverdue.label || '').trim() === 'OVERDUE WO') {
+    existingOverdue.label = 'Overdue WO';
+    if (liveChatItem && Number(existingOverdue.order || 0) < Number(liveChatItem.order || 0)) {
+      const prevOverdueOrder = existingOverdue.order;
+      existingOverdue.order = liveChatItem.order;
+      liveChatItem.order = prevOverdueOrder;
+    }
+  }
+
+  return cleaned.sort((a, b) => (a.order || 99) - (b.order || 99));
+}
+
+export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[] {
+  if (!Array.isArray(items)) return [];
+  const seen = new Set<string>();
+  const cleaned = items
+    .filter(item => {
+      if (!item || !item.id) return false;
+      const id = String(item.id).trim().toLowerCase();
+      const label = String(item.label || '').trim().toLowerCase();
+      if (!id || seen.has(id)) return false;
+      if (REMOVED_SUBMENU_IDS.has(id) || REMOVED_SUBMENU_LABELS.has(label)) {
+        return false;
+      }
+      seen.add(id);
+      return true;
+    })
+    .map(item => {
+      const cleanRoleList = (Array.isArray(item.roles) ? item.roles : []).filter(
+        r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'
+      );
+      const safeRoles = Array.from(new Set(cleanRoleList));
+      const canonicalDefault = DEFAULT_SUBMENU_BY_ID.get(item.id);
+      const rawCatLower = String(item.categoryId || '').trim().toLowerCase();
+      const hasLegacyOrMissingCategory =
+        !rawCatLower || LEGACY_CATEGORY_IDS.has(rawCatLower) || !DEFAULT_CATEGORY_BY_ID.has(item.categoryId);
+
+      const resolvedCanonicalCategory =
+        canonicalDefault && hasLegacyOrMissingCategory ? canonicalDefault.categoryId : item.categoryId;
+
+      if (item.id === 'setup') {
+        return {
+          ...item,
+          label: 'App Setting',
+          categoryId: resolvedCanonicalCategory || 'system_admin',
+          roles: ['super_admin', 'dispatch']
+        };
+      }
+      if (item.id === 'quota_settings') {
+        return {
+          ...item,
+          label: 'Pengaturan Kuota',
+          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          roles: ['super_admin']
+        };
+      }
+      if (item.id === 'wo_assignment') {
+        return {
+          ...item,
+          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          roles: ['leader']
+        };
+      }
+      if (item.id === 'sound_settings') {
+        return {
+          ...item,
+          categoryId: resolvedCanonicalCategory || 'system_admin',
+          roles: safeRoles.filter(r => r !== 'leader' && r !== 'installer')
+        };
+      }
+      if (item.id === 'droplist_management') {
+        return {
+          ...item,
+          label: 'Kategori Report',
+          categoryId: resolvedCanonicalCategory || 'system_admin',
+          roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
+        };
+      }
+      if (item.id === 'sla_monitoring') {
+        const targetCat =
+          item.categoryId === 'contractor_field_ops'
+            ? 'contractor_field_ops'
+            : resolvedCanonicalCategory || 'contractor_field_ops';
+        return {
+          ...item,
+          label: 'Monitoring SLA Kontraktor & Vendor',
+          categoryId: targetCat,
+          roles: ['super_admin', 'dispatch', 'leader']
+        };
+      }
+      if (item.id === 'report_data_wo') {
+        const isLegacyReportCat =
+          !rawCatLower ||
+          rawCatLower === 'reports_analytics' ||
+          rawCatLower === 'menu_tambahan' ||
+          rawCatLower === 'cat_tambahan' ||
+          rawCatLower === 'laporan';
+        return {
+          ...item,
+          categoryId: isLegacyReportCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
+          order: isLegacyReportCat ? 4 : item.order,
+          roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
+        };
+      }
+      if (WORK_ORDER_OPS_IDS.has(item.id) && hasLegacyOrMissingCategory) {
+        return {
+          ...item,
+          categoryId: 'work_order_ops',
+          order: canonicalDefault?.order ?? item.order,
+          roles: safeRoles.length > 0 ? safeRoles : canonicalDefault?.roles || ['super_admin', 'dispatch']
+        };
+      }
+      return {
+        ...item,
+        categoryId: resolvedCanonicalCategory || 'system_admin',
+        roles: safeRoles.length > 0 ? safeRoles : canonicalDefault?.roles || ['super_admin']
+      };
+    });
+
+  const usesWorkspaceCategories = cleaned.some(i => CANONICAL_CATEGORY_IDS.has(i.categoryId));
+  const defaultContractorCat = usesWorkspaceCategories ? 'contractor_field_ops' : 'contractor_area';
+
+  if (!seen.has('report_data_wo')) {
+    const defaultReport = DEFAULT_SUBMENU_BY_ID.get('report_data_wo');
+    if (defaultReport) {
+      seen.add('report_data_wo');
+      cleaned.push({ ...defaultReport });
+    }
+  }
+
+  if (!seen.has('reassign_wo')) {
+    cleaned.push({
+      id: 'reassign_wo',
+      label: 'Reassign WO',
+      icon: 'ArrowRightLeft',
+      categoryId: defaultContractorCat,
+      order: 3,
+      visible: true,
+      roles: ['leader']
+    });
+  }
+
+  if (!seen.has('sla_monitoring')) {
+    cleaned.push({
+      id: 'sla_monitoring',
+      label: 'Monitoring SLA Kontraktor & Vendor',
+      icon: 'Activity',
+      categoryId: defaultContractorCat,
+      order: 8,
+      visible: true,
+      roles: ['super_admin', 'dispatch', 'leader']
+    });
+  }
+
+  return cleaned;
+}
+
+export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | null): NavigationConfigDoc {
+  if (!rawDoc || typeof rawDoc !== 'object') {
+    return {
+      ...DEFAULT_NAVIGATION_DOC,
+      categories: sanitizeNavCategories(DEFAULT_CANONICAL_CATEGORIES),
+      standaloneMenus: sanitizeStandaloneMenus(DEFAULT_STANDALONE_MENUS),
+      submenuItems: sanitizeSubmenuItems(DEFAULT_SUBMENU_ITEMS)
+    };
+  }
+
+  const categories = sanitizeNavCategories(
+    Array.isArray(rawDoc.categories) && rawDoc.categories.length > 0
+      ? rawDoc.categories
+      : DEFAULT_CANONICAL_CATEGORIES
+  );
+
+  const rawStandalone =
+    Array.isArray(rawDoc.standaloneMenus) && rawDoc.standaloneMenus.length > 0
+      ? rawDoc.standaloneMenus
+      : DEFAULT_STANDALONE_MENUS;
+
+  const rawSubmenus =
+    Array.isArray(rawDoc.submenuItems) && rawDoc.submenuItems.length > 0
+      ? [...rawDoc.submenuItems]
+      : [...DEFAULT_SUBMENU_ITEMS];
+
+  // Move any legacy standalone items that belong in workspace submenu categories (e.g. verification_desk, import, setup, monitoring_maps)
+  const existingSubIds = new Set(rawSubmenus.map(s => String(s?.id || '').trim()));
+  const filteredStandaloneInput: StandaloneMenuItem[] = [];
+
+  for (const menu of rawStandalone) {
+    if (!menu || !menu.id) continue;
+    const id = String(menu.id).trim();
+    if (isRemovedScheduleMenu(id, menu.label) || id === 'management_data_portal') {
+      continue;
+    }
+    const defaultSub = DEFAULT_SUBMENU_BY_ID.get(id);
+    if (defaultSub) {
+      if (!existingSubIds.has(id)) {
+        existingSubIds.add(id);
+        rawSubmenus.push({
+          ...defaultSub,
+          label: menu.label || defaultSub.label,
+          icon: menu.icon || defaultSub.icon,
+          visible: menu.visible !== undefined ? menu.visible : defaultSub.visible,
+          roles: Array.isArray(menu.roles) && menu.roles.length > 0 ? menu.roles : defaultSub.roles
+        });
+      }
+      continue;
+    }
+    filteredStandaloneInput.push(menu);
+  }
+
+  // Ensure Work Order Operations core items exist when upgrading from legacy config
+  for (const woId of WORK_ORDER_OPS_IDS) {
+    if (!existingSubIds.has(woId)) {
+      const def = DEFAULT_SUBMENU_BY_ID.get(woId);
+      if (def) {
+        existingSubIds.add(woId);
+        rawSubmenus.push({ ...def });
+      }
+    }
+  }
+
+  const standaloneMenus = sanitizeStandaloneMenus(
+    filteredStandaloneInput.length > 0 ? filteredStandaloneInput : DEFAULT_STANDALONE_MENUS
+  );
+  const submenuItems = sanitizeSubmenuItems(rawSubmenus);
+
+  return {
+    categories,
+    standaloneMenus,
+    submenuItems,
+    accordionSettings: rawDoc.accordionSettings || { allowMultipleOpenGroups: true },
+    navigationVersion:
+      typeof rawDoc.navigationVersion === 'number' && Number.isFinite(rawDoc.navigationVersion)
+        ? rawDoc.navigationVersion
+        : DEFAULT_NAVIGATION_DOC.navigationVersion,
+    updatedAt: rawDoc.updatedAt || new Date().toISOString(),
+    updatedBy: rawDoc.updatedBy || 'System'
+  };
+}

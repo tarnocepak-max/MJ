@@ -2439,18 +2439,64 @@ function sanitizeNavigationConfigRolesPayload(navDoc: any): any {
     const mapped = roles.map(r => (r === 'management_data' || r === 'it_support' ? 'super_admin' : String(r)));
     return Array.from(new Set(mapped.filter(r => (VALID_SYSTEM_ROLES as readonly string[]).includes(r))));
   };
+  const isRemovedNavItem = (item: any): boolean => {
+    if (!item || typeof item !== 'object') return true;
+    const id = String(item.id || '').trim().toLowerCase();
+    const label = String(item.label || item.name || '').trim().toLowerCase();
+    if (!id) return true;
+    return (
+      id === 'management_data_portal' ||
+      id === 'schedule' ||
+      id === 'schedule_calendar' ||
+      label === 'schedule' ||
+      label === 'jadwal & kalender'
+    );
+  };
   const nextDoc = { ...navDoc };
   if (Array.isArray(nextDoc.standaloneMenus)) {
     const seen = new Set<string>();
     nextDoc.standaloneMenus = nextDoc.standaloneMenus
-      .filter((m: any) => m && m.id && m.id !== 'management_data_portal' && !seen.has(m.id) && (seen.add(m.id), true))
+      .filter((m: any) => {
+        if (isRemovedNavItem(m)) return false;
+        const key = String(m.id).trim().toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
       .map((m: any) => ({ ...m, roles: cleanRoles(m.roles) }));
   }
   if (Array.isArray(nextDoc.submenuItems)) {
     const seenSub = new Set<string>();
     nextDoc.submenuItems = nextDoc.submenuItems
-      .filter((s: any) => s && s.id && s.id !== 'management_data_portal' && !seenSub.has(s.id) && (seenSub.add(s.id), true))
-      .map((s: any) => ({ ...s, roles: cleanRoles(s.roles) }));
+      .filter((s: any) => {
+        if (isRemovedNavItem(s)) return false;
+        const key = String(s.id).trim().toLowerCase();
+        if (seenSub.has(key)) return false;
+        seenSub.add(key);
+        return true;
+      })
+      .map((s: any) => {
+        const cleaned = { ...s, roles: cleanRoles(s.roles) };
+        if (String(cleaned.id || '').trim() === 'report_data_wo') {
+          const rawCat = String(cleaned.categoryId || '').trim().toLowerCase();
+          if (
+            !rawCat ||
+            rawCat === 'reports_analytics' ||
+            rawCat === 'menu_tambahan' ||
+            rawCat === 'cat_tambahan' ||
+            rawCat === 'laporan'
+          ) {
+            cleaned.categoryId = 'work_order_ops';
+            if (cleaned.order === undefined || cleaned.order === null || Number(cleaned.order) === 1) {
+              cleaned.order = 4;
+            }
+          }
+          if (!Array.isArray(cleaned.roles) || cleaned.roles.length === 0) {
+            cleaned.roles = ['super_admin', 'dispatch'];
+          }
+        }
+        return cleaned;
+      });
   }
   return nextDoc;
 }
@@ -2598,7 +2644,11 @@ async function readGlobalConfigUnified(key: string): Promise<{
         updatedBy: null
       };
     }
-    const localVal = (db.appSettings || {})[key] ?? null;
+    const rawLocalVal = (db.appSettings || {})[key] ?? null;
+    const localVal =
+      rawLocalVal !== null && (key === 'navigation_doc' || key === 'navigation_config')
+        ? sanitizeNavigationConfigRolesPayload(rawLocalVal)
+        : rawLocalVal;
     const meta = (db.appSettingVersions || {})[key];
     return {
       success: true,
@@ -2612,7 +2662,11 @@ async function readGlobalConfigUnified(key: string): Promise<{
   const res = await getVersionedAppSettingFromSupabase(key);
   if (!res.success) {
     if (isLocalJsonModeAllowed()) {
-      const localVal = (db.appSettings || {})[key] ?? null;
+      const rawLocalVal = (db.appSettings || {})[key] ?? null;
+      const localVal =
+        rawLocalVal !== null && (key === 'navigation_doc' || key === 'navigation_config')
+          ? sanitizeNavigationConfigRolesPayload(rawLocalVal)
+          : rawLocalVal;
       const meta = (db.appSettingVersions || {})[key];
       return {
         success: true,
@@ -2634,9 +2688,15 @@ async function readGlobalConfigUnified(key: string): Promise<{
     };
   }
 
+  const rawSupabaseVal = res.data?.value ?? null;
+  const normalizedValue =
+    rawSupabaseVal !== null && (key === 'navigation_doc' || key === 'navigation_config')
+      ? sanitizeNavigationConfigRolesPayload(rawSupabaseVal)
+      : rawSupabaseVal;
+
   return {
     success: true,
-    value: res.data?.value ?? null,
+    value: normalizedValue,
     version: res.data?.version ?? 0,
     updatedAt: res.data?.updatedAt || null,
     updatedBy: res.data?.updatedBy || null

@@ -305,10 +305,14 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       const remainingCats = prev.categories.filter(c => c.id !== id);
       const reorderedCats = remainingCats.map((c, idx) => ({ ...c, order: idx + 1 }));
 
+      const fallbackCatId =
+        remainingCats.find(c => c.id === 'system_admin' || c.id === 'cat_tambahan' || c.id === 'menu_tambahan')?.id ||
+        remainingCats[0]?.id ||
+        'system_admin';
       const updatedSubmenus = prev.submenuItems.map(item => {
         if (item.categoryId === id) {
           if (actionForSubmenus === 'move_to_tambahan') {
-            return { ...item, categoryId: 'cat_tambahan' };
+            return { ...item, categoryId: fallbackCatId };
           } else {
             return { ...item, visible: false };
           }
@@ -413,6 +417,9 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (!trimmed) return { success: false, error: 'Nama submenu tidak boleh kosong.' };
     const cleanId = id.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
     if (!cleanId) return { success: false, error: 'ID submenu wajib diisi.' };
+    if (cleanId === 'schedule' || cleanId === 'schedule_calendar') {
+      return { success: false, error: 'Menu Schedule telah dinonaktifkan dari navigasi MoraJaws.' };
+    }
 
     const existing = draftConfig.submenuItems.find(s => s.id === cleanId);
     if (existing) return { success: false, error: 'ID submenu sudah digunakan.' };
