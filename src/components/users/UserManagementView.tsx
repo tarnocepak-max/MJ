@@ -1783,19 +1783,23 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                     )
                 }
               ] as ResponsiveColumn<UserType>[]}
+              allowDestructiveRowActions={true}
+              getRowActionLabel={u => `Menu aksi untuk ${u.name}`}
               getRowActions={u => {
                 const locked = isUserLocked(u);
                 const actions: DropdownActionItem[] = [
                   {
                     id: 'edit',
-                    label: 'Edit Profil Pengguna',
+                    label: 'Edit User',
                     icon: <Edit2 className="w-3.5 h-3.5" />,
+                    tone: 'primary',
                     onClick: () => handleOpenEdit(u)
                   },
                   {
                     id: 'reset',
                     label: 'Reset Password',
                     icon: <KeyRound className="w-3.5 h-3.5" />,
+                    tone: 'warning',
                     onClick: () => handleOpenResetModal(u)
                   }
                 ];
@@ -1809,109 +1813,38 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                       : locked
                       ? 'Buka Kunci Akun'
                       : u.active
-                      ? 'Nonaktifkan Akun'
-                      : 'Aktifkan Akun',
-                    icon: locked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />,
+                      ? 'Nonaktifkan User'
+                      : 'Aktifkan User',
+                    icon: locked ? (
+                      <Unlock className="w-3.5 h-3.5" />
+                    ) : u.active ? (
+                      <Lock className="w-3.5 h-3.5" />
+                    ) : (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ),
+                    tone: u.active && !locked ? 'default' : 'success',
                     disabled: isStatusPending,
                     onClick: () => void handleToggleStatus(u, locked ? 'unlocked' : undefined)
                   });
                   actions.push({
                     id: 'revoke',
-                    label: 'Akhiri Seluruh Sesi',
+                    label: 'Akhiri Sesi',
                     icon: <LogOut className="w-3.5 h-3.5" />,
                     onClick: () => setRevokeModalUser(u)
                   });
                   actions.push({
                     id: 'delete',
-                    label: 'Hapus Akun',
+                    label: 'Hapus User',
                     icon: <Trash2 className="w-3.5 h-3.5" />,
                     tone: 'danger',
+                    dividerBefore: true,
                     onClick: () => setUserToDelete(u)
                   });
                 }
 
                 return actions;
               }}
-              desktopActionHeader="Aksi"
-              renderDesktopActions={u => {
-                const locked = isUserLocked(u);
-                const isStatusPending = updatingStatusIds.has(u.id);
-                return (
-                  <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(u)}
-                      className="btn-3d-lilac px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                      title="Edit Profil Pengguna"
-                    >
-                      <Edit2 className="w-3 h-3" />
-                      <span>Edit</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleOpenResetModal(u)}
-                      className="btn-3d-ceramic px-2.5 py-1 rounded-lg text-[11px] font-bold text-amber-700 dark:text-amber-300 flex items-center gap-1 cursor-pointer"
-                      title="Reset Password Akun (Superadmin Exclusive)"
-                    >
-                      <KeyRound className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                      <span>Reset</span>
-                    </button>
-
-                    {u.id !== currentUser.id && (
-                      <>
-                        {locked ? (
-                          <button
-                            type="button"
-                            disabled={isStatusPending}
-                            onClick={() => void handleToggleStatus(u, 'unlocked')}
-                            className={`btn-3d-amber px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
-                              isStatusPending ? 'mj-btn-loading' : ''
-                            }`}
-                            title="Buka Kunci Akun"
-                          >
-                            <Unlock className="w-3 h-3" />
-                            <span>{isStatusPending ? 'Memproses...' : 'Buka'}</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={isStatusPending}
-                            onClick={() => void handleToggleStatus(u)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
-                              u.active
-                                ? 'btn-3d-ceramic text-[#BA1A1A] dark:text-rose-300'
-                                : 'btn-3d-emerald'
-                            } ${isStatusPending ? 'mj-btn-loading' : ''}`}
-                            title={u.active ? 'Nonaktifkan Akun' : 'Aktifkan Akun'}
-                          >
-                            {isStatusPending ? 'Memproses...' : u.active ? 'Nonaktifkan' : 'Aktifkan'}
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => setRevokeModalUser(u)}
-                          className="btn-3d-icon px-2 py-1 text-[11px] font-bold gap-1 cursor-pointer"
-                          title="Akhiri Seluruh Sesi Aktif Pengguna"
-                        >
-                          <LogOut className="w-3 h-3 text-[#BA1A1A] dark:text-rose-400" />
-                          <span>Sesi</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setUserToDelete(u)}
-                          className="btn-3d-crimson px-2 py-1 rounded-lg text-[11px] flex items-center cursor-pointer"
-                          title="Hapus Akun Pengguna"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                );
-              }}
+              desktopActionHeader="AKSI"
               emptyState={{
                 title: 'Tidak ada pengguna sesuai filter',
                 description: 'Ubah kata kunci pencarian atau pilih filter role/area/status lain.'

@@ -309,3 +309,54 @@ test('buildFloatingSidebarWorkspace preserves canonical 5-category schema direct
     ['work_order_ops', 'system_admin']
   );
 });
+
+test('computeDropdownMenuPosition keeps Management User kebab menu inside viewport across mobile (360x800), tablet (768x1024), and desktop (1440x900)', () => {
+  // 360px narrow smartphone: trigger at far right edge of card
+  const mobile360 = computeDropdownMenuPosition({
+    triggerTop: 220,
+    triggerBottom: 260,
+    triggerLeft: 306,
+    triggerRight: 346,
+    viewportWidth: 360,
+    viewportHeight: 800,
+    menuWidth: 212,
+    menuHeight: 230,
+    align: 'right'
+  });
+  assert.ok(mobile360.left >= 8);
+  assert.ok(mobile360.left + 212 <= 360 - 8);
+  assert.ok(mobile360.top >= 8);
+  assert.ok(mobile360.top + 230 <= 800 - 84);
+
+  // 768px tablet near bottom
+  const tabletBottom = computeDropdownMenuPosition({
+    triggerTop: 940,
+    triggerBottom: 976,
+    triggerLeft: 700,
+    triggerRight: 736,
+    viewportWidth: 768,
+    viewportHeight: 1024,
+    menuWidth: 212,
+    menuHeight: 230,
+    align: 'right'
+  });
+  assert.ok(tabletBottom.left >= 8 && tabletBottom.left + 212 <= 760);
+  assert.ok(tabletBottom.top < 940);
+  assert.ok(tabletBottom.top + 230 <= 1024 - 12);
+
+  // 1440px desktop table sticky AKSI column
+  const desktop = computeDropdownMenuPosition({
+    triggerTop: 310,
+    triggerBottom: 346,
+    triggerLeft: 1368,
+    triggerRight: 1404,
+    viewportWidth: 1440,
+    viewportHeight: 900,
+    menuWidth: 212,
+    menuHeight: 230,
+    align: 'right'
+  });
+  assert.equal(desktop.top, 352);
+  assert.equal(desktop.left, 1192);
+});
+

@@ -97,6 +97,8 @@ export interface ResponsiveDataTableProps<T> {
   /** Row interaction & actions */
   onRowClick?: (row: T) => void;
   getRowActions?: (row: T) => DropdownActionItem[];
+  getRowActionLabel?: (row: T) => string;
+  allowDestructiveRowActions?: boolean;
   renderDesktopActions?: (row: T) => React.ReactNode;
   desktopActionHeader?: string;
   /** Desktop sticky header & max-height scroll container */
@@ -134,6 +136,8 @@ export function ResponsiveDataTable<T>({
   mobileStatus,
   onRowClick,
   getRowActions,
+  getRowActionLabel,
+  allowDestructiveRowActions = false,
   renderDesktopActions,
   desktopActionHeader = 'ACTION',
   stickyHeader = true,
@@ -348,7 +352,14 @@ export function ResponsiveDataTable<T>({
                         </div>
                       </div>
 
-                      {actions.length > 0 && <ActionDropdownMenu actions={actions} size="md" />}
+                      {actions.length > 0 && (
+                        <ActionDropdownMenu
+                          actions={actions}
+                          size="md"
+                          triggerLabel={getRowActionLabel ? getRowActionLabel(row) : 'Menu Aksi'}
+                          allowDestructive={allowDestructiveRowActions}
+                        />
+                      )}
                     </div>
 
                     {primaryColumns.length > 0 && (
@@ -521,7 +532,12 @@ export function ResponsiveDataTable<T>({
                             {renderDesktopActions ? (
                               renderDesktopActions(row)
                             ) : (
-                              <ActionDropdownMenu actions={actions} size="sm" />
+                              <ActionDropdownMenu
+                                actions={actions}
+                                size="sm"
+                                triggerLabel={getRowActionLabel ? getRowActionLabel(row) : 'Menu Aksi'}
+                                allowDestructive={allowDestructiveRowActions}
+                              />
                             )}
                           </td>
                         )}
