@@ -61,8 +61,7 @@ import {
   Gauge,
   ChevronRight,
   Clock,
-  Sparkles,
-  KeyRound
+  Sparkles
 } from 'lucide-react';
 
 interface InstallerDashboardViewProps {
@@ -126,8 +125,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     refreshKpiSummary,
     setActiveKpiDrilldown,
     sendTicketMessage,
-    updateTicketStatus,
-    setIsChangePasswordModalOpen
+    updateTicketStatus
   } = useApp();
   const { isOnline, pendingCount, setIsOfflineModalOpen } = useOfflineSync();
   const { toast } = useToast();
@@ -510,30 +508,19 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         isSyncing={isSyncingNow}
         onSyncClick={handleInstallerSync}
         utilitySlot={
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setIsChangePasswordModalOpen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[40px] sm:min-h-[38px] rounded-xl text-[11px] font-bold cursor-pointer bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A] hover:bg-[#FEF3C7] dark:bg-[#2E1E0C] dark:text-[#FCD34D] dark:border-[#F59E0B]/40 whitespace-nowrap"
-              title="Ganti Password Akun"
-            >
-              <KeyRound className="w-3.5 h-3.5" />
-              <span>Password</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsOfflineModalOpen(true)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-2 min-h-[40px] sm:min-h-[38px] rounded-xl text-[11px] font-bold cursor-pointer border whitespace-nowrap ${
-                isOnline
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/45 dark:text-emerald-300 dark:border-emerald-500/35'
-                  : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/45 dark:text-amber-300 dark:border-amber-500/35'
-              }`}
-              title="Status Availability & Jaringan"
-            >
-              {isOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              <span>{isOnline ? 'SIAP KERJA' : 'OFFLINE'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsOfflineModalOpen(true)}
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl text-[11px] font-bold cursor-pointer border whitespace-nowrap w-full sm:w-auto transition-colors ${
+              isOnline
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100/80 dark:bg-emerald-950/45 dark:text-emerald-300 dark:border-emerald-500/35 dark:hover:bg-emerald-950/65'
+                : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/80 dark:bg-amber-950/45 dark:text-amber-300 dark:border-amber-500/35 dark:hover:bg-amber-950/65'
+            }`}
+            title="Status Availability & Jaringan"
+          >
+            {isOnline ? <Wifi className="w-3.5 h-3.5 shrink-0" /> : <WifiOff className="w-3.5 h-3.5 shrink-0" />}
+            <span>{isOnline ? 'SIAP KERJA' : 'OFFLINE'}</span>
+          </button>
         }
         primaryAction={
           activeHeroTicket && !activeHeroTicket.checkInAt
