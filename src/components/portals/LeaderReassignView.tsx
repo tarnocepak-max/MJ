@@ -39,6 +39,7 @@ import {
   HeaderCategoryDropdown,
   HeaderDateSortFilterPopover,
   HeaderSearchPopover,
+  HeaderSortButton,
   TableResetFilterButton
 } from '../common/InteractiveTableHeader';
 import {
@@ -206,7 +207,9 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [woSearch, setWoSearch] = useState<string>('');
+  const [idCustomerSearch, setIdCustomerSearch] = useState<string>('');
   const [customerSearch, setCustomerSearch] = useState<string>('');
+  const [clusterFilter, setClusterFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<ReassignStatusFilter>('eligible');
   const [slotFilter, setSlotFilter] = useState<string>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -309,6 +312,12 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
         }
       }
 
+      // Cluster filter
+      if (clusterFilter !== 'ALL') {
+        const cName = String(t.clusterName || t.area || '').trim().toLowerCase();
+        if (cName !== clusterFilter.toLowerCase()) return false;
+      }
+
       // Installer filter
       if (installerFilter !== 'ALL') {
         if (String(t.installerName || '').trim().toLowerCase() !== installerFilter.toLowerCase()) {
@@ -320,6 +329,10 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
       if (woSearch.trim()) {
         const hay = `${t.woNumber || ''} ${t.fatCode || ''} ${t.fdtCode || ''} ${t.idCustomer || ''}`.toLowerCase();
         if (!hay.includes(woSearch.trim().toLowerCase())) return false;
+      }
+      if (idCustomerSearch.trim()) {
+        const custId = String(t.idCustomer || t.customerId || '').toLowerCase();
+        if (!custId.includes(idCustomerSearch.trim().toLowerCase())) return false;
       }
       if (customerSearch.trim()) {
         const hay = `${t.customerName || ''} ${t.customerPhone || ''} ${t.area || ''} ${t.clusterName || ''} ${t.streetName || ''}`.toLowerCase();
@@ -358,11 +371,13 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
     });
   }, [
     assignedTodayTickets,
+    clusterFilter,
     statusFilter,
     slotFilter,
     categoryFilter,
     installerFilter,
     woSearch,
+    idCustomerSearch,
     customerSearch,
     exactDateFilter,
     dateFromFilter,
@@ -385,16 +400,22 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
     if (!sortState.column || !sortState.direction) return filteredTickets;
     return sortDataArray(filteredTickets, sortState, (t: Ticket, col: string) => {
       switch (col) {
+        case 'clusterName':
+          return t.clusterName || t.area || '';
+        case 'installerName':
+          return t.installerName || '';
         case 'woNumber':
           return t.woNumber || '';
+        case 'date':
+          return t.date || '';
+        case 'idCustomer':
+          return t.idCustomer || t.customerId || '';
         case 'customerName':
           return t.customerName || '';
         case 'ticketCategory':
           return t.ticketCategory || '';
         case 'appointmentDate':
           return getTicketAppointmentDate(t) || t.appointmentDate || '';
-        case 'installerName':
-          return t.installerName || '';
         case 'status':
           return getReassignBadge(t).label;
         default:
@@ -440,7 +461,9 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
 
   const activeFilterCount =
     (searchQuery.trim() ? 1 : 0) +
+    (clusterFilter !== 'ALL' ? 1 : 0) +
     (woSearch.trim() ? 1 : 0) +
+    (idCustomerSearch.trim() ? 1 : 0) +
     (customerSearch.trim() ? 1 : 0) +
     (statusFilter !== 'eligible' ? 1 : 0) +
     (slotFilter !== 'ALL' ? 1 : 0) +
@@ -452,7 +475,9 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
 
   const handleResetFilters = () => {
     setSearchQuery('');
+    setClusterFilter('ALL');
     setWoSearch('');
+    setIdCustomerSearch('');
     setCustomerSearch('');
     setStatusFilter('eligible');
     setSlotFilter('ALL');
@@ -482,6 +507,20 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
       key: 'q',
       label: `Cari: "${searchQuery.trim()}"`,
       onClear: () => setSearchQuery('')
+    });
+  }
+  if (clusterFilter !== 'ALL') {
+    activeFilterTags.push({
+      key: 'cluster',
+      label: `Cluster: ${clusterFilter}`,
+      onClear: () => setClusterFilter('ALL')
+    });
+  }
+  if (idCustomerSearch.trim()) {
+    activeFilterTags.push({
+      key: 'idcust',
+      label: `ID Customer: "${idCustomerSearch.trim()}"`,
+      onClear: () => setIdCustomerSearch('')
     });
   }
   if (statusFilter !== 'eligible') {
@@ -576,19 +615,24 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
             </div>
           </div>
 
-          {/* Mobile Compact Header Trigger Popovers (Zero external input box) */}
+          {/* Mobile Compact Header Trigger Popovers (Cluster & Installer first) */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <HeaderSearchPopover
-              label="WO / Pelanggan"
-              value={searchQuery}
+            <HeaderCategoryDropdown
+              label="Cluster"
+              value={clusterFilter}
+              defaultValue="ALL"
+              allLabel="Semua Cluster"
+              options={[
+                { value: 'ALL', label: 'Semua Cluster' },
+                ...clusterOptions.map(c => ({ value: c, label: c }))
+              ]}
               onChange={val => {
-                setSearchQuery(val);
+                setClusterFilter(val);
                 setCurrentPage(1);
               }}
-              placeholder="Cari WO, pelanggan, atau teknisi..."
-              sortActive={sortState.column === 'woNumber'}
-              sortDir={sortState.column === 'woNumber' ? sortState.direction : null}
-              onCycleSort={() => handleSort('woNumber')}
+              sortActive={sortState.column === 'clusterName'}
+              sortDir={sortState.column === 'clusterName' ? sortState.direction : null}
+              onCycleSort={() => handleSort('clusterName')}
             />
             <HeaderCategoryDropdown
               label="Teknisi"
@@ -603,6 +647,21 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                 setInstallerFilter(val);
                 setCurrentPage(1);
               }}
+              sortActive={sortState.column === 'installerName'}
+              sortDir={sortState.column === 'installerName' ? sortState.direction : null}
+              onCycleSort={() => handleSort('installerName')}
+            />
+            <HeaderSearchPopover
+              label="WO / Pelanggan"
+              value={searchQuery}
+              onChange={val => {
+                setSearchQuery(val);
+                setCurrentPage(1);
+              }}
+              placeholder="Cari WO, pelanggan, atau teknisi..."
+              sortActive={sortState.column === 'woNumber'}
+              sortDir={sortState.column === 'woNumber' ? sortState.direction : null}
+              onCycleSort={() => handleSort('woNumber')}
             />
             <HeaderCategoryDropdown
               label="Slot"
@@ -1077,39 +1136,74 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                   key={t.id}
                   className={`bg-white dark:bg-[#1E1238] rounded-2xl border p-4 shadow-[0_3px_12px_rgba(38,54,74,0.05)] space-y-3 ${accentClass}`}
                 >
-                  {/* Card Top Row */}
+                  {/* Card Top Priority Strip: Cluster & Installer first, plus Status */}
                   <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onSelectTicket(t)}
-                      className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
-                    >
-                      <Wrench className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t.woNumber}</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#C5BEEF] dark:border-[#5B35B1] text-[11px] font-extrabold text-[#5145A6] dark:text-[#E9D5FF] leading-snug">
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span>{t.clusterName || t.area || '-'}</span>
+                      </span>
+                    </div>
 
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${badge.cls}`}>
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm shrink-0 ${badge.cls}`}>
                       {badge.dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${badge.dot}`} />}
                       <span>{badge.label}</span>
                     </span>
                   </div>
 
-                  {/* Customer Info */}
+                  {/* Primary Installer / Technician Row */}
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-full bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#DAB9FF] font-display font-extrabold text-[10.5px] flex items-center justify-center shrink-0">
+                        {getInitials(t.installerName)}
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] block">
+                          Installer / Teknisi
+                        </span>
+                        <strong className="text-xs text-[#26364A] dark:text-white truncate block">
+                          {t.installerName || 'Belum Ditugaskan'}
+                        </strong>
+                      </div>
+                    </div>
+                    {techInfo && (
+                      <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#261942] border border-[#DCE3F2] dark:border-[#4B386B] font-mono text-[10px] font-bold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums shrink-0">
+                        {techInfo.assignedCount}/{techInfo.maxLimit} WO
+                      </span>
+                    )}
+                  </div>
+
+                  {/* WO Number, Tanggal WO, ID Customer & Customer Name */}
                   <div>
-                    <h3 className="font-bold text-sm text-[#26364A] dark:text-white leading-snug">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelectTicket(t)}
+                        className="inline-flex items-center gap-1.5 font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+                      >
+                        <Wrench className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t.woNumber}</span>
+                      </button>
+                      <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] tabular-nums">
+                        Tgl WO: {t.date || '-'}
+                      </span>
+                    </div>
+                    <h3 className="font-bold text-sm text-[#26364A] dark:text-white leading-snug mt-1">
                       {t.customerName}
                     </h3>
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#8492A5] dark:text-[#A79BC0] mt-0.5">
-                      {t.customerPhone && (
-                        <span className="inline-flex items-center gap-1 font-mono">
-                          <Phone className="w-3 h-3" />
-                          {t.customerPhone}
-                        </span>
-                      )}
-                      <span>·</span>
-                      <span className="truncate">
-                        {t.fatCode || t.clusterName || t.area || '-'}
+                      <span className="font-mono font-semibold text-[#52647A] dark:text-[#CEC0E8]">
+                        ID: {t.idCustomer || t.customerId || '-'}
                       </span>
+                      {t.customerPhone && (
+                        <>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 font-mono">
+                            <Phone className="w-3 h-3" />
+                            {t.customerPhone}
+                          </span>
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -1127,20 +1221,6 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                       <strong className="text-[#26364A] dark:text-white font-mono text-[11px] tabular-nums">
                         {formatAppointmentDateDisplay(t.appointmentDate)} · {t.slotTime || '-'}
                       </strong>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#DDE6F0] dark:border-[#35105E]">
-                      <span className="text-[#8492A5] dark:text-[#A79BC0]">Teknisi Saat Ini:</span>
-                      <div className="text-right">
-                        <strong className="text-[#26364A] dark:text-white block">
-                          {t.installerName || 'Belum Ditugaskan'}
-                        </strong>
-                        {techInfo && (
-                          <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-white dark:bg-[#261942] border border-[#DCE3F2] dark:border-[#4B386B] font-mono text-[10px] font-bold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
-                            Beban {techInfo.assignedCount}/{techInfo.maxLimit} WO
-                          </span>
-                        )}
-                      </div>
                     </div>
 
                     {t.remarksWOInstaller?.trim() && (
@@ -1216,7 +1296,50 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
               <table className="w-full text-left text-xs border-collapse mj-zebra-table">
                 <thead className="bg-[#EDF3F8] dark:bg-[#160D29] border-b border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#A79BC0]">
                   <tr>
-                    <th className="py-3 px-4 min-w-[140px]">
+                    {/* 1. CLUSTER */}
+                    <th className="py-3 px-4 min-w-[155px]">
+                      <HeaderCategoryDropdown
+                        label="Cluster"
+                        value={clusterFilter}
+                        defaultValue="ALL"
+                        allLabel="Semua Cluster"
+                        options={[
+                          { value: 'ALL', label: 'Semua Cluster' },
+                          ...clusterOptions.map(c => ({ value: c, label: c }))
+                        ]}
+                        onChange={val => {
+                          setClusterFilter(val);
+                          setCurrentPage(1);
+                        }}
+                        sortActive={sortState.column === 'clusterName'}
+                        sortDir={sortState.column === 'clusterName' ? sortState.direction : null}
+                        onCycleSort={() => handleSort('clusterName')}
+                      />
+                    </th>
+
+                    {/* 2. INSTALLER / TECHNICIAN */}
+                    <th className="py-3 px-4 min-w-[180px]">
+                      <HeaderCategoryDropdown
+                        label="Installer / Technician"
+                        value={installerFilter}
+                        defaultValue="ALL"
+                        allLabel="Semua Teknisi"
+                        options={[
+                          { value: 'ALL', label: 'Semua Teknisi' },
+                          ...installers.map(inst => ({ value: inst.name, label: inst.name }))
+                        ]}
+                        onChange={val => {
+                          setInstallerFilter(val);
+                          setCurrentPage(1);
+                        }}
+                        sortActive={sortState.column === 'installerName'}
+                        sortDir={sortState.column === 'installerName' ? sortState.direction : null}
+                        onCycleSort={() => handleSort('installerName')}
+                      />
+                    </th>
+
+                    {/* 3. WO NUMBER */}
+                    <th className="py-3 px-4 min-w-[135px]">
                       <HeaderSearchPopover
                         label="WO Number"
                         value={woSearch}
@@ -1224,26 +1347,56 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                           setWoSearch(val);
                           setCurrentPage(1);
                         }}
-                        placeholder="Cari WO / FAT / ID..."
+                        placeholder="Cari WO / FAT..."
                         sortActive={sortState.column === 'woNumber'}
                         sortDir={sortState.column === 'woNumber' ? sortState.direction : null}
                         onCycleSort={() => handleSort('woNumber')}
                       />
                     </th>
-                    <th className="py-3 px-4 min-w-[185px]">
+
+                    {/* 4. TANGGAL WO */}
+                    <th className="py-3 px-4 min-w-[115px] whitespace-nowrap">
+                      <HeaderSortButton
+                        label="Tanggal WO"
+                        sortActive={sortState.column === 'date'}
+                        sortDir={sortState.column === 'date' ? sortState.direction : null}
+                        onCycleSort={() => handleSort('date')}
+                      />
+                    </th>
+
+                    {/* 5. ID CUSTOMER */}
+                    <th className="py-3 px-4 min-w-[125px]">
                       <HeaderSearchPopover
-                        label="Customer Details"
+                        label="ID Customer"
+                        value={idCustomerSearch}
+                        onChange={val => {
+                          setIdCustomerSearch(val);
+                          setCurrentPage(1);
+                        }}
+                        placeholder="Cari ID Pelanggan..."
+                        sortActive={sortState.column === 'idCustomer'}
+                        sortDir={sortState.column === 'idCustomer' ? sortState.direction : null}
+                        onCycleSort={() => handleSort('idCustomer')}
+                      />
+                    </th>
+
+                    {/* 6. CUSTOMER NAME */}
+                    <th className="py-3 px-4 min-w-[175px]">
+                      <HeaderSearchPopover
+                        label="Customer Name"
                         value={customerSearch}
                         onChange={val => {
                           setCustomerSearch(val);
                           setCurrentPage(1);
                         }}
-                        placeholder="Cari Pelanggan / Area / Alamat..."
+                        placeholder="Cari Pelanggan / Alamat..."
                         sortActive={sortState.column === 'customerName'}
                         sortDir={sortState.column === 'customerName' ? sortState.direction : null}
                         onCycleSort={() => handleSort('customerName')}
                       />
                     </th>
+
+                    {/* 7. CATEGORY */}
                     <th className="py-3 px-4 min-w-[130px]">
                       <HeaderCategoryDropdown
                         label="Category"
@@ -1263,6 +1416,8 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                         onCycleSort={() => handleSort('ticketCategory')}
                       />
                     </th>
+
+                    {/* 8. APPOINTMENT & SLOT */}
                     <th className="py-3 px-4 min-w-[165px]">
                       <div className="flex items-center gap-1">
                         <HeaderDateSortFilterPopover
@@ -1299,25 +1454,8 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                         />
                       </div>
                     </th>
-                    <th className="py-3 px-4 min-w-[175px]">
-                      <HeaderCategoryDropdown
-                        label="Current Staff & Load"
-                        value={installerFilter}
-                        defaultValue="ALL"
-                        allLabel="Semua Teknisi"
-                        options={[
-                          { value: 'ALL', label: 'Semua Teknisi' },
-                          ...installers.map(inst => ({ value: inst.name, label: inst.name }))
-                        ]}
-                        onChange={val => {
-                          setInstallerFilter(val);
-                          setCurrentPage(1);
-                        }}
-                        sortActive={sortState.column === 'installerName'}
-                        sortDir={sortState.column === 'installerName' ? sortState.direction : null}
-                        onCycleSort={() => handleSort('installerName')}
-                      />
-                    </th>
+
+                    {/* 9. STATUS */}
                     <th className="py-3 px-4 min-w-[130px]">
                       <HeaderCategoryDropdown
                         label="Status"
@@ -1341,6 +1479,8 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                         onCycleSort={() => handleSort('status')}
                       />
                     </th>
+
+                    {/* 10. ACTION */}
                     <th className="py-3 px-4 text-right min-w-[90px]">ACTION</th>
                   </tr>
                 </thead>
@@ -1367,88 +1507,31 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                             : 'hover:bg-[#EDF3F8]/70 dark:hover:bg-[#261942]/70'
                         }`}
                       >
-                      {/* 1. WO NUMBER */}
-                      <td className="py-3 px-4 align-top">
-                        <button
-                          type="button"
-                          onClick={() => onSelectTicket(t)}
-                          className="font-mono font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline text-left block cursor-pointer"
-                        >
-                          {t.woNumber}
-                        </button>
-                        <div className="text-[10.5px] font-mono text-[#8492A5] dark:text-[#A79BC0] mt-0.5">
-                          {t.fatCode || t.fdtCode || t.idCustomer || '-'}
-                        </div>
-                        {reassignCount > 0 && (
-                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[9.5px] font-bold">
-                            <History className="w-2.5 h-2.5" />
-                            {reassignCount}x dialihkan
+                      {/* 1. CLUSTER */}
+                      <td className="py-3 px-4 align-top min-w-[155px]">
+                        {t.clusterName ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold leading-snug bg-[#EAE8FF]/85 text-[#5145A6] dark:bg-[#2E1B59] dark:text-[#E9D5FF] border border-[#C5BEEF]/80 dark:border-[#5B35B1]/60">
+                            {t.clusterName}
                           </span>
+                        ) : (
+                          <span className="text-[#8492A5] dark:text-[#A79BC0]">-</span>
                         )}
-                      </td>
-
-                      {/* 2. CUSTOMER DETAILS */}
-                      <td className="py-3 px-4 align-top">
-                        <div className="font-bold text-[#26364A] dark:text-white">
-                          {t.customerName}
-                        </div>
-                        <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] line-clamp-1 mt-0.5">
-                          {t.clusterName || t.streetName || t.area || '-'}
-                        </div>
-                        {t.customerPhone && (
-                          <div className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#2E7D8B] dark:text-[#DAB9FF] mt-0.5">
-                            <Phone className="w-3 h-3" />
-                            <span>{t.customerPhone}</span>
+                        {t.area && t.area !== t.clusterName && (
+                          <div className="text-[10.5px] text-[#52647A] dark:text-[#CEC0E8] mt-1">
+                            {t.area}
                           </div>
                         )}
                       </td>
 
-                      {/* 3. CATEGORY */}
-                      <td className="py-3 px-4 align-top">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#EAE8FF] dark:bg-[#2C1A4E] text-[#5145A6] dark:text-[#DAB9FF] font-bold text-[11px]">
-                          <Wrench className="w-3 h-3 shrink-0" />
-                          <span>{t.ticketCategory || '-'}</span>
-                        </span>
-                        {(t.ontModel || t.fdtCode) && (
-                          <div className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] mt-1 font-mono truncate max-w-[170px]">
-                            {t.ontModel || `FDT ${t.fdtCode}`}
-                          </div>
-                        )}
-                      </td>
-
-                      {/* 4. APPOINTMENT & SLOT */}
-                      <td className="py-3 px-4 align-top">
-                        <div className="font-semibold text-[#26364A] dark:text-white font-mono text-[11px] tabular-nums">
-                          {formatAppointmentDateDisplay(t.appointmentDate)}
-                        </div>
-                        <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] font-mono tabular-nums mt-0.5">
-                          {t.slotTime || '-'}
-                        </div>
-                        <div
-                          className={`text-[10px] font-bold mt-1 flex items-center gap-1 ${
-                            t.checkInAt
-                              ? 'text-[#218A63] dark:text-emerald-300'
-                              : 'text-[#8492A5] dark:text-[#A79BC0]'
-                          }`}
-                        >
-                          <Clock className="w-3 h-3 shrink-0" />
-                          <span>
-                            {t.checkInAt
-                              ? `Check-in ${formatJakartaTimeOnly(t.checkInAt)}`
-                              : workStat.status}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* 5. CURRENT STAFF & LOAD */}
-                      <td className="py-3 px-4 align-top">
+                      {/* 2. INSTALLER / TECHNICIAN */}
+                      <td className="py-3 px-4 align-top min-w-[180px]">
                         {t.installerName ? (
                           <div className="flex items-start gap-2.5">
                             <div className="w-8 h-8 rounded-full bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#DAB9FF] font-display font-extrabold text-[11px] flex items-center justify-center shrink-0">
                               {getInitials(t.installerName)}
                             </div>
                             <div className="min-w-0">
-                              <div className="font-bold text-[#26364A] dark:text-white truncate">
+                              <div className="font-bold text-[#26364A] dark:text-white leading-snug">
                                 {t.installerName}
                               </div>
                               <div className="flex flex-wrap items-center gap-1 mt-0.5">
@@ -1481,7 +1564,97 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                         )}
                       </td>
 
-                      {/* 6. STATUS */}
+                      {/* 3. WO NUMBER */}
+                      <td className="py-3 px-4 align-top">
+                        <button
+                          type="button"
+                          onClick={e => {
+                            e.stopPropagation();
+                            onSelectTicket(t);
+                          }}
+                          className="font-mono font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline text-left block cursor-pointer"
+                        >
+                          {t.woNumber}
+                        </button>
+                        {(t.fatCode || t.fdtCode) && (
+                          <div className="text-[10.5px] font-mono text-[#8492A5] dark:text-[#A79BC0] mt-0.5">
+                            {t.fatCode || t.fdtCode}
+                          </div>
+                        )}
+                        {reassignCount > 0 && (
+                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[9.5px] font-bold">
+                            <History className="w-2.5 h-2.5" />
+                            {reassignCount}x dialihkan
+                          </span>
+                        )}
+                      </td>
+
+                      {/* 4. TANGGAL WO */}
+                      <td className="py-3 px-4 align-top font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8] whitespace-nowrap">
+                        {t.date || '-'}
+                      </td>
+
+                      {/* 5. ID CUSTOMER */}
+                      <td className="py-3 px-4 align-top font-mono text-[11px] font-semibold text-[#26364A] dark:text-[#E8DDFF] whitespace-nowrap">
+                        {t.idCustomer || t.customerId || '-'}
+                      </td>
+
+                      {/* 6. CUSTOMER NAME */}
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-bold text-[#26364A] dark:text-white">
+                          {t.customerName}
+                        </div>
+                        {t.streetName && (
+                          <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] line-clamp-1 mt-0.5">
+                            {t.streetName}
+                          </div>
+                        )}
+                        {t.customerPhone && (
+                          <div className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#2E7D8B] dark:text-[#DAB9FF] mt-0.5">
+                            <Phone className="w-3 h-3" />
+                            <span>{t.customerPhone}</span>
+                          </div>
+                        )}
+                      </td>
+
+                      {/* 7. CATEGORY */}
+                      <td className="py-3 px-4 align-top">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#EAE8FF] dark:bg-[#2C1A4E] text-[#5145A6] dark:text-[#DAB9FF] font-bold text-[11px]">
+                          <Wrench className="w-3 h-3 shrink-0" />
+                          <span>{t.ticketCategory || '-'}</span>
+                        </span>
+                        {(t.ontModel || t.fdtCode) && (
+                          <div className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] mt-1 font-mono truncate max-w-[170px]">
+                            {t.ontModel || `FDT ${t.fdtCode}`}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* 8. APPOINTMENT & SLOT */}
+                      <td className="py-3 px-4 align-top">
+                        <div className="font-semibold text-[#26364A] dark:text-white font-mono text-[11px] tabular-nums">
+                          {formatAppointmentDateDisplay(t.appointmentDate)}
+                        </div>
+                        <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] font-mono tabular-nums mt-0.5">
+                          {t.slotTime || '-'}
+                        </div>
+                        <div
+                          className={`text-[10px] font-bold mt-1 flex items-center gap-1 ${
+                            t.checkInAt
+                              ? 'text-[#218A63] dark:text-emerald-300'
+                              : 'text-[#8492A5] dark:text-[#A79BC0]'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3 shrink-0" />
+                          <span>
+                            {t.checkInAt
+                              ? `Check-in ${formatJakartaTimeOnly(t.checkInAt)}`
+                              : workStat.status}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* 9. STATUS */}
                       <td className="py-3 px-4 align-top whitespace-nowrap">
                         <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${badge.cls}`}>
                           {badge.dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${badge.dot}`} />}
@@ -1489,7 +1662,7 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                         </span>
                       </td>
 
-                      {/* 7. ACTION */}
+                      {/* 10. ACTION */}
                       <td className="py-3 px-4 align-top text-right whitespace-nowrap">
                         {(() => {
                           const reassignActions: DropdownActionItem[] = [

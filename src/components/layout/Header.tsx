@@ -53,7 +53,6 @@ const TAB_TITLES: Record<string, string> = {
   overdue_wo: 'Overdue WO',
   form_sameday: 'Form Sameday Express',
   report_data_wo: 'Report Data WO',
-  schedule: 'Schedule',
   import: 'Import Data WO',
   contact_centre: 'Contact Centre',
   users: 'Management User',

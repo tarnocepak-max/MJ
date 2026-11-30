@@ -631,6 +631,14 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                     </div>
                   </div>
 
+                  {/* Primary Cluster Priority Strip (first info after checkbox/WO on mobile) */}
+                  <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#C5BEEF] dark:border-[#5B35B1] text-[11px] font-bold text-[#5145A6] dark:text-[#E9D5FF] leading-snug">
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      <span>Cluster: {t.clusterName || t.area || '-'}</span>
+                    </span>
+                  </div>
+
                   {/* Secondary meta line: Slot Time & WA status */}
                   <div className="flex flex-wrap items-center gap-1.5 pl-6 text-[11px]">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#CEC0E8] font-semibold tabular-nums">

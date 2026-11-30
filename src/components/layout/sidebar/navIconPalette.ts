@@ -275,7 +275,6 @@ const ITEM_TO_PALETTE_KEY: Record<string, NavColorCategoryKey> = {
   // Work Order Operations
   work_order_ops: 'wo_ops',
   verification_desk: 'wo_ops',
-  schedule: 'wo_ops',
   import: 'wo_ops',
   import_excel: 'wo_ops',
   form_sameday: 'wo_ops',

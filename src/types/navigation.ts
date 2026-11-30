@@ -16,7 +16,7 @@ export interface NavigationCategory {
 }
 
 export interface NavigationStandaloneMenu {
-  id: string; // Stable route/tab ID, e.g. 'dashboard', 'tickets', 'report_data_wo', 'import', 'contact_centre', 'schedule', 'users'
+  id: string; // Stable route/tab ID, e.g. 'dashboard', 'tickets', 'report_data_wo', 'import', 'contact_centre', 'users'
   name: string;
   label?: string; // Legacy alias for name
   icon?: string; // Lucide icon name

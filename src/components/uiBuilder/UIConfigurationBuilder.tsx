@@ -79,9 +79,9 @@ export const UIConfigurationBuilder: React.FC<UIConfigurationBuilderProps> = ({
   const [leaderColumnScope, setLeaderColumnScope] = useState<string>('global');
   const readLeaderColumnsForScope = (scopeKey: string): ColumnConfig[] => {
     try {
-      const direct = safeLocalStorageGet(`morajaws_leader_columns_${scopeKey}`);
+      const direct = safeLocalStorageGet(`morajaws_leader_columns_v2_${scopeKey}`);
       if (direct) return mergeLeaderColumnsConfig(JSON.parse(direct), DEFAULT_LEADER_COLUMNS);
-      const globalRaw = safeLocalStorageGet('morajaws_leader_columns_global');
+      const globalRaw = safeLocalStorageGet('morajaws_leader_columns_v2_global');
       if (globalRaw) return mergeLeaderColumnsConfig(JSON.parse(globalRaw), DEFAULT_LEADER_COLUMNS);
     } catch {}
     return DEFAULT_LEADER_COLUMNS.map(col => ({ ...col }));
@@ -95,7 +95,7 @@ export const UIConfigurationBuilder: React.FC<UIConfigurationBuilderProps> = ({
   const persistLeaderColumns = (nextCols: ColumnConfig[], noticeText: string) => {
     if (!isSuperAdmin) return;
     setLeaderColumns(nextCols);
-    safeLocalStorageSet(`morajaws_leader_columns_${leaderColumnScope}`, JSON.stringify(nextCols));
+    safeLocalStorageSet(`morajaws_leader_columns_v2_${leaderColumnScope}`, JSON.stringify(nextCols));
     window.dispatchEvent(new CustomEvent('morajaws:leader-columns-updated', { detail: { scope: leaderColumnScope } }));
     triggerNotice(noticeText);
   };
@@ -1808,7 +1808,7 @@ export const UIConfigurationBuilder: React.FC<UIConfigurationBuilderProps> = ({
                 onClick={() => {
                   const defaultCols = DEFAULT_LEADER_COLUMNS.map(col => ({ ...col }));
                   setLeaderColumns(defaultCols);
-                  safeLocalStorageRemove(`morajaws_leader_columns_${leaderColumnScope}`);
+                  safeLocalStorageRemove(`morajaws_leader_columns_v2_${leaderColumnScope}`);
                   window.dispatchEvent(new CustomEvent('morajaws:leader-columns-updated', { detail: { scope: leaderColumnScope } }));
                   triggerNotice('Kolom tabel Leader dikembalikan ke default.');
                 }}

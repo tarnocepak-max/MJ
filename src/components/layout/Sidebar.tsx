@@ -335,6 +335,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return [...list]
       .filter(item => {
         if (!item || item.visible === false) return false;
+        const itemId = String(item.id || '').toLowerCase();
+        if (itemId === 'schedule' || itemId === 'schedule_calendar') return false;
         if (item.id === 'quota_settings' && userRole !== 'super_admin') return false;
         if (item.id === 'templates' && userRole !== 'super_admin' && userRole !== 'dispatch') return false;
         if (item.id === 'database_management') {
@@ -390,6 +392,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (sub.visible === false) return false;
             const subId = String(sub.id || '');
             const subCatId = String(sub.categoryId || '');
+            if (subId === 'schedule' || subId === 'schedule_calendar') {
+              return false;
+            }
             // Role DISPATCH tidak boleh melihat pendaftaran/menu installer
             if (userRole === 'dispatch' && (subCatId === 'installer' || subId === 'report_installer' || subId === 'installer_mgmt')) {
               return false;

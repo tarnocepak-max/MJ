@@ -38,8 +38,6 @@ function getFriendlyModuleLabel(activeTab: string): string {
     case 'history_progress_report':
     case 'contractor_area_recap':
       return 'Laporan Operasional WO';
-    case 'schedule_calendar':
-      return 'Jadwal & Kalender';
     case 'sla_telemetry':
       return 'SLA Telemetry';
     case 'location_basecamp':

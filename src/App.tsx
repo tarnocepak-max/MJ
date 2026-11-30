@@ -65,10 +65,6 @@ const HistoryProgressReportView = lazyWithChunkRetry(
   () => import('./components/reports/HistoryProgressReportView').then(m => ({ default: m.HistoryProgressReportView })),
   'HistoryProgressReportView'
 );
-const ScheduleCalendarView = lazyWithChunkRetry(
-  () => import('./components/schedule/ScheduleCalendarView').then(m => ({ default: m.ScheduleCalendarView })),
-  'ScheduleCalendarView'
-);
 const LoginLogView = lazyWithChunkRetry(
   () => import('./components/audit/LoginLogView').then(m => ({ default: m.LoginLogView })),
   'LoginLogView'
@@ -162,7 +158,6 @@ const WO_NAVIGATION_ROUTES = new Set([
   'contractor_recap',
   'rekap_laporan',
   'sla_monitoring',
-  'schedule',
   'management_data_portal',
   'location_basecamp',
   'installer_portal',
@@ -261,10 +256,18 @@ const MainLayout: React.FC = () => {
     []
   );
 
+  const getRoleSafeDefaultTab = (role?: string): string => {
+    if (role === 'installer') return 'installer_dashboard';
+    if (role === 'leader') return 'wo_assignment';
+    if (role === 'dispatch') return 'tickets';
+    return 'dashboard';
+  };
+
   // Initial active tab resolution: URL hash > localStorage > Role Default
   const getInitialActiveTab = (): string => {
     if (!isLoggedIn) return 'dashboard';
     const role = currentUser?.role;
+    const isRemovedScheduleTab = (t: string) => t === 'schedule' || t === 'schedule_calendar';
     try {
       const hash = window.location.hash.replace('#', '').trim();
       const saved = safeLocalStorageGet(`morajaws_active_tab_${currentUser?.id || role}`);
@@ -275,14 +278,11 @@ const MainLayout: React.FC = () => {
         return 'installer_dashboard';
       }
 
-      if (hash) return hash;
-      if (saved) return saved;
+      if (hash && !isRemovedScheduleTab(hash)) return hash;
+      if (saved && !isRemovedScheduleTab(saved)) return saved;
     } catch (e) {}
 
-    if (role === 'installer') return 'installer_dashboard';
-    if (role === 'leader') return 'wo_assignment';
-    if (role === 'dispatch') return 'tickets';
-    return 'dashboard';
+    return getRoleSafeDefaultTab(role);
   };
 
   const [activeTab, setActiveTab] = useState<string>(getInitialActiveTab);
@@ -424,17 +424,15 @@ const MainLayout: React.FC = () => {
   // Central Navigation Dispatcher: updates activeTab, leaderSubTab, localStorage, and history state
   const navigateTo = (tab: string, pushHistory = true) => {
     let targetTab = tab;
+    if (targetTab === 'schedule' || targetTab === 'schedule_calendar') {
+      targetTab = getRoleSafeDefaultTab(currentUser?.role);
+    }
     // Strict isolation: map any disallowed tabs back to installer_dashboard
     if (isInstaller && !installerAllowedTabs.includes(tab)) {
       targetTab = 'installer_dashboard';
     }
     if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
-      targetTab =
-        currentUser?.role === 'leader'
-          ? 'wo_assignment'
-          : currentUser?.role === 'installer'
-          ? 'installer_dashboard'
-          : 'dashboard';
+      targetTab = getRoleSafeDefaultTab(currentUser?.role);
     }
     if (targetTab === 'database_management') {
       setDataDeletionNavContext(null);
@@ -465,16 +463,14 @@ const MainLayout: React.FC = () => {
       const hash = window.location.hash.replace('#', '').trim();
       let targetTab = e.state?.tab || hash;
       if (targetTab) {
+        if (targetTab === 'schedule' || targetTab === 'schedule_calendar') {
+          targetTab = getRoleSafeDefaultTab(currentUser?.role);
+        }
         if (isInstaller && !installerAllowedTabs.includes(targetTab)) {
           targetTab = 'installer_dashboard';
         }
         if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
-          targetTab =
-            currentUser?.role === 'leader'
-              ? 'wo_assignment'
-              : currentUser?.role === 'installer'
-              ? 'installer_dashboard'
-              : 'dashboard';
+          targetTab = getRoleSafeDefaultTab(currentUser?.role);
         }
         setActiveTab(targetTab);
         if (
@@ -961,13 +957,6 @@ const MainLayout: React.FC = () => {
               const found = tickets.find(t => t.id === tid);
               if (found) handleOpenTicketDetail(found, 'history');
             }}
-          />
-        );
-      case 'schedule':
-        return (
-          <ScheduleCalendarView
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
           />
         );
       case 'login_logs': {

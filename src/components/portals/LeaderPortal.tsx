@@ -384,10 +384,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   };
 
   // Persistent Column Settings (managed centrally in App Setting -> Appearance & UI)
-  const COLUMN_STORAGE_KEY = `morajaws_leader_columns_${currentUser.id || 'default'}`;
+  const COLUMN_STORAGE_KEY = `morajaws_leader_columns_v2_${currentUser.id || 'default'}`;
   const readSyncedLeaderColumns = React.useCallback((): ColumnConfig[] => {
     try {
-      const saved = safeLocalStorageGet(COLUMN_STORAGE_KEY) || safeLocalStorageGet('morajaws_leader_columns_global');
+      const saved = safeLocalStorageGet(COLUMN_STORAGE_KEY) || safeLocalStorageGet('morajaws_leader_columns_v2_global');
       if (saved) {
         return mergeLeaderColumnsConfig(JSON.parse(saved), DEFAULT_LEADER_COLUMNS);
       }
@@ -1837,7 +1837,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         );
       case 'clusterName':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[135px]">
+          <th key={col.id} className="py-2.5 px-3 min-w-[155px]">
             <HeaderCategoryDropdown
               label="Cluster"
               value={clusterFilter}
@@ -2162,8 +2162,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         );
       case 'clusterName':
         return (
-          <td key={col.id} className="py-2.5 px-3 text-slate-600 dark:text-slate-400">
-            {t.clusterName || '-'}
+          <td key={col.id} className="py-2.5 px-3 min-w-[155px]">
+            {t.clusterName ? (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold leading-snug bg-[#EAE8FF]/85 text-[#5145A6] dark:bg-[#2E1B59] dark:text-[#E9D5FF] border border-[#C5BEEF]/80 dark:border-[#5B35B1]/60">
+                {t.clusterName}
+              </span>
+            ) : (
+              <span className="text-slate-400 dark:text-slate-500">-</span>
+            )}
           </td>
         );
       case 'streetName':

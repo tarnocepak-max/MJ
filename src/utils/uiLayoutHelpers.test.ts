@@ -281,7 +281,7 @@ test('buildFloatingSidebarWorkspace preserves canonical 5-category schema direct
       order: 1,
       isActive: true,
       mode: 'accordion' as const,
-      submenus: [{ id: 'schedule', label: 'Jadwal & Kalender', order: 2, visible: true }]
+      submenus: [{ id: 'verification_desk', label: 'Antrean Verifikasi', order: 1, visible: true }]
     },
     {
       id: 'reports_analytics',

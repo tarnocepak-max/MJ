@@ -498,20 +498,11 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     roles: ['super_admin', 'dispatch']
   },
   {
-    id: 'schedule',
-    label: 'Schedule',
-    icon: 'Calendar',
-    categoryId: 'work_order_ops',
-    order: 2,
-    visible: true,
-    roles: ['super_admin', 'dispatch', 'leader']
-  },
-  {
     id: 'import',
     label: 'Import Data WO',
     icon: 'FileSpreadsheet',
     categoryId: 'work_order_ops',
-    order: 3,
+    order: 2,
     visible: true,
     roles: ['super_admin']
   },
@@ -520,7 +511,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     label: 'Form Sameday',
     icon: 'Zap',
     categoryId: 'work_order_ops',
-    order: 4,
+    order: 3,
     visible: true,
     roles: ['dispatch']
   },

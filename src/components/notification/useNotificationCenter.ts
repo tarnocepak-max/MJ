@@ -101,7 +101,6 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
       'form_sameday',
       'report_data_wo',
       'history_progress',
-      'schedule',
       'contact_centre',
       'sla_monitoring',
       'templates',

@@ -230,7 +230,6 @@ export type WorkspaceAccordionId = (typeof WORKSPACE_ACCORDION_DEFS)[number]['id
 const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
   // 1. Work Order Operations
   verification_desk: 'work_order_ops',
-  schedule: 'work_order_ops',
   import: 'work_order_ops',
   import_excel: 'work_order_ops',
   form_sameday: 'work_order_ops',
@@ -288,6 +287,11 @@ const LEGACY_CATEGORY_IDS = new Set([
   'cat_tambahan',
   'app_setting',
   'administration'
+]);
+
+const DEPRECATED_REMOVED_MENU_IDS = new Set([
+  'schedule',
+  'schedule_calendar'
 ]);
 
 const WORKSPACE_DEF_MAP = new Map<string, (typeof WORKSPACE_ACCORDION_DEFS)[number]>(
@@ -379,6 +383,7 @@ export function buildFloatingSidebarWorkspace<
   // 1. Distribute standaloneMenus: keep 4 Main Navigation items, route known legacy standalones into workspace categories
   for (const item of standaloneMenus || []) {
     if (!item || !item.id || item.visible === false) continue;
+    if (DEPRECATED_REMOVED_MENU_IDS.has(String(item.id).toLowerCase())) continue;
     if (mainOrderMap.has(item.id)) {
       if (!mainSeen.has(item.id)) {
         mainSeen.add(item.id);
@@ -420,6 +425,7 @@ export function buildFloatingSidebarWorkspace<
 
     for (const sub of cat.submenus) {
       if (!sub || !sub.id || sub.visible === false) continue;
+      if (DEPRECATED_REMOVED_MENU_IDS.has(String(sub.id).toLowerCase())) continue;
       if (mainOrderMap.has(sub.id)) {
         if (!mainSeen.has(sub.id)) {
           mainSeen.add(sub.id);

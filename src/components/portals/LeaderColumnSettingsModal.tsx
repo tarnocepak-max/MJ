@@ -17,13 +17,13 @@ export interface ColumnConfig {
 
 export const DEFAULT_LEADER_COLUMNS: ColumnConfig[] = [
   { id: 'checkbox', label: 'Pilih (Checkbox)', visible: true, canHide: false },
+  { id: 'clusterName', label: 'Cluster', visible: true, canHide: true },
   { id: 'woNumber', label: 'WO Number', visible: true, canHide: false },
   { id: 'date', label: 'Tanggal WO', visible: true, canHide: true },
   { id: 'idCustomer', label: 'Customer ID', visible: true, canHide: true },
   { id: 'customerName', label: 'Nama Pelanggan', visible: true, canHide: true },
   { id: 'customerPhone', label: 'Kontak Pelanggan', visible: true, canHide: true },
   { id: 'area', label: 'Area', visible: true, canHide: true },
-  { id: 'clusterName', label: 'Cluster Name', visible: true, canHide: true },
   { id: 'streetName', label: 'Alamat / Jalan', visible: true, canHide: true },
   { id: 'appointmentDate', label: 'Appointment Date', visible: true, canHide: true },
   { id: 'slotTime', label: 'Slot Waktu', visible: true, canHide: true },

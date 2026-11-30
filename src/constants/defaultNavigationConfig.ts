@@ -108,20 +108,11 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin', 'dispatch']
     },
     {
-      id: 'schedule',
-      name: 'Schedule',
-      icon: 'Calendar',
-      categoryId: 'work_order_ops',
-      order: 2,
-      visible: true,
-      roles: ['super_admin', 'dispatch', 'leader']
-    },
-    {
       id: 'import',
       name: 'Import Data WO',
       icon: 'FileSpreadsheet',
       categoryId: 'work_order_ops',
-      order: 3,
+      order: 2,
       visible: true,
       roles: ['super_admin']
     },
@@ -130,7 +121,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Form Sameday',
       icon: 'Zap',
       categoryId: 'work_order_ops',
-      order: 4,
+      order: 3,
       visible: true,
       roles: ['dispatch'],
       badgeKey: 'express',

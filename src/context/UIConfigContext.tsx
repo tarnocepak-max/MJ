@@ -241,12 +241,11 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // =========================================================================
   { id: 'dashboard', label: 'Dashboard Monitoring', category: 'Mandiri', order: 1, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
   { id: 'tickets', label: 'Work Order Management', category: 'Mandiri', order: 2, visible: true, roles: ['super_admin', 'dispatch'] },
-  { id: 'schedule', label: 'Jadwal & Kalender', category: 'Mandiri', order: 3, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
-  { id: 'import', label: 'Import Data WO', category: 'Mandiri', order: 4, visible: true, roles: ['super_admin'] },
-  { id: 'installer_portal', label: 'Dashboard Installer', category: 'Mandiri', order: 5, visible: true, roles: ['installer'] },
-  { id: 'installer_tasks', label: 'Tugas Saya', category: 'Mandiri', order: 6, visible: true, roles: ['installer'] },
-  { id: 'users', label: 'Manajemen Akun', category: 'Mandiri', order: 7, visible: true, roles: ['super_admin'] },
-  { id: 'database_management', label: 'Database Application', category: 'Mandiri', order: 8, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'import', label: 'Import Data WO', category: 'Mandiri', order: 3, visible: true, roles: ['super_admin'] },
+  { id: 'installer_portal', label: 'Dashboard Installer', category: 'Mandiri', order: 4, visible: true, roles: ['installer'] },
+  { id: 'installer_tasks', label: 'Tugas Saya', category: 'Mandiri', order: 5, visible: true, roles: ['installer'] },
+  { id: 'users', label: 'Manajemen Akun', category: 'Mandiri', order: 6, visible: true, roles: ['super_admin'] },
+  { id: 'database_management', label: 'Database Application', category: 'Mandiri', order: 7, visible: true, roles: ['super_admin', 'dispatch'] },
 
   // =========================================================================
   // 2. KATEGORI: WO CONTRACTOR — STATIC
@@ -305,9 +304,11 @@ export const sanitizeNavigationItems = (items: NavigationMenuItem[]): Navigation
     'setting_droplist_reason',
     'setting_droplist_rootcause',
     'installer_progress',
-    'installer_history'
+    'installer_history',
+    'schedule',
+    'schedule_calendar'
   ]);
-  const mandiriItemIds = new Set(['dashboard', 'tickets', 'schedule', 'import', 'installer_portal', 'installer_tasks', 'users', 'database_management']);
+  const mandiriItemIds = new Set(['dashboard', 'tickets', 'import', 'installer_portal', 'installer_tasks', 'users', 'database_management']);
   const hiddenItemIds = new Set(['form_sameday', 'location_basecamp']);
 
   const seenIds = new Set<string>();
@@ -550,17 +551,21 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ) {
           return false;
         }
-        // Hapus menu terpisah Pengaturan Sistem/Master Data/Management Data Portal lama yang sudah digabung ke Super Admin
+        // Hapus menu terpisah Pengaturan Sistem/Master Data/Management Data Portal/Schedule lama
         if (
           id === 'management_data_portal' ||
           id === 'settings' ||
           id === 'master_data' ||
           id === 'master_data_config' ||
           id === 'app_settings' ||
+          id === 'schedule' ||
+          id === 'schedule_calendar' ||
           label === 'pengaturan aplikasi' ||
           label === 'konfigurasi master data' ||
           label === 'pengaturan aplikasi (morajaws)' ||
-          label === 'pengaturan sistem'
+          label === 'pengaturan sistem' ||
+          label === 'schedule' ||
+          label === 'jadwal & kalender'
         ) {
           return false;
         }
@@ -651,7 +656,14 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const sanitizeStandaloneMenus = (items: StandaloneMenuItem[]): StandaloneMenuItem[] => {
     if (!Array.isArray(items)) return DEFAULT_STANDALONE_MENUS;
     const cleaned = items
-      .filter(item => item && item.id && item.id !== 'management_data_portal')
+      .filter(item => {
+        if (!item || !item.id) return false;
+        const id = String(item.id).toLowerCase();
+        const label = String(item.label || '').toLowerCase();
+        if (id === 'management_data_portal' || id === 'schedule' || id === 'schedule_calendar') return false;
+        if (label === 'schedule' || label === 'jadwal & kalender') return false;
+        return true;
+      })
       .map(item => {
         const rawRoles = Array.isArray(item.roles) ? item.roles : ['super_admin'];
         const roles = Array.from(
