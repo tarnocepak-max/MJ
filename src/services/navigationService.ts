@@ -69,18 +69,31 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
   }
 
   const rawSubmenus = Array.isArray(raw.submenuItems) ? raw.submenuItems : DEFAULT_NAVIGATION_CONFIG.submenuItems;
-  const submenuItems: NavigationSubmenuItem[] = rawSubmenus.map((s: any, idx: number) => ({
-    id: s.id,
-    name: s.name || s.label || s.id,
-    icon: s.icon || 'FileSpreadsheet',
-    categoryId: s.categoryId || s.parentCategoryId || 'cat_tambahan',
-    order: typeof s.order === 'number' ? s.order : idx + 1,
-    visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
-    roles: Array.isArray(s.roles) ? s.roles : undefined,
-    badgeKey: s.badgeKey,
-    badgeColor: s.badgeColor,
-    highlight: Boolean(s.highlight)
-  }));
+  const submenuItems: NavigationSubmenuItem[] = rawSubmenus.map((s: any, idx: number) => {
+    const rawCatId = s.categoryId || s.parentCategoryId || 'cat_tambahan';
+    const isReportDataWoLegacyCat =
+      s.id === 'report_data_wo' &&
+      (rawCatId === 'reports_analytics' || rawCatId === 'menu_tambahan' || rawCatId === 'cat_tambahan');
+    const resolvedCategoryId = isReportDataWoLegacyCat ? 'work_order_ops' : rawCatId;
+    const resolvedOrder = isReportDataWoLegacyCat && s.order === 1
+      ? 4
+      : typeof s.order === 'number'
+      ? s.order
+      : idx + 1;
+
+    return {
+      id: s.id,
+      name: s.name || s.label || s.id,
+      icon: s.icon || 'FileSpreadsheet',
+      categoryId: resolvedCategoryId,
+      order: resolvedOrder,
+      visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
+      roles: Array.isArray(s.roles) ? s.roles : undefined,
+      badgeKey: s.badgeKey,
+      badgeColor: s.badgeColor,
+      highlight: Boolean(s.highlight)
+    };
+  });
 
   const accordionSettings = {
     allowMultipleOpen:

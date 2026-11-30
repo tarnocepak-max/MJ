@@ -616,6 +616,19 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             roles: ['super_admin', 'dispatch', 'leader']
           };
         }
+        if (item.id === 'report_data_wo') {
+          const isLegacyReportCat =
+            !item.categoryId ||
+            item.categoryId === 'reports_analytics' ||
+            item.categoryId === 'menu_tambahan' ||
+            item.categoryId === 'cat_tambahan';
+          return {
+            ...item,
+            categoryId: isLegacyReportCat ? 'work_order_ops' : item.categoryId,
+            order: isLegacyReportCat && item.order === 1 ? 4 : item.order,
+            roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
+          };
+        }
         return { ...item, roles: safeRoles };
       });
 

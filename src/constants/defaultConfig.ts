@@ -515,6 +515,15 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     visible: true,
     roles: ['dispatch']
   },
+  {
+    id: 'report_data_wo',
+    label: 'Report Data WO',
+    icon: 'FileSpreadsheet',
+    categoryId: 'work_order_ops',
+    order: 4,
+    visible: true,
+    roles: ['super_admin', 'dispatch']
+  },
 
   // 2. Contractor & Field Operations
   {
@@ -617,16 +626,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     roles: ['super_admin', 'installer']
   },
 
-  // 3. Reports & Analytics
-  {
-    id: 'report_data_wo',
-    label: 'Report Data WO',
-    icon: 'FileSpreadsheet',
-    categoryId: 'reports_analytics',
-    order: 1,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
-  },
+  // 3. Reports & Analytics (reserved for future analytics items)
 
   // 4. Database & Data Integrity
   {

@@ -127,6 +127,15 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       badgeKey: 'express',
       badgeColor: 'amber'
     },
+    {
+      id: 'report_data_wo',
+      name: 'Report Data WO',
+      icon: 'BarChart3',
+      categoryId: 'work_order_ops',
+      order: 4,
+      visible: true,
+      roles: ['super_admin', 'dispatch']
+    },
 
     // 2. Contractor & Field Operations
     {
@@ -168,16 +177,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin', 'dispatch', 'leader']
     },
 
-    // 3. Reports & Analytics
-    {
-      id: 'report_data_wo',
-      name: 'Report Data WO',
-      icon: 'BarChart3',
-      categoryId: 'reports_analytics',
-      order: 1,
-      visible: true,
-      roles: ['super_admin', 'dispatch']
-    },
+    // 3. Reports & Analytics (reserved for future analytics items)
 
     // 4. Database & Data Integrity
     {

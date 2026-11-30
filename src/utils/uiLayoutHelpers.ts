@@ -233,6 +233,7 @@ const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
   import: 'work_order_ops',
   import_excel: 'work_order_ops',
   form_sameday: 'work_order_ops',
+  report_data_wo: 'work_order_ops',
 
   // 2. Contractor & Field Operations
   leader_portal: 'contractor_field_ops',
@@ -250,7 +251,6 @@ const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
   report_installer: 'contractor_field_ops',
 
   // 3. Reports & Analytics
-  report_data_wo: 'reports_analytics',
   history_progress: 'reports_analytics',
 
   // 4. Database & Data Integrity
@@ -435,7 +435,11 @@ export function buildFloatingSidebarWorkspace<
       }
 
       if (isCanonical) {
-        pushSubmenuToBucket(cat.id, sub);
+        const targetBucketId =
+          sub.id === 'report_data_wo' && cat.id === 'reports_analytics'
+            ? 'work_order_ops'
+            : cat.id;
+        pushSubmenuToBucket(targetBucketId, sub);
       } else if (isLegacy) {
         const mappedWorkspaceCat = ITEM_TO_WORKSPACE_MAP[sub.id] || 'system_admin';
         pushSubmenuToBucket(mappedWorkspaceCat, sub);

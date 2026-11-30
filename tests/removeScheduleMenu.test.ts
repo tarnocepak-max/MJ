@@ -41,7 +41,8 @@ test('Default navigation configurations do not contain schedule menu entries and
     [
       ['verification_desk', 1],
       ['import', 2],
-      ['form_sameday', 3]
+      ['form_sameday', 3],
+      ['report_data_wo', 4]
     ]
   );
 
@@ -53,7 +54,8 @@ test('Default navigation configurations do not contain schedule menu entries and
     [
       ['verification_desk', 1],
       ['import', 2],
-      ['form_sameday', 3]
+      ['form_sameday', 3],
+      ['report_data_wo', 4]
     ]
   );
 });

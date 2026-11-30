@@ -278,6 +278,7 @@ const ITEM_TO_PALETTE_KEY: Record<string, NavColorCategoryKey> = {
   import: 'wo_ops',
   import_excel: 'wo_ops',
   form_sameday: 'wo_ops',
+  report_data_wo: 'wo_ops',
 
   // Contractor & Field Operations
   contractor_field_ops: 'contractor',
@@ -297,7 +298,6 @@ const ITEM_TO_PALETTE_KEY: Record<string, NavColorCategoryKey> = {
 
   // Reports & Analytics
   reports_analytics: 'reports',
-  report_data_wo: 'reports',
   history_progress: 'reports',
 
   // Database & Data Integrity
