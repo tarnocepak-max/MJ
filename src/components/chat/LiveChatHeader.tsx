@@ -109,7 +109,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
   return (
     <header
       data-testid="livechat-header"
-      className={`bg-white/98 dark:bg-[#0F172A] border-b border-[#DDE6F0] dark:border-[#1E2E4E] shrink-0 z-20 ${
+      className={`bg-white/98 dark:bg-[#0F172A] border-b border-[var(--theme-border)] dark:border-[#1E2E4E] shrink-0 z-20 ${
         compact ? 'px-2.5 py-2 space-y-1.5' : 'px-3 sm:px-4 py-2 sm:py-2.5 space-y-1.5'
       }`}
     >
@@ -120,7 +120,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
             <button
               type="button"
               onClick={onBack}
-              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full hover:bg-[#EDF3F8] dark:hover:bg-[#1E293B] text-[#26364A] dark:text-[#F1F5F9] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              className="w-10 h-10 sm:w-11 sm:h-11 rounded-full hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#1E293B] text-[var(--theme-text-primary)] dark:text-[#F1F5F9] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               aria-label="Kembali ke daftar antrean"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -128,7 +128,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
           )}
 
           <div className="relative shrink-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-[#EAE8FF] to-[#D8F0F0] dark:from-[#1D325A] dark:to-[#27184A] text-[#5145A6] dark:text-[#93C5FD] font-display font-bold text-xs flex items-center justify-center border border-[#C5BEEF] dark:border-[#334B7A]">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] dark:from-[#1D325A] dark:to-[#27184A] text-[var(--theme-primary-deep)] dark:text-[#93C5FD] font-display font-bold text-xs flex items-center justify-center border border-[var(--theme-primary-border)] dark:border-[#334B7A]">
               {identity.initials}
             </div>
             <span
@@ -156,7 +156,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 text-[11px] text-[#52647A] dark:text-[#94A3B8] min-w-0 mt-0.5">
+            <div className="flex items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#94A3B8] min-w-0 mt-0.5">
               <span
                 className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                   activeTypers.length > 0 || isPeerOnline
@@ -198,8 +198,8 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
               onClick={onToggleDetail}
               className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
                 isDetailActive
-                  ? 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#1D325A] dark:text-[#7DD3FC]'
-                  : 'hover:bg-[#EDF3F8] dark:hover:bg-[#1E293B] text-[#475569] dark:text-[#CBD5E1]'
+                  ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#1D325A] dark:text-[#7DD3FC]'
+                  : 'hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#1E293B] text-[#475569] dark:text-[#CBD5E1]'
               }`}
               title="Ringkasan & Info Work Order"
               aria-label="Info Work Order"
@@ -212,7 +212,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
             <button
               type="button"
               onClick={() => onOpenTicketDetail(ticket)}
-              className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[#F1F5F9] dark:bg-[#182746] hover:bg-[#E2E8F0] dark:hover:bg-[#22355E] text-[#1E293B] dark:text-[#E2E8F0] border border-[#CBD5E1]/70 dark:border-[#2C4270] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
+              className="hidden md:inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-[#F1F5F9] dark:bg-[#182746] hover:bg-[var(--theme-border)] dark:hover:bg-[#22355E] text-[#1E293B] dark:text-[#E2E8F0] border border-[#CBD5E1]/70 dark:border-[#2C4270] text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>Detail WO</span>
@@ -224,7 +224,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setIsMoreOpen(prev => !prev)}
-                className="w-10 h-10 rounded-full hover:bg-[#EDF3F8] dark:hover:bg-[#1E293B] text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center transition-colors cursor-pointer"
+                className="w-10 h-10 rounded-full hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#1E293B] text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center transition-colors cursor-pointer"
                 aria-label="Opsi lainnya"
                 aria-expanded={isMoreOpen}
                 title="Opsi Lainnya"
@@ -233,7 +233,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
               </button>
 
               {isMoreOpen && (
-                <div className="absolute right-0 top-11 z-40 w-56 rounded-2xl border border-[#DDE6F0] dark:border-[#293B61] bg-white/98 dark:bg-[#0F1B33]/98 backdrop-blur-xl shadow-xl p-1.5 space-y-1 text-xs">
+                <div className="absolute right-0 top-11 z-40 w-56 rounded-2xl border border-[var(--theme-border)] dark:border-[#293B61] bg-white/98 dark:bg-[#0F1B33]/98 backdrop-blur-xl shadow-xl p-1.5 space-y-1 text-xs">
                   {moreMenuItems.map(item => (
                     <button
                       key={item.id}
@@ -242,7 +242,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
                         setIsMoreOpen(false);
                         item.onClick();
                       }}
-                      className="w-full min-h-[40px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left font-semibold text-[#26364A] dark:text-[#E2E8F0] hover:bg-[#F3F8FC] dark:hover:bg-[#18294A] cursor-pointer transition-colors"
+                      className="w-full min-h-[40px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left font-semibold text-[var(--theme-text-primary)] dark:text-[#E2E8F0] hover:bg-[var(--theme-bg)] dark:hover:bg-[#18294A] cursor-pointer transition-colors"
                     >
                       <span className="text-[#2563EB] dark:text-[#7DD3FC] shrink-0">{item.icon}</span>
                       <span className="truncate">{item.label}</span>
@@ -257,7 +257,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
             <button
               type="button"
               onClick={onCollapse}
-              className="w-10 h-10 rounded-full hover:bg-[#EDF3F8] dark:hover:bg-[#1E293B] text-[#64748B] dark:text-[#94A3B8] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-10 h-10 rounded-full hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#1E293B] text-[#64748B] dark:text-[#94A3B8] flex items-center justify-center transition-colors cursor-pointer"
               title="Tutup Panel LiveChat"
               aria-label="Tutup Panel LiveChat"
             >
@@ -269,7 +269,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
 
       {/* Slim Single-Line Operational Context Strip */}
       {showContextStrip && (
-        <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[#F4F7FB] dark:bg-[#15223D] border border-[#E2E8F0] dark:border-[#243659] text-[11px]">
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl bg-[var(--theme-bg)] dark:bg-[#15223D] border border-[var(--theme-border)] dark:border-[#243659] text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
             <ShieldCheck
               className={`w-3.5 h-3.5 shrink-0 ${
@@ -285,7 +285,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
               </span>
             )}
             {ticket.fatCode && (
-              <span className="font-mono text-[10px] font-bold text-[#2563EB] dark:text-[#7DD3FC] bg-white dark:bg-[#0B1326] border border-[#DDE6F0] dark:border-[#2D446E] px-1.5 py-0.5 rounded shrink-0">
+              <span className="font-mono text-[10px] font-bold text-[#2563EB] dark:text-[#7DD3FC] bg-white dark:bg-[#0B1326] border border-[var(--theme-border)] dark:border-[#2D446E] px-1.5 py-0.5 rounded shrink-0">
                 {ticket.fatCode}
               </span>
             )}
@@ -306,7 +306,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
                   ? 'bg-rose-600 text-white'
                   : hasCheckIn
                   ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300'
-                  : 'bg-[#E2E8F0] text-[#334155] dark:bg-[#1E3256] dark:text-[#93C5FD]'
+                  : 'bg-[var(--theme-border)] text-[#334155] dark:bg-[#1E3256] dark:text-[#93C5FD]'
               }`}
             >
               {ticket.approvalStatus === 'BUTUH APPROVAL'

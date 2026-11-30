@@ -210,7 +210,7 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
             className={`px-3.5 py-2 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'monitoring'
                 ? 'btn-3d-primary text-white font-bold'
-                : 'text-[#52647A] hover:text-[#26364A] dark:text-[#CEC0E8] dark:hover:text-white'
+                : 'text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white'
             }`}
           >
             Monitoring Sesi Aktif ({sessions.filter(s => s.status === 'active').length})
@@ -221,7 +221,7 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
             className={`px-3.5 py-2 rounded-lg transition-all cursor-pointer whitespace-nowrap ${
               activeTab === 'config'
                 ? 'btn-3d-primary text-white font-bold'
-                : 'text-[#52647A] hover:text-[#26364A] dark:text-[#CEC0E8] dark:hover:text-white'
+                : 'text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white'
             }`}
           >
             Pengaturan Kebijakan Sesi
@@ -260,9 +260,9 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                 title: 'Tidak ada sesi staf ditemukan',
                 description: 'Belum ada sesi staf yang cocok dengan pencarian atau filter status saat ini.'
               }}
-              mobileTitle={s => <span className="font-bold text-[#26364A] dark:text-white">{s.name}</span>}
+              mobileTitle={s => <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">{s.name}</span>}
               mobileSubtitle={s => (
-                <span className="font-mono capitalize text-[#8492A5] dark:text-[#D8B4FE]">
+                <span className="font-mono capitalize text-[var(--theme-text-muted)] dark:text-[#D8B4FE]">
                   @{s.username} · {s.role.replace('_', ' ')}
                 </span>
               )}
@@ -272,7 +272,7 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                     s.status === 'active'
                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
                       : s.status === 'expired'
-                      ? 'bg-[#EDF3F8] text-[#52647A] dark:bg-[#2E1859] dark:text-[#CEC0E8]'
+                      ? 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] dark:bg-[#2E1859] dark:text-[#CEC0E8]'
                       : 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300'
                   }`}
                 >
@@ -293,8 +293,8 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                   },
                   render: s => (
                     <div>
-                      <div className="font-bold text-[#26364A] dark:text-white">{s.name}</div>
-                      <div className="text-[11px] text-[#8492A5] dark:text-[#D8B4FE]/75 font-mono">
+                      <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">{s.name}</div>
+                      <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#D8B4FE]/75 font-mono">
                         @{s.username} · <span className="capitalize">{s.role.replace('_', ' ')}</span>
                       </div>
                     </div>
@@ -306,7 +306,7 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                   priority: 'primary',
                   sortable: true,
                   render: s => (
-                    <span className="text-[#52647A] dark:text-[#CEC0E8] font-mono tabular-nums whitespace-nowrap text-[11px]">
+                    <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono tabular-nums whitespace-nowrap text-[11px]">
                       {new Date(s.loginAt).toLocaleTimeString('id-ID')} WIB
                     </span>
                   )
@@ -317,7 +317,7 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                   priority: 'secondary',
                   sortable: true,
                   render: s => (
-                    <span className="text-[#52647A] dark:text-[#CEC0E8] font-mono tabular-nums whitespace-nowrap text-[11px]">
+                    <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono tabular-nums whitespace-nowrap text-[11px]">
                       {new Date(s.lastActivityAt).toLocaleTimeString('id-ID')} WIB
                     </span>
                   )
@@ -328,7 +328,7 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                   priority: 'secondary',
                   sortable: true,
                   render: s => (
-                    <span className="text-[#52647A] dark:text-[#CEC0E8] font-mono tabular-nums whitespace-nowrap text-[11px]">
+                    <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono tabular-nums whitespace-nowrap text-[11px]">
                       {new Date(s.expiresAt).toLocaleTimeString('id-ID')} WIB
                     </span>
                   )
@@ -339,8 +339,8 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                   priority: 'primary',
                   sortable: true,
                   render: s => (
-                    <div className="flex items-center gap-1.5 text-[#52647A] dark:text-[#CEC0E8] font-mono text-[11px]">
-                      {s.deviceType === 'mobile' ? <Smartphone className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE]" /> : <Laptop className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE]" />}
+                    <div className="flex items-center gap-1.5 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono text-[11px]">
+                      {s.deviceType === 'mobile' ? <Smartphone className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" /> : <Laptop className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />}
                       <span>{s.ipAddress || '127.0.0.1'}</span>
                     </div>
                   )
@@ -367,7 +367,7 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                         s.status === 'active'
                           ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
                           : s.status === 'expired'
-                          ? 'bg-[#EDF3F8] text-[#52647A] dark:bg-[#2E1859] dark:text-[#CEC0E8]'
+                          ? 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] dark:bg-[#2E1859] dark:text-[#CEC0E8]'
                           : 'bg-rose-100 text-rose-800 dark:bg-rose-950/80 dark:text-rose-300'
                       }`}
                     >
@@ -414,14 +414,14 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
               </div>
             )}
 
-            <div className="p-4 mj-tactile-well border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl space-y-3">
-              <h5 className="font-display font-bold text-[#26364A] dark:text-white text-xs">
+            <div className="p-4 mj-tactile-well border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl space-y-3">
+              <h5 className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white text-xs">
                 Kebijakan Waktu Sesi (Duration &amp; Timeout)
               </h5>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#52647A] dark:text-[#CEC0E8] mb-1">Durasi Maksimum Sesi (Jam):</label>
+                  <label className="block text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1">Durasi Maksimum Sesi (Jam):</label>
                   <input
                     type="number"
                     min={1}
@@ -429,12 +429,12 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                     disabled={!isSuperAdmin || isSavingConfig}
                     value={sessionConfig.sessionMaxDurationHours}
                     onChange={e => setSessionConfig({ ...sessionConfig, sessionMaxDurationHours: parseInt(e.target.value) || 8 })}
-                    className="w-full px-3 py-1.5 min-h-[38px] tactile-debossed-input bg-white dark:bg-[#1E1238] text-[#26364A] dark:text-white rounded-xl text-xs font-mono tabular-nums disabled:opacity-60 focus:outline-none"
+                    className="w-full px-3 py-1.5 min-h-[38px] tactile-debossed-input bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white rounded-xl text-xs font-mono tabular-nums disabled:opacity-60 focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#52647A] dark:text-[#CEC0E8] mb-1">Batas Waktu Tidak Aktif / Idle (Menit):</label>
+                  <label className="block text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1">Batas Waktu Tidak Aktif / Idle (Menit):</label>
                   <input
                     type="number"
                     min={5}
@@ -442,13 +442,13 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                     disabled={!isSuperAdmin || isSavingConfig}
                     value={sessionConfig.idleTimeoutMinutes}
                     onChange={e => setSessionConfig({ ...sessionConfig, idleTimeoutMinutes: parseInt(e.target.value) || 60 })}
-                    className="w-full px-3 py-1.5 min-h-[38px] tactile-debossed-input bg-white dark:bg-[#1E1238] text-[#26364A] dark:text-white rounded-xl text-xs font-mono tabular-nums disabled:opacity-60 focus:outline-none"
+                    className="w-full px-3 py-1.5 min-h-[38px] tactile-debossed-input bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white rounded-xl text-xs font-mono tabular-nums disabled:opacity-60 focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#52647A] dark:text-[#CEC0E8] mb-1">Batas Maksimum Sesi Bersamaan per Akun:</label>
+                <label className="block text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1">Batas Maksimum Sesi Bersamaan per Akun:</label>
                 <input
                   type="number"
                   min={1}
@@ -456,45 +456,45 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                   disabled={!isSuperAdmin || isSavingConfig}
                   value={sessionConfig.maxActiveSessionsPerUser}
                   onChange={e => setSessionConfig({ ...sessionConfig, maxActiveSessionsPerUser: parseInt(e.target.value) || 3 })}
-                  className="w-full px-3 py-1.5 min-h-[38px] tactile-debossed-input bg-white dark:bg-[#1E1238] text-[#26364A] dark:text-white rounded-xl text-xs font-mono tabular-nums disabled:opacity-60 focus:outline-none"
+                  className="w-full px-3 py-1.5 min-h-[38px] tactile-debossed-input bg-white dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-white rounded-xl text-xs font-mono tabular-nums disabled:opacity-60 focus:outline-none"
                 />
               </div>
             </div>
 
-            <div className="p-4 mj-tactile-well border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl space-y-2.5">
-              <h5 className="font-display font-bold text-[#26364A] dark:text-white text-xs">
+            <div className="p-4 mj-tactile-well border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl space-y-2.5">
+              <h5 className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white text-xs">
                 Otomatisasi Pembatalan Sesi
               </h5>
 
-              <label className={`flex items-center gap-2 text-xs min-h-[32px] text-[#52647A] dark:text-[#CEC0E8] ${isSuperAdmin ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}>
+              <label className={`flex items-center gap-2 text-xs min-h-[32px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] ${isSuperAdmin ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}>
                 <input
                   type="checkbox"
                   disabled={!isSuperAdmin || isSavingConfig}
                   checked={sessionConfig.extendOnActivity}
                   onChange={e => setSessionConfig({ ...sessionConfig, extendOnActivity: e.target.checked })}
-                  className="rounded accent-[#5145A6] dark:accent-[#7135B5] text-[#5145A6] focus:ring-[#6657C8]"
+                  className="rounded accent-[var(--theme-primary-deep)] dark:accent-[#7135B5] text-[var(--theme-primary-deep)] focus:ring-[var(--theme-primary)]"
                 />
                 <span>Perpanjang sesi otomatis saat pengguna aktif mengerjakan tiket</span>
               </label>
 
-              <label className={`flex items-center gap-2 text-xs min-h-[32px] text-[#52647A] dark:text-[#CEC0E8] ${isSuperAdmin ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}>
+              <label className={`flex items-center gap-2 text-xs min-h-[32px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] ${isSuperAdmin ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}>
                 <input
                   type="checkbox"
                   disabled={!isSuperAdmin || isSavingConfig}
                   checked={sessionConfig.revokeOnDeactivate}
                   onChange={e => setSessionConfig({ ...sessionConfig, revokeOnDeactivate: e.target.checked })}
-                  className="rounded accent-[#5145A6] dark:accent-[#7135B5] text-[#5145A6] focus:ring-[#6657C8]"
+                  className="rounded accent-[var(--theme-primary-deep)] dark:accent-[#7135B5] text-[var(--theme-primary-deep)] focus:ring-[var(--theme-primary)]"
                 />
                 <span>Cabut seluruh sesi aktif saat akun dinonaktifkan oleh administrator</span>
               </label>
 
-              <label className={`flex items-center gap-2 text-xs min-h-[32px] text-[#52647A] dark:text-[#CEC0E8] ${isSuperAdmin ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}>
+              <label className={`flex items-center gap-2 text-xs min-h-[32px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] ${isSuperAdmin ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}>
                 <input
                   type="checkbox"
                   disabled={!isSuperAdmin || isSavingConfig}
                   checked={sessionConfig.revokeOnPasswordChange}
                   onChange={e => setSessionConfig({ ...sessionConfig, revokeOnPasswordChange: e.target.checked })}
-                  className="rounded accent-[#5145A6] dark:accent-[#7135B5] text-[#5145A6] focus:ring-[#6657C8]"
+                  className="rounded accent-[var(--theme-primary-deep)] dark:accent-[#7135B5] text-[var(--theme-primary-deep)] focus:ring-[var(--theme-primary)]"
                 />
                 <span>Cabut seluruh sesi aktif saat kata sandi akun diubah</span>
               </label>

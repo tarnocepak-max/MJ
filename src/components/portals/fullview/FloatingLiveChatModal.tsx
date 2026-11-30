@@ -60,7 +60,7 @@ export const FloatingLiveChatModal: React.FC<FloatingLiveChatModalProps> = ({
       variant="dark_purple"
       layerTier="nested"
       footer={
-        <div className="w-full flex items-center justify-between gap-3 text-xs text-[#52647A] dark:text-[#C4B5D6]">
+        <div className="w-full flex items-center justify-between gap-3 text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
           <span>Terhubung langsung ke ruangan LiveChat WO {activeTicket.woNumber}</span>
           <button
             type="button"

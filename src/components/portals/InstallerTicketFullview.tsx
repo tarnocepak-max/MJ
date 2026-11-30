@@ -691,7 +691,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     if (Number.isNaN(opmNumeric)) {
       return {
         label: 'Menunggu Ukur',
-        badgeCls: 'bg-[#EAE8FF] dark:bg-[#f3eaff] text-[#5145A6] dark:text-[#58149c] border-[#DCE3F2] dark:border-[#d8ccf3]',
+        badgeCls: 'bg-[var(--theme-primary-soft)] dark:bg-[#f3eaff] text-[var(--theme-primary-deep)] dark:text-[#58149c] border-[var(--theme-border)] dark:border-[#d8ccf3]',
         isOutOfSpec: false
       };
     }
@@ -1803,12 +1803,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           ? { paddingBottom: `${fullviewViewport.keyboardInset}px` }
           : {})
       }}
-      className="fixed inset-0 bg-[#F8FAFD] dark:bg-[#140827] text-[#26364A] dark:text-[#f5eeff] flex flex-col overflow-hidden"
+      className="fixed inset-0 bg-[var(--theme-surface-soft)] dark:bg-[#140827] text-[var(--theme-text-primary)] dark:text-[#f5eeff] flex flex-col overflow-hidden"
     >
       {/* ============================================================== */}
       {/* MORAJAWS ENTERPRISE STICKY HEADER                              */}
       {/* ============================================================== */}
-      <header className="bg-white/95 dark:bg-[#1E1238] backdrop-blur-md pt-safe border-b border-[#DDE6F0] dark:border-[#35105E] shadow-xs shrink-0 z-20">
+      <header className="bg-white/95 dark:bg-[#1E1238] backdrop-blur-md pt-safe border-b border-[var(--theme-border)] dark:border-[#35105E] shadow-xs shrink-0 z-20">
         <div className="max-w-6xl mx-auto h-15 px-3 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -1821,14 +1821,14 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             </button>
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF] truncate">
+                <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
                   {activeTicket.woNumber}
                 </span>
-                <span className="font-mono text-[10px] text-[#8492A5] dark:text-[#A79BC0] tabular-nums hidden sm:inline">
+                <span className="font-mono text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] tabular-nums hidden sm:inline">
                   • Durasi {elapsedClockLabel}
                 </span>
               </div>
-              <h1 className="font-display text-[15px] sm:text-base font-bold truncate text-[#26364A] dark:text-[#f5eeff] leading-tight">
+              <h1 className="font-display text-[15px] sm:text-base font-bold truncate text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-tight">
                 Detail Work Order
               </h1>
             </div>
@@ -1850,7 +1850,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 type="button"
                 onClick={() => setShowProfilePopover(prev => !prev)}
                 aria-label="Info Teknisi"
-                className="w-9 h-9 rounded-full bg-gradient-to-br from-[#5145A6] to-[#2E7D8B] dark:bg-none dark:bg-[#7135b5] text-white font-display font-bold text-xs flex items-center justify-center shadow-xs cursor-pointer relative"
+                className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--theme-primary-deep)] to-[#2E7D8B] dark:bg-none dark:bg-[#7135b5] text-white font-display font-bold text-xs flex items-center justify-center shadow-xs cursor-pointer relative"
               >
                 <span>{userInitials}</span>
                 <span
@@ -1863,24 +1863,24 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               {showProfilePopover && (
                 <>
                   <div className="fixed inset-0 z-20" onClick={() => setShowProfilePopover(false)} />
-                  <div className="absolute right-0 mt-2 w-64 rounded-xl bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] shadow-lg p-3.5 z-30 text-xs space-y-2">
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                  <div className="absolute right-0 mt-2 w-64 rounded-xl bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] shadow-lg p-3.5 z-30 text-xs space-y-2">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                       <div className="min-w-0">
-                        <div className="font-bold text-[#26364A] dark:text-[#f5eeff] truncate">{currentUser.name}</div>
-                        <div className="font-mono text-[10.5px] text-[#5145A6] dark:text-[#DAB9FF]">
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">{currentUser.name}</div>
+                        <div className="font-mono text-[10.5px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                           @{currentUser.username}
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[10px] font-bold uppercase shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[10px] font-bold uppercase shrink-0">
                         {currentUser.role}
                       </span>
                     </div>
-                    <div className="text-[11px] text-[#52647A] dark:text-[#C4B5D6] space-y-1">
+                    <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] space-y-1">
                       <div>
-                        Mitra: <strong className="text-[#26364A] dark:text-[#f5eeff]">{activeTicket.contractorName || currentUser.contractor || '-'}</strong>
+                        Mitra: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{activeTicket.contractorName || currentUser.contractor || '-'}</strong>
                       </div>
                       <div>
-                        Area: <strong className="text-[#26364A] dark:text-[#f5eeff]">{activeTicket.area || currentUser.area || '-'}</strong>
+                        Area: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{activeTicket.area || currentUser.area || '-'}</strong>
                       </div>
                     </div>
                   </div>
@@ -1922,10 +1922,10 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           {/* SECTION 1: WORK ORDER SUMMARY (MORAJAWS DETAIL WORK ORDER)   */}
           {/* ============================================================ */}
           <section className="card-3d-lavender rounded-2xl p-4 space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
               <div className="min-w-0 space-y-1.5">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0]">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                     Work Order
                   </span>
                   <StatusBadge
@@ -1950,24 +1950,24 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     />
                   </div>
                 )}
-                <div className="font-mono text-lg sm:text-xl font-extrabold text-[#26364A] dark:text-[#f5eeff] truncate">
+                <div className="font-mono text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
                   {activeTicket.woNumber}
                 </div>
-                <div className="text-xs text-[#52647A] dark:text-[#C4B5D6] truncate">
+                <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] truncate">
                   {activeTicket.contactorName || activeTicket.contractorName || currentUser.contractor || 'Mitra Lapangan'} · {activeTicket.area || currentUser.area || '-'}
                 </div>
               </div>
 
               {/* Crystal Aqua-Violet / Dark Inset Digital SLA Timer */}
-              <div className="rounded-xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-none dark:bg-[#160D29] border border-[#BDE4E8] dark:border-[#35105E] px-4 py-2.5 text-[#26364A] dark:text-white shrink-0 shadow-inner min-w-[165px]">
+              <div className="rounded-xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] px-4 py-2.5 text-[var(--theme-text-primary)] dark:text-white shrink-0 shadow-inner min-w-[165px]">
                 <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
                   <Timer className="w-3 h-3" />
                   <span>DURASI KERJA</span>
                 </div>
-                <div className="font-mono text-xl sm:text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums leading-tight mt-0.5">
+                <div className="font-mono text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums leading-tight mt-0.5">
                   {elapsedClockLabel}
                 </div>
-                <div className="font-mono text-[10px] text-[#5145A6] dark:text-[#A380FE]">
+                <div className="font-mono text-[10px] text-[var(--theme-primary-deep)] dark:text-[#A380FE]">
                   Target SLA 90m
                 </div>
               </div>
@@ -1975,41 +1975,41 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
             {/* Structured WO Fields Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
-              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2">
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Tanggal Janji Temu</span>
-                <span className="font-bold text-[#26364A] dark:text-[#f5eeff] block truncate mt-0.5">
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Tanggal Janji Temu</span>
+                <span className="font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block truncate mt-0.5">
                   {appointmentDateDisplay}
                 </span>
               </div>
-              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2">
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Slot Time</span>
-                <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] block truncate mt-0.5">
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Slot Time</span>
+                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] block truncate mt-0.5">
                   {activeTicket.slotTime || '-'}
                 </span>
               </div>
-              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2 col-span-2 sm:col-span-1">
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Kategori WO</span>
-                <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate mt-0.5">
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2 col-span-2 sm:col-span-1">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Kategori WO</span>
+                <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block truncate mt-0.5">
                   {woBadgeLabel}{serviceLabel ? ` · ${serviceLabel}` : ''}
                 </span>
               </div>
-              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2">
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Waktu Mulai</span>
-                <span className="font-mono font-bold text-[#26364A] dark:text-[#f5eeff] block mt-0.5 tabular-nums">
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Waktu Mulai</span>
+                <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block mt-0.5 tabular-nums">
                   {startTimeDisplay}
                 </span>
               </div>
-              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2">
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Waktu Berakhir</span>
-                <span className="font-mono font-bold text-[#26364A] dark:text-[#f5eeff] block mt-0.5 tabular-nums">
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Waktu Berakhir</span>
+                <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block mt-0.5 tabular-nums">
                   {endTimeDisplay}
                 </span>
               </div>
-              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2 col-span-2 sm:col-span-1 flex items-center gap-2 min-w-0">
-                <Building2 className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2 col-span-2 sm:col-span-1 flex items-center gap-2 min-w-0">
+                <Building2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
                 <div className="min-w-0">
-                  <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Teknisi / Korlap</span>
-                  <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate">
+                  <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Teknisi / Korlap</span>
+                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block truncate">
                     {activeTicket.installerName || '-'} · {activeTicket.leaderName || '-'}
                   </span>
                 </div>
@@ -2017,8 +2017,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             </div>
 
             {(activeTicket.remarksAgent || activeTicket.remarks) && (
-              <div className="bg-[#FFFFFF]/85 dark:bg-[#160D29] rounded-xl p-2.5 border border-[#DDE6F0] dark:border-[#35105E] text-[11px] text-[#52647A] dark:text-[#C4B5D6] leading-snug">
-                <span className="font-bold text-[#5145A6] dark:text-[#DAB9FF] block mb-0.5">Catatan Dispatch:</span>
+              <div className="bg-[#FFFFFF]/85 dark:bg-[#160D29] rounded-xl p-2.5 border border-[var(--theme-border)] dark:border-[#35105E] text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] leading-snug">
+                <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] block mb-0.5">Catatan Dispatch:</span>
                 <p className="line-clamp-3">{activeTicket.remarksAgent || activeTicket.remarks}</p>
               </div>
             )}
@@ -2069,34 +2069,34 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {/* SECTION 2: DATA PELANGGAN */}
             <section className="mj-enterprise-card rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-lg bg-[#DDF4F4] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                  <span className="w-6 h-6 rounded-lg bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                     <User className="w-3.5 h-3.5" />
                   </span>
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
+                  <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
                     Data Pelanggan
                   </h2>
                 </div>
-                <span className="font-mono text-[10.5px] font-bold px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] shrink-0">
+                <span className="font-mono text-[10.5px] font-bold px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0">
                   ID: {activeTicket.idCustomer || activeTicket.customerId || '-'}
                 </span>
               </div>
 
               <div className="space-y-2.5 text-xs">
-                <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-3 space-y-2">
+                <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-3 space-y-2">
                   <div>
-                    <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Nama Pelanggan</span>
-                    <div className="font-display font-bold text-[15px] text-[#26364A] dark:text-[#f5eeff] mt-0.5 break-words">
+                    <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Nama Pelanggan</span>
+                    <div className="font-display font-bold text-[15px] text-[var(--theme-text-primary)] dark:text-[#f5eeff] mt-0.5 break-words">
                       {activeTicket.customerName || activeTicket.endUserName || 'Pelanggan'}
                     </div>
                   </div>
 
                   {/* Contact placed directly below Customer Name */}
-                  <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-2">
-                    <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Contact</span>
+                  <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+                    <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Contact</span>
                     {customerContacts.length === 0 ? (
-                      <div className="font-mono text-[11px] text-[#8492A5] dark:text-[#A79BC0]">
+                      <div className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                         Nomor kontak pelanggan belum tersedia
                       </div>
                     ) : (
@@ -2104,15 +2104,15 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                         {customerContacts.map((contact, idx) => (
                           <div
                             key={`${contact.raw}-${idx}`}
-                            className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] rounded-lg px-2.5 py-2"
+                            className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] rounded-lg px-2.5 py-2"
                           >
                             <div className="min-w-0">
                               {customerContacts.length > 1 && (
-                                <span className="font-mono text-[9.5px] uppercase text-[#8492A5] dark:text-[#A79BC0] block">
+                                <span className="font-mono text-[9.5px] uppercase text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">
                                   {contact.label}
                                 </span>
                               )}
-                              <span className="font-mono text-xs font-bold text-[#26364A] dark:text-[#f5eeff]">
+                              <span className="font-mono text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
                                 {contact.raw}
                               </span>
                             </div>
@@ -2122,7 +2122,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                                   href={contact.telHref}
                                   className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold gap-1"
                                 >
-                                  <Phone className="w-3 h-3 text-[#5145A6] dark:text-[#DAB9FF]" />
+                                  <Phone className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                                   <span>Telepon</span>
                                 </a>
                               )}
@@ -2158,16 +2158,16 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
             {/* SECTION 3: LOKASI PEKERJAAN */}
             <section className="mj-enterprise-card rounded-2xl p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                  <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                     <MapPin className="w-3.5 h-3.5" />
                   </span>
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
+                  <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
                     Lokasi
                   </h2>
                 </div>
-                <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-bold text-[#5145A6] dark:text-[#DAB9FF] bg-[#EAE8FF] dark:bg-[#160D29] px-2 py-0.5 rounded-full border border-[#DCE3F2] dark:border-[#35105E] truncate max-w-[160px]">
+                <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] bg-[var(--theme-primary-soft)] dark:bg-[#160D29] px-2 py-0.5 rounded-full border border-[var(--theme-border)] dark:border-[#35105E] truncate max-w-[160px]">
                   <Calendar className="w-3 h-3 shrink-0" />
                   <span className="truncate">{activeTicket.area || '-'}</span>
                 </span>
@@ -2176,7 +2176,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               <button
                 type="button"
                 onClick={handleCopyAddress}
-                className="w-full text-left flex items-start gap-2 p-3 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[11.5px] text-[#52647A] dark:text-[#C4B5D6] hover:text-[#26364A] dark:hover:text-[#f5eeff] cursor-pointer"
+                className="w-full text-left flex items-start gap-2 p-3 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] hover:text-[var(--theme-text-primary)] dark:hover:text-[#f5eeff] cursor-pointer"
                 title="Ketuk untuk menyalin alamat"
               >
                 {copiedAddress ? (
@@ -2202,33 +2202,33 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 locationExtraMeta.rtRw) && (
                 <div className="flex flex-wrap gap-1.5 text-[10.5px]">
                   {locationExtraMeta.cluster && (
-                    <span className="px-2 py-1 rounded-lg bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#C4B5D6]">
-                      Cluster: <strong className="text-[#26364A] dark:text-[#f5eeff]">{locationExtraMeta.cluster}</strong>
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+                      Cluster: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{locationExtraMeta.cluster}</strong>
                     </span>
                   )}
                   {locationExtraMeta.blokNomor && (
-                    <span className="px-2 py-1 rounded-lg bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#C4B5D6]">
-                      <strong className="text-[#26364A] dark:text-[#f5eeff]">{locationExtraMeta.blokNomor}</strong>
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+                      <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{locationExtraMeta.blokNomor}</strong>
                     </span>
                   )}
                   {locationExtraMeta.rtRw && (
-                    <span className="px-2 py-1 rounded-lg bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#C4B5D6]">
-                      <strong className="text-[#26364A] dark:text-[#f5eeff]">{locationExtraMeta.rtRw}</strong>
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+                      <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{locationExtraMeta.rtRw}</strong>
                     </span>
                   )}
                   {locationExtraMeta.homepass && (
-                    <span className="px-2 py-1 rounded-lg bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#C4B5D6] font-mono">
-                      HP: <strong className="text-[#26364A] dark:text-[#f5eeff]">{locationExtraMeta.homepass}</strong>
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] font-mono">
+                      HP: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{locationExtraMeta.homepass}</strong>
                     </span>
                   )}
                   {locationExtraMeta.fatCode && (
-                    <span className="px-2 py-1 rounded-lg bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#C4B5D6] font-mono">
-                      FAT: <strong className="text-[#5145A6] dark:text-[#DAB9FF]">{locationExtraMeta.fatCode}</strong>
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] font-mono">
+                      FAT: <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{locationExtraMeta.fatCode}</strong>
                     </span>
                   )}
                   {locationExtraMeta.fdtCode && (
-                    <span className="px-2 py-1 rounded-lg bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#C4B5D6] font-mono">
-                      FDT: <strong className="text-[#5145A6] dark:text-[#DAB9FF]">{locationExtraMeta.fdtCode}</strong>
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] font-mono">
+                      FDT: <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{locationExtraMeta.fdtCode}</strong>
                     </span>
                   )}
                 </div>
@@ -2242,7 +2242,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF] hover:underline"
+                  className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline"
                 >
                   <MapPin className="w-3.5 h-3.5 shrink-0" />
                   <span>
@@ -2269,7 +2269,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   {copiedAddress ? (
                     <Check className="w-3.5 h-3.5 text-[#218A63] dark:text-emerald-400" />
                   ) : (
-                    <Copy className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                    <Copy className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                   )}
                   <span>{copiedAddress ? 'Alamat Disalin' : 'Salin Alamat'}</span>
                 </button>
@@ -2285,16 +2285,16 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               ref={preCheckInSectionRef}
               className="mj-enterprise-card rounded-2xl p-4 sm:p-5 space-y-3.5"
             >
-              <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+              <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                 <div className="flex items-center gap-2">
                   <span className="w-7 h-7 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-amber-800/60 text-[#9D661F] dark:text-amber-300 flex items-center justify-center shrink-0">
                     <Camera className="w-4 h-4" />
                   </span>
                   <div>
-                    <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff]">
+                    <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
                       Check-In Lokasi Pelanggan
                     </h2>
-                    <p className="text-[11px] text-[#8492A5] dark:text-[#A79BC0]">
+                    <p className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                       Tahap wajib sebelum membuka form teknis &amp; pelaporan
                     </p>
                   </div>
@@ -2333,27 +2333,27 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               >
                 <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-6 h-6 rounded-lg bg-[#DDF4F4] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-lg bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                       <Camera className="w-3.5 h-3.5" />
                     </span>
                     <div className="min-w-0">
-                      <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
+                      <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
                         Bukti Foto Fisik
                       </h2>
-                      <span className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] block truncate">
+                      <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
                         7 Foto SOP berurutan (Wajib min. 3: Rumah, FAT, Redaman FAT)
                       </span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[11px] font-bold tabular-nums border border-[#DCE3F2] dark:border-[#d8ccf3]">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[11px] font-bold tabular-nums border border-[var(--theme-border)] dark:border-[#d8ccf3]">
                       Wajib {mandatoryPhotoCount}/3 · {verifiedUploadedPhotoCount}/{totalPhotoSlots}
                     </span>
-                    <ChevronDown className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
+                    <ChevronDown className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
                   </div>
                 </summary>
 
-                <div className="px-4 pb-4 pt-1 border-t border-[#DDE6F0] dark:border-[#35105E]">
+                <div className="px-4 pb-4 pt-1 border-t border-[var(--theme-border)] dark:border-[#35105E]">
                   <PhotoEvidenceMatrixSection
                     sectionRef={photoSectionRef}
                     activeTicket={activeTicket}
@@ -2384,14 +2384,14 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               >
                 <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                       <SlidersHorizontal className="w-3.5 h-3.5" />
                     </span>
                     <div className="min-w-0">
-                      <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
+                      <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
                         Technical Information
                       </h2>
-                      <span className="font-mono text-[11px] text-[#8492A5] dark:text-[#A79BC0] block truncate">
+                      <span className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
                         {activeTicket.fatCode || activeTicket.fdtCode || '-'} •{' '}
                         {fatPort.trim() ? `Port ${fatPort}` : 'Port belum diisi'}
                         {opmDbm.trim() ? ` • ${opmDbm} dBm` : ''}
@@ -2402,13 +2402,13 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     <span className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border ${opmStatus.badgeCls}`}>
                       {opmStatus.label}
                     </span>
-                    <ChevronDown className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
+                    <ChevronDown className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
                   </div>
                 </summary>
 
-                <div className="px-4 pb-4 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-3.5">
+                <div className="px-4 pb-4 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-3.5">
                   {/* Crystal Aqua-Violet / Dark Inset OPM READING (1490 nm RX) LCD Card */}
-                  <div className="rounded-2xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-none dark:bg-[#160D29] border border-[#BDE4E8] dark:border-[#35105E] p-4 text-[#26364A] dark:text-white space-y-3 shadow-inner">
+                  <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] p-4 text-[var(--theme-text-primary)] dark:text-white space-y-3 shadow-inner">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
                         <Gauge className="w-3.5 h-3.5" />
@@ -2423,12 +2423,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                       <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
                         <span
                           className={`text-3xl sm:text-4xl font-extrabold leading-none ${
-                            opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#26364A] dark:text-white'
+                            opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-white'
                           }`}
                         >
                           {opmDbm.trim() || '—'}
                         </span>
-                        <span className="text-sm font-bold text-[#5145A6] dark:text-[#DAB9FF]">dBm</span>
+                        <span className="text-sm font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">dBm</span>
                       </div>
 
                       {!ticketClosed && (
@@ -2443,19 +2443,19 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     </div>
 
                     <div className="space-y-1">
-                      <div className="w-full h-2 rounded-full bg-[#DDE6F0] dark:bg-white/10 overflow-hidden">
+                      <div className="w-full h-2 rounded-full bg-[var(--theme-border)] dark:bg-white/10 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ${
                             opmNumericForLcd === null
                               ? 'w-0'
                               : opmStatus.isOutOfSpec
                               ? 'bg-[#D45B66] dark:bg-[#BA1A1A]'
-                              : 'bg-gradient-to-r from-[#218A63] to-[#65B8C4] dark:from-emerald-400 dark:to-[#A380FE]'
+                              : 'bg-gradient-to-r from-[#218A63] to-[var(--theme-secondary)] dark:from-emerald-400 dark:to-[#A380FE]'
                           }`}
                           style={{ width: `${opmNumericForLcd !== null ? Math.max(8, opmRangePct) : 0}%` }}
                         />
                       </div>
-                      <div className="flex items-center justify-between text-[10px] font-mono text-[#52647A] dark:text-white/70">
+                      <div className="flex items-center justify-between text-[10px] font-mono text-[var(--theme-text-secondary)] dark:text-white/70">
                         <span>Standar Redaman SOP: -15.0 s/d -24.0 dBm</span>
                         <span>{opmNumericForLcd !== null ? 'Tercatat' : 'Belum diukur'}</span>
                       </div>
@@ -2463,21 +2463,21 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   </div>
 
                   {/* Allocation Summary */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[#F8FAFD] dark:bg-[#160D29] p-3 rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] p-3 rounded-xl border border-[var(--theme-border)] dark:border-[#35105E]">
                     <div>
-                      <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">FAT / OLT</span>
-                      <span className="font-mono text-xs text-[#26364A] dark:text-[#f5eeff] font-bold truncate block">
+                      <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">FAT / OLT</span>
+                      <span className="font-mono text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-bold truncate block">
                         {activeTicket.fatCode || activeTicket.oltCode || '-'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Port Assignment</span>
-                      <span className="font-mono text-xs text-[#5145A6] dark:text-[#DAB9FF] font-bold truncate block">
+                      <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Port Assignment</span>
+                      <span className="font-mono text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold truncate block">
                         {fatPort.trim() ? `Port ${fatPort.replace(/^#/, '')}` : 'Menunggu Input'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Redaman Roset / FAT</span>
+                      <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Redaman Roset / FAT</span>
                       <span className={`font-mono text-xs font-bold truncate block ${opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#218A63] dark:text-emerald-400'}`}>
                         {opmDbm.trim()
                           ? `${opmDbm.trim()} dBm`
@@ -2487,29 +2487,29 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                       </span>
                     </div>
                     <div>
-                      <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Standar SOP</span>
-                      <span className="font-mono text-xs text-[#52647A] dark:text-[#C4B5D6] font-semibold">
+                      <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Standar SOP</span>
+                      <span className="font-mono text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] font-semibold">
                         -15 s/d -24 dBm
                       </span>
                     </div>
                   </div>
 
                   {/* ONT Info Pill */}
-                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] gap-2">
+                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Router className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0" />
                       <div className="min-w-0">
-                        <span className="text-xs text-[#26364A] dark:text-[#f5eeff] block font-bold truncate">
+                        <span className="text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] block font-bold truncate">
                           {activeTicket.ontBrand || 'GPON ONT'} {activeTicket.ontModel || ''}
                         </span>
-                        <span className={`font-mono text-[10.5px] block truncate ${ontSerialNumber.trim() ? 'text-[#218A63] dark:text-emerald-400 font-semibold' : 'text-[#8492A5] dark:text-[#A79BC0]'}`}>
+                        <span className={`font-mono text-[10.5px] block truncate ${ontSerialNumber.trim() ? 'text-[#218A63] dark:text-emerald-400 font-semibold' : 'text-[var(--theme-text-muted)] dark:text-[#A79BC0]'}`}>
                           {ontSerialNumber.trim()
                             ? `SN Terinput: ${ontSerialNumber.trim()}`
                             : 'SN belum diinput — ketuk Scan SN atau Foto #06'}
                         </span>
                       </div>
                     </div>
-                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] text-[#5145A6] dark:text-[#DAB9FF] font-bold shrink-0">
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold shrink-0">
                       ONT
                     </span>
                   </div>
@@ -2518,7 +2518,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <label htmlFor="opm-input" className="text-xs font-bold text-[#26364A] dark:text-[#f5eeff]">
+                        <label htmlFor="opm-input" className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
                           Redaman OPM Roset (dBm)
                         </label>
                         <span className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border ${opmStatus.badgeCls}`}>
@@ -2534,11 +2534,11 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                           disabled={ticketClosed || isSubmittingReport}
                           onChange={e => setOpmDbm(e.target.value)}
                           placeholder="-18.50"
-                          className={`tactile-debossed-input w-full bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] font-mono font-bold text-base rounded-xl py-2 pl-3 pr-14 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] tabular-nums disabled:opacity-60 ${
-                            opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#26364A] dark:text-[#f5eeff]'
+                          className={`tactile-debossed-input w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] font-mono font-bold text-base rounded-xl py-2 pl-3 pr-14 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] tabular-nums disabled:opacity-60 ${
+                            opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-[#f5eeff]'
                           }`}
                         />
-                        <span className="absolute right-3 font-mono text-xs font-semibold text-[#8492A5] dark:text-[#A79BC0]">
+                        <span className="absolute right-3 font-mono text-xs font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                           dBm
                         </span>
                       </div>
@@ -2546,14 +2546,14 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
                     <div>
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <label htmlFor="ont-sn-input" className="block text-xs font-bold text-[#26364A] dark:text-[#f5eeff]">
+                        <label htmlFor="ont-sn-input" className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
                           Nomor Seri (SN) ONT / Perangkat Wi-Fi
                         </label>
                         {!ticketClosed && (
                           <button
                             type="button"
                             onClick={() => openCameraForSlotKey('barcode_sn')}
-                            className="font-mono text-[10.5px] font-bold text-[#5145A6] dark:text-[#DAB9FF] hover:underline shrink-0 cursor-pointer"
+                            className="font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline shrink-0 cursor-pointer"
                           >
                             Foto #06 SN
                           </button>
@@ -2569,7 +2569,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                             disabled={ticketClosed || isSubmittingReport}
                             onChange={e => setOntSerialNumber(e.target.value.toUpperCase())}
                             placeholder="Scan barcode atau ketik SN ONT / Wi-Fi"
-                            className="w-full min-h-[44px] bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-9 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] uppercase tracking-wider disabled:opacity-60"
+                            className="w-full min-h-[44px] bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-9 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] uppercase tracking-wider disabled:opacity-60"
                           />
                           {ontSerialNumber.trim().length >= 6 && (
                             <CheckCircle2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-[#218A63] dark:text-emerald-600" />
@@ -2589,7 +2589,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     </div>
 
                     <div>
-                      <label htmlFor="dropcore-input" className="block text-xs font-bold text-[#26364A] dark:text-[#f5eeff] mb-1">
+                      <label htmlFor="dropcore-input" className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] mb-1">
                         Panjang Dropcore
                       </label>
                       <div className="relative">
@@ -2601,16 +2601,16 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                           disabled={ticketClosed || isSubmittingReport}
                           onChange={e => setDropcoreLength(e.target.value)}
                           placeholder="0"
-                          className="w-full bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-14 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] tabular-nums disabled:opacity-60"
+                          className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-14 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] tabular-nums disabled:opacity-60"
                         />
-                        <span className="absolute right-3 top-2.5 font-mono text-[11px] text-[#8492A5] dark:text-[#A79BC0]">
+                        <span className="absolute right-3 top-2.5 font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                           Meter
                         </span>
                       </div>
                     </div>
 
                     <div>
-                      <label htmlFor="fat-port-input" className="block text-xs font-bold text-[#26364A] dark:text-[#f5eeff] mb-1">
+                      <label htmlFor="fat-port-input" className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] mb-1">
                         Port FAT Aktif
                       </label>
                       <div className="relative">
@@ -2621,7 +2621,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                           disabled={ticketClosed || isSubmittingReport}
                           onChange={e => setFatPort(e.target.value)}
                           placeholder="Port 06"
-                          className="w-full bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-8 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] disabled:opacity-60"
+                          className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-8 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] disabled:opacity-60"
                         />
                         <Cable className="w-4 h-4 absolute right-2.5 top-2.5 text-[#2E7D8B] dark:text-[#DAB9FF] pointer-events-none" />
                       </div>
@@ -2630,7 +2630,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
                   {/* Used Materials */}
                   <div>
-                    <label htmlFor="materials-input" className="flex items-center gap-1.5 text-xs font-bold text-[#26364A] dark:text-[#f5eeff] mb-1">
+                    <label htmlFor="materials-input" className="flex items-center gap-1.5 text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] mb-1">
                       <Package className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF]" />
                       <span>Material Terpakai di Lapangan</span>
                     </label>
@@ -2642,7 +2642,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                       disabled={ticketClosed || isSubmittingReport}
                       onChange={e => setUsedMaterials(e.target.value)}
                       placeholder="Contoh: Dropcore 85m, 1x ONT, 2x Fast Connector, 1x Roset"
-                      className="w-full bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] text-xs rounded-xl py-2.5 px-3 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] disabled:opacity-60"
+                      className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#f5eeff] text-xs rounded-xl py-2.5 px-3 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] disabled:opacity-60"
                     />
                     {!ticketClosed && (
                       <div className="flex flex-wrap items-center gap-1.5 mt-2">
@@ -2696,14 +2696,14 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               >
                 <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                       <PenTool className="w-3.5 h-3.5" />
                     </span>
                     <div className="min-w-0">
-                      <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
+                      <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
                         Check-Out &amp; Tanda Tangan Pelanggan
                       </h2>
-                      <span className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] block truncate">
+                      <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
                         {activeTicket.checkOutAt
                           ? `Check-Out tercatat ${formatJakartaTimeOnly(activeTicket.checkOutAt)} WIB`
                           : 'Konfirmasi Berita Acara Pelanggan & Simpan Draft Lokal'}
@@ -2715,19 +2715,19 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                       className={`font-mono text-[10px] font-bold flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
                         isSignatureReady
                           ? 'text-[#218A63] dark:text-emerald-300 bg-[#E4F5EC] dark:bg-emerald-950/50 border-[#B7E4CC] dark:border-emerald-700/60'
-                          : 'text-[#52647A] dark:text-[#C4B5D6] bg-[#EDF3F8] dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E]'
+                          : 'text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E]'
                       }`}
                     >
                       <PenTool className="w-3 h-3" />
                       <span>{isSignatureReady ? 'TTD Siap' : 'Belum TTD'}</span>
                     </span>
-                    <ChevronDown className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
+                    <ChevronDown className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
                   </div>
                 </summary>
 
-                <div className="px-4 pb-4 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-3">
-                  <div className="relative bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl p-3 border border-[#DDE6F0] dark:border-[#35105E]">
-                    <div className="relative w-full h-28 bg-white rounded-lg border border-[#DDE6F0] dark:border-[#35105E]">
+                <div className="px-4 pb-4 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-3">
+                  <div className="relative bg-[var(--theme-surface-soft)] dark:bg-[#160D29] rounded-xl p-3 border border-[var(--theme-border)] dark:border-[#35105E]">
+                    <div className="relative w-full h-28 bg-white rounded-lg border border-[var(--theme-border)] dark:border-[#35105E]">
                       <canvas
                         ref={signatureCanvasRef}
                         onPointerDown={handleSignaturePointerDown}
@@ -2739,14 +2739,14 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                         }`}
                       />
                       {!customerSignatureUrl && (
-                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-mono text-[#8492A5]">
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-mono text-[var(--theme-text-muted)]">
                           Tanda tangan pelanggan di area ini...
                         </div>
                       )}
                     </div>
 
                     <div className="w-full flex items-center justify-between pt-2 mt-1">
-                      <span className="text-xs font-semibold text-[#26364A] dark:text-[#f5eeff] truncate">
+                      <span className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
                         {activeTicket.customerName || 'Pelanggan'} (Pelanggan)
                       </span>
                       {!ticketClosed && (
@@ -2768,19 +2768,19 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                       checked={customerConsentConfirmed}
                       disabled={ticketClosed || isSubmittingReport}
                       onChange={e => setCustomerConsentConfirmed(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 rounded accent-[#6657C8] dark:accent-[#7135b5] cursor-pointer"
+                      className="mt-0.5 w-4 h-4 rounded accent-[var(--theme-primary)] dark:accent-[#7135b5] cursor-pointer"
                     />
-                    <span className="text-xs text-[#52647A] dark:text-[#C4B5D6] leading-snug">
+                    <span className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] leading-snug">
                       Pelanggan telah menguji koneksi, menerima perangkat dalam kondisi baik, dan menyetujui Berita Acara Digital.
                     </span>
                   </label>
 
                   {!ticketClosed && (
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 p-3 bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 p-3 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E]">
                       <div className="flex items-center gap-2 min-w-0">
-                        <HardDriveDownload className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
-                        <span className="text-xs text-[#52647A] dark:text-[#C4B5D6] truncate">
-                          Draft lokal (<strong className="font-mono text-[#5145A6] dark:text-[#DAB9FF]">{activeTicket.woNumber}</strong>)
+                        <HardDriveDownload className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                        <span className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] truncate">
+                          Draft lokal (<strong className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{activeTicket.woNumber}</strong>)
                           {draftSavedAt ? ` · ${formatJakartaTimeOnly(draftSavedAt)} WIB` : ''}
                         </span>
                       </div>
@@ -2813,24 +2813,24 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               className="w-full p-4 flex items-center justify-between gap-2 cursor-pointer select-none text-left"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                   <History className="w-3.5 h-3.5" />
                 </span>
                 <div className="min-w-0">
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
+                  <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
                     History Report WO
                   </h2>
-                  <span className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] block truncate">
+                  <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
                     Riwayat pengiriman status laporan &amp; aktivitas WO (read-only)
                   </span>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DCE3F2] dark:border-[#4B386B]">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#4B386B]">
                   {progressHistoryEntries.length} Versi
                 </span>
                 <ChevronDown
-                  className={`w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 ${
+                  className={`w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 ${
                     showHistorySection ? 'rotate-180' : ''
                   }`}
                 />
@@ -2838,7 +2838,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             </button>
 
             {showHistorySection && (
-              <div className="px-3.5 sm:px-4 pb-4 pt-3 border-t border-[#DDE6F0] dark:border-[#35105E]">
+              <div className="px-3.5 sm:px-4 pb-4 pt-3 border-t border-[var(--theme-border)] dark:border-[#35105E]">
                 <HistoryReportTimeline
                   entries={progressHistoryEntries}
                   contextKey={activeTicket.id}
@@ -2877,11 +2877,11 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       {/* MORAJAWS STICKY FOOTER ACTION BAR                              */}
       {/* ============================================================== */}
       {currentUser.role !== 'leader' && (
-        <footer className="bg-[#FFFFFF]/95 dark:bg-[#1E1238] backdrop-blur-md px-3.5 sm:px-6 pt-2.5 pb-safe border-t border-[#DDE6F0] dark:border-[#35105E] shadow-[0_-4px_16px_rgba(38,54,74,0.06)] dark:shadow-[0_-4px_16px_rgba(31,22,56,0.06)] shrink-0 z-20">
+        <footer className="bg-[#FFFFFF]/95 dark:bg-[#1E1238] backdrop-blur-md px-3.5 sm:px-6 pt-2.5 pb-safe border-t border-[var(--theme-border)] dark:border-[#35105E] shadow-[0_-4px_16px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_-4px_16px_rgba(31,22,56,0.06)] shrink-0 z-20">
           <div className="max-w-5xl mx-auto space-y-2">
             {/* Progress Meta Row */}
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] font-mono">
-              <span className="text-[#52647A] dark:text-[#C4B5D6] tabular-nums">
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] tabular-nums">
                 Foto Wajib:{' '}
                 <strong
                   className={
@@ -2892,7 +2892,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 >
                   {mandatoryPhotoCount}/3
                 </strong>{' '}
-                <span className="text-[#8492A5] dark:text-[#A79BC0]">(Total {verifiedUploadedPhotoCount}/{totalPhotoSlots})</span>
+                <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">(Total {verifiedUploadedPhotoCount}/{totalPhotoSlots})</span>
               </span>
 
               {ticketClosed ? (
@@ -2911,7 +2911,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                   <span>Unggah Foto Wajib ({mandatoryPhotoCount}/3)</span>
                 </span>
               ) : !isCheckoutFormReady ? (
-                <span className="text-[#5145A6] dark:text-[#DAB9FF] font-bold inline-flex items-center gap-1">
+                <span className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold inline-flex items-center gap-1">
                   <Clock className="w-3.5 h-3.5" />
                   <span>Pilih COMPLETED atau UNSUCCESS</span>
                 </span>
@@ -3005,7 +3005,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 zIndex: qcLayerZ,
                 ...(qcViewport.keyboardInset > 0 ? { paddingBottom: `${qcViewport.keyboardInset}px` } : {})
               }}
-              className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#26364A]/40 dark:bg-slate-900/50 backdrop-blur-[2px] animate-in fade-in duration-150"
+              className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[var(--theme-text-primary)]/40 dark:bg-slate-900/50 backdrop-blur-[2px] animate-in fade-in duration-150"
             >
               <div className="absolute inset-0" onClick={() => setShowQcConfirmSheet(false)} />
 
@@ -3016,15 +3016,15 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     ? { maxHeight: `${Math.max(280, qcViewport.viewportHeight - 12)}px` }
                     : undefined
                 }
-                className="mj-sheet-enter relative z-10 w-full sm:max-w-lg bg-[#FFFFFF] dark:bg-[#1E1238] text-[#26364A] dark:text-[#f5eeff] rounded-t-[1.5rem] sm:rounded-2xl border border-[#DDE6F0] dark:border-[#35105E] shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden"
+                className="mj-sheet-enter relative z-10 w-full sm:max-w-lg bg-[#FFFFFF] dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-[#f5eeff] rounded-t-[1.5rem] sm:rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden"
               >
             <div className="flex justify-center pt-2.5 pb-1 sm:hidden shrink-0">
               <div className="w-10 h-1.5 rounded-full bg-[#CBD5E1] dark:bg-[#4B386B]" />
             </div>
 
-            <div className="px-5 pt-3 pb-3.5 border-b border-[#DDE6F0] dark:border-[#35105E] bg-[#F8FAFD] dark:bg-[#160D29] flex items-start justify-between gap-3 shrink-0">
+            <div className="px-5 pt-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] flex items-start justify-between gap-3 shrink-0">
               <div className="flex items-start gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-[#EAE8FF] dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -3032,13 +3032,13 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
                       VALIDASI AKHIR QC &amp; CHECK-OUT
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2A194B] font-mono text-[10px] font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                    <span className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] font-mono text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                       #{activeTicket.woNumber}
                     </span>
                   </div>
                   <h3
                     id="qc-confirm-sheet-title"
-                    className="font-display font-bold text-base text-[#26364A] dark:text-[#f5eeff] leading-snug mt-0.5 truncate"
+                    className="font-display font-bold text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug mt-0.5 truncate"
                   >
                     Konfirmasi Penyelesaian WO
                   </h3>
@@ -3057,9 +3057,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
               {/* Telemetry Summary */}
-              <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-3.5 space-y-3">
+              <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+                  <span className="flex items-center gap-1.5 text-[10.5px] font-mono font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                     <SlidersHorizontal className="w-3.5 h-3.5" />
                     <span>Ringkasan Teknis</span>
                   </span>
@@ -3069,29 +3069,29 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-lg bg-[#FFFFFF] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] p-3">
-                    <div className="text-[11px] text-[#8492A5] dark:text-[#A79BC0]">Rx Optical Power</div>
+                  <div className="rounded-lg bg-[#FFFFFF] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] p-3">
+                    <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Rx Optical Power</div>
                     <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
                       <span
                         className={`text-lg font-bold leading-none ${
-                          opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#26364A] dark:text-[#f5eeff]'
+                          opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-[#f5eeff]'
                         }`}
                       >
                         {opmDbm.trim() || '—'}
                       </span>
-                      {opmDbm.trim() && <span className="text-xs text-[#8492A5] dark:text-[#A79BC0]">dBm</span>}
+                      {opmDbm.trim() && <span className="text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0]">dBm</span>}
                     </div>
                   </div>
 
-                  <div className="rounded-lg bg-[#FFFFFF] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] p-3">
-                    <div className="text-[11px] text-[#8492A5] dark:text-[#A79BC0]">Dropcore &amp; FAT</div>
+                  <div className="rounded-lg bg-[#FFFFFF] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] p-3">
+                    <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Dropcore &amp; FAT</div>
                     <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
-                      <span className="text-lg font-bold text-[#26364A] dark:text-[#f5eeff] leading-none">
+                      <span className="text-lg font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-none">
                         {dropcoreLength.trim() || '—'}
                       </span>
-                      {dropcoreLength.trim() && <span className="text-xs text-[#8492A5] dark:text-[#A79BC0]">m</span>}
+                      {dropcoreLength.trim() && <span className="text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0]">m</span>}
                     </div>
-                    <div className="mt-1 text-[10px] font-mono text-[#5145A6] dark:text-[#DAB9FF] truncate">
+                    <div className="mt-1 text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
                       FAT {activeTicket.fatCode || '-'}{fatPort ? ` • #${fatPort}` : ''}
                     </div>
                   </div>
@@ -3101,10 +3101,10 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               {/* Uploaded Photo Proof Thumbnails */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff]">
+                  <h4 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
                     Bukti Foto Fisik
                   </h4>
-                  <span className="font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                  <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                     Wajib {mandatoryPhotoCount}/3 · {verifiedUploadedPhotoCount}/{totalPhotoSlots} Terverifikasi
                   </span>
                 </div>
@@ -3116,14 +3116,14 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                         key={slot.slotKey}
                         type="button"
                         onClick={() => setLightboxState({ url: slot.url })}
-                        className="relative h-24 rounded-lg overflow-hidden border border-[#DDE6F0] dark:border-[#35105E] bg-[#EDF3F8] dark:bg-[#160D29] cursor-pointer text-left"
+                        className="relative h-24 rounded-lg overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] cursor-pointer text-left"
                       >
                         <img
                           src={getSafePreviewUrl(slot.url)}
                           alt={slot.title}
                           className="w-full h-full object-cover"
                         />
-                        <div className="absolute inset-x-0 bottom-0 bg-[#FFFFFF]/95 dark:bg-[#160D29]/95 border-t border-[#DDE6F0] dark:border-[#35105E] px-2 py-1 flex items-center gap-1 text-[#26364A] dark:text-[#f5eeff] text-[10px] font-mono font-semibold">
+                        <div className="absolute inset-x-0 bottom-0 bg-[#FFFFFF]/95 dark:bg-[#160D29]/95 border-t border-[var(--theme-border)] dark:border-[#35105E] px-2 py-1 flex items-center gap-1 text-[var(--theme-text-primary)] dark:text-[#f5eeff] text-[10px] font-mono font-semibold">
                           <CheckCircle2 className="w-3 h-3 text-[#218A63] dark:text-emerald-400 shrink-0" />
                           <span className="truncate">{slot.title}</span>
                         </div>
@@ -3131,8 +3131,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     ))}
                   </div>
                 ) : (
-                  <div className="p-3 rounded-lg border border-dashed border-[#CBD5E1] dark:border-[#4B386B] bg-[#F8FAFD] dark:bg-[#160D29] text-center space-y-2">
-                    <p className="text-xs text-[#52647A] dark:text-[#C4B5D6]">
+                  <div className="p-3 rounded-lg border border-dashed border-[#CBD5E1] dark:border-[#4B386B] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] text-center space-y-2">
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
                       Belum ada foto bukti SOP yang tersimpan di server. Unggah 3 foto wajib sebelum Check-Out.
                     </p>
                     <button
@@ -3147,8 +3147,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               </div>
 
               {/* SOP Verification Checklist */}
-              <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-3.5 space-y-2">
-                <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+              <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-3.5 space-y-2">
+                <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                   Lembar Verifikasi Kualitas (SOP)
                 </div>
                 {[
@@ -3158,7 +3158,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 ].map(item => (
                   <label
                     key={item.key}
-                    className="flex items-start gap-2.5 text-xs text-[#26364A] dark:text-[#f5eeff] cursor-pointer select-none py-0.5"
+                    className="flex items-start gap-2.5 text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] cursor-pointer select-none py-0.5"
                   >
                     <input
                       type="checkbox"
@@ -3166,7 +3166,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                       onChange={e =>
                         setSopChecks(prev => ({ ...prev, [item.key]: e.target.checked }))
                       }
-                      className="mt-0.5 w-4 h-4 rounded accent-[#6657C8] dark:accent-[#7135b5] cursor-pointer"
+                      className="mt-0.5 w-4 h-4 rounded accent-[var(--theme-primary)] dark:accent-[#7135b5] cursor-pointer"
                     />
                     <span className="leading-snug">{item.label}</span>
                   </label>
@@ -3174,7 +3174,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               </div>
             </div>
 
-            <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#F8FAFD] dark:bg-[#160D29] border-t border-[#DDE6F0] dark:border-[#35105E] space-y-2 shrink-0">
+            <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-2 shrink-0">
               <button
                 type="button"
                 disabled={
@@ -3314,43 +3314,43 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               role="dialog"
               aria-modal="true"
               style={{ zIndex: successAlertLayerZ }}
-              className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-[#26364A]/40 dark:bg-slate-900/50 backdrop-blur-[2px] animate-in fade-in duration-200"
+              className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-[var(--theme-text-primary)]/40 dark:bg-slate-900/50 backdrop-blur-[2px] animate-in fade-in duration-200"
             >
-          <div className="w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#35105E] shadow-2xl text-center">
+          <div className="w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] shadow-2xl text-center">
             <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-[#E4F5EC] dark:bg-emerald-950/50 border border-[#B7E4CC] dark:border-emerald-700/60 flex items-center justify-center">
                 <CheckCircle2 className="w-7 h-7 text-[#218A63] dark:text-emerald-400" />
               </div>
 
               <div>
-                <h3 className="text-lg font-bold text-[#26364A] dark:text-[#f5eeff] uppercase tracking-tight">
+                <h3 className="text-lg font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] uppercase tracking-tight">
                   Report &amp; Check-Out Tersimpan
                 </h3>
-                <p className="text-xs text-[#52647A] dark:text-[#C4B5D6] mt-1 leading-relaxed">
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] mt-1 leading-relaxed">
                   Laporan berhasil dikirim ke Dispatch dengan status{' '}
-                  <strong className="text-[#5145A6] dark:text-[#DAB9FF]">BUTUH APPROVAL</strong>.
+                  <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">BUTUH APPROVAL</strong>.
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-left text-xs space-y-2">
+              <div className="p-3.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-left text-xs space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">No. Work Order:</span>
-                  <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF]">{activeTicket.woNumber}</span>
+                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">No. Work Order:</span>
+                  <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{activeTicket.woNumber}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Status WO:</span>
-                  <span className="font-semibold text-[#26364A] dark:text-[#f5eeff]">
+                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Status WO:</span>
+                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
                     {savedReportSnapshot?.status || reportStatus}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Reason WO:</span>
-                  <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] truncate max-w-[190px]">
+                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Reason WO:</span>
+                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate max-w-[190px]">
                     {savedReportSnapshot?.reason || reasonReport}
                   </span>
                 </div>
-                <div className="flex items-center justify-between pt-1 border-t border-[#DDE6F0] dark:border-[#35105E]">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Bukti Foto Fisik:</span>
+                <div className="flex items-center justify-between pt-1 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Bukti Foto Fisik:</span>
                   <span className="font-mono font-bold text-[#218A63] dark:text-emerald-400">
                     {verifiedUploadedPhotoCount} Terunggah (Total {uploadedPhotoCount}/{totalPhotoSlots})
                   </span>

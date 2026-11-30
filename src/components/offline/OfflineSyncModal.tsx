@@ -46,17 +46,17 @@ export const OfflineSyncModal: React.FC = () => {
         aria-modal="true"
         onClick={e => e.stopPropagation()}
         style={vv.isKeyboardOpen ? { maxHeight: `${Math.max(280, vv.viewportHeight - 16)}px` } : undefined}
-        className="bg-[#F3F8FC] dark:bg-[#160D29] w-full max-w-4xl max-h-[90dvh] rounded-t-[24px] sm:rounded-2xl shadow-2xl border border-[#DDE6F0] dark:border-[#35105E] flex flex-col overflow-hidden"
+        className="bg-[var(--theme-bg)] dark:bg-[#160D29] w-full max-w-4xl max-h-[90dvh] rounded-t-[24px] sm:rounded-2xl shadow-2xl border border-[var(--theme-border)] dark:border-[#35105E] flex flex-col overflow-hidden"
       >
-        <div className="px-4 py-3 border-b border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between bg-white/85 dark:bg-[#1E1238]">
-          <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+        <div className="px-4 py-3 border-b border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between bg-white/85 dark:bg-[#1E1238]">
+          <span className="text-xs font-mono font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
             Superadmin · Offline Sync Engine
           </span>
           <button
             type="button"
             onClick={() => setIsOfflineModalOpen(false)}
             aria-label="Tutup"
-            className="w-8 h-8 flex items-center justify-center rounded-lg text-[#52647A] hover:text-[#26394E] dark:text-[#CABDE8] dark:hover:text-white hover:bg-[#E4F0F6] dark:hover:bg-white/10 cursor-pointer"
+            className="w-8 h-8 flex items-center justify-center rounded-lg text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-[#CABDE8] dark:hover:text-white hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-white/10 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

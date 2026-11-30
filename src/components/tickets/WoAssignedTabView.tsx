@@ -321,9 +321,9 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
       return <ArrowUpDown className="w-3.5 h-3.5 opacity-55 shrink-0" />;
     }
     return sortDir === 'asc' ? (
-      <ArrowUp className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+      <ArrowUp className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
     ) : (
-      <ArrowDown className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+      <ArrowDown className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
     );
   };
 
@@ -358,17 +358,17 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Search & Multi-Filter Control Card */}
-      <div className="rounded-[22px] bg-white/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-lg backdrop-blur-xl p-4 sm:p-5 space-y-3.5">
+      <div className="rounded-[22px] bg-white/85 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-lg backdrop-blur-xl p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#F0EAFE] text-[#7135B5] border border-[#E8DDF7] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/50">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/50">
               <Wrench className="w-3.5 h-3.5" />
               <span>WO Assigned</span>
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-[#EEDBFF] border border-[#E8DDF7] dark:border-[#35105E] tabular-nums">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-[#EEDBFF] border border-[var(--theme-primary-border)] dark:border-[#35105E] tabular-nums">
               <span>Menampilkan:</span>
               <AnimatedCount value={serverTotal} isLoading={isLoading} />
-              <span className="text-[#7A6A93] dark:text-[#A78BFA]">
+              <span className="text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
                 / <AnimatedCount value={serverTotalAssigned} isLoading={isLoading} /> WO
               </span>
             </span>
@@ -376,21 +376,21 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <div className="relative flex items-center min-w-0 sm:w-80">
-              <Search className="w-4 h-4 text-[#81758F] dark:text-[#A78BFA] absolute left-3 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A78BFA] absolute left-3 pointer-events-none" />
               <input
                 type="text"
                 value={filters.searchQuery}
                 onChange={e => setFilters(prev => ({ ...prev, searchQuery: e.target.value }))}
                 placeholder="Cari WO Number, Customer Name, ID Customer..."
                 aria-label="Cari WO Assigned berdasarkan WO Number, Customer Name, atau ID Customer"
-                className="w-full pl-9 pr-8 py-2 min-h-[40px] rounded-xl text-xs bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white placeholder:text-[#8A7BA0] dark:placeholder:text-[#8E7AB8] border border-[#E8DDF7] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[#7135B5]/35 dark:focus:ring-[#A380FE]/45"
+                className="w-full pl-9 pr-8 py-2 min-h-[40px] rounded-xl text-xs bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white placeholder:text-[#8A7BA0] dark:placeholder:text-[#8E7AB8] border border-[var(--theme-primary-border)] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/35 dark:focus:ring-[#A380FE]/45"
               />
               {filters.searchQuery && (
                 <button
                   type="button"
                   onClick={() => setFilters(prev => ({ ...prev, searchQuery: '' }))}
                   aria-label="Hapus pencarian WO Assigned"
-                  className="absolute right-2.5 p-1 rounded-md text-[#7A6A93] hover:text-[#261442] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
+                  className="absolute right-2.5 p-1 rounded-md text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -406,7 +406,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                   setSortDir(d);
                 }}
                 aria-label="Urutkan WO Assigned"
-                className="px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white border border-[#E8DDF7] dark:border-[#35105E] cursor-pointer"
+                className="px-3 py-2 min-h-[40px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
               >
                 <option value="appointmentDate:desc">Appointment Terbaru</option>
                 <option value="appointmentDate:asc">Appointment Terlama</option>
@@ -424,7 +424,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               className="btn-3d-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 dark:bg-[#2A164E] dark:text-white dark:border-[#4B2C8A]"
             >
               <RefreshCw
-                className={`w-4 h-4 text-[#7135B5] dark:text-[#DAB9FF] ${
+                className={`w-4 h-4 text-[var(--theme-primary)] dark:text-[#DAB9FF] ${
                   isRefreshing || isLoading || isProgressiveHydrating ? 'animate-spin' : ''
                 }`}
               />
@@ -434,17 +434,17 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
         </div>
 
         {/* 6 Filter Controls + Reset Filters */}
-        <div className="pt-3 border-t border-[#EFE6FA] dark:border-[#35105E] grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-2.5 items-end">
+        <div className="pt-3 border-t border-[var(--theme-primary-softer)] dark:border-[#35105E] grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-7 gap-2.5 items-end">
           <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8] flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF]" />
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+              <MapPin className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
               Area
             </span>
             <select
               value={filters.area}
               onChange={e => setFilters(prev => ({ ...prev, area: e.target.value }))}
               aria-label="Filter Area"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white border border-[#E8DDF7] dark:border-[#35105E] cursor-pointer"
+              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
             >
               <option value="ALL">Semua Area</option>
               {filterOptions.areas.map(area => (
@@ -456,15 +456,15 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8] flex items-center gap-1">
-              <Building2 className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF]" />
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+              <Building2 className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
               Contractor
             </span>
             <select
               value={filters.contractor}
               onChange={e => setFilters(prev => ({ ...prev, contractor: e.target.value }))}
               aria-label="Filter Contractor"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white border border-[#E8DDF7] dark:border-[#35105E] cursor-pointer"
+              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
             >
               <option value="ALL">Semua Contractor</option>
               {filterOptions.contractors.map(c => (
@@ -476,15 +476,15 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8] flex items-center gap-1">
-              <Filter className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF]" />
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+              <Filter className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
               Cluster
             </span>
             <select
               value={filters.cluster}
               onChange={e => setFilters(prev => ({ ...prev, cluster: e.target.value }))}
               aria-label="Filter Cluster"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white border border-[#E8DDF7] dark:border-[#35105E] cursor-pointer"
+              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
             >
               <option value="ALL">Semua Cluster</option>
               {filterOptions.clusters.map(cl => (
@@ -496,15 +496,15 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8] flex items-center gap-1">
-              <UserCheck className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF]" />
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+              <UserCheck className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
               Installer
             </span>
             <select
               value={filters.installer}
               onChange={e => setFilters(prev => ({ ...prev, installer: e.target.value }))}
               aria-label="Filter Installer"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white border border-[#E8DDF7] dark:border-[#35105E] cursor-pointer"
+              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] cursor-pointer"
             >
               <option value="ALL">Semua Installer</option>
               {filterOptions.installers.map(inst => (
@@ -516,8 +516,8 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           </label>
 
           <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8] flex items-center gap-1">
-              <Calendar className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF]" />
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+              <Calendar className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
               Tanggal WO
             </span>
             <input
@@ -525,13 +525,13 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               value={filters.tanggalWo}
               onChange={e => setFilters(prev => ({ ...prev, tanggalWo: e.target.value }))}
               aria-label="Filter Tanggal WO"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white border border-[#E8DDF7] dark:border-[#35105E]"
+              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E]"
             />
           </label>
 
           <label className="block space-y-1">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#CEC0E8] flex items-center gap-1">
-              <Clock className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF]" />
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1">
+              <Clock className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
               Appointment Date
             </span>
             <input
@@ -539,7 +539,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
               value={filters.appointmentDate}
               onChange={e => setFilters(prev => ({ ...prev, appointmentDate: e.target.value }))}
               aria-label="Filter Appointment Date"
-              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[#FDFBFF] dark:bg-[#160D29] text-[#261442] dark:text-white border border-[#E8DDF7] dark:border-[#35105E]"
+              className="w-full px-2.5 py-2 min-h-[38px] rounded-xl text-xs font-semibold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E]"
             />
           </label>
 
@@ -556,7 +556,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
       </div>
 
       {/* Main Data Container */}
-      <div className="rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg">
+      <div className="rounded-[22px] overflow-hidden bg-white/90 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_14px_36px_-12px_rgba(53,16,94,0.10)] dark:shadow-lg">
         {isLoading ? (
           <div className="p-6">
             <LoadingSkeleton rows={6} />
@@ -566,10 +566,10 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
             <div className="w-12 h-12 rounded-2xl mx-auto bg-[#FFF1F2] dark:bg-rose-950/60 border border-[#FECDD3] dark:border-rose-800 flex items-center justify-center">
               <AlertCircle className="w-6 h-6 text-[#BE123C] dark:text-rose-300" />
             </div>
-            <h2 className="font-display text-base font-bold text-[#261442] dark:text-white">
+            <h2 className="font-display text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
               Gagal Memuat Data WO Assigned
             </h2>
-            <p className="text-xs text-[#5B4B73] dark:text-[#CEC0E8] max-w-md mx-auto">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-md mx-auto">
               {loadError}
             </p>
             <button
@@ -583,15 +583,15 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           </div>
         ) : rows.length === 0 ? (
           <div className="p-10 text-center space-y-2.5">
-            <div className="w-12 h-12 rounded-2xl mx-auto bg-[#F0EAFE] dark:bg-[#2A164E] border border-[#E8DDF7] dark:border-[#4B2C8A] flex items-center justify-center">
-              <Wrench className="w-6 h-6 text-[#7135B5] dark:text-[#DAB9FF]" />
+            <div className="w-12 h-12 rounded-2xl mx-auto bg-[var(--theme-primary-soft)] dark:bg-[#2A164E] border border-[var(--theme-primary-border)] dark:border-[#4B2C8A] flex items-center justify-center">
+              <Wrench className="w-6 h-6 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
             </div>
-            <h2 className="font-display text-base font-bold text-[#261442] dark:text-white">
+            <h2 className="font-display text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
               {activeFilterCount > 0
                 ? 'Tidak ada WO Assigned yang cocok'
                 : 'Belum ada Work Order berstatus Assigned'}
             </h2>
-            <p className="text-xs text-[#5B4B73] dark:text-[#CEC0E8] max-w-md mx-auto">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-md mx-auto">
               {activeFilterCount > 0
                 ? 'Ubah atau reset filter pencarian untuk melihat Work Order yang sudah ditugaskan ke teknisi.'
                 : 'Work Order yang sudah memiliki assignment teknisi/installer akan tampil di sini.'}
@@ -609,26 +609,26 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           </div>
         ) : isCompactUI ? (
           /* Mobile Responsive Card View */
-          <div className="p-3.5 space-y-3 bg-[#FDFBFF]/70 dark:bg-[#160D29]/50">
+          <div className="p-3.5 space-y-3 bg-[var(--theme-surface)]/70 dark:bg-[#160D29]/50">
             {rows.map(row => (
               <article
                 key={row.ticket.id}
                 onClick={() => onSelectTicket?.(row.ticket)}
-                className={`rounded-2xl bg-white dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] p-4 space-y-3 shadow-sm ${
+                className={`rounded-2xl bg-white dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] p-4 space-y-3 shadow-sm ${
                   onSelectTicket
-                    ? 'cursor-pointer hover:border-[#7135B5]/50 dark:hover:border-[#A380FE]/50 transition-colors'
+                    ? 'cursor-pointer hover:border-[var(--theme-primary)]/50 dark:hover:border-[#A380FE]/50 transition-colors'
                     : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[#261442] text-white dark:bg-[#35105E] dark:text-[#EEDBFF] inline-block max-w-full truncate">
+                    <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[var(--theme-text-primary)] text-white dark:bg-[#35105E] dark:text-[#EEDBFF] inline-block max-w-full truncate">
                       {row.woNumber}
                     </span>
-                    <h3 className="font-display text-sm font-extrabold text-[#261442] dark:text-white mt-1.5 truncate">
+                    <h3 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1.5 truncate">
                       {row.customerName}
                     </h3>
-                    <div className="font-mono text-[11px] text-[#5B4B73] dark:text-[#CEC0E8]">
+                    <div className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                       ID Customer: {row.idCustomer} · Tanggal WO:{' '}
                       {row.tanggalWo ? formatIndonesianWODate(row.tanggalWo) : '-'}
                     </div>
@@ -636,42 +636,42 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                   <div className="shrink-0">{renderApprovalCell(row)}</div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-[11.5px] bg-[#F8F4FE] dark:bg-[#160D29] rounded-xl p-3 border border-[#EFE6FA] dark:border-[#35105E]">
+                <div className="grid grid-cols-2 gap-2 text-[11.5px] bg-[#F8F4FE] dark:bg-[#160D29] rounded-xl p-3 border border-[var(--theme-primary-softer)] dark:border-[#35105E]">
                   <div>
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
+                    <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
                       Contractor
                     </span>
-                    <span className="font-semibold text-[#261442] dark:text-white truncate block">
+                    <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate block">
                       {row.contractorName}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
+                    <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
                       Area / Cluster
                     </span>
-                    <span className="font-semibold text-[#261442] dark:text-white truncate block">
+                    <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate block">
                       {row.area} · {row.cluster}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
+                    <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
                       Installer / Technician
                     </span>
-                    <span className="font-semibold text-[#261442] dark:text-white truncate block">
+                    <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate block">
                       {row.installer}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] block">
+                    <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
                       Appointment &amp; Slot
                     </span>
-                    <span className="font-semibold text-[#261442] dark:text-white truncate block">
+                    <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate block">
                       {row.appointmentDate ? formatIndonesianWODate(row.appointmentDate) : '-'} (
                       {row.slotTime})
                     </span>
                   </div>
-                  <div className="col-span-2 pt-1 border-t border-[#E8DDF7]/70 dark:border-[#35105E] flex items-center justify-between gap-2">
-                    <span className="text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA]">
+                  <div className="col-span-2 pt-1 border-t border-[var(--theme-primary-border)]/70 dark:border-[#35105E] flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
                       Status WO
                     </span>
                     <StatusAgentBadge status={row.statusWo} />
@@ -685,13 +685,13 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse min-w-[1340px]">
               <thead>
-                <tr className="bg-[#F6F1FE] dark:bg-[#160D29] border-b border-[#E8DDF7] dark:border-[#35105E] text-[11px] font-bold uppercase tracking-wider text-[#5B4B73] dark:text-[#DAB9FF]">
+                <tr className="bg-[#F6F1FE] dark:bg-[#160D29] border-b border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#DAB9FF]">
                   {COLUMNS.map(col => (
                     <th key={col.key} className="py-3.5 px-3.5 whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => handleSortToggle(col.key)}
-                        className="inline-flex items-center gap-1 hover:text-[#261442] dark:hover:text-white cursor-pointer"
+                        className="inline-flex items-center gap-1 hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
                       >
                         <span>{col.label}</span>
                         {renderSortIcon(col.key)}
@@ -700,7 +700,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EFE6FA] dark:divide-[#2F1859] text-xs">
+              <tbody className="divide-y divide-[var(--theme-primary-softer)] dark:divide-[#2F1859] text-xs">
                 {rows.map(row => (
                   <tr
                     key={row.ticket.id}
@@ -710,19 +710,19 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                     }`}
                   >
                     <td className="py-3 px-3.5 whitespace-nowrap">
-                      <span className="font-mono text-xs font-extrabold text-[#261442] dark:text-white">
+                      <span className="font-mono text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                         {row.woNumber}
                       </span>
                     </td>
-                    <td className="py-3 px-3.5 whitespace-nowrap font-mono text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] tabular-nums">
+                    <td className="py-3 px-3.5 whitespace-nowrap font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
                       {row.tanggalWo ? formatIndonesianWODate(row.tanggalWo) : '-'}
                     </td>
-                    <td className="py-3 px-3.5 whitespace-nowrap font-mono text-[11px] font-semibold text-[#261442] dark:text-white tabular-nums">
+                    <td className="py-3 px-3.5 whitespace-nowrap font-mono text-[11px] font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                       {row.idCustomer}
                     </td>
                     <td className="py-3 px-3.5 max-w-[190px]">
                       <span
-                        className="font-bold text-[#261442] dark:text-white truncate block"
+                        className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate block"
                         title={row.customerName}
                       >
                         {row.customerName}
@@ -730,20 +730,20 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                     </td>
                     <td className="py-3 px-3.5 max-w-[165px]">
                       <span
-                        className="font-semibold text-[#261442] dark:text-white truncate block"
+                        className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate block"
                         title={row.contractorName}
                       >
                         {row.contractorName}
                       </span>
                     </td>
                     <td className="py-3 px-3.5 max-w-[140px]">
-                      <span className="text-[#261442] dark:text-white truncate block" title={row.area}>
+                      <span className="text-[var(--theme-text-primary)] dark:text-white truncate block" title={row.area}>
                         {row.area}
                       </span>
                     </td>
                     <td className="py-3 px-3.5 max-w-[140px]">
                       <span
-                        className="text-[#5B4B73] dark:text-[#CEC0E8] truncate block"
+                        className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate block"
                         title={row.cluster}
                       >
                         {row.cluster}
@@ -751,16 +751,16 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
                     </td>
                     <td className="py-3 px-3.5 max-w-[170px]">
                       <span
-                        className="font-semibold text-[#261442] dark:text-white truncate block"
+                        className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate block"
                         title={row.installer}
                       >
                         {row.installer}
                       </span>
                     </td>
-                    <td className="py-3 px-3.5 whitespace-nowrap font-semibold text-[#261442] dark:text-white">
+                    <td className="py-3 px-3.5 whitespace-nowrap font-semibold text-[var(--theme-text-primary)] dark:text-white">
                       {row.appointmentDate ? formatIndonesianWODate(row.appointmentDate) : '-'}
                     </td>
-                    <td className="py-3 px-3.5 whitespace-nowrap font-mono text-[11px] text-[#5B4B73] dark:text-[#CEC0E8]">
+                    <td className="py-3 px-3.5 whitespace-nowrap font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                       {row.slotTime}
                     </td>
                     <td className="py-3 px-3.5 whitespace-nowrap">

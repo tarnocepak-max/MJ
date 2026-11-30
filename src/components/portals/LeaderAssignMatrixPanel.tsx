@@ -296,7 +296,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
             className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums ${
               statusFilter === 'all' && categoryFilter === 'ALL'
                 ? 'bg-white/20 text-white'
-                : 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]'
+                : 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
             }`}
           >
             {unassignedCount}
@@ -330,7 +330,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
       {/* FILTER & CONTROLS BAR */}
       <div className="mj-enterprise-card rounded-2xl p-3.5 space-y-3">
         {/* SLOT GROUPING QUICK TABS */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 border-b border-[#DDE6F0] dark:border-[#35105E]">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 border-b border-[var(--theme-border)] dark:border-[#35105E]">
           {slotTabItems.map(tab => {
             const isSlotActive = slotFilter === tab.id;
             return (
@@ -341,7 +341,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   isSlotActive
                     ? 'tactile-chip-active'
-                    : 'tactile-chip text-[#52647A] dark:text-[#CEC0E8]'
+                    : 'tactile-chip text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
                 }`}
               >
                 <Clock className="w-3 h-3 opacity-85" />
@@ -350,7 +350,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums ${
                     isSlotActive
                       ? 'bg-white/20 text-white'
-                      : 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]'
+                      : 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
                   }`}
                 >
                   {tab.count}
@@ -385,7 +385,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
             )}
 
             {installerFilter !== 'ALL' && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#EAE8FF] dark:bg-[#261942] border border-[#DCE3F2] dark:border-[#4B386B] text-[#5145A6] dark:text-[#dab9ff] font-semibold">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-semibold">
                 <span>Filter Teknisi: {installerFilter}</span>
                 <button
                   type="button"
@@ -446,21 +446,21 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
         </div>
 
         {/* ACTIVE PAGE QUICK SELECT ROW (Cards view or quick check) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DDE6F0] dark:border-[#3E246F] text-xs">
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none font-semibold text-[#26364A] dark:text-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#3E246F] text-xs">
+          <label className="inline-flex items-center gap-2 cursor-pointer select-none font-semibold text-[var(--theme-text-primary)] dark:text-white">
             <input
               type="checkbox"
               checked={allUnassignedChecked}
               disabled={unassignedTicketsOnPage.length === 0}
               onChange={e => onSelectAllUnassigned(e.target.checked)}
-              className="w-4 h-4 accent-[#6657C8] dark:accent-[#58149c] rounded border-[#DDE6F0] cursor-pointer"
+              className="w-4 h-4 accent-[var(--theme-primary)] dark:accent-[#58149c] rounded border-[var(--theme-border)] cursor-pointer"
             />
             <span>
               Pilih Semua Unassigned Halaman Ini ({unassignedTicketsOnPage.length} WO)
             </span>
           </label>
           {!isLeaderRole && (
-            <span className="px-2.5 py-1 rounded-lg bg-[#EDF3F8] dark:bg-[#261942] border border-[#DDE6F0] dark:border-[#4B386B] text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">
+            <span className="px-2.5 py-1 rounded-lg bg-[var(--theme-bg-secondary)] dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4B386B] text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
               Mode Monitoring Read-Only (Write eksklusif Leader)
             </span>
           )}
@@ -515,14 +515,14 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
       {/* BODY: EMPTY STATE OR STITCH CARDS OR CLASSIC TABLE */}
       {filteredTickets.length === 0 ? (
         <div className="mj-enterprise-card rounded-2xl p-10 text-center space-y-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#EAE8FF] dark:bg-[#2E1B59] text-[#5145A6] dark:text-[#dab9ff] flex items-center justify-center mx-auto">
+          <div className="w-11 h-11 rounded-2xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] flex items-center justify-center mx-auto">
             <Clock className="w-5 h-5" />
           </div>
           <div>
-            <h4 className="font-bold text-sm text-[#26364A] dark:text-white">
+            <h4 className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
               Tidak ada Work Order yang cocok dengan filter aktif
             </h4>
-            <p className="text-xs text-[#8492A5] dark:text-[#A79BC0] mt-1">
+            <p className="text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-1">
               Coba ubah filter Slot Waktu, Status, Kategori, atau kata kunci pencarian Anda.
             </p>
           </div>
@@ -584,12 +584,12 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
             return (
               <div
                 key={t.id}
-                className={`rounded-2xl p-4 transition-all flex flex-col justify-between gap-3 shadow-[0_3px_12px_rgba(38,54,74,0.05)] ${
+                className={`rounded-2xl p-4 transition-all flex flex-col justify-between gap-3 shadow-[0_3px_12px_rgba(var(--theme-text-rgb),0.05)] ${
                   isSelected
-                    ? 'border-[1.5px] border-[#6657C8] dark:border-[#58149c] ring-2 ring-[#B7ACEB]/70 dark:ring-[#dab9ff]/70 bg-[#F4F7FB] dark:bg-[#27184A]'
+                    ? 'border-[1.5px] border-[var(--theme-primary)] dark:border-[#58149c] ring-2 ring-[#B7ACEB]/70 dark:ring-[#dab9ff]/70 bg-[var(--theme-bg)] dark:bg-[#27184A]'
                     : isUnassigned
-                    ? 'border border-[#DDE6F0] dark:border-[#4b386b] bg-white dark:bg-[#1E1238] hover:border-[#6657C8] dark:hover:border-[#a380fe]'
-                    : 'border border-[#DDE6F0] dark:border-[#3E246F] bg-white dark:bg-[#1E1238] hover:border-[#B7ACEB] dark:hover:border-[#d0bcff]'
+                    ? 'border border-[var(--theme-border)] dark:border-[#4b386b] bg-white dark:bg-[#1E1238] hover:border-[var(--theme-primary)] dark:hover:border-[#a380fe]'
+                    : 'border border-[var(--theme-border)] dark:border-[#3E246F] bg-white dark:bg-[#1E1238] hover:border-[#B7ACEB] dark:hover:border-[#d0bcff]'
                 }`}
               >
                 {/* Row 1: Checkbox + #WO + Category Pill + Slot/Status */}
@@ -601,12 +601,12 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                         checked={isSelected}
                         onChange={() => onToggleSelectTicket(t.id)}
                         aria-label={`Pilih ${t.woNumber}`}
-                        className="w-4 h-4 accent-[#6657C8] dark:accent-[#58149c] rounded border-[#DCE3F2] dark:border-[#cec3d4] cursor-pointer shrink-0"
+                        className="w-4 h-4 accent-[var(--theme-primary)] dark:accent-[#58149c] rounded border-[var(--theme-border)] dark:border-[#cec3d4] cursor-pointer shrink-0"
                       />
                       <button
                         type="button"
                         onClick={() => onSelectTicket(t)}
-                        className="font-mono font-extrabold text-[13.5px] text-[#26364A] dark:text-white hover:text-[#5145A6] dark:hover:text-[#dab9ff] hover:underline tabular-nums cursor-pointer"
+                        className="font-mono font-extrabold text-[13.5px] text-[var(--theme-text-primary)] dark:text-white hover:text-[var(--theme-primary-deep)] dark:hover:text-[#dab9ff] hover:underline tabular-nums cursor-pointer"
                       >
                         {t.woNumber}
                       </button>
@@ -614,7 +614,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           isUrgentOrIncident
                             ? 'bg-[#FCE9EB] dark:bg-rose-950/70 text-[#9B2C37] dark:text-rose-300'
-                            : 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]'
+                            : 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
                         }`}
                       >
                         {t.ticketCategory || 'FTTH'}
@@ -633,7 +633,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
                   {/* Primary Cluster Priority Strip (first info after checkbox/WO on mobile) */}
                   <div className="flex flex-wrap items-center gap-1.5 pl-6">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#C5BEEF] dark:border-[#5B35B1] text-[11px] font-bold text-[#5145A6] dark:text-[#E9D5FF] leading-snug">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#5B35B1] text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] leading-snug">
                       <MapPin className="w-3 h-3 shrink-0" />
                       <span>Cluster: {t.clusterName || t.area || '-'}</span>
                     </span>
@@ -641,8 +641,8 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
                   {/* Secondary meta line: Slot Time & WA status */}
                   <div className="flex flex-wrap items-center gap-1.5 pl-6 text-[11px]">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#CEC0E8] font-semibold tabular-nums">
-                      <Clock className="w-3 h-3 text-[#5145A6] dark:text-[#dab9ff]" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold tabular-nums">
+                      <Clock className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                       {slotBadgeLabel}
                     </span>
                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-all duration-200 backdrop-blur-sm ${waBadge.cls}`}>
@@ -653,7 +653,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
                 {/* Optional Real OTDR/OPM Telemetry Bar (Only shown if real OPM exists in DB) */}
                 {realOpm !== undefined && realOpm !== null && String(realOpm).trim() !== '' && (
-                  <div className="rounded-xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-none dark:bg-[#120924] text-[#26364A] dark:text-white border border-[#BDE4E8] dark:border-[#35105E] p-3 space-y-1">
+                  <div className="rounded-xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#120924] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] p-3 space-y-1">
                     <div className="flex items-center justify-between text-[10.5px] font-mono">
                       <span className="flex items-center gap-1.5 font-bold text-[#9D661F] dark:text-amber-300 uppercase">
                         <span className="w-2 h-2 rounded-full bg-amber-500 dark:bg-amber-400" />
@@ -664,7 +664,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                       </span>
                     </div>
                     {(t.remarksWOInstaller || t.technicalReport?.technicalDescription) && (
-                      <p className="text-[11px] text-[#52647A] dark:text-[#e8ddff] line-clamp-2">
+                      <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#e8ddff] line-clamp-2">
                         {t.remarksWOInstaller || t.technicalReport?.technicalDescription}
                       </p>
                     )}
@@ -678,31 +678,31 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                         <span>Kendala Lapangan ({t.kendalaReports.length})</span>
                       </span>
-                      <span className="font-mono text-[10px] text-[#8492A5] dark:text-amber-200/80">
+                      <span className="font-mono text-[10px] text-[var(--theme-text-muted)] dark:text-amber-200/80">
                         {t.kendalaReports[0]?.createdAt ? `${formatJakartaTimeOnly(t.kendalaReports[0].createdAt)} WIB` : ''}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#26364A] dark:text-amber-100 line-clamp-2">
+                    <p className="text-[11px] text-[var(--theme-text-primary)] dark:text-amber-100 line-clamp-2">
                       {t.kendalaReports[0]?.description}
                     </p>
                   </div>
                 )}
 
                 {/* Customer & Network Info Card */}
-                <div className="bg-[#F4F7FB] dark:bg-[#160D29] rounded-xl p-3 border border-[#DDE6F0] dark:border-[#35105E] space-y-2">
+                <div className="bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl p-3 border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-[#EAE8FF] dark:bg-[#2E1B59] text-[#5145A6] dark:text-[#dab9ff] font-extrabold text-xs flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-extrabold text-xs flex items-center justify-center shrink-0">
                         {getCustomerInitials(t.customerName)}
                       </div>
                       <div className="min-w-0">
                         <div
-                          className="font-bold text-[13.5px] text-[#26364A] dark:text-white truncate"
+                          className="font-bold text-[13.5px] text-[var(--theme-text-primary)] dark:text-white truncate"
                           style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                         >
                           {t.customerName}
                         </div>
-                        <div className="text-[11px] font-mono text-[#8492A5] dark:text-[#CEC0E8] truncate tabular-nums">
+                        <div className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#CEC0E8] truncate tabular-nums">
                           ID: {t.idCustomer || t.customerId || '-'} · {t.customerPhone || '-'}
                         </div>
                       </div>
@@ -721,10 +721,10 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   <button
                     type="button"
                     onClick={() => openCustomerAddressInGoogleMaps(t)}
-                    className="w-full flex items-start gap-1.5 text-[11.5px] text-[#52647A] dark:text-[#CEC0E8] hover:text-[#5145A6] dark:hover:text-[#dab9ff] text-left group cursor-pointer"
+                    className="w-full flex items-start gap-1.5 text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-primary-deep)] dark:hover:text-[#dab9ff] text-left group cursor-pointer"
                     title="Buka alamat pelanggan di Google Maps"
                   >
-                    <MapPin className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff] shrink-0 mt-0.5" />
+                    <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0 mt-0.5" />
                     <span className="line-clamp-2 group-hover:underline">
                       {[t.streetName, t.clusterName, t.area].filter(Boolean).join(', ') || 'Alamat belum tercatat'}
                     </span>
@@ -732,13 +732,13 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
                   {/* ODP / FAT Network Strip */}
                   {(t.fdtCode || t.fatCode || t.remarksAgent) && (
-                    <div className="pt-1.5 border-t border-[#DDE6F0] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="inline-flex items-center gap-1 font-mono font-bold text-[#26364A] dark:text-[#e8ddff]">
-                        <GitBranch className="w-3 h-3 text-[#5145A6] dark:text-[#dab9ff]" />
+                    <div className="pt-1.5 border-t border-[var(--theme-border)] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#e8ddff]">
+                        <GitBranch className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                         {t.fatCode || t.fdtCode || 'ODP/FAT -'}
                       </span>
                       {t.fdtCode && t.fatCode && (
-                        <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#CEC0E8]">
+                        <span className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
                           OLT/FDT: {t.fdtCode}
                         </span>
                       )}
@@ -751,14 +751,14 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   isLeaderRole ? (
                     <div className="space-y-2">
                       {/* Stitch Recommended Technician Selector Box */}
-                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#160D29] border border-[#DCE3F2] dark:border-[#4b386b]">
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4b386b]">
                         <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <div className="w-7 h-7 rounded-full bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff] flex items-center justify-center shrink-0">
+                          <div className="w-7 h-7 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] flex items-center justify-center shrink-0">
                             <UserCheck className="w-3.5 h-3.5" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] font-bold text-[#5145A6] dark:text-[#dab9ff] uppercase">
+                              <span className="text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] uppercase">
                                 {pendingInlineChoice[t.id] ? 'Teknisi Dipilih' : 'Rekomendasi Slot'}
                               </span>
                               {chosenTechObj && (
@@ -791,7 +791,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                                 compact
                                 ariaLabel={`Pilih teknisi untuk ${t.woNumber}`}
                                 className="w-full mt-0.5"
-                                triggerClassName="w-full bg-transparent px-0 py-0.5 font-bold text-xs text-[#26364A] dark:text-white border-0 min-h-[26px]"
+                                triggerClassName="w-full bg-transparent px-0 py-0.5 font-bold text-xs text-[var(--theme-text-primary)] dark:text-white border-0 min-h-[26px]"
                                 testId={`inline-assign-select-${t.woNumber || t.id}`}
                               />
                             </div>
@@ -830,7 +830,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                           onClick={() => onSelectTicket(t)}
                           className="mj-btn-leader-neutral mj-btn-compact px-3 py-2 text-xs flex items-center gap-1 cursor-pointer shrink-0"
                         >
-                          <Info className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
+                          <Info className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                           <span>Detail</span>
                         </button>
 
@@ -860,7 +860,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   )
                 ) : (
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-[11px] font-semibold text-[#8492A5] dark:text-[#CEC0E8]">
+                    <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
                       Sudah memiliki penugasan teknisi (kelola di Reassign WO)
                     </span>
                     <button
@@ -878,13 +878,13 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
         </div>
       ) : (
         /* CLASSIC TABLE VIEW (PRESERVED WITH COLUMN CUSTOMIZER & EXPANDABLE ROWS) */
-        <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] shadow-[0_2px_8px_rgba(38,54,74,0.04)] overflow-hidden">
+        <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] shadow-[0_2px_8px_rgba(var(--theme-text-rgb),0.04)] overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse mj-zebra-table">
-              <thead className="bg-[#EDF3F8] dark:bg-[#35105E] text-[#52647A] dark:text-white text-[11px] font-bold uppercase sticky top-0 z-10 border-b border-[#DDE6F0] dark:border-[#431599] [&_button]:text-[#26364A] dark:[&_button]:text-white [&_button:hover]:text-[#5145A6] dark:[&_button:hover]:text-[#E9D5FF] [&_svg]:text-[#5145A6]/90 dark:[&_svg]:text-white/90">
+              <thead className="bg-[var(--theme-bg-secondary)] dark:bg-[#35105E] text-[var(--theme-text-secondary)] dark:text-white text-[11px] font-bold uppercase sticky top-0 z-10 border-b border-[var(--theme-border)] dark:border-[#431599] [&_button]:text-[var(--theme-text-primary)] dark:[&_button]:text-white [&_button:hover]:text-[var(--theme-primary-deep)] dark:[&_button:hover]:text-[#E9D5FF] [&_svg]:text-[var(--theme-primary-deep)]/90 dark:[&_svg]:text-white/90">
                 <tr>{visibleColumns.map(col => renderHeaderCell(col))}</tr>
               </thead>
-              <tbody className="divide-y divide-[#DDE6F0] dark:divide-[#2E1859]">
+              <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#2E1859]">
                 {paginatedTickets.map(t => {
                   const { label, progressPercent } = classifyTicketOperational(t);
                   const isSelected = selectedTicketIds.includes(t.id);
@@ -892,8 +892,8 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   return (
                     <React.Fragment key={t.id}>
                       <tr
-                        className={`transition-colors hover:bg-[#EDF3F8] dark:hover:bg-[#261942] ${
-                          isSelected ? 'bg-[#EAE8FF] dark:bg-[#2C1A4E]' : ''
+                        className={`transition-colors hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#261942] ${
+                          isSelected ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E]' : ''
                         }`}
                       >
                         {visibleColumns.map(col =>
@@ -901,34 +901,34 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                         )}
                       </tr>
                       {isExpanded && (
-                        <tr className="bg-[#F4F7FB] dark:bg-[#160D29]">
+                        <tr className="bg-[var(--theme-bg)] dark:bg-[#160D29]">
                           <td colSpan={visibleColumns.length} className="p-4">
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                               <div className="space-y-1.5">
-                                <span className="font-bold text-[#26364A] dark:text-white block">
+                                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white block">
                                   Detail Lokasi &amp; Alamat Pelanggan
                                 </span>
-                                <div className="text-[#52647A] dark:text-[#CBD5E1]">
+                                <div className="text-[var(--theme-text-secondary)] dark:text-[#CBD5E1]">
                                   <strong>Alamat Lengkap:</strong> {t.streetName || '-'}
                                 </div>
-                                <div className="text-[#52647A] dark:text-[#CBD5E1]">
+                                <div className="text-[var(--theme-text-secondary)] dark:text-[#CBD5E1]">
                                   <strong>Patokan:</strong> {t.streetAlternatif || 'Tidak ada'}
                                 </div>
-                                <div className="text-[#52647A] dark:text-[#CBD5E1]">
+                                <div className="text-[var(--theme-text-secondary)] dark:text-[#CBD5E1]">
                                   <strong>Area &amp; Cluster:</strong> {t.area} · {t.clusterName || '-'}
                                 </div>
                                 <button
                                   type="button"
                                   onClick={() => openCustomerAddressInGoogleMaps(t)}
-                                  className="mj-btn-leader-neutral mj-btn-compact inline-flex items-center gap-1.5 px-3 py-1.5 mt-1 text-xs text-[#5145A6] dark:text-[#dab9ff] rounded-lg cursor-pointer"
+                                  className="mj-btn-leader-neutral mj-btn-compact inline-flex items-center gap-1.5 px-3 py-1.5 mt-1 text-xs text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-lg cursor-pointer"
                                 >
                                   <MapPin className="w-3.5 h-3.5" />
                                   <span>Buka di Google Maps</span>
                                 </button>
                               </div>
 
-                              <div className="space-y-1 font-mono text-[11px] text-[#52647A] dark:text-[#CBD5E1]">
-                                <span className="font-bold text-[#26364A] dark:text-white block font-sans text-xs">
+                              <div className="space-y-1 font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CBD5E1]">
+                                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white block font-sans text-xs">
                                   Data Jaringan &amp; Perangkat
                                 </span>
                                 <div>OLT / FDT Code: <strong>{t.fdtCode || '-'}</strong></div>
@@ -938,12 +938,12 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                               </div>
 
                               <div className="space-y-1.5">
-                                <span className="font-bold text-[#26364A] dark:text-white block text-xs">
+                                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white block text-xs">
                                   Catatan &amp; Status Kerja (WIB)
                                 </span>
-                                <div className="p-2.5 rounded-lg bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#3E246F] text-[#52647A] dark:text-[#CBD5E1] text-[11px] space-y-1">
+                                <div className="p-2.5 rounded-lg bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#3E246F] text-[var(--theme-text-secondary)] dark:text-[#CBD5E1] text-[11px] space-y-1">
                                   <div>{t.remarksWOInstaller || t.remarksAgent || 'Belum ada catatan.'}</div>
-                                  <div className="pt-1 border-t border-[#DDE6F0] dark:border-[#3E246F] flex flex-wrap gap-3 font-mono text-[10.5px]">
+                                  <div className="pt-1 border-t border-[var(--theme-border)] dark:border-[#3E246F] flex flex-wrap gap-3 font-mono text-[10.5px]">
                                     <span>Status: <strong>{getTicketWorkStatus(t).status}</strong></span>
                                     <span>Check-in: <strong>{t.checkInAt ? formatJakartaTimeOnly(t.checkInAt) : '-'}</strong></span>
                                     <span>Check-out: <strong>{t.checkOutAt ? formatJakartaTimeOnly(t.checkOutAt) : '-'}</strong></span>
@@ -964,7 +964,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
       )}
 
       {/* PAGINATION FOOTER */}
-      <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] overflow-hidden shadow-[0_2px_6px_rgba(38,54,74,0.03)]">
+      <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] overflow-hidden shadow-[0_2px_6px_rgba(var(--theme-text-rgb),0.03)]">
         <PaginationBar
           currentPage={currentPage}
           totalPages={rowsPerPage === -1 ? 1 : totalPages}

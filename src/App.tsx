@@ -1332,7 +1332,7 @@ const MainLayout: React.FC = () => {
 
   return (
     <div
-      className="h-dvh flex flex-col overflow-hidden mj-aurora-bg text-[#26364A] dark:text-[#f3effc] transition-colors relative"
+      className="h-dvh flex flex-col overflow-hidden mj-aurora-bg text-[var(--theme-text-primary)] dark:text-[#f3effc] transition-colors relative"
     >
       <ThemeBrandBackground variant="workspace" />
 

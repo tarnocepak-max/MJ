@@ -85,21 +85,21 @@ export const UNIFIED_NEON_TONES: Record<NeonStatusToneKey, NeonToneStyle> = {
   violet_glass: {
     tone: 'violet_glass',
     container:
-      'bg-[#F3F0FF]/92 text-[#5145A6] border-[#A78BFA]/75 shadow-[0_2px_8px_-2px_rgba(102,87,200,0.20),inset_0_1px_0_rgba(255,255,255,0.90)] dark:bg-[#2E1459]/75 dark:text-[#E9D5FF] dark:border-[#A380FE]/55 dark:shadow-[0_0_10px_-1px_rgba(163,128,254,0.28),inset_0_1px_0_rgba(238,219,255,0.15)]',
-    dot: 'bg-[#6657C8] shadow-[0_0_5px_rgba(102,87,200,0.75)] dark:bg-[#C084FC] dark:shadow-[0_0_6px_rgba(192,132,252,0.85)]'
+      'bg-[#F3F0FF]/92 text-[var(--theme-primary-deep)] border-[#A78BFA]/75 shadow-[0_2px_8px_-2px_rgba(var(--theme-primary-rgb),0.20),inset_0_1px_0_rgba(255,255,255,0.90)] dark:bg-[#2E1459]/75 dark:text-[#E9D5FF] dark:border-[#A380FE]/55 dark:shadow-[0_0_10px_-1px_rgba(163,128,254,0.28),inset_0_1px_0_rgba(238,219,255,0.15)]',
+    dot: 'bg-[var(--theme-primary)] shadow-[0_0_5px_rgba(var(--theme-primary-rgb),0.75)] dark:bg-[#C084FC] dark:shadow-[0_0_6px_rgba(192,132,252,0.85)]'
   },
   // Neutral / Unassigned / Empty
   slate_neutral: {
     tone: 'slate_neutral',
     container:
-      'bg-[#F8FAFD]/92 text-[#52647A] border-[#CBD5E1]/85 shadow-[0_1px_4px_-1px_rgba(38,54,74,0.08),inset_0_1px_0_rgba(255,255,255,0.90)] dark:bg-slate-800/75 dark:text-slate-300 dark:border-slate-600/70 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]',
-    dot: 'bg-[#8492A5] dark:bg-slate-400'
+      'bg-[var(--theme-surface-soft)]/92 text-[var(--theme-text-secondary)] border-[#CBD5E1]/85 shadow-[0_1px_4px_-1px_rgba(var(--theme-text-rgb),0.08),inset_0_1px_0_rgba(255,255,255,0.90)] dark:bg-slate-800/75 dark:text-slate-300 dark:border-slate-600/70 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]',
+    dot: 'bg-[var(--theme-text-muted)] dark:bg-slate-400'
   },
   // Closed WO State
   slate_closed: {
     tone: 'slate_closed',
     container:
-      'bg-[#26364A] text-white border-[#3B506B] shadow-[0_2px_8px_-2px_rgba(38,54,74,0.28),inset_0_1px_0_rgba(255,255,255,0.20)] dark:bg-slate-900/90 dark:text-slate-100 dark:border-slate-500/60 dark:shadow-[0_0_8px_rgba(148,163,184,0.18),inset_0_1px_0_rgba(255,255,255,0.12)]',
+      'bg-[var(--theme-text-primary)] text-white border-[#3B506B] shadow-[0_2px_8px_-2px_rgba(var(--theme-text-rgb),0.28),inset_0_1px_0_rgba(255,255,255,0.20)] dark:bg-slate-900/90 dark:text-slate-100 dark:border-slate-500/60 dark:shadow-[0_0_8px_rgba(148,163,184,0.18),inset_0_1px_0_rgba(255,255,255,0.12)]',
     dot: 'bg-emerald-400 shadow-[0_0_5px_rgba(52,211,153,0.75)]'
   }
 };

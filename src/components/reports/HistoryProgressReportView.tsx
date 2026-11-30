@@ -348,16 +348,16 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
               <button
                 type="button"
                 onClick={() => onSelectTicket(item.ticketId)}
-                className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE] hover:underline tabular-nums block cursor-pointer"
+                className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] hover:underline tabular-nums block cursor-pointer"
               >
                 {item.woNumber}
               </button>
             ) : (
-              <span className="font-mono font-bold text-[#26364A] dark:text-white tabular-nums block">
+              <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums block">
                 {item.woNumber}
               </span>
             )}
-            <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2E1654] border border-[#C5BEEF] dark:border-[#5B289B]/40 text-[10px] font-mono font-semibold text-[#5145A6] dark:text-[#D8B4FE]">
+            <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2E1654] border border-[var(--theme-primary-border)] dark:border-[#5B289B]/40 text-[10px] font-mono font-semibold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
               v{item.versionNumber}
             </span>
           </>
@@ -384,11 +384,11 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
           : undefined,
         render: item => (
           <>
-            <div className="font-semibold text-[#26364A] dark:text-white">
+            <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white">
               {item.appointmentDate || '-'}
             </div>
-            <div className="text-[11px] text-[#8492A5] dark:text-[#A493C2]">{item.slotTime || '-'}</div>
-            <div className="text-[11px] text-[#52647A] dark:text-[#C5B3DF] mt-0.5 max-w-[140px] truncate">
+            <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">{item.slotTime || '-'}</div>
+            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] mt-0.5 max-w-[140px] truncate">
               {item.customerName}
             </div>
           </>
@@ -443,16 +443,16 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
           : undefined,
         render: item => (
           <>
-            <div className="font-semibold text-[#26364A] dark:text-white flex items-center gap-1">
-              <UserCheck className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE] shrink-0" />
+            <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1">
+              <UserCheck className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] shrink-0" />
               <span>{item.installerName}</span>
             </div>
-            <div className="text-[11px] text-[#52647A] dark:text-[#C5B3DF] flex items-center gap-1 mt-0.5">
-              <Building2 className="w-3 h-3 text-[#8492A5] dark:text-[#A493C2] shrink-0" />
+            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] flex items-center gap-1 mt-0.5">
+              <Building2 className="w-3 h-3 text-[var(--theme-text-muted)] dark:text-[#A493C2] shrink-0" />
               <span>{item.vendorName}</span>
             </div>
-            <div className="text-[11px] text-[#8492A5] dark:text-[#A493C2] flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-[#8492A5] dark:text-[#A493C2] shrink-0" />
+            <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A493C2] flex items-center gap-1">
+              <MapPin className="w-3 h-3 text-[var(--theme-text-muted)] dark:text-[#A493C2] shrink-0" />
               <span>{item.area}</span>
             </div>
           </>
@@ -503,9 +503,9 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
         render: item => (
           <div className="space-y-0.5">
             {item.reasonReport && (
-              <div className="font-semibold text-[#26364A] dark:text-white">{item.reasonReport}</div>
+              <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white">{item.reasonReport}</div>
             )}
-            <div className="text-[11px] text-[#8492A5] dark:text-[#A493C2] break-words">
+            <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A493C2] break-words">
               {item.remarks || '-'}
             </div>
           </div>
@@ -516,10 +516,10 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
         label: 'Waktu Laporan',
         sortable: true,
         priority: 'secondary',
-        tdClassName: 'whitespace-nowrap tabular-nums text-[11px] text-[#52647A] dark:text-[#C5B3DF]',
+        tdClassName: 'whitespace-nowrap tabular-nums text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C5B3DF]',
         render: item => (
           <div className="flex items-center gap-1">
-            <Clock className="w-3 h-3 text-[#8492A5] dark:text-[#A493C2] shrink-0" />
+            <Clock className="w-3 h-3 text-[var(--theme-text-muted)] dark:text-[#A493C2] shrink-0" />
             <span>{item.submittedAt ? formatJakartaTimestamp(item.submittedAt) : '-'}</span>
           </div>
         )
@@ -563,9 +563,9 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
         render: item =>
           item.dispatchApprover ? (
             <div className="space-y-0.5">
-              <div className="font-semibold text-[#26364A] dark:text-white">{item.dispatchApprover}</div>
+              <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white">{item.dispatchApprover}</div>
               {item.approvalTimestamp && (
-                <div className="text-[10px] font-mono tabular-nums text-[#8492A5] dark:text-[#A493C2]">
+                <div className="text-[10px] font-mono tabular-nums text-[var(--theme-text-muted)] dark:text-[#A493C2]">
                   {formatJakartaTimestamp(item.approvalTimestamp)}
                 </div>
               )}
@@ -582,7 +582,7 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
               )}
             </div>
           ) : (
-            <span className="text-[11px] text-[#8492A5] dark:text-[#A493C2]">Menunggu review Dispatch</span>
+            <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">Menunggu review Dispatch</span>
           )
       },
       {
@@ -594,7 +594,7 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
           <div className="flex flex-col items-start gap-1">
             <StatusBadge status={item.finalWoStatus} variant="wo_agent" size="xs" />
             {(item.ticketResult === 'Closed' || item.approvalStatus === 'APPROVED') && (
-              <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#241145] text-[#5145A6] dark:text-[#D8B4FE] border border-[#C5BEEF] dark:border-[#5B289B]/40 text-[9.5px] font-bold uppercase tracking-wide">
+              <span className="px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#241145] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border border-[var(--theme-primary-border)] dark:border-[#5B289B]/40 text-[9.5px] font-bold uppercase tracking-wide">
                 {item.dispatchApprovalStatus || 'Ticket: Closed'}
               </span>
             )}
@@ -624,16 +624,16 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
   return (
     <div className="space-y-4">
       {!compact && (
-        <div className="rounded-2xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:from-[#160D29] dark:via-[#27104A] dark:to-[#1A0D36] text-[#26364A] dark:text-white p-4 sm:p-5 border border-[#DDE6F0] dark:border-[#4B2680]/60 shadow-sm dark:shadow-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:from-[#160D29] dark:via-[#27104A] dark:to-[#1A0D36] text-[var(--theme-text-primary)] dark:text-white p-4 sm:p-5 border border-[var(--theme-border)] dark:border-[#4B2680]/60 shadow-sm dark:shadow-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#EAE8FF] dark:bg-[#6b103b] text-[#5145A6] dark:text-white border border-[#C5BEEF] dark:border-[#9E245E]">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[var(--theme-primary-soft)] dark:bg-[#6b103b] text-[var(--theme-primary-deep)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#9E245E]">
               <History className="w-3.5 h-3.5" />
               <span>Append-Only Audit Trail</span>
             </div>
-            <h2 className="text-base sm:text-lg font-display font-extrabold tracking-tight text-[#26364A] dark:text-white">
+            <h2 className="text-base sm:text-lg font-display font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
               History Progress Report & Dispatch Approval
             </h2>
-            <p className="text-xs text-[#52647A] dark:text-[#E8DDFF]/85">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]/85">
               Menyimpan seluruh versi laporan teknisi (PENDING, COMPLETE, RESCHEDULE, CANCEL), alasan revisi, dan jejak approval Dispatch secara permanen.
             </p>
           </div>
@@ -689,10 +689,10 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
           }}
           mobileTitle={item => (
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE]">
+              <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
                 {item.woNumber}
               </span>
-              <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2E1654] text-[10px] font-mono text-[#5145A6] dark:text-[#D8B4FE]">
+              <span className="px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2E1654] text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
                 v{item.versionNumber}
               </span>
             </div>
@@ -704,7 +704,7 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
               <StatusBadge status={item.approvalStatus} variant="approval" size="xs" />
               <StatusBadge status={item.finalWoStatus} variant="wo_agent" size="xs" />
               {(item.ticketResult === 'Closed' || item.approvalStatus === 'APPROVED') && (
-                <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#241145] text-[#5145A6] dark:text-[#D8B4FE] border border-[#C5BEEF] dark:border-transparent text-[9.5px] font-bold uppercase">
+                <span className="px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#241145] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border border-[var(--theme-primary-border)] dark:border-transparent text-[9.5px] font-bold uppercase">
                   Closed
                 </span>
               )}

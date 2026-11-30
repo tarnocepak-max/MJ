@@ -99,7 +99,7 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
       key: 'woNumber',
       label: 'WO Number',
       value: data.woNumber,
-      icon: <Hash className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />,
+      icon: <Hash className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />,
       isPrimaryWo: true,
       isMono: true
     },
@@ -107,7 +107,7 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
       key: 'customerName',
       label: 'Customer Name',
       value: data.customerName,
-      icon: <User className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#C4B5FD]" />
+      icon: <User className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#C4B5FD]" />
     },
     {
       key: 'idCustomer',
@@ -133,12 +133,12 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
       aria-label="Quick Copy Information"
       className={`relative overflow-hidden border transition-colors ${
         variant === 'fullview' ? 'rounded-2xl' : 'rounded-xl'
-      } bg-white/88 backdrop-blur-md border-[#CBE3F0] ring-1 ring-[#6657C8]/12 shadow-[0_6px_22px_-8px_rgba(38,57,78,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] dark:bg-[#1E1238]/92 dark:border-[#4B386B] dark:ring-[#A380FE]/20 dark:shadow-[0_0_22px_-8px_rgba(163,128,254,0.32),inset_0_1px_0_rgba(255,255,255,0.06)] p-3 sm:p-3.5 ${className}`}
+      } bg-white/88 backdrop-blur-md border-[#CBE3F0] ring-1 ring-[var(--theme-primary)]/12 shadow-[0_6px_22px_-8px_rgba(38,57,78,0.14),inset_0_1px_0_rgba(255,255,255,0.85)] dark:bg-[#1E1238]/92 dark:border-[#4B386B] dark:ring-[#A380FE]/20 dark:shadow-[0_0_22px_-8px_rgba(163,128,254,0.32),inset_0_1px_0_rgba(255,255,255,0.06)] p-3 sm:p-3.5 ${className}`}
     >
       {/* Subtle Top Crystal / Neon Accent Hairline */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#2E7D8B]/70 via-[#6657C8]/75 to-[#2E7D8B]/70 dark:from-[#5EEAD4]/60 dark:via-[#A380FE]/85 dark:to-[#38BDF8]/60"
+        className="pointer-events-none absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-[#2E7D8B]/70 via-[var(--theme-primary)]/75 to-[#2E7D8B]/70 dark:from-[#5EEAD4]/60 dark:via-[#A380FE]/85 dark:to-[#38BDF8]/60"
       />
 
       {/* Panel Header */}
@@ -148,7 +148,7 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
             <ClipboardList className="w-3.5 h-3.5" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-[12px] sm:text-[12.5px] font-bold tracking-tight text-[#26394E] dark:text-white leading-tight truncate">
+            <h3 className="text-[12px] sm:text-[12.5px] font-bold tracking-tight text-[var(--theme-text-primary)] dark:text-white leading-tight truncate">
               Quick Copy Information
             </h3>
           </div>
@@ -162,7 +162,7 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
           className={`inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-[11px] font-bold transition-all cursor-pointer shrink-0 border ${
             isAllCopied
               ? 'bg-[#E4F5EC] text-[#218A63] border-[#9CD9BA] dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-500/60 shadow-xs'
-              : 'bg-[#F3F8FC] hover:bg-[#E4F0F6] active:scale-[0.98] text-[#26394E] border-[#C6DCEB] shadow-[0_2px_6px_-2px_rgba(38,57,78,0.12)] dark:bg-[#2B174D] dark:hover:bg-[#381F63] dark:text-[#EDE3FF] dark:border-[#5D418A]'
+              : 'bg-[var(--theme-bg)] hover:bg-[var(--theme-bg-secondary)] active:scale-[0.98] text-[var(--theme-text-primary)] border-[#C6DCEB] shadow-[0_2px_6px_-2px_rgba(38,57,78,0.12)] dark:bg-[#2B174D] dark:hover:bg-[#381F63] dark:text-[#EDE3FF] dark:border-[#5D418A]'
           }`}
           title="Salin WO Number, Customer Name, ID Customer, dan Alamat lengkap"
         >
@@ -173,7 +173,7 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
             </>
           ) : (
             <>
-              <Copy className="w-3.5 h-3.5 shrink-0 text-[#5145A6] dark:text-[#DAB9FF]" />
+              <Copy className="w-3.5 h-3.5 shrink-0 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
               <span>Copy Semua Data</span>
             </>
           )}
@@ -213,12 +213,12 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
                       data-testid={`quick-copy-value-${item.key}`}
                       className={
                         item.isPrimaryWo
-                          ? 'font-mono font-extrabold text-[14.5px] sm:text-[15.5px] text-[#5145A6] dark:text-[#DAB9FF] tracking-tight tabular-nums break-all leading-snug'
+                          ? 'font-mono font-extrabold text-[14.5px] sm:text-[15.5px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tracking-tight tabular-nums break-all leading-snug'
                           : item.isMono
-                          ? 'font-mono font-bold text-[12.5px] sm:text-[13px] text-[#26394E] dark:text-[#EDE3FF] tabular-nums break-all leading-snug'
+                          ? 'font-mono font-bold text-[12.5px] sm:text-[13px] text-[var(--theme-text-primary)] dark:text-[#EDE3FF] tabular-nums break-all leading-snug'
                           : item.isAddress
-                          ? 'font-medium text-[12px] sm:text-[12.5px] text-[#26394E] dark:text-[#E8DDFF] whitespace-normal break-words [overflow-wrap:anywhere] leading-snug'
-                          : 'font-semibold text-[12.5px] sm:text-[13px] text-[#26394E] dark:text-white whitespace-normal break-words leading-snug'
+                          ? 'font-medium text-[12px] sm:text-[12.5px] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] whitespace-normal break-words [overflow-wrap:anywhere] leading-snug'
+                          : 'font-semibold text-[12.5px] sm:text-[13px] text-[var(--theme-text-primary)] dark:text-white whitespace-normal break-words leading-snug'
                       }
                     >
                       {item.value}
@@ -236,7 +236,7 @@ export const QuickCopyWoPanel: React.FC<QuickCopyWoPanelProps> = ({
                 title={isEmpty ? `${item.label} kosong` : `Salin ${item.label}`}
                 className={`inline-flex items-center justify-center gap-1 h-8 min-w-[34px] px-2 rounded-lg text-[10.5px] font-bold transition-all shrink-0 border ${
                   isEmpty
-                    ? 'opacity-40 cursor-not-allowed bg-[#F1F5F9] text-[#94A3B8] border-[#E2E8F0] dark:bg-[#21143B] dark:text-[#7E6B9E] dark:border-[#35105E]'
+                    ? 'opacity-40 cursor-not-allowed bg-[#F1F5F9] text-[#94A3B8] border-[var(--theme-border)] dark:bg-[#21143B] dark:text-[#7E6B9E] dark:border-[#35105E]'
                     : isCopied
                     ? 'cursor-pointer bg-[#E4F5EC] text-[#218A63] border-[#9CD9BA] dark:bg-emerald-950/75 dark:text-emerald-300 dark:border-emerald-500/60'
                     : 'cursor-pointer bg-white hover:bg-[#EAF4FB] active:scale-[0.97] text-[#3B5168] border-[#CFE0ED] shadow-xs dark:bg-[#251547] dark:hover:bg-[#331E5F] dark:text-[#D9C7FF] dark:border-[#4B386B]'

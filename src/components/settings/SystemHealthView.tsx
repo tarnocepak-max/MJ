@@ -79,12 +79,12 @@ export const SystemHealthView: React.FC = () => {
       {/* Header */}
       <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#EAE8FF] to-[#DDF4F4] dark:from-[#5B289B] dark:to-[#35105E] border border-[#C5BEEF] dark:border-transparent text-[#5145A6] dark:text-[#E8DDFF] flex items-center justify-center font-bold shadow-[0_4px_12px_rgba(81,69,166,0.14)] dark:shadow-[0_6px_14px_rgba(53,16,94,0.28)] shrink-0">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] dark:from-[#5B289B] dark:to-[#35105E] border border-[var(--theme-primary-border)] dark:border-transparent text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] flex items-center justify-center font-bold shadow-[0_4px_12px_rgba(var(--theme-primary-deep-rgb),0.14)] dark:shadow-[0_6px_14px_rgba(53,16,94,0.28)] shrink-0">
             <Activity className="w-5 h-5" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#EAE8FF] text-[#5145A6] border border-[#C5BEEF] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white shadow-xs">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white shadow-xs">
                 DIAGNOSTIK SISTEM
               </span>
               <span
@@ -105,10 +105,10 @@ export const SystemHealthView: React.FC = () => {
                   : 'Menunggu Respons Server'}
               </span>
             </div>
-            <h2 className="text-base font-display font-extrabold text-[#26364A] dark:text-white tracking-tight">
+            <h2 className="text-base font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
               System Health &amp; Integrations Diagnostic
             </h2>
-            <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] mt-0.5">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
               Pemantauan kesehatan backend, status database, sinkronisasi Google Sheets, dan deteksi anomali.
             </p>
           </div>
@@ -128,7 +128,7 @@ export const SystemHealthView: React.FC = () => {
         {/* Backend Status */}
         <div className="card-3d-lavender p-4 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase">Backend Node.js</span>
+            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Backend Node.js</span>
             <Server className={`w-4 h-4 ${healthError ? 'text-rose-600' : isBackendHealthy ? 'text-emerald-600' : 'text-amber-500'}`} />
           </div>
           <div className={`text-lg font-black flex items-center gap-1.5 ${healthError ? 'text-rose-600' : isBackendHealthy ? 'text-emerald-600' : 'text-amber-600'}`}>
@@ -141,7 +141,7 @@ export const SystemHealthView: React.FC = () => {
                 : 'Memeriksa...'}
             </span>
           </div>
-          <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] font-mono">
+          <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono">
             Environment: {healthData?.environment || (healthError ? 'Offline' : 'Memuat...')} (Express + Vite)
           </div>
         </div>
@@ -149,13 +149,13 @@ export const SystemHealthView: React.FC = () => {
         {/* Database Status */}
         <div className="card-3d-lavender p-4 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase">Database Operasional</span>
-            <Database className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />
+            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Database Operasional</span>
+            <Database className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
           </div>
-          <div className="text-lg font-black text-[#26364A] dark:text-white font-mono tabular-nums flex items-center gap-1.5">
+          <div className="text-lg font-black text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums flex items-center gap-1.5">
             <span>{tickets.length} Work Orders</span>
           </div>
-          <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] font-mono">
+          <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono">
             Engine: {dbEngineLabel}
           </div>
         </div>
@@ -163,13 +163,13 @@ export const SystemHealthView: React.FC = () => {
         {/* Google Sheets Status */}
         <div className="card-3d-lavender p-4 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase">Google Sheets API</span>
+            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Google Sheets API</span>
             <FileSpreadsheet className="w-4 h-4 text-[#2E7D8B] dark:text-[#D8B4FE]" />
           </div>
           <div className="text-lg font-black text-[#2E7D8B] dark:text-[#D8B4FE]">
             {googleSheetsConfig.spreadsheetId ? 'Terhubung (Connected)' : 'Belum Dikonfigurasi'}
           </div>
-          <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate">
+          <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
             {googleSheetsConfig.spreadsheetTitle || googleSheetsConfig.sheetName || 'Spreadsheet belum dipilih'}
           </div>
         </div>
@@ -177,13 +177,13 @@ export const SystemHealthView: React.FC = () => {
         {/* App Version */}
         <div className="card-3d-lavender p-4 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase">Versi &amp; Integritas</span>
-            <ShieldCheck className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />
+            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase">Versi &amp; Integritas</span>
+            <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
           </div>
-          <div className="text-lg font-black text-[#5145A6] dark:text-[#E8DDFF] font-mono">
+          <div className="text-lg font-black text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] font-mono">
             MoraJaws v5.0.0
           </div>
-          <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+          <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
             Role-Based Access: 4 Peran Resmi ({users.length} Akun)
           </div>
         </div>
@@ -193,12 +193,12 @@ export const SystemHealthView: React.FC = () => {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-xs">
         {/* Recent System Alerts */}
         <div className="card-3d-lavender p-5 rounded-2xl space-y-3">
-          <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#35105E] pb-2.5">
-            <h3 className="font-bold text-sm text-[#26364A] dark:text-white flex items-center gap-2">
+          <div className="flex items-center justify-between border-b border-[var(--theme-border)] dark:border-[#35105E] pb-2.5">
+            <h3 className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-amber-500" />
               <span>Log Peringatan &amp; Kesalahan Terbaru</span>
             </h3>
-            <span className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] font-mono tabular-nums">{recentErrors.length} Tercatat</span>
+            <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono tabular-nums">{recentErrors.length} Tercatat</span>
           </div>
 
           {recentErrors.length === 0 ? (
@@ -211,9 +211,9 @@ export const SystemHealthView: React.FC = () => {
                 <div key={err.id} className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-[11px] space-y-0.5">
                   <div className="flex items-center justify-between font-bold text-amber-900 dark:text-amber-200">
                     <span>{err.action}</span>
-                    <span className="font-mono text-[9.5px] text-[#8492A5] dark:text-[#CEC0E8]">{new Date(err.timestamp).toLocaleTimeString('id-ID')}</span>
+                    <span className="font-mono text-[9.5px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">{new Date(err.timestamp).toLocaleTimeString('id-ID')}</span>
                   </div>
-                  <div className="text-[#52647A] dark:text-[#D9CCF2]">{err.details}</div>
+                  <div className="text-[var(--theme-text-secondary)] dark:text-[#D9CCF2]">{err.details}</div>
                 </div>
               ))}
             </div>
@@ -222,16 +222,16 @@ export const SystemHealthView: React.FC = () => {
 
         {/* Authentication Security Monitor */}
         <div className="card-3d-lavender p-5 rounded-2xl space-y-3">
-          <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#35105E] pb-2.5">
-            <h3 className="font-bold text-sm text-[#26364A] dark:text-white flex items-center gap-2">
+          <div className="flex items-center justify-between border-b border-[var(--theme-border)] dark:border-[#35105E] pb-2.5">
+            <h3 className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
               <ShieldAlert className="w-4 h-4 text-rose-500" />
               <span>Proteksi Autentikasi &amp; Brute-Force Gate</span>
             </h3>
-            <span className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] font-mono">Batas 5x Gagal</span>
+            <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono">Batas 5x Gagal</span>
           </div>
 
-          <div className="p-3 bg-[#F4F7FB] dark:bg-[#160D29] rounded-xl border border-[#DDE6F0] dark:border-[#35105E] space-y-1.5 text-[11.5px] text-[#52647A] dark:text-[#D9CCF2]">
-            <div className="font-bold text-[#26364A] dark:text-white">Protokol Keamanan Aktif:</div>
+          <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5 text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#D9CCF2]">
+            <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">Protokol Keamanan Aktif:</div>
             <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
               <li>Password disimpan dalam hash algoritma dengan salt rahasia</li>
               <li>Akun dinonaktifkan ditolak secara instan pada level backend</li>
@@ -241,11 +241,11 @@ export const SystemHealthView: React.FC = () => {
           </div>
 
           <div className="space-y-2 pt-1">
-            <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase block">
+            <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase block">
               Percobaan Login Gagal / Ditolak Terbaru:
             </span>
             {recentAuthFailures.length === 0 ? (
-              <div className="text-[#8492A5] dark:text-[#A78BFA] text-[11px] italic">
+              <div className="text-[var(--theme-text-muted)] dark:text-[#A78BFA] text-[11px] italic">
                 Tidak ada upaya login mencurigakan yang diblokir.
               </div>
             ) : (

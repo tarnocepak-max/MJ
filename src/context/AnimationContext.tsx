@@ -162,14 +162,14 @@ const FloatingLoadingIndicator: React.FC<{
       className={`fixed left-1/2 -translate-x-1/2 z-[11000] pointer-events-none select-none transition-[top,bottom,opacity,transform] duration-200 ease-out animate-in fade-in slide-in-from-bottom-2 ${positionClass}`}
     >
       <div className="mj-ios-toast rounded-full px-3.5 py-2 flex items-center gap-2.5 max-w-[min(calc(100vw-2rem),320px)]">
-        <span className="w-5 h-5 rounded-full bg-[#6657C8]/12 dark:bg-[#7135B5]/30 flex items-center justify-center shrink-0">
-          <Loader2 className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#E8DDFF] animate-spin" />
+        <span className="w-5 h-5 rounded-full bg-[rgba(var(--theme-primary-rgb),0.12)] dark:bg-[#7135B5]/30 flex items-center justify-center shrink-0">
+          <Loader2 className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] animate-spin" />
         </span>
-        <span className="text-[11.5px] font-semibold text-[#26394E] dark:text-[#F3EAFF] truncate tracking-tight">
+        <span className="text-[11.5px] font-semibold text-[var(--theme-text-primary)] dark:text-[#F3EAFF] truncate tracking-tight">
           {activeAction.label}
         </span>
         {totalCount > 1 && (
-          <span className="px-1.5 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[9.5px] font-bold tabular-nums shrink-0">
+          <span className="px-1.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[9.5px] font-bold tabular-nums shrink-0">
             {totalCount}
           </span>
         )}

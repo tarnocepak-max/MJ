@@ -126,7 +126,7 @@ export const HeaderSortButton: React.FC<HeaderSortButtonProps> = ({
       title={sortTitle}
       className={`inline-flex items-center gap-1 px-1.5 py-0.5 -ml-1 rounded-lg transition-colors cursor-pointer uppercase tracking-tight font-extrabold text-[10.5px] min-w-0 ${
         sortActive && sortDir
-          ? 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#4A2580] dark:text-white'
+          ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#4A2580] dark:text-white'
           : 'hover:bg-white/75 dark:hover:bg-[#2E1954] text-inherit'
       } ${className}`}
     >
@@ -134,9 +134,9 @@ export const HeaderSortButton: React.FC<HeaderSortButtonProps> = ({
       {!sortActive || !sortDir ? (
         <ArrowUpDown className="w-3 h-3 opacity-55 shrink-0" />
       ) : sortDir === 'asc' ? (
-        <ArrowUp className="w-3 h-3 text-[#5145A6] dark:text-[#38BDF8] shrink-0" />
+        <ArrowUp className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#38BDF8] shrink-0" />
       ) : (
-        <ArrowDown className="w-3 h-3 text-[#5145A6] dark:text-[#38BDF8] shrink-0" />
+        <ArrowDown className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#38BDF8] shrink-0" />
       )}
     </button>
   );
@@ -198,15 +198,15 @@ export const HeaderSearchPopover: React.FC<HeaderSearchPopoverProps> = ({
         title={isActive ? `Filter aktif: ${value}` : `Cari ${label}`}
         className={`relative inline-flex items-center justify-center w-[22px] h-[22px] rounded-md transition-all cursor-pointer shrink-0 border ${
           isActive || open
-            ? 'bg-[#EAE8FF] border-[#8B7FE8] text-[#5145A6] dark:bg-[#4A2580] dark:border-[#9353D3] dark:text-white shadow-xs'
-            : 'bg-white/75 border-[#D6E3EE] text-[#64748B] hover:text-[#5145A6] hover:border-[#A89FE8] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
+            ? 'bg-[var(--theme-primary-soft)] border-[#8B7FE8] text-[var(--theme-primary-deep)] dark:bg-[#4A2580] dark:border-[#9353D3] dark:text-white shadow-xs'
+            : 'bg-white/75 border-[#D6E3EE] text-[#64748B] hover:text-[var(--theme-primary-deep)] hover:border-[var(--theme-primary-border)] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
         }`}
       >
         <Search className="w-3 h-3" />
         {isActive && (
           <span
             aria-hidden="true"
-            className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#6657C8] dark:bg-[#38BDF8] ring-2 ring-white dark:ring-[#22123F]"
+            className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[var(--theme-primary)] dark:bg-[#38BDF8] ring-2 ring-white dark:ring-[#22123F]"
           />
         )}
       </button>
@@ -219,12 +219,12 @@ export const HeaderSearchPopover: React.FC<HeaderSearchPopoverProps> = ({
             role="dialog"
             aria-label={`Pencarian kolom ${label}`}
             style={{ top: pos.top, left: pos.left, width: pos.width, zIndex }}
-            className="fixed p-3 rounded-2xl bg-white/96 backdrop-blur-xl border border-[#C5BEEF] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal"
+            className="fixed p-3 rounded-2xl bg-white/96 backdrop-blur-xl border border-[var(--theme-primary-border)] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
               <label
                 htmlFor={`hdr-search-${testId || label}`}
-                className="font-bold text-[11px] text-[#26394E] dark:text-[#E8DDFF] uppercase tracking-wider"
+                className="font-bold text-[11px] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] uppercase tracking-wider"
               >
                 Cari {label}
               </label>
@@ -232,14 +232,14 @@ export const HeaderSearchPopover: React.FC<HeaderSearchPopoverProps> = ({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label={`Tutup pencarian ${label}`}
-                className="p-1 rounded-lg text-[#64748B] hover:text-[#26394E] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
+                className="p-1 rounded-lg text-[#64748B] hover:text-[var(--theme-text-primary)] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
             <div className="relative flex items-center">
-              <Search className="w-3.5 h-3.5 text-[#8492A5] dark:text-[#A78BFA] absolute left-2.5 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-[#A78BFA] absolute left-2.5 pointer-events-none" />
               <input
                 ref={inputRef}
                 id={`hdr-search-${testId || label}`}
@@ -251,7 +251,7 @@ export const HeaderSearchPopover: React.FC<HeaderSearchPopoverProps> = ({
                   if (e.key === 'Enter') setOpen(false);
                 }}
                 placeholder={placeholder}
-                className="tactile-debossed-input w-full pl-8 pr-7 py-2 rounded-xl text-xs text-[#26394E] dark:text-white"
+                className="tactile-debossed-input w-full pl-8 pr-7 py-2 rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-white"
               />
               {isActive && (
                 <button
@@ -354,8 +354,8 @@ export const HeaderCategoryDropdown: React.FC<HeaderCategoryDropdownProps> = ({
         title={isActive ? `Filter aktif: ${options.find(o => o.value === value)?.label || value}` : `Pilih ${label}`}
         className={`relative inline-flex items-center justify-center w-[22px] h-[22px] rounded-md transition-all cursor-pointer shrink-0 border ${
           isActive || open
-            ? 'bg-[#D8F0F0] border-[#6EB5B5] text-[#1D5C63] dark:bg-[#4A2580] dark:border-[#9353D3] dark:text-white shadow-xs'
-            : 'bg-white/75 border-[#D6E3EE] text-[#64748B] hover:text-[#5145A6] hover:border-[#A89FE8] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
+            ? 'bg-[var(--theme-secondary-soft)] border-[#6EB5B5] text-[#1D5C63] dark:bg-[#4A2580] dark:border-[#9353D3] dark:text-white shadow-xs'
+            : 'bg-white/75 border-[#D6E3EE] text-[#64748B] hover:text-[var(--theme-primary-deep)] hover:border-[var(--theme-primary-border)] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
         }`}
       >
         <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -375,10 +375,10 @@ export const HeaderCategoryDropdown: React.FC<HeaderCategoryDropdownProps> = ({
             role="dialog"
             aria-label={`Pilihan filter ${label}`}
             style={{ top: pos.top, left: pos.left, width: pos.width, zIndex }}
-            className="fixed p-2.5 rounded-2xl bg-white/96 backdrop-blur-xl border border-[#C5BEEF] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal"
+            className="fixed p-2.5 rounded-2xl bg-white/96 backdrop-blur-xl border border-[var(--theme-primary-border)] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal"
           >
             <div className="flex items-center justify-between gap-2 px-1 pb-2 border-b border-[#E6EEF6] dark:border-[#35105E]">
-              <span className="font-bold text-[11px] text-[#26394E] dark:text-[#E8DDFF] uppercase tracking-wider">
+              <span className="font-bold text-[11px] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] uppercase tracking-wider">
                 {label}
               </span>
               {isActive && (
@@ -404,7 +404,7 @@ export const HeaderCategoryDropdown: React.FC<HeaderCategoryDropdownProps> = ({
                   onChange={e => setOptionQuery(e.target.value)}
                   placeholder={`Saring opsi ${label}...`}
                   aria-label={`Saring opsi ${label}`}
-                  className="tactile-debossed-input w-full px-2.5 py-1.5 rounded-xl text-[11px] text-[#26394E] dark:text-white"
+                  className="tactile-debossed-input w-full px-2.5 py-1.5 rounded-xl text-[11px] text-[var(--theme-text-primary)] dark:text-white"
                 />
               </div>
             )}
@@ -419,8 +419,8 @@ export const HeaderCategoryDropdown: React.FC<HeaderCategoryDropdownProps> = ({
                   }}
                   className={`w-full px-2.5 py-1.5 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                     value === 'all'
-                      ? 'bg-[#EAE8FF] text-[#5145A6] font-bold dark:bg-[#4A2580] dark:text-white'
-                      : 'text-[#26394E] dark:text-[#D9CCF2] hover:bg-[#F3F8FC] dark:hover:bg-[#2A174B]'
+                      ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] font-bold dark:bg-[#4A2580] dark:text-white'
+                      : 'text-[var(--theme-text-primary)] dark:text-[#D9CCF2] hover:bg-[var(--theme-bg)] dark:hover:bg-[#2A174B]'
                   }`}
                 >
                   <span className="truncate">{allLabel}</span>
@@ -445,8 +445,8 @@ export const HeaderCategoryDropdown: React.FC<HeaderCategoryDropdownProps> = ({
                       }}
                       className={`w-full px-2.5 py-1.5 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                         selected
-                          ? 'bg-[#EAE8FF] text-[#5145A6] font-bold dark:bg-[#4A2580] dark:text-white'
-                          : 'text-[#26394E] dark:text-[#D9CCF2] hover:bg-[#F3F8FC] dark:hover:bg-[#2A174B]'
+                          ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] font-bold dark:bg-[#4A2580] dark:text-white'
+                          : 'text-[var(--theme-text-primary)] dark:text-[#D9CCF2] hover:bg-[var(--theme-bg)] dark:hover:bg-[#2A174B]'
                       }`}
                     >
                       <span className="truncate">{opt.label}</span>
@@ -520,8 +520,8 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
         title={hasDateFilter ? `Filter tanggal aktif` : `Filter tanggal ${label}`}
         className={`relative inline-flex items-center justify-center w-[22px] h-[22px] rounded-md transition-all cursor-pointer shrink-0 border ${
           hasDateFilter || open
-            ? 'bg-[#D8F0F0] border-[#6EB5B5] text-[#1D5C63] dark:bg-[#4A2580] dark:border-[#9353D3] dark:text-white shadow-xs'
-            : 'bg-white/75 border-[#D6E3EE] text-[#64748B] hover:text-[#5145A6] hover:border-[#A89FE8] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
+            ? 'bg-[var(--theme-secondary-soft)] border-[#6EB5B5] text-[#1D5C63] dark:bg-[#4A2580] dark:border-[#9353D3] dark:text-white shadow-xs'
+            : 'bg-white/75 border-[#D6E3EE] text-[#64748B] hover:text-[var(--theme-primary-deep)] hover:border-[var(--theme-primary-border)] dark:bg-[#1E1038]/80 dark:border-[#3D1D6E] dark:text-[#C4B5FD] dark:hover:text-white'
         }`}
       >
         <Calendar className="w-3 h-3" />
@@ -541,24 +541,24 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
             role="dialog"
             aria-label={`Filter tanggal ${label}`}
             style={{ top: pos.top, left: pos.left, width: pos.width, zIndex }}
-            className="fixed p-3 rounded-2xl bg-white/96 backdrop-blur-xl border border-[#C5BEEF] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal space-y-2.5"
+            className="fixed p-3 rounded-2xl bg-white/96 backdrop-blur-xl border border-[var(--theme-primary-border)] shadow-xl dark:bg-[#1C0E35]/98 dark:border-[#5B289B] text-xs normal-case tracking-normal font-normal space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-[11px] text-[#26394E] dark:text-[#E8DDFF] uppercase tracking-wider">
+              <span className="font-bold text-[11px] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] uppercase tracking-wider">
                 Filter {label}
               </span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label={`Tutup filter tanggal ${label}`}
-                className="p-1 rounded-lg text-[#64748B] hover:text-[#26394E] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
+                className="p-1 rounded-lg text-[#64748B] hover:text-[var(--theme-text-primary)] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
 
             {supportsExactDate && (
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EDF3F8] dark:bg-[#160D29]">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#160D29]">
                 <button
                   type="button"
                   onClick={() => {
@@ -567,7 +567,7 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
                   }}
                   className={`py-1 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                     rangeMode === 'exact'
-                      ? 'bg-white text-[#5145A6] shadow-xs dark:bg-[#4A2580] dark:text-white'
+                      ? 'bg-white text-[var(--theme-primary-deep)] shadow-xs dark:bg-[#4A2580] dark:text-white'
                       : 'text-[#64748B] dark:text-[#A78BFA]'
                   }`}
                 >
@@ -581,7 +581,7 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
                   }}
                   className={`py-1 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                     rangeMode === 'range'
-                      ? 'bg-white text-[#5145A6] shadow-xs dark:bg-[#4A2580] dark:text-white'
+                      ? 'bg-white text-[var(--theme-primary-deep)] shadow-xs dark:bg-[#4A2580] dark:text-white'
                       : 'text-[#64748B] dark:text-[#A78BFA]'
                   }`}
                 >
@@ -594,7 +594,7 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
               <div>
                 <label
                   htmlFor={`hdr-date-exact-${testId || label}`}
-                  className="block text-[10.5px] font-semibold text-[#52647A] dark:text-[#CEC0E8] mb-1"
+                  className="block text-[10.5px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1"
                 >
                   Pilih Tanggal
                 </label>
@@ -604,7 +604,7 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
                   type="date"
                   value={exactDate}
                   onChange={e => onChangeDates({ exactDate: e.target.value, dateFrom: '', dateTo: '' })}
-                  className="tactile-debossed-input w-full px-2.5 py-1.5 rounded-xl text-xs text-[#26394E] dark:text-white font-mono"
+                  className="tactile-debossed-input w-full px-2.5 py-1.5 rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-white font-mono"
                 />
               </div>
             ) : (
@@ -612,7 +612,7 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
                 <div>
                   <label
                     htmlFor={`hdr-date-from-${testId || label}`}
-                    className="block text-[10.5px] font-semibold text-[#52647A] dark:text-[#CEC0E8] mb-1"
+                    className="block text-[10.5px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1"
                   >
                     Dari Tanggal
                   </label>
@@ -622,13 +622,13 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
                     type="date"
                     value={dateFrom}
                     onChange={e => onChangeDates({ exactDate: '', dateFrom: e.target.value, dateTo })}
-                    className="tactile-debossed-input w-full px-2.5 py-1.5 rounded-xl text-xs text-[#26394E] dark:text-white font-mono"
+                    className="tactile-debossed-input w-full px-2.5 py-1.5 rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-white font-mono"
                   />
                 </div>
                 <div>
                   <label
                     htmlFor={`hdr-date-to-${testId || label}`}
-                    className="block text-[10.5px] font-semibold text-[#52647A] dark:text-[#CEC0E8] mb-1"
+                    className="block text-[10.5px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1"
                   >
                     Sampai Tanggal
                   </label>
@@ -638,7 +638,7 @@ export const HeaderDateSortFilterPopover: React.FC<HeaderDateSortFilterPopoverPr
                     type="date"
                     value={dateTo}
                     onChange={e => onChangeDates({ exactDate: '', dateFrom, dateTo: e.target.value })}
-                    className="tactile-debossed-input w-full px-2.5 py-1.5 rounded-xl text-xs text-[#26394E] dark:text-white font-mono"
+                    className="tactile-debossed-input w-full px-2.5 py-1.5 rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-white font-mono"
                   />
                 </div>
               </div>

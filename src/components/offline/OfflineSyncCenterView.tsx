@@ -77,10 +77,10 @@ export const OfflineSyncCenterView: React.FC = () => {
         <div className="w-12 h-12 bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300 rounded-2xl flex items-center justify-center mx-auto">
           <ShieldAlert className="w-6 h-6" />
         </div>
-        <h3 className="font-display font-extrabold text-[#26394E] dark:text-white text-base">
+        <h3 className="font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white text-base">
           Akses Ditolak: Sync Center Terbatas
         </h3>
-        <p className="text-xs text-[#52647A] dark:text-[#CABDE8] leading-relaxed">
+        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-relaxed">
           Konsol diagnostik &amp; recovery Offline Sync Engine hanya dapat diakses oleh <strong>Superadmin</strong>.
         </p>
       </div>
@@ -134,19 +134,19 @@ export const OfflineSyncCenterView: React.FC = () => {
     switch (action) {
       case 'STATUS_CHANGE':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-[#E4F0F6] text-[#26394E] dark:bg-blue-950/60 dark:text-blue-300">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-[var(--theme-bg-secondary)] text-[var(--theme-text-primary)] dark:bg-blue-950/60 dark:text-blue-300">
             <Activity className="w-3 h-3" /> Status WO
           </span>
         );
       case 'REPORT':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-[#D8F0F0] text-[#218A63] dark:bg-emerald-950/60 dark:text-emerald-300">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-[var(--theme-secondary-soft)] text-[#218A63] dark:bg-emerald-950/60 dark:text-emerald-300">
             <FileText className="w-3 h-3" /> Report
           </span>
         );
       case 'CHAT':
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-[#EAE8F8] text-[#5145A6] dark:bg-indigo-950/60 dark:text-indigo-300">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-indigo-950/60 dark:text-indigo-300">
             <MessageSquare className="w-3 h-3" /> Chat
           </span>
         );
@@ -158,7 +158,7 @@ export const OfflineSyncCenterView: React.FC = () => {
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-[#F3F8FC] text-[#26394E] dark:bg-slate-800 dark:text-slate-300">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-[var(--theme-bg)] text-[var(--theme-text-primary)] dark:bg-slate-800 dark:text-slate-300">
             {action}
           </span>
         );
@@ -175,17 +175,17 @@ export const OfflineSyncCenterView: React.FC = () => {
       <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D8F0F0] via-[#E4F0F6] to-[#EAE8F8] dark:from-[#2E1459] dark:to-[#1E1238] border border-[#C5BEEF] dark:border-[#4A258D] text-[#26394E] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--theme-secondary-soft)] via-[var(--theme-bg-secondary)] to-[var(--theme-primary-soft)] dark:from-[#2E1459] dark:to-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#4A258D] text-[var(--theme-text-primary)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
               <Database className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-display text-base sm:text-lg font-extrabold text-[#26394E] dark:text-white tracking-tight">
+                <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
                   Offline Sync Engine
                 </h2>
                 <CompactSyncIndicator testId="sync-center-status-badge" />
               </div>
-              <p className="text-xs text-[#52647A] dark:text-[#CABDE8] mt-0.5">
+              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
                 Background Synchronization &amp; Recovery · Superadmin Console
               </p>
             </div>
@@ -197,8 +197,8 @@ export const OfflineSyncCenterView: React.FC = () => {
               onClick={toggleSimulatedOffline}
               className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${
                 isSimulatedOffline
-                  ? 'bg-[#EAE8F8] text-[#5145A6] border-[#6657C8] dark:bg-purple-900/50 dark:text-purple-200 dark:border-purple-500'
-                  : 'bg-[#F3F8FC] hover:bg-[#E4F0F6] text-[#26394E] border-[#DDE6F0] dark:bg-[#1E1238] dark:hover:bg-[#2A194B] dark:text-[#EEDBFF] dark:border-[#3B1D78]'
+                  ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary)] dark:bg-purple-900/50 dark:text-purple-200 dark:border-purple-500'
+                  : 'bg-[var(--theme-bg)] hover:bg-[var(--theme-bg-secondary)] text-[var(--theme-text-primary)] border-[var(--theme-border)] dark:bg-[#1E1238] dark:hover:bg-[#2A194B] dark:text-[#EEDBFF] dark:border-[#3B1D78]'
               }`}
             >
               {isSimulatedOffline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
@@ -247,7 +247,7 @@ export const OfflineSyncCenterView: React.FC = () => {
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   active
                     ? 'btn-3d-primary font-bold'
-                    : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26394E] dark:hover:text-white hover:bg-white/70 dark:hover:bg-[#261942]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/70 dark:hover:bg-[#261942]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -264,9 +264,9 @@ export const OfflineSyncCenterView: React.FC = () => {
       {activeSubSection === 'overview' && (
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="p-4 rounded-2xl bg-white/90 dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] shadow-xs">
-              <div className="text-[11px] font-semibold text-[#52647A] dark:text-[#A79BC0]">Cached WO</div>
-              <div className="text-2xl font-display font-extrabold text-[#26394E] dark:text-white mt-1 tabular-nums">
+            <div className="p-4 rounded-2xl bg-white/90 dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] shadow-xs">
+              <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#A79BC0]">Cached WO</div>
+              <div className="text-2xl font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1 tabular-nums">
                 {cachedWoCount}
               </div>
               <div className="text-[10.5px] text-[#218A63] dark:text-emerald-400 mt-1 flex items-center gap-1">
@@ -274,34 +274,34 @@ export const OfflineSyncCenterView: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-white/90 dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] shadow-xs">
-              <div className="text-[11px] font-semibold text-[#52647A] dark:text-[#A79BC0]">Pending Queue</div>
+            <div className="p-4 rounded-2xl bg-white/90 dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] shadow-xs">
+              <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#A79BC0]">Pending Queue</div>
               <div className="text-2xl font-display font-extrabold text-[#9D661F] dark:text-amber-300 mt-1 tabular-nums">
                 {activePendingCount}
               </div>
-              <div className="text-[10.5px] text-[#52647A] dark:text-[#CABDE8] mt-1">
+              <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1">
                 {activePendingCount === 0 ? 'Tidak ada antrean tertunda' : 'Menunggu sinkronisasi'}
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-white/90 dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] shadow-xs">
-              <div className="text-[11px] font-semibold text-[#52647A] dark:text-[#A79BC0]">Failed Queue</div>
+            <div className="p-4 rounded-2xl bg-white/90 dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] shadow-xs">
+              <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#A79BC0]">Failed Queue</div>
               <div className={`text-2xl font-display font-extrabold mt-1 tabular-nums ${
-                failedCount > 0 ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#26394E] dark:text-white'
+                failedCount > 0 ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-white'
               }`}>
                 {failedCount}
               </div>
-              <div className="text-[10.5px] text-[#52647A] dark:text-[#CABDE8] mt-1 truncate">
+              <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1 truncate">
                 {failedCount > 0 ? lastSyncError || 'Perlu Retry manual' : '0 kegagalan aktif'}
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-white/90 dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] shadow-xs">
-              <div className="text-[11px] font-semibold text-[#52647A] dark:text-[#A79BC0]">Last Sync</div>
-              <div className="text-xs font-mono font-bold text-[#26394E] dark:text-white mt-1.5 leading-snug">
+            <div className="p-4 rounded-2xl bg-white/90 dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] shadow-xs">
+              <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#A79BC0]">Last Sync</div>
+              <div className="text-xs font-mono font-bold text-[var(--theme-text-primary)] dark:text-white mt-1.5 leading-snug">
                 {formatWibDateTime(lastSyncedAt)}
               </div>
-              <div className="text-[10.5px] text-[#52647A] dark:text-[#CABDE8] mt-1 font-mono">
+              <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1 font-mono">
                 Status: {syncVisualState.shortLabel}
               </div>
             </div>
@@ -309,14 +309,14 @@ export const OfflineSyncCenterView: React.FC = () => {
 
           {/* Connectivity & Storage Strip */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="p-4 rounded-2xl bg-[#F3F8FC] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className={`p-2 rounded-xl ${
                   !networkOnline || isSimulatedOffline
                     ? 'bg-[#EEF2F6] text-[#475569] dark:bg-slate-800 dark:text-slate-300'
                     : serverReachable === false
                     ? 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-950/60 dark:text-rose-300'
-                    : 'bg-[#D8F0F0] text-[#218A63] dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'bg-[var(--theme-secondary-soft)] text-[#218A63] dark:bg-emerald-950/60 dark:text-emerald-300'
                 }`}>
                   {!networkOnline || isSimulatedOffline ? (
                     <CloudOff className="w-4 h-4" />
@@ -325,10 +325,10 @@ export const OfflineSyncCenterView: React.FC = () => {
                   )}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#26394E] dark:text-white">
+                  <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
                     Internet vs Server Reachability
                   </div>
-                  <div className="text-[11px] text-[#52647A] dark:text-[#CABDE8] truncate">
+                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] truncate">
                     Browser: <strong>{networkOnline ? 'Online' : 'Offline'}</strong> · Server API:{' '}
                     <strong>
                       {isSimulatedOffline
@@ -345,22 +345,22 @@ export const OfflineSyncCenterView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void checkServerConnectivity()}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-[#E4F0F6] text-[#26394E] border border-[#DDE6F0] dark:bg-[#22123F] dark:hover:bg-[#2E1459] dark:text-[#EEDBFF] dark:border-[#4A258D] cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-[var(--theme-bg-secondary)] text-[var(--theme-text-primary)] border border-[var(--theme-border)] dark:bg-[#22123F] dark:hover:bg-[#2E1459] dark:text-[#EEDBFF] dark:border-[#4A258D] cursor-pointer shrink-0"
               >
                 Ping Server
               </button>
             </div>
 
-            <div className="p-4 rounded-2xl bg-[#F3F8FC] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between gap-3">
+            <div className="p-4 rounded-2xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="p-2 rounded-xl bg-[#EAE8F8] text-[#5145A6] dark:bg-[#2E1459] dark:text-[#DAB9FF]">
+                <div className="p-2 rounded-xl bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF]">
                   <HardDrive className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#26394E] dark:text-white">
+                  <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
                     Storage IndexedDB ({formatBytes(storageStats.usageBytes)})
                   </div>
-                  <div className="text-[11px] text-[#52647A] dark:text-[#CABDE8] truncate">
+                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] truncate">
                     {storageStats.ticketCount} WO ter-cache · {pendingItems.length} total antrean
                   </div>
                 </div>
@@ -368,7 +368,7 @@ export const OfflineSyncCenterView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => void cleanupStaleCache()}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-[#E4F0F6] text-[#26394E] border border-[#DDE6F0] dark:bg-[#22123F] dark:hover:bg-[#2E1459] dark:text-[#EEDBFF] dark:border-[#4A258D] cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white hover:bg-[var(--theme-bg-secondary)] text-[var(--theme-text-primary)] border border-[var(--theme-border)] dark:bg-[#22123F] dark:hover:bg-[#2E1459] dark:text-[#EEDBFF] dark:border-[#4A258D] cursor-pointer shrink-0"
               >
                 Bersihkan Cache Lama
               </button>
@@ -384,10 +384,10 @@ export const OfflineSyncCenterView: React.FC = () => {
         <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-[#26394E] dark:text-white">
+              <h3 className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Antrean Mutasi Offline ({pendingItems.length})
               </h3>
-              <p className="text-xs text-[#52647A] dark:text-[#CABDE8]">
+              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                 {activePendingCount} pending · {failedCount} failed (tidak akan di-loop ulang secara otomatis)
               </p>
             </div>
@@ -398,7 +398,7 @@ export const OfflineSyncCenterView: React.FC = () => {
                   type="button"
                   onClick={() => void retryFailed()}
                   disabled={!isOnline || isSyncing}
-                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#EAE8F8] hover:bg-[#DDD9F4] text-[#5145A6] border border-[#C5BEEF] dark:bg-[#2E1459] dark:text-[#DAB9FF] dark:border-[#5B35B1] cursor-pointer disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[var(--theme-primary-soft)] hover:bg-[#DDD9F4] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-[#2E1459] dark:text-[#DAB9FF] dark:border-[#5B35B1] cursor-pointer disabled:opacity-50"
                 >
                   Retry Failed ({failedCount})
                 </button>
@@ -439,17 +439,17 @@ export const OfflineSyncCenterView: React.FC = () => {
           </div>
 
           {pendingItems.length === 0 ? (
-            <div className="p-8 text-center rounded-xl bg-[#F3F8FC] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
+            <div className="p-8 text-center rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
               <CheckCircle2 className="w-8 h-8 mx-auto text-[#218A63] dark:text-emerald-400 mb-2" />
-              <div className="text-xs font-bold text-[#26394E] dark:text-white">
+              <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Tidak Ada Antrean Mutasi Offline
               </div>
-              <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8] mt-1">
+              <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1">
                 Seluruh mutasi lapangan telah berhasil dikirim ke server.
               </p>
             </div>
           ) : (
-            <div className="divide-y divide-[#DDE6F0] dark:divide-[#35105E] rounded-xl border border-[#DDE6F0] dark:border-[#35105E] overflow-hidden bg-white dark:bg-[#160D29]">
+            <div className="divide-y divide-[var(--theme-border)] dark:divide-[#35105E] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] overflow-hidden bg-white dark:bg-[#160D29]">
               {pendingItems.map(item => (
                 <div
                   key={item.id}
@@ -475,8 +475,8 @@ export const OfflineSyncCenterView: React.FC = () => {
                         </span>
                       )}
                     </div>
-                    <div className="font-bold text-[#26394E] dark:text-white truncate">{item.summary}</div>
-                    <div className="text-[11px] font-mono text-[#52647A] dark:text-[#A79BC0] flex flex-wrap gap-x-2 gap-y-0.5">
+                    <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{item.summary}</div>
+                    <div className="text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#A79BC0] flex flex-wrap gap-x-2 gap-y-0.5">
                       <span>WO/Entity: {item.entityId}</span>
                       <span>·</span>
                       <span>Oleh: {item.user.name} ({item.user.role})</span>
@@ -495,14 +495,14 @@ export const OfflineSyncCenterView: React.FC = () => {
                       type="button"
                       onClick={() => void retrySingleItem(item.id)}
                       disabled={!isOnline || isSyncing}
-                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#E4F0F6] hover:bg-[#D8F0F0] text-[#26394E] dark:bg-[#2A194B] dark:hover:bg-[#35105E] dark:text-[#DAB9FF] cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[var(--theme-bg-secondary)] hover:bg-[var(--theme-secondary-soft)] text-[var(--theme-text-primary)] dark:bg-[#2A194B] dark:hover:bg-[#35105E] dark:text-[#DAB9FF] cursor-pointer disabled:opacity-50"
                     >
                       Retry
                     </button>
                     <button
                       type="button"
                       onClick={() => void removeQueueItem(item.id)}
-                      className="p-1.5 rounded-lg text-[#8492A5] hover:text-[#9B2C37] hover:bg-[#FCE9EB] dark:hover:bg-rose-950/40 cursor-pointer"
+                      className="p-1.5 rounded-lg text-[var(--theme-text-muted)] hover:text-[#9B2C37] hover:bg-[#FCE9EB] dark:hover:bg-rose-950/40 cursor-pointer"
                       title="Hapus item antrean"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -521,23 +521,23 @@ export const OfflineSyncCenterView: React.FC = () => {
       {activeSubSection === 'activity' && (
         <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-3">
           <div>
-            <h3 className="text-sm font-bold text-[#26394E] dark:text-white">Sync Activity Log</h3>
-            <p className="text-xs text-[#52647A] dark:text-[#CABDE8]">
+            <h3 className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">Sync Activity Log</h3>
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
               Riwayat eksekusi latar belakang, manual sync, dan recovery
             </p>
           </div>
 
           {syncHistory.length === 0 ? (
-            <div className="p-8 text-center rounded-xl bg-[#F3F8FC] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
-              <Activity className="w-8 h-8 mx-auto text-[#8492A5] mb-2" />
-              <p className="text-xs text-[#52647A] dark:text-[#CABDE8]">Belum ada riwayat aktivitas sinkronisasi.</p>
+            <div className="p-8 text-center rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
+              <Activity className="w-8 h-8 mx-auto text-[var(--theme-text-muted)] mb-2" />
+              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">Belum ada riwayat aktivitas sinkronisasi.</p>
             </div>
           ) : (
-            <div className="divide-y divide-[#DDE6F0] dark:divide-[#35105E] rounded-xl border border-[#DDE6F0] dark:border-[#35105E] overflow-hidden bg-white dark:bg-[#160D29] text-xs">
+            <div className="divide-y divide-[var(--theme-border)] dark:divide-[#35105E] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] overflow-hidden bg-white dark:bg-[#160D29] text-xs">
               {syncHistory.map(hist => (
                 <div key={hist.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 font-semibold text-[#26394E] dark:text-white">
+                    <div className="flex items-center gap-2 font-semibold text-[var(--theme-text-primary)] dark:text-white">
                       <span
                         className={`w-2 h-2 rounded-full shrink-0 ${
                           hist.status === 'success'
@@ -549,7 +549,7 @@ export const OfflineSyncCenterView: React.FC = () => {
                       />
                       <span className="truncate">{hist.details}</span>
                     </div>
-                    <div className="text-[11px] font-mono text-[#52647A] dark:text-[#A79BC0] flex flex-wrap gap-x-2">
+                    <div className="text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#A79BC0] flex flex-wrap gap-x-2">
                       <span>{formatWibDateTime(hist.timestamp)}</span>
                       <span>·</span>
                       <span>Durasi: {hist.durationMs}ms</span>
@@ -557,7 +557,7 @@ export const OfflineSyncCenterView: React.FC = () => {
                       <span className="uppercase">{hist.trigger}</span>
                     </div>
                   </div>
-                  <div className="text-[11px] font-mono font-bold text-[#26394E] dark:text-[#EEDBFF] shrink-0">
+                  <div className="text-[11px] font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#EEDBFF] shrink-0">
                     {hist.successCount} sukses / {hist.failedCount} gagal / {hist.itemsProcessed} total
                   </div>
                 </div>
@@ -576,11 +576,11 @@ export const OfflineSyncCenterView: React.FC = () => {
           <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold text-[#26394E] dark:text-white flex items-center gap-2">
-                  <Stethoscope className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
+                <h3 className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
+                  <Stethoscope className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                   <span>Diagnostic Test &amp; Recovery</span>
                 </h3>
-                <p className="text-xs text-[#52647A] dark:text-[#CABDE8]">
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                   Verifikasi kesehatan IndexedDB, konektivitas server API, handler sync, dan integritas antrean
                 </p>
               </div>
@@ -623,16 +623,16 @@ export const OfflineSyncCenterView: React.FC = () => {
 
           {/* Conflict Policy & Auto-Sync */}
           <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
-            <h4 className="font-bold text-[#26394E] dark:text-white flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
+            <h4 className="font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
               <span>Kebijakan Resolusi Konflik &amp; Background Sync</span>
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label
                 className={`p-3 rounded-xl border cursor-pointer flex items-start gap-2.5 ${
                   conflictStrategy === 'server_wins'
-                    ? 'bg-[#EAE8F8] border-[#6657C8] text-[#26394E] dark:bg-indigo-950/50 dark:border-indigo-500 dark:text-indigo-200'
-                    : 'bg-white dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#CABDE8]'
+                    ? 'bg-[var(--theme-primary-soft)] border-[var(--theme-primary)] text-[var(--theme-text-primary)] dark:bg-indigo-950/50 dark:border-indigo-500 dark:text-indigo-200'
+                    : 'bg-white dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
                 }`}
               >
                 <input
@@ -653,8 +653,8 @@ export const OfflineSyncCenterView: React.FC = () => {
               <label
                 className={`p-3 rounded-xl border cursor-pointer flex items-start gap-2.5 ${
                   conflictStrategy === 'local_wins'
-                    ? 'bg-[#EAE8F8] border-[#6657C8] text-[#26394E] dark:bg-indigo-950/50 dark:border-indigo-500 dark:text-indigo-200'
-                    : 'bg-white dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#CABDE8]'
+                    ? 'bg-[var(--theme-primary-soft)] border-[var(--theme-primary)] text-[var(--theme-text-primary)] dark:bg-indigo-950/50 dark:border-indigo-500 dark:text-indigo-200'
+                    : 'bg-white dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
                 }`}
               >
                 <input
@@ -673,23 +673,23 @@ export const OfflineSyncCenterView: React.FC = () => {
               </label>
             </div>
 
-            <label className="pt-2 flex items-center justify-between border-t border-[#DDE6F0] dark:border-[#35105E] cursor-pointer">
-              <span className="font-semibold text-[#26394E] dark:text-[#EEDBFF]">
+            <label className="pt-2 flex items-center justify-between border-t border-[var(--theme-border)] dark:border-[#35105E] cursor-pointer">
+              <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#EEDBFF]">
                 Otomatis sinkronisasi di latar belakang saat koneksi pulih
               </span>
               <input
                 type="checkbox"
                 checked={autoSyncOnReconnect}
                 onChange={e => void setAutoSyncOnReconnect(e.target.checked)}
-                className="w-4 h-4 accent-[#6657C8] rounded cursor-pointer"
+                className="w-4 h-4 accent-[var(--theme-primary)] rounded cursor-pointer"
               />
             </label>
           </div>
 
           {/* JSON Backup & Safe Reset */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-            <div className="p-4 rounded-2xl bg-[#F3F8FC] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] space-y-3">
-              <h4 className="font-bold text-[#26394E] dark:text-white flex items-center gap-2">
+            <div className="p-4 rounded-2xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-3">
+              <h4 className="font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#218A63] dark:text-emerald-400" />
                 <span>Backup &amp; Restore Database Offline (.JSON)</span>
               </h4>
@@ -702,7 +702,7 @@ export const OfflineSyncCenterView: React.FC = () => {
                   <Download className="w-3.5 h-3.5" />
                   <span>Ekspor JSON</span>
                 </button>
-                <label className="px-3.5 py-2 rounded-xl bg-white hover:bg-[#E4F0F6] text-[#26394E] border border-[#DDE6F0] dark:bg-[#22123F] dark:hover:bg-[#2E1459] dark:text-[#EEDBFF] dark:border-[#4A258D] font-bold flex items-center gap-1.5 cursor-pointer">
+                <label className="px-3.5 py-2 rounded-xl bg-white hover:bg-[var(--theme-bg-secondary)] text-[var(--theme-text-primary)] border border-[var(--theme-border)] dark:bg-[#22123F] dark:hover:bg-[#2E1459] dark:text-[#EEDBFF] dark:border-[#4A258D] font-bold flex items-center gap-1.5 cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
                   <span>{isImporting ? 'Memulihkan...' : 'Impor JSON'}</span>
                   <input

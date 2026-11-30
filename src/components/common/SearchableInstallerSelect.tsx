@@ -237,8 +237,8 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
   const isPlaceholderShown = !resolvedSelected && !value;
 
   const defaultTriggerClasses = compact
-    ? 'w-full px-2.5 py-1.5 min-h-[34px] text-xs rounded-lg border border-[#DDE6F0] dark:border-[#4B386B] bg-[#F8FAFD] dark:bg-[#160D29] text-[#26364A] dark:text-white'
-    : 'tactile-debossed-input w-full px-3 py-2 min-h-[42px] text-xs rounded-xl border border-[#DDE6F0] dark:border-[#4B386B] bg-[#F8FAFD] dark:bg-[#160D29] text-[#26364A] dark:text-white';
+    ? 'w-full px-2.5 py-1.5 min-h-[34px] text-xs rounded-lg border border-[var(--theme-border)] dark:border-[#4B386B] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white'
+    : 'tactile-debossed-input w-full px-3 py-2 min-h-[42px] text-xs rounded-xl border border-[var(--theme-border)] dark:border-[#4B386B] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white';
 
   return (
     <div className={`relative ${className}`} data-testid={testId}>
@@ -252,17 +252,17 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
         aria-expanded={isOpen}
         aria-controls={isOpen ? listboxId : undefined}
         onClick={handleToggle}
-        className={`flex items-center justify-between gap-2 font-medium text-left transition-colors focus:outline-hidden focus:ring-2 focus:ring-[#6657C8]/40 dark:focus:ring-[#58149C]/50 ${
+        className={`flex items-center justify-between gap-2 font-medium text-left transition-colors focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)]/40 dark:focus:ring-[#58149C]/50 ${
           disabled ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
         } ${triggerClassName || defaultTriggerClasses}`}
       >
-        <span className={`truncate flex-1 ${isPlaceholderShown ? 'text-[#8492A5] dark:text-[#A79BC0]' : ''}`}>
+        <span className={`truncate flex-1 ${isPlaceholderShown ? 'text-[var(--theme-text-muted)] dark:text-[#A79BC0]' : ''}`}>
           {displayLabel}
         </span>
         <span className="flex items-center gap-1 shrink-0">
-          {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#5145A6] dark:text-[#DAB9FF]" />}
+          {isLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />}
           <ChevronDown
-            className={`w-3.5 h-3.5 text-[#8492A5] dark:text-[#C4B5FD] transition-transform duration-150 ${
+            className={`w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-[#C4B5FD] transition-transform duration-150 ${
               isOpen ? 'rotate-180' : ''
             }`}
           />
@@ -302,7 +302,7 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
                   placeholder={searchPlaceholder}
                   aria-label="Cari Installer"
                   data-testid={`${testId}-search`}
-                  className="w-full pl-8 pr-7 py-1.5 text-sm sm:text-xs rounded-xl bg-white dark:bg-[#1E1238] border border-[#D4E1EE] dark:border-[#4B386B] text-[#26364A] dark:text-white placeholder:text-[#8492A5] dark:placeholder:text-[#9A8BB8] focus:outline-hidden focus:ring-2 focus:ring-[#6657C8]/35 dark:focus:ring-[#7135B5]/50"
+                  className="w-full pl-8 pr-7 py-1.5 text-sm sm:text-xs rounded-xl bg-white dark:bg-[#1E1238] border border-[#D4E1EE] dark:border-[#4B386B] text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#9A8BB8] focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)]/35 dark:focus:ring-[#7135B5]/50"
                 />
                 {searchQuery && (
                   <button
@@ -312,7 +312,7 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
                       setSearchQuery('');
                       searchInputRef.current?.focus();
                     }}
-                    className="absolute right-2 p-0.5 rounded-full text-[#8492A5] hover:text-[#26364A] dark:hover:text-white cursor-pointer"
+                    className="absolute right-2 p-0.5 rounded-full text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -326,8 +326,8 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
               className="overflow-y-auto overscroll-contain p-1.5 space-y-0.5"
             >
               {isLoading ? (
-                <div className="px-3 py-5 flex items-center justify-center gap-2 text-xs font-medium text-[#52647A] dark:text-[#CEC0E8]">
-                  <Loader2 className="w-4 h-4 animate-spin text-[#5145A6] dark:text-[#DAB9FF]" />
+                <div className="px-3 py-5 flex items-center justify-center gap-2 text-xs font-medium text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <Loader2 className="w-4 h-4 animate-spin text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                   <span>{loadingText}</span>
                 </div>
               ) : (
@@ -340,8 +340,8 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
                       onClick={() => handleSelectOption(null)}
                       className={`w-full text-left px-2.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
                         !value
-                          ? 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#2E1B59] dark:text-white'
-                          : 'text-[#52647A] hover:bg-[#F3F8FC] dark:text-[#CEC0E8] dark:hover:bg-[#241345]'
+                          ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1B59] dark:text-white'
+                          : 'text-[var(--theme-text-secondary)] hover:bg-[var(--theme-bg)] dark:text-[#CEC0E8] dark:hover:bg-[#241345]'
                       }`}
                     >
                       {emptyOptionLabel}
@@ -381,8 +381,8 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
                             isOptDisabled
                               ? 'opacity-55 cursor-not-allowed text-[#64748B] dark:text-[#9A8BB8]'
                               : isSelected
-                              ? 'bg-[#EAE8FF] text-[#3E328D] dark:bg-[#351768] dark:text-white cursor-pointer'
-                              : 'text-[#26364A] hover:bg-[#F1F7FC] dark:text-[#F3EEFF] dark:hover:bg-[#271549] cursor-pointer'
+                              ? 'bg-[var(--theme-primary-soft)] text-[#3E328D] dark:bg-[#351768] dark:text-white cursor-pointer'
+                              : 'text-[var(--theme-text-primary)] hover:bg-[#F1F7FC] dark:text-[#F3EEFF] dark:hover:bg-[#271549] cursor-pointer'
                           }`}
                         >
                           <div className="min-w-0 flex-1">
@@ -390,7 +390,7 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
                               <UserCheck
                                 className={`w-3.5 h-3.5 shrink-0 ${
                                   isSelected
-                                    ? 'text-[#5145A6] dark:text-[#DAB9FF]'
+                                    ? 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
                                     : 'text-[#7B8FA6] dark:text-[#A78BFA]'
                                 }`}
                               />
@@ -411,7 +411,7 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
                                 className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold tabular-nums ${
                                   opt.isFull
                                     ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                                    : 'bg-[#E4F0F6] text-[#26394E] dark:bg-[#22123F] dark:text-[#DAB9FF]'
+                                    : 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-primary)] dark:bg-[#22123F] dark:text-[#DAB9FF]'
                                 }`}
                               >
                                 {opt.assignedCount}/{opt.maxLimit}
@@ -419,7 +419,7 @@ export const SearchableInstallerSelect: React.FC<SearchableInstallerSelectProps>
                               </span>
                             )}
                             {isSelected && (
-                              <Check className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
+                              <Check className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
                             )}
                           </div>
                         </button>

@@ -124,7 +124,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
   return (
     <div
       data-testid="livechat-composer-wrapper"
-      className="bg-white/98 dark:bg-[#0D162A] border-t border-[#DDE6F0] dark:border-[#1E2E4E] shrink-0 z-20"
+      className="bg-white/98 dark:bg-[#0D162A] border-t border-[var(--theme-border)] dark:border-[#1E2E4E] shrink-0 z-20"
     >
       {/* Error Alert */}
       {errorMessage && (
@@ -148,7 +148,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
 
       {/* Pending Attachments Strip */}
       {pendingAttachments.length > 0 && (
-        <div className="px-3 py-2 bg-[#F4F7FB] dark:bg-[#131F38] border-b border-[#E2E8F0] dark:border-[#1E2E4E] flex items-center gap-2 overflow-x-auto">
+        <div className="px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#131F38] border-b border-[var(--theme-border)] dark:border-[#1E2E4E] flex items-center gap-2 overflow-x-auto">
           {pendingAttachments.map(att => (
             <div
               key={att.id}
@@ -233,7 +233,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
               className={`shrink-0 inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer border ${
                 !hasValidCategory
                   ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs dark:border-[#38BDF8]'
-                  : 'bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#475569] border-[#D8E2EE] dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#CBD5E1] dark:border-[#273A60]'
+                  : 'bg-[#F1F5F9] hover:bg-[var(--theme-border)] text-[#475569] border-[#D8E2EE] dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#CBD5E1] dark:border-[#273A60]'
               }`}
             >
               <span>Umum</span>
@@ -254,7 +254,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
                     ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs dark:border-[#38BDF8]'
                     : isInstaller && !hasValidCategory
                     ? 'bg-amber-50/70 hover:bg-amber-100/80 text-[#334155] border-amber-300/75 dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#E2E8F0] dark:border-amber-500/45'
-                    : 'bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#334155] border-[#D8E2EE] dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#CBD5E1] dark:border-[#273A60]'
+                    : 'bg-[#F1F5F9] hover:bg-[var(--theme-border)] text-[#334155] border-[#D8E2EE] dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#CBD5E1] dark:border-[#273A60]'
                 }`}
               >
                 <span

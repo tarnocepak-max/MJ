@@ -114,9 +114,9 @@ export const LeaderBottomNav: React.FC<LeaderBottomNavProps> = ({
                 {tab.badge !== undefined && (
                   <span
                     className={`absolute -top-1.5 -right-3 px-1 min-w-[16px] h-[15px] rounded-full text-[8.5px] font-mono font-extrabold leading-none flex items-center justify-center ring-2 ${
-                      isActive ? 'ring-[#6657C8] dark:ring-[#6d28d9]' : 'ring-[#F4F7FB] dark:ring-[#160d33]'
+                      isActive ? 'ring-[var(--theme-primary)] dark:ring-[#6d28d9]' : 'ring-[var(--theme-bg)] dark:ring-[#160d33]'
                     } tabular-nums ${tab.badge === 'LIVE' ? 'mj-glow-dot ' : ''}${
-                      tab.badgeTone || 'bg-[#6657C8] dark:bg-[#58149C] text-white'
+                      tab.badgeTone || 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
                     }`}
                   >
                     {typeof tab.badge === 'number' && tab.badge > 99 ? '99+' : tab.badge}

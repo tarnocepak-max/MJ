@@ -865,15 +865,15 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
         <div className="w-12 h-12 bg-rose-100 dark:bg-rose-950/60 text-[#BA1A1A] dark:text-rose-300 rounded-2xl flex items-center justify-center mx-auto">
           <ShieldAlert className="w-6 h-6" />
         </div>
-        <h3 className="font-display font-extrabold text-[#26364A] dark:text-white text-base">
+        <h3 className="font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white text-base">
           Akses Ditolak: Otoritas Import Work Order Dibatasi
         </h3>
-        <p className="text-xs text-[#52647A] dark:text-[#CABDE8] leading-relaxed">
+        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-relaxed">
           Berdasarkan App Flow MoraJaws, proses import Work Order (Text-to-Table, XLSX, CSV)
           hanya dapat dilakukan oleh peran <strong>Superadmin</strong>.
         </p>
-        <div className="p-3 bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl text-xs text-[#52647A] dark:text-[#CABDE8] font-medium">
-          Akun Anda: <span className="font-bold capitalize text-[#26364A] dark:text-white">{currentUser.name} ({currentUser.role})</span>. Akses import ditolak pada level UI dan Backend Server.
+        <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-medium">
+          Akun Anda: <span className="font-bold capitalize text-[var(--theme-text-primary)] dark:text-white">{currentUser.name} ({currentUser.role})</span>. Akses import ditolak pada level UI dan Backend Server.
         </div>
       </div>
     );
@@ -1541,7 +1541,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           className={`px-4 py-2 min-h-[38px] rounded-lg flex items-center gap-2 transition-all cursor-pointer ${
             mainTab === 'import'
               ? 'btn-3d-primary font-bold'
-              : 'text-[#52647A] dark:text-[#CABDE8] font-semibold hover:bg-white/75 dark:hover:bg-[#261942]'
+              : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-semibold hover:bg-white/75 dark:hover:bg-[#261942]'
           }`}
         >
           <Upload className="w-3.5 h-3.5" />
@@ -1554,7 +1554,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           className={`px-4 py-2 min-h-[38px] rounded-lg flex items-center gap-2 transition-all cursor-pointer ${
             mainTab === 'export'
               ? 'btn-3d-primary font-bold'
-              : 'text-[#52647A] dark:text-[#CABDE8] font-semibold hover:bg-white/75 dark:hover:bg-[#261942]'
+              : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-semibold hover:bg-white/75 dark:hover:bg-[#261942]'
           }`}
         >
           <Download className="w-3.5 h-3.5" />
@@ -1568,7 +1568,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             className={`px-4 py-2 min-h-[38px] rounded-lg flex items-center gap-2 transition-all cursor-pointer ${
               mainTab === 'history_delete'
                 ? 'btn-3d-maroon font-bold'
-                : 'text-[#52647A] dark:text-[#CABDE8] font-semibold hover:bg-white/75 dark:hover:bg-[#261942]'
+                : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-semibold hover:bg-white/75 dark:hover:bg-[#261942]'
             }`}
           >
             <History className="w-3.5 h-3.5" />
@@ -1597,20 +1597,20 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
               <div className="space-y-2 min-w-0 flex-1">
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#EAE8FF] text-[#5145A6] border border-[#C5BEEF] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white dark:shadow-[0_2px_0_#260112] whitespace-nowrap">
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white dark:shadow-[0_2px_0_#260112] whitespace-nowrap">
                     SUPERADMIN ONLY
                   </span>
-                  <span className="font-mono text-[11px] font-bold tracking-wider uppercase text-[#52647A] dark:text-[#CABDE8] truncate">
+                  <span className="font-mono text-[11px] font-bold tracking-wider uppercase text-[var(--theme-text-secondary)] dark:text-[#CABDE8] truncate">
                     {sourceFileName !== 'Belum ada berkas' ? `${sourceFileName} • ` : ''}
                     {parseResult ? 'STAGING VALIDATION' : 'WOFIELD MAPPING ENGINE'}
                   </span>
                 </div>
 
-                <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[#26364A] dark:text-white">
+                <h2 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
                   Import Data Work Order (WO)
                 </h2>
 
-                <p className="text-xs text-[#52647A] dark:text-[#CABDE8] max-w-2xl leading-relaxed">
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] max-w-2xl leading-relaxed">
                   Unggah berkas CSV/Excel, sinkronisasi Google Sheets, atau gunakan Text-to-Table deterministik untuk validasi massal sebelum masuk ke antrean dispatch FTTH.
                 </p>
               </div>
@@ -1662,13 +1662,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             </div>
 
             {/* MoraJaws Catalog Utility Strip */}
-            <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#3b1d78] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="pt-3 border-t border-[var(--theme-border)] dark:border-[#3b1d78] flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setShowMappingCatalog(!showMappingCatalog)}
                   className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer ${
-                    showMappingCatalog ? 'tactile-chip-active' : 'tactile-chip text-[#52647A] dark:text-[#E9D5FF]'
+                    showMappingCatalog ? 'tactile-chip-active' : 'tactile-chip text-[var(--theme-text-secondary)] dark:text-[#E9D5FF]'
                   }`}
                 >
                   <Sliders className="w-3.5 h-3.5" />
@@ -1700,21 +1700,21 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               onClick={() => fileInputRef.current?.click()}
               className={`rounded-2xl border-2 border-dashed p-6 sm:p-8 flex flex-col items-center justify-center text-center transition-all cursor-pointer ${
                 isDragOver
-                  ? 'border-[#6657C8] bg-[#EAE8FF] dark:bg-[#2a154b] scale-[0.998]'
-                  : 'border-[#C5BEEF] dark:border-[#4b386b] bg-[#F4F7FB] dark:bg-[#160d29] hover:border-[#6657C8] dark:hover:border-[#7135B5]'
+                  ? 'border-[var(--theme-primary)] bg-[var(--theme-primary-soft)] dark:bg-[#2a154b] scale-[0.998]'
+                  : 'border-[var(--theme-primary-border)] dark:border-[#4b386b] bg-[var(--theme-bg)] dark:bg-[#160d29] hover:border-[var(--theme-primary)] dark:hover:border-[#7135B5]'
               }`}
             >
-              <div className="w-12 h-12 rounded-2xl bg-white dark:bg-[#261942] border border-[#DDE6F0] dark:border-[#4b386b] shadow-[0_3px_0_#D2DAEA] dark:shadow-[0_3px_0_#160d29] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center mb-3">
+              <div className="w-12 h-12 rounded-2xl bg-white dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4b386b] shadow-[0_3px_0_#D2DAEA] dark:shadow-[0_3px_0_#160d29] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center mb-3">
                 <Upload className="w-5 h-5" />
               </div>
 
-              <h3 className="font-display text-sm sm:text-base font-extrabold text-[#26364A] dark:text-white">
+              <h3 className="font-display text-sm sm:text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                 Tarik &amp; Lepas Berkas CSV atau Excel (.xlsx) di Sini
               </h3>
 
-              <p className="text-xs text-[#52647A] dark:text-[#CABDE8] mt-1">
+              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1">
                 Berkas aktif saat ini:{' '}
-                <strong className="font-mono text-[#5145A6] dark:text-[#DAB9FF]">{sourceFileName}</strong>
+                <strong className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{sourceFileName}</strong>
                 {parseResult && (
                   <span className="ml-1 font-mono tabular-nums">
                     ({validationSummary.total} baris terdeteksi)
@@ -1727,7 +1727,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                 {REQUIRED_FIELD_PILLS.map(fieldLabel => (
                   <span
                     key={fieldLabel}
-                    className="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78] text-[#52647A] dark:text-[#CABDE8] shadow-[0_1.5px_0_#E2E8F0] dark:shadow-none"
+                    className="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] shadow-[0_1.5px_0_var(--theme-border)] dark:shadow-none"
                   >
                     {fieldLabel}
                   </span>
@@ -1739,11 +1739,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             {(showTextEditor || Boolean(rawText.trim())) && (
               <div className="pt-2 space-y-2.5 animate-in fade-in duration-150">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-bold text-[#26364A] dark:text-white flex items-center gap-1.5">
-                    <ClipboardPaste className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                  <span className="font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1.5">
+                    <ClipboardPaste className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                     <span>Editor Text-to-Table (Paste dari Excel / Pipe-Separated)</span>
                   </span>
-                  <span className="text-[11px] font-mono text-[#8492A5] dark:text-[#A79BC0]">
+                  <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                     Customer ID wajib 7 digit (^[0-9]&#123;7&#125;$)
                   </span>
                 </div>
@@ -1756,7 +1756,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     setRawText(e.target.value);
                     setSourceFileName('Text_Input.txt');
                   }}
-                  className="tactile-debossed-input w-full p-3 font-mono text-xs bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl text-[#26364A] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#6657C8]/30 dark:focus:ring-[#7135B5]/30"
+                  className="tactile-debossed-input w-full p-3 font-mono text-xs bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[var(--theme-primary)]/30 dark:focus:ring-[#7135B5]/30"
                 />
 
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -1792,9 +1792,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             <div
               ref={postImportPanelRef}
               data-testid="post-import-action-panel"
-              className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4 border-2 border-[#C5BEEF] dark:border-[#5b35b1]"
+              className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4 border-2 border-[var(--theme-primary-border)] dark:border-[#5b35b1]"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E2E8F0] dark:border-[#3b1d78]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span
@@ -1805,7 +1805,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                           ? 'bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-700'
                           : activeImportJob.status === 'failed' || activeImportJob.status === 'cancelled'
                           ? 'bg-rose-100 text-[#BA1A1A] border-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-700'
-                          : 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-purple-950/70 dark:text-[#DAB9FF] dark:border-purple-700'
+                          : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-purple-950/70 dark:text-[#DAB9FF] dark:border-purple-700'
                       }`}
                     >
                       {activeImportJob.status === 'completed'
@@ -1818,14 +1818,14 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         ? 'DIBATALKAN'
                         : 'SEDANG MEMPROSES'}
                     </span>
-                    <span className="font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                    <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                       {activeImportJob.id}
                     </span>
                   </div>
-                  <h3 className="font-display text-sm sm:text-base font-extrabold text-[#26364A] dark:text-white truncate">
+                  <h3 className="font-display text-sm sm:text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
                     Ringkasan Hasil Import: {activeImportJob.sourceFile}
                   </h3>
-                  <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                     Status terverifikasi langsung dari backend database · Template {activeImportJob.templateType}
                   </p>
                 </div>
@@ -1833,9 +1833,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
               {/* Real Backend Counts Only */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-                <div className="p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78]">
-                  <div className="text-[10px] font-bold uppercase text-[#8492A5]">Total Diproses</div>
-                  <div className="font-mono text-lg font-extrabold tabular-nums text-[#26364A] dark:text-white">
+                <div className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                  <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Total Diproses</div>
+                  <div className="font-mono text-lg font-extrabold tabular-nums text-[var(--theme-text-primary)] dark:text-white">
                     {activeImportJob.totalRows.toLocaleString('id-ID')}
                   </div>
                 </div>
@@ -1851,9 +1851,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     {(activeImportJob.updatedRows || 0).toLocaleString('id-ID')}
                   </div>
                 </div>
-                <div className="p-2.5 rounded-xl bg-[#EAE8FF]/80 dark:bg-purple-950/40 border border-[#C5BEEF] dark:border-purple-800">
-                  <div className="text-[10px] font-bold uppercase text-[#5145A6] dark:text-[#DAB9FF]">Duplikat Dilewati</div>
-                  <div className="font-mono text-lg font-extrabold tabular-nums text-[#5145A6] dark:text-[#DAB9FF]">
+                <div className="p-2.5 rounded-xl bg-[var(--theme-primary-soft)]/80 dark:bg-purple-950/40 border border-[var(--theme-primary-border)] dark:border-purple-800">
+                  <div className="text-[10px] font-bold uppercase text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Duplikat Dilewati</div>
+                  <div className="font-mono text-lg font-extrabold tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                     {activeImportJob.duplicateRows.toLocaleString('id-ID')}
                   </div>
                 </div>
@@ -1972,21 +1972,21 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               type="button"
               onClick={() => setStatusFilter('ALL')}
               className={`card-3d-lavender text-left rounded-2xl p-4 flex flex-col justify-between min-h-[116px] transition-all cursor-pointer ${
-                statusFilter === 'ALL' && parseResult ? 'ring-2 ring-[#6657C8] dark:ring-[#DAB9FF]' : 'hover:border-[#94A3B8] dark:hover:border-[#a78bfa]'
+                statusFilter === 'ALL' && parseResult ? 'ring-2 ring-[var(--theme-primary)] dark:ring-[#DAB9FF]' : 'hover:border-[#94A3B8] dark:hover:border-[#a78bfa]'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CABDE8]">
+                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                   TOTAL BARIS
                 </span>
-                <span className="w-8 h-8 rounded-xl bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                <span className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                   <FileSpreadsheet className="w-4 h-4" />
                 </span>
               </div>
-              <div className="font-display text-3xl font-extrabold tabular-nums text-[#26364A] dark:text-white leading-none my-1">
+              <div className="font-display text-3xl font-extrabold tabular-nums text-[var(--theme-text-primary)] dark:text-white leading-none my-1">
                 {validationSummary.total}
               </div>
-              <div className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                 {parseResult ? '100% terbaca sistem' : 'Menunggu berkas / teks'}
               </div>
             </button>
@@ -2000,17 +2000,17 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CABDE8]">
+                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                   SIAP IMPORT / VALID
                 </span>
-                <span className="w-8 h-8 rounded-xl bg-[#DDF4F4] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                <span className="w-8 h-8 rounded-xl bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-4 h-4" />
                 </span>
               </div>
               <div className="font-display text-3xl font-extrabold tabular-nums text-[#2E7D8B] dark:text-[#DAB9FF] leading-none my-1">
                 {validationSummary.valid}
               </div>
-              <div className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                 {validationSummary.validPct}% lolos validasi
               </div>
             </button>
@@ -2020,21 +2020,21 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'DUPLICATE' ? 'ALL' : 'DUPLICATE')}
               className={`card-3d-lavender text-left rounded-2xl p-4 flex flex-col justify-between min-h-[116px] transition-all cursor-pointer ${
-                statusFilter === 'DUPLICATE' ? 'ring-2 ring-[#6657C8] dark:ring-[#DAB9FF]' : 'hover:border-[#94A3B8] dark:hover:border-[#a78bfa]'
+                statusFilter === 'DUPLICATE' ? 'ring-2 ring-[var(--theme-primary)] dark:ring-[#DAB9FF]' : 'hover:border-[#94A3B8] dark:hover:border-[#a78bfa]'
               }`}
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CABDE8]">
+                <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                   DUPLIKAT / PERINGATAN
                 </span>
-                <span className="w-8 h-8 rounded-xl bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                <span className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                   <AlertTriangle className="w-4 h-4" />
                 </span>
               </div>
-              <div className="font-display text-3xl font-extrabold tabular-nums text-[#5145A6] dark:text-[#DAB9FF] leading-none my-1">
+              <div className="font-display text-3xl font-extrabold tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] leading-none my-1">
                 {validationSummary.duplicate}
               </div>
-              <div className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                 WO sudah terdaftar
               </div>
             </button>
@@ -2058,7 +2058,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               <div className="font-display text-3xl font-extrabold tabular-nums text-[#BA1A1A] dark:text-rose-300 leading-none my-1">
                 {validationSummary.error}
               </div>
-              <div className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                 Perlu perbaikan kolom
               </div>
             </button>
@@ -2067,13 +2067,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           {/* Katalog Master Canonical Fields */}
           {showMappingCatalog && (
             <div className="card-3d-lavender rounded-2xl p-5 space-y-3 text-xs">
-              <div className="flex items-center justify-between border-b border-[#E2E8F0] dark:border-[#3b1d78] pb-2.5">
+              <div className="flex items-center justify-between border-b border-[var(--theme-border)] dark:border-[#3b1d78] pb-2.5">
                 <div>
-                  <h4 className="font-display font-bold text-[#26364A] dark:text-white flex items-center gap-2">
-                    <Database className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
+                  <h4 className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
+                    <Database className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                     <span>Katalog Master Canonical Field WOFieldMappingEngine ({MASTER_CANONICAL_FIELDS.length} Master Fields)</span>
                   </h4>
-                  <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                     Strict Whitelist {ALLOWED_IMPORT_WHITELIST.length} kolom resmi: Jadwal, ID Pelanggan, Lokasi, Perangkat Jaringan (OLT/FDT/FAT/Homepass), Kontraktor, Area, dan Status Agen. Kolom di luar whitelist diabaikan otomatis.
                   </p>
                 </div>
@@ -2112,7 +2112,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   setCatalogRequiredFilter('ALL');
                   setCatalogSort({ column: null, direction: null });
                 }}
-                mobileTitle={f => <span className="font-mono text-[#5145A6] dark:text-[#DAB9FF]">{f.canonicalField}</span>}
+                mobileTitle={f => <span className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{f.canonicalField}</span>}
                 mobileSubtitle={f => f.displayLabel}
                 mobileStatus={f =>
                   f.required ? (
@@ -2120,7 +2120,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       Wajib
                     </span>
                   ) : (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#F4F7FB] text-[#52647A] border border-[#DDE6F0] dark:border-transparent dark:bg-[#261942] dark:text-[#CABDE8]">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--theme-bg)] text-[var(--theme-text-secondary)] border border-[var(--theme-border)] dark:border-transparent dark:bg-[#261942] dark:text-[#CABDE8]">
                       Opsional
                     </span>
                   )
@@ -2131,7 +2131,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     label: '#',
                     priority: 'hidden_mobile',
                     numeric: true,
-                    render: (_f, i) => <span className="text-[#8492A5]">{i + 1}</span>
+                    render: (_f, i) => <span className="text-[var(--theme-text-muted)]">{i + 1}</span>
                   },
                   {
                     key: 'canonicalField',
@@ -2145,7 +2145,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       onChange: setCatalogFieldSearch,
                       placeholder: 'Cari field...'
                     },
-                    render: f => <span className="font-bold text-[#5145A6] dark:text-[#DAB9FF]">{f.canonicalField}</span>
+                    render: f => <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{f.canonicalField}</span>
                   },
                   {
                     key: 'displayLabel',
@@ -2158,7 +2158,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       onChange: setCatalogLabelSearch,
                       placeholder: 'Cari display label...'
                     },
-                    render: f => <span className="text-[#26364A] dark:text-white">{f.displayLabel}</span>
+                    render: f => <span className="text-[var(--theme-text-primary)] dark:text-white">{f.displayLabel}</span>
                   },
                   {
                     key: 'category',
@@ -2173,7 +2173,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       options: catalogCategoryOptions,
                       onChange: setCatalogCategoryFilter
                     },
-                    render: f => <span className="capitalize text-[#52647A] dark:text-[#CABDE8]">{f.category}</span>
+                    render: f => <span className="capitalize text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">{f.category}</span>
                   },
                   {
                     key: 'dataType',
@@ -2181,7 +2181,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     priority: 'secondary',
                     numeric: true,
                     sortable: true,
-                    render: f => <span className="text-[#52647A] dark:text-[#CABDE8]">{f.dataType}</span>
+                    render: f => <span className="text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">{f.dataType}</span>
                   },
                   {
                     key: 'required',
@@ -2203,7 +2203,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       f.required ? (
                         <span className="text-[#BA1A1A] font-bold">Wajib</span>
                       ) : (
-                        <span className="text-[#8492A5]">Opsional</span>
+                        <span className="text-[var(--theme-text-muted)]">Opsional</span>
                       )
                   },
                   {
@@ -2211,7 +2211,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     label: 'Alias Terverifikasi',
                     priority: 'secondary',
                     render: f => (
-                      <span className="text-[10.5px] text-[#52647A] dark:text-[#CABDE8] max-w-xs block truncate">
+                      <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] max-w-xs block truncate">
                         {f.aliases.join(', ')}
                       </span>
                     )
@@ -2286,12 +2286,12 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             <>
               <div className="card-3d-lavender rounded-2xl p-5 sm:p-6 space-y-4">
                 {/* Header + 4 Status Filter Pills */}
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[#E2E8F0] dark:border-[#3b1d78]">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">
                   <div>
-                    <h3 className="font-display text-base font-extrabold text-[#26364A] dark:text-white">
+                    <h3 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                       Preview &amp; Validasi Data WO
                     </h3>
-                    <p className="text-xs text-[#52647A] dark:text-[#CABDE8]">
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                       Periksa status setiap baris sebelum mengeksekusi penyimpanan ke database produksi.
                     </p>
                   </div>
@@ -2304,7 +2304,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
                         statusFilter === 'ALL'
                           ? 'btn-3d-primary'
-                          : 'text-[#52647A] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
+                          : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
                       }`}
                     >
                       Semua ({validationSummary.total})
@@ -2315,7 +2315,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
                         statusFilter === 'VALID'
                           ? 'btn-3d-primary'
-                          : 'text-[#52647A] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
+                          : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
                       }`}
                     >
                       Valid ({validationSummary.valid})
@@ -2326,7 +2326,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${
                         statusFilter === 'DUPLICATE'
                           ? 'btn-3d-primary'
-                          : 'text-[#52647A] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
+                          : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:bg-white/75 dark:hover:bg-[#261942]'
                       }`}
                     >
                       Duplikat ({validationSummary.duplicate})
@@ -2406,14 +2406,14 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
                 {/* Server Read-Only Customer Merge Preview Strip */}
                 {(isLoadingMergePreview || mergePreview) && (
-                  <div className="p-3.5 rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F4F7FB] dark:bg-[#160d29] space-y-2.5">
+                  <div className="p-3.5 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29] space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-xs font-bold text-[#26364A] dark:text-white">
-                        <Database className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
+                      <div className="flex items-center gap-2 text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+                        <Database className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                         <span>Pratinjau Merge Berbasis ID Customer (Non-Destruktif)</span>
                       </div>
                       {isLoadingMergePreview && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
                           <span>Menganalisis record aktif...</span>
                         </span>
@@ -2421,39 +2421,39 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     </div>
                     {mergePreview && (
                       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-[11px]">
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
-                          <div className="text-[#8492A5]">ID Customer Cocok</div>
-                          <div className="font-mono font-extrabold tabular-nums text-sm text-[#5145A6] dark:text-[#DAB9FF]">
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                          <div className="text-[var(--theme-text-muted)]">ID Customer Cocok</div>
+                          <div className="font-mono font-extrabold tabular-nums text-sm text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                             {mergePreview.matchedCustomerIdCount}
                           </div>
                         </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
-                          <div className="text-[#8492A5]">WO Aktif Cocok</div>
-                          <div className="font-mono font-extrabold tabular-nums text-sm text-[#26364A] dark:text-white">
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                          <div className="text-[var(--theme-text-muted)]">WO Aktif Cocok</div>
+                          <div className="font-mono font-extrabold tabular-nums text-sm text-[var(--theme-text-primary)] dark:text-white">
                             {mergePreview.matchedWoCount}
                           </div>
                         </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
-                          <div className="text-[#8492A5]">Field Kosong Diisi</div>
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                          <div className="text-[var(--theme-text-muted)]">Field Kosong Diisi</div>
                           <div className="font-mono font-extrabold tabular-nums text-sm text-emerald-700 dark:text-emerald-300">
                             {mergePreview.fieldsToFillCount}
                           </div>
                         </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
-                          <div className="text-[#8492A5]">Field Terisi Dijaga</div>
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                          <div className="text-[var(--theme-text-muted)]">Field Terisi Dijaga</div>
                           <div className="font-mono font-extrabold tabular-nums text-sm text-[#2E7D8B] dark:text-[#9BE2E7]">
                             {mergePreview.unchangedPopulatedFieldsCount}
                           </div>
                         </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
-                          <div className="text-[#8492A5]">WO Duplikat</div>
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                          <div className="text-[var(--theme-text-muted)]">WO Duplikat</div>
                           <div className="font-mono font-extrabold tabular-nums text-sm text-amber-700 dark:text-amber-300">
                             {mergePreview.duplicateWoCount}
                           </div>
                         </div>
-                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78]">
-                          <div className="text-[#8492A5]">Header Diabaikan</div>
-                          <div className="font-mono font-extrabold tabular-nums text-sm text-[#52647A] dark:text-[#CABDE8]">
+                        <div className="p-2 rounded-lg bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                          <div className="text-[var(--theme-text-muted)]">Header Diabaikan</div>
+                          <div className="font-mono font-extrabold tabular-nums text-sm text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                             {mergePreview.ignoredHeadersCount}
                           </div>
                         </div>
@@ -2464,28 +2464,28 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
                 {/* Detected & Auto-Enrolled Contractors */}
                 {parseResult.detectedContractors && parseResult.detectedContractors.length > 0 && (
-                  <div className="p-4 rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F4F7FB] dark:bg-[#160d29] space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#E2E8F0] dark:border-[#3b1d78]">
+                  <div className="p-4 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29] space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#EAE8FF] to-[#DDF4F4] dark:from-[#7135B5] dark:to-[#58149C] border border-[#C5BEEF] dark:border-transparent text-[#5145A6] dark:text-white flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] dark:from-[#7135B5] dark:to-[#58149C] border border-[var(--theme-primary-border)] dark:border-transparent text-[var(--theme-primary-deep)] dark:text-white flex items-center justify-center shrink-0">
                           <Building2 className="w-4 h-4" />
                         </div>
                         <div>
-                          <h5 className="font-bold text-[#26364A] dark:text-white text-xs flex items-center gap-2 flex-wrap">
+                          <h5 className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs flex items-center gap-2 flex-wrap">
                             <span>Kategori Kontraktor Terdeteksi ({parseResult.detectedContractors.length} Mitra)</span>
-                            <span className="px-2 py-0.5 rounded-full text-[10px] bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#DAB9FF] border border-[#C5BEEF] dark:border-transparent font-bold">
+                            <span className="px-2 py-0.5 rounded-full text-[10px] bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-primary-border)] dark:border-transparent font-bold">
                               Auto-Enrolled
                             </span>
                           </h5>
-                          <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                             Mitra baru otomatis terdaftar ke Master Data MoraJaws saat import dieksekusi.
                           </p>
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2.5">
-                        <div className="flex items-center gap-2 bg-white dark:bg-[#1e1238] px-3 py-1.5 rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78]">
-                          <span className="text-[11px] font-semibold text-[#26364A] dark:text-white">
+                        <div className="flex items-center gap-2 bg-white dark:bg-[#1e1238] px-3 py-1.5 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                          <span className="text-[11px] font-semibold text-[var(--theme-text-primary)] dark:text-white">
                             Auto-register Mitra Baru:
                           </span>
                           <label className="relative inline-flex items-center cursor-pointer">
@@ -2495,9 +2495,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                               onChange={e => setAutoRegisterNewContractors(e.target.checked)}
                               className="sr-only peer"
                             />
-                            <div className="w-8 h-4 bg-[#CBD5E1] dark:bg-[#342b4e] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[#6657C8] dark:peer-checked:bg-[#58149C]"></div>
+                            <div className="w-8 h-4 bg-[#CBD5E1] dark:bg-[#342b4e] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-[var(--theme-primary)] dark:peer-checked:bg-[#58149C]"></div>
                           </label>
-                          <span className={`text-[10px] font-bold ${autoRegisterNewContractors ? 'text-[#5145A6] dark:text-[#DAB9FF]' : 'text-[#8492A5]'}`}>
+                          <span className={`text-[10px] font-bold ${autoRegisterNewContractors ? 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]' : 'text-[var(--theme-text-muted)]'}`}>
                             {autoRegisterNewContractors ? 'ON' : 'OFF'}
                           </span>
                         </div>
@@ -2529,37 +2529,37 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                           className={`p-3 rounded-xl border text-xs bg-white dark:bg-[#1e1238] ${
                             c.isNew
                               ? 'border-emerald-300 dark:border-emerald-800 ring-1 ring-emerald-400/30'
-                              : 'border-[#DDE6F0] dark:border-[#3b1d78]'
+                              : 'border-[var(--theme-border)] dark:border-[#3b1d78]'
                           }`}
                         >
                           <div className="flex items-start justify-between gap-2 mb-1.5">
-                            <div className="font-bold text-[#26364A] dark:text-white truncate" title={c.name}>
+                            <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate" title={c.name}>
                               {c.name}
                             </div>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
                                 c.isNew
                                   ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#DAB9FF]'
+                                  : 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
                               }`}
                             >
                               {c.isNew ? 'Baru' : 'Terdaftar'}
                             </span>
                           </div>
-                          <div className="space-y-1 text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                          <div className="space-y-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                             <div className="flex items-center justify-between">
-                              <span className="text-[#8492A5]">Kode Vendor:</span>
-                              <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF]">[{c.code}]</span>
+                              <span className="text-[var(--theme-text-muted)]">Kode Vendor:</span>
+                              <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">[{c.code}]</span>
                             </div>
                             <div className="flex items-start justify-between gap-1">
-                              <span className="text-[#8492A5] shrink-0">Cakupan Area:</span>
-                              <span className="font-medium text-[#26364A] dark:text-white text-right truncate">
+                              <span className="text-[var(--theme-text-muted)] shrink-0">Cakupan Area:</span>
+                              <span className="font-medium text-[var(--theme-text-primary)] dark:text-white text-right truncate">
                                 {c.coverageAreas.length > 0 ? c.coverageAreas.join(', ') : 'Semua Area'}
                               </span>
                             </div>
-                            <div className="flex items-center justify-between pt-1 border-t border-[#E2E8F0] dark:border-[#3b1d78]">
-                              <span className="text-[#8492A5]">Alokasi WO:</span>
-                              <span className="font-bold text-[#26364A] dark:text-white">{c.woCount} Work Orders</span>
+                            <div className="flex items-center justify-between pt-1 border-t border-[var(--theme-border)] dark:border-[#3b1d78]">
+                              <span className="text-[var(--theme-text-muted)]">Alokasi WO:</span>
+                              <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">{c.woCount} Work Orders</span>
                             </div>
                           </div>
                         </div>
@@ -2608,7 +2608,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                           aria-label="Filter Kategori Tiket"
                           value={previewCategoryFilter}
                           onChange={e => setPreviewCategoryFilter(e.target.value)}
-                          className="tactile-debossed-input px-2.5 py-1 text-[11px] font-semibold bg-white dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78] rounded-lg text-[#26364A] dark:text-white cursor-pointer"
+                          className="tactile-debossed-input px-2.5 py-1 text-[11px] font-semibold bg-white dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-lg text-[var(--theme-text-primary)] dark:text-white cursor-pointer"
                         >
                           <option value="ALL">Kategori: Semua ({detectedTicketCategories.length})</option>
                           {detectedTicketCategories.map((cat: string) => (
@@ -2616,8 +2616,8 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                           ))}
                         </select>
                       )}
-                      <span className="text-[11px] text-[#52647A] dark:text-[#CABDE8] font-mono tabular-nums">
-                        Hal. <span className="font-bold text-[#5145A6] dark:text-[#DAB9FF]">{safePreviewPage}/{totalPreviewPages}</span> • <span className="font-bold text-[#5145A6] dark:text-[#DAB9FF]">{paginatedPreviewRows.length}</span>/{displayedPreviewRows.length} baris
+                      <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-mono tabular-nums">
+                        Hal. <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{safePreviewPage}/{totalPreviewPages}</span> • <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{paginatedPreviewRows.length}</span>/{displayedPreviewRows.length} baris
                       </span>
                     </div>
                   }
@@ -2634,21 +2634,21 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     const status = row.statusType || (row.isDuplicate ? 'WO DUPLIKAT' : row.isValid ? 'VALID' : 'DATA KOSONG');
                     if (status === 'VALID') {
                       return (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#DDF4F4] text-[#2E7D8B] dark:bg-emerald-950 dark:text-emerald-300 border border-[#BDE4E8] dark:border-emerald-800">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-emerald-950 dark:text-emerald-300 border border-[var(--theme-primary-border)] dark:border-emerald-800">
                           <CheckCircle2 className="w-3 h-3" /> VALID
                         </span>
                       );
                     }
                     if (status === 'WO DUPLIKAT') {
                       return (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EAE8FF] text-[#5145A6] dark:bg-purple-950 dark:text-purple-300 border border-[#C5BEEF] dark:border-purple-800">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800">
                           <AlertTriangle className="w-3 h-3" /> WO DUPLIKAT
                         </span>
                       );
                     }
                     if (status === 'HEADER TIDAK DITEMUKAN') {
                       return (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#EAE8FF] text-[#5145A6] dark:bg-purple-950 dark:text-purple-300 border border-[#C5BEEF] dark:border-purple-800">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800">
                           <ShieldAlert className="w-3 h-3" /> HEADER TIDAK DITEMUKAN
                         </span>
                       );
@@ -2675,7 +2675,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         numeric: true,
                         sortable: true,
                         render: row => (
-                          <span className="font-mono text-[#8492A5] dark:text-[#A79BC0] font-bold">
+                          <span className="font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0] font-bold">
                             {String(row.rowIndex + 1).padStart(2, '0')}
                           </span>
                         )
@@ -2698,12 +2698,12 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                               type="text"
                               value={editingRowData.woNumber || ''}
                               onChange={e => setEditingRowData({ ...editingRowData, woNumber: e.target.value })}
-                              className="p-1.5 border border-[#DDE6F0] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
+                              className="p-1.5 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
                             />
                           ) : (
                             <span
                               className={`font-mono font-bold ${
-                                !row.isValid && !row.isDuplicate ? 'text-[#BA1A1A] dark:text-rose-300' : 'text-[#5145A6] dark:text-[#DAB9FF]'
+                                !row.isValid && !row.isDuplicate ? 'text-[#BA1A1A] dark:text-rose-300' : 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
                               }`}
                             >
                               {row.mapped.woNumber || <span className="text-[#BA1A1A] font-bold">[Kosong]</span>}
@@ -2730,23 +2730,23 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                                 value={editingRowData.idCustomer || ''}
                                 onChange={e => setEditingRowData({ ...editingRowData, idCustomer: e.target.value })}
                                 placeholder="ID 7 digit"
-                                className="p-1 border border-[#DDE6F0] rounded-lg w-full sm:w-28 text-xs bg-white dark:bg-[#160d29]"
+                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-28 text-xs bg-white dark:bg-[#160d29]"
                               />
                               <input
                                 type="text"
                                 value={editingRowData.customerPhone || ''}
                                 onChange={e => setEditingRowData({ ...editingRowData, customerPhone: e.target.value })}
                                 placeholder="Telepon"
-                                className="p-1 border border-[#DDE6F0] rounded-lg w-full sm:w-28 text-xs bg-white dark:bg-[#160d29]"
+                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-28 text-xs bg-white dark:bg-[#160d29]"
                               />
                             </div>
                           ) : (
                             <div>
-                              <div className="font-bold text-[#26364A] dark:text-white">
+                              <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">
                                 {row.mapped.customerName || <span className="text-[#BA1A1A]">[Nama Kosong]</span>}
                               </div>
-                              <div className="text-[11px] font-mono text-[#8492A5] dark:text-[#A79BC0]">
-                                <span className={row.mapped.idCustomer?.length === 7 ? 'text-[#5145A6] dark:text-[#DAB9FF] font-semibold' : 'text-[#BA1A1A] font-bold'}>
+                              <div className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                                <span className={row.mapped.idCustomer?.length === 7 ? 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-semibold' : 'text-[#BA1A1A] font-bold'}>
                                   {row.mapped.idCustomer || '[ID Kosong]'}
                                 </span>
                                 {' · '}
@@ -2774,30 +2774,30 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                                 value={editingRowData.area || ''}
                                 onChange={e => setEditingRowData({ ...editingRowData, area: e.target.value })}
                                 placeholder="Area"
-                                className="p-1 border border-[#DDE6F0] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
+                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
                               />
                               <input
                                 type="text"
                                 value={editingRowData.clusterName || ''}
                                 onChange={e => setEditingRowData({ ...editingRowData, clusterName: e.target.value })}
                                 placeholder="Cluster"
-                                className="p-1 border border-[#DDE6F0] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
+                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
                               />
                               <input
                                 type="text"
                                 value={editingRowData.contactorName || ''}
                                 onChange={e => setEditingRowData({ ...editingRowData, contactorName: e.target.value })}
                                 placeholder="Kontraktor"
-                                className="p-1 border border-[#DDE6F0] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
+                                className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-32 text-xs bg-white dark:bg-[#160d29]"
                               />
                             </div>
                           ) : (
                             <div>
-                              <div className="font-medium text-[#26364A] dark:text-white">
+                              <div className="font-medium text-[var(--theme-text-primary)] dark:text-white">
                                 {row.mapped.area || <span className="text-[#BA1A1A] font-bold">[Area Kosong]</span>}
                                 {row.mapped.clusterName ? ` / ${row.mapped.clusterName}` : ''}
                               </div>
-                              <div className="text-[11px] text-[#8492A5] dark:text-[#A79BC0]">
+                              <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                                 {row.mapped.contactorName || row.mapped.contractorName || '[Mitra Kosong]'}
                                 {(row.mapped.fatCode || row.mapped.fdtCode) && ` · ${row.mapped.fatCode || row.mapped.fdtCode}`}
                               </div>
@@ -2827,15 +2827,15 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                               type="date"
                               value={editingRowData.appointmentDate || ''}
                               onChange={e => setEditingRowData({ ...editingRowData, appointmentDate: e.target.value })}
-                              className="p-1 border border-[#DDE6F0] rounded-lg w-full sm:w-auto text-xs bg-white dark:bg-[#160d29]"
+                              className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-auto text-xs bg-white dark:bg-[#160d29]"
                             />
                           ) : (
                             <div>
-                              <div className="font-semibold text-[#26364A] dark:text-[#E9D5FF] font-mono tabular-nums">
+                              <div className="font-semibold text-[var(--theme-text-primary)] dark:text-[#E9D5FF] font-mono tabular-nums">
                                 {row.mapped.appointmentDate || <span className="text-[#BA1A1A] font-bold">[Kosong]</span>}
                               </div>
                               {row.mapped.slotTime && (
-                                <div className="text-[10.5px] text-[#8492A5]">{row.mapped.slotTime}</div>
+                                <div className="text-[10.5px] text-[var(--theme-text-muted)]">{row.mapped.slotTime}</div>
                               )}
                             </div>
                           )
@@ -2860,17 +2860,17 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         render: row => {
                           const status = row.statusType || (row.isDuplicate ? 'WO DUPLIKAT' : row.isValid ? 'VALID' : 'DATA KOSONG');
                           return status === 'VALID' ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#DDF4F4] text-[#2E7D8B] dark:bg-emerald-950 dark:text-emerald-300 border border-[#BDE4E8] dark:border-emerald-800 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-emerald-950 dark:text-emerald-300 border border-[var(--theme-primary-border)] dark:border-emerald-800 whitespace-nowrap">
                               <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D8B] dark:bg-emerald-400" />
                               VALID
                             </span>
                           ) : status === 'WO DUPLIKAT' ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#EAE8FF] text-[#5145A6] dark:bg-purple-950 dark:text-purple-300 border border-[#C5BEEF] dark:border-purple-800 whitespace-nowrap">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#6657C8] dark:bg-[#A380FE]" />
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800 whitespace-nowrap">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#A380FE]" />
                               WO DUPLIKAT
                             </span>
                           ) : status === 'HEADER TIDAK DITEMUKAN' ? (
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#EAE8FF] text-[#5145A6] dark:bg-purple-950 dark:text-purple-300 border border-[#C5BEEF] dark:border-purple-800 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800 whitespace-nowrap">
                               <ShieldAlert className="w-3 h-3" />
                               HEADER HILANG
                             </span>
@@ -2893,11 +2893,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         priority: 'primary',
                         render: row =>
                           row.isValid && !row.isDuplicate ? (
-                            <span className="text-[11px] font-medium text-[#52647A] dark:text-[#CABDE8]">
+                            <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                               Siap diproses ke sistem dispatch
                             </span>
                           ) : (
-                            <div className={`text-[11px] font-semibold max-w-xs ${row.isDuplicate ? 'text-[#5145A6] dark:text-[#DAB9FF]' : 'text-[#BA1A1A] dark:text-rose-300'}`}>
+                            <div className={`text-[11px] font-semibold max-w-xs ${row.isDuplicate ? 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]' : 'text-[#BA1A1A] dark:text-rose-300'}`}>
                               {row.validationErrors[0] || (row.problematicColumns?.length ? `Periksa: ${row.problematicColumns.join(', ')}` : 'Perlu perbaikan kolom')}
                             </div>
                           )
@@ -2914,10 +2914,10 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                               value={editingRowData.streetName || ''}
                               onChange={e => setEditingRowData({ ...editingRowData, streetName: e.target.value })}
                               placeholder="Alamat / Street Name"
-                              className="p-1 border border-[#DDE6F0] rounded-lg w-full sm:w-44 text-xs bg-white dark:bg-[#160d29]"
+                              className="p-1 border border-[var(--theme-border)] rounded-lg w-full sm:w-44 text-xs bg-white dark:bg-[#160d29]"
                             />
                           ) : (
-                            <span className="max-w-[180px] block truncate text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                            <span className="max-w-[180px] block truncate text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                               {row.mapped.streetName || <span className="text-[#BA1A1A] font-bold">[Kosong]</span>}
                             </span>
                           )
@@ -3002,8 +3002,8 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                 />
 
                 {totalPreviewPages > 1 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0] dark:border-[#3b1d78] text-xs">
-                    <span className="font-mono text-[11px] text-[#52647A] dark:text-[#CABDE8] tabular-nums">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#3b1d78] text-xs">
+                    <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] tabular-nums">
                       Menampilkan baris {(safePreviewPage - 1) * previewPageSize + 1}–{Math.min(safePreviewPage * previewPageSize, displayedPreviewRows.length)} dari {displayedPreviewRows.length.toLocaleString('id-ID')}
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -3016,7 +3016,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         <ChevronLeft className="w-3.5 h-3.5" />
                         <span>Sebelumnya</span>
                       </button>
-                      <span className="px-2.5 py-1 rounded-lg bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] font-mono text-[11px] font-bold tabular-nums text-[#26364A] dark:text-white">
+                      <span className="px-2.5 py-1 rounded-lg bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] font-mono text-[11px] font-bold tabular-nums text-[var(--theme-text-primary)] dark:text-white">
                         {safePreviewPage} / {totalPreviewPages}
                       </span>
                       <button
@@ -3039,15 +3039,15 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                 className="card-3d-lavender rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 scroll-mt-20"
               >
                 <div className="flex items-start sm:items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#DAB9FF] border border-[#C5BEEF] dark:border-[#5b35b1] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] flex items-center justify-center shrink-0">
                     <ShieldCheck className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="font-display font-extrabold text-sm text-[#26364A] dark:text-white">
+                    <h4 className="font-display font-extrabold text-sm text-[var(--theme-text-primary)] dark:text-white">
                       Konfirmasi Eksekusi Batch
                     </h4>
-                    <p className="text-xs text-[#52647A] dark:text-[#CABDE8] mt-0.5">
-                      Hanya <strong className="font-mono text-[#5145A6] dark:text-[#DAB9FF]">{validationSummary.valid} baris berstatus VALID</strong> yang akan diproses ke sistem dispatch &amp; Supabase PostgreSQL.
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
+                      Hanya <strong className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{validationSummary.valid} baris berstatus VALID</strong> yang akan diproses ke sistem dispatch &amp; Supabase PostgreSQL.
                     </p>
                   </div>
                 </div>
@@ -3104,18 +3104,18 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
           {/* Riwayat Import Terakhir Card (100% Real Data from Tickets & AuditLogs) */}
           <div className="card-3d-lavender rounded-2xl p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <h4 className="font-display font-extrabold text-sm text-[#26364A] dark:text-white flex items-center gap-2">
-                <History className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
+              <h4 className="font-display font-extrabold text-sm text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
+                <History className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                 <span>Riwayat Import Terakhir</span>
               </h4>
-              <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0]">
+              <span className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                 LOG SUPERADMIN &amp; DATA
               </span>
             </div>
 
             {recentImportBatches.length === 0 ? (
-              <div className="p-5 rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] text-center text-xs text-[#8492A5] dark:text-[#A79BC0] flex flex-col items-center gap-1.5">
-                <Inbox className="w-5 h-5 text-[#5145A6] dark:text-[#DAB9FF] opacity-75" />
+              <div className="p-5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] text-center text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0] flex flex-col items-center gap-1.5">
+                <Inbox className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] opacity-75" />
                 <span>Belum ada riwayat batch import yang tercatat pada database aktif saat ini.</span>
               </div>
             ) : (
@@ -3123,17 +3123,17 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                 {recentImportBatches.map(batch => (
                   <div
                     key={batch.key}
-                    className="p-3.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] flex items-center justify-between gap-3"
+                    className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] flex items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#261942] border border-[#DDE6F0] dark:border-[#4b386b] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-white dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4b386b] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                         <FileSpreadsheet className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="font-display font-bold text-xs text-[#26364A] dark:text-white truncate">
+                        <div className="font-display font-bold text-xs text-[var(--theme-text-primary)] dark:text-white truncate">
                           {batch.label}
                         </div>
-                        <div className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] truncate">
+                        <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
                           {new Date(batch.timeLabel).toLocaleString('id-ID', {
                             day: '2-digit',
                             month: 'short',
@@ -3147,11 +3147,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     </div>
 
                     <div className="text-right shrink-0 space-y-1">
-                      <span className="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase bg-[#DDF4F4] text-[#2E7D8B] dark:bg-emerald-950/70 dark:text-emerald-300 border border-[#BDE4E8] dark:border-emerald-800">
+                      <span className="inline-block px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-emerald-950/70 dark:text-emerald-300 border border-[var(--theme-primary-border)] dark:border-emerald-800">
                         {batch.statusLabel}
                       </span>
                       {batch.count > 0 && (
-                        <div className="text-xs font-extrabold font-mono tabular-nums text-[#5145A6] dark:text-[#DAB9FF]">
+                        <div className="text-xs font-extrabold font-mono tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                           {batch.count} WO Masuk
                         </div>
                       )}
@@ -3223,9 +3223,9 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             >
               <div className="space-y-4 text-xs">
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div className="p-2.5 bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl">
-                    <div className="text-[10.5px] text-[#8492A5]">Total Baris Dibaca</div>
-                    <div className="text-base font-extrabold text-[#26364A] dark:text-white">{parseResult.parsedRows.length}</div>
+                  <div className="p-2.5 bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl">
+                    <div className="text-[10.5px] text-[var(--theme-text-muted)]">Total Baris Dibaca</div>
+                    <div className="text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">{parseResult.parsedRows.length}</div>
                   </div>
                   <div className="p-2.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl">
                     <div className="text-[10.5px] text-emerald-700 dark:text-emerald-300">Baris Valid</div>
@@ -3237,13 +3237,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     <div className="text-[10.5px] text-amber-700 dark:text-amber-300">Gagal Validasi</div>
                     <div className="text-base font-extrabold text-amber-700 dark:text-amber-300">{parseResult.problematicCount}</div>
                   </div>
-                  <div className="p-2.5 bg-[#EAE8FF] dark:bg-[#2a154b] border border-[#C5BEEF] dark:border-[#5b35b1] rounded-xl">
-                    <div className="text-[10.5px] text-[#5145A6] dark:text-[#DAB9FF]">Kontraktor Baru</div>
-                    <div className="text-base font-extrabold text-[#5145A6] dark:text-[#DAB9FF]">
+                  <div className="p-2.5 bg-[var(--theme-primary-soft)] dark:bg-[#2a154b] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] rounded-xl">
+                    <div className="text-[10.5px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Kontraktor Baru</div>
+                    <div className="text-base font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                       {parseResult.detectedContractors?.filter(c => c.isNew).length || newContractorsFound.length}
                     </div>
                   </div>
-                  <div className="p-2.5 bg-[#DDF4F4] dark:bg-purple-950/40 border border-[#BDE4E8] dark:border-purple-800 rounded-xl">
+                  <div className="p-2.5 bg-[var(--theme-secondary-soft)] dark:bg-purple-950/40 border border-[var(--theme-primary-border)] dark:border-purple-800 rounded-xl">
                     <div className="text-[10.5px] text-[#2E7D8B] dark:text-purple-300">Kontraktor Terdaftar</div>
                     <div className="text-base font-extrabold text-[#2E7D8B] dark:text-purple-300">
                       {parseResult.detectedContractors?.filter(c => !c.isNew).length || 0}
@@ -3255,14 +3255,14 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   </div>
                 </div>
 
-                <div className="p-3 bg-[#F4F7FB] dark:bg-[#160d29] rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] space-y-1.5 text-xs">
+                <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-1.5 text-xs">
                   <div className="flex justify-between items-center gap-2">
-                    <span className="text-[#8492A5]">File Sumber:</span>
-                    <span className="font-mono font-bold text-[#26364A] dark:text-white truncate">{sourceFileName}</span>
+                    <span className="text-[var(--theme-text-muted)]">File Sumber:</span>
+                    <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{sourceFileName}</span>
                   </div>
                   <div className="flex justify-between items-center gap-2">
-                    <span className="text-[#8492A5]">Operator:</span>
-                    <span className="font-bold text-[#26364A] dark:text-white truncate">{currentUser.name} ({currentUser.role})</span>
+                    <span className="text-[var(--theme-text-muted)]">Operator:</span>
+                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{currentUser.name} ({currentUser.role})</span>
                   </div>
                 </div>
 
@@ -3290,15 +3290,15 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                 {((parseResult.detectedContractors && parseResult.detectedContractors.length > 0) || newContractorsFound.length > 0) && (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-[#26364A] dark:text-white flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                      <span className="font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                         <span>Daftar Kontraktor Terdeteksi:</span>
                       </span>
-                      <span className="text-[11px] text-[#8492A5]">
+                      <span className="text-[11px] text-[var(--theme-text-muted)]">
                         {parseResult.detectedContractors?.length || newContractorsFound.length} Mitra
                       </span>
                     </div>
-                    <div className="max-h-36 overflow-y-auto p-2.5 bg-[#F4F7FB] dark:bg-[#160d29] rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] flex flex-wrap gap-1.5">
+                    <div className="max-h-36 overflow-y-auto p-2.5 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] flex flex-wrap gap-1.5">
                       {parseResult.detectedContractors && parseResult.detectedContractors.length > 0
                         ? parseResult.detectedContractors.map((c, cIdx) => (
                             <span
@@ -3306,7 +3306,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                               className={`px-2 py-1 rounded-lg text-[11px] font-medium flex items-center gap-1 ${
                                 c.isNew
                                   ? 'bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
-                                  : 'bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#DAB9FF]'
+                                  : 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
                               }`}
                             >
                               <span>{c.name}</span>
@@ -3328,11 +3328,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   </div>
                 )}
 
-                <div className="p-3 bg-[#EAE8FF]/70 dark:bg-[#2a154b] border border-[#C5BEEF] dark:border-[#5b35b1] rounded-xl space-y-1.5">
+                <div className="p-3 bg-[var(--theme-primary-soft)]/70 dark:bg-[#2a154b] border border-[var(--theme-primary-border)] dark:border-[#5b35b1] rounded-xl space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Building2 className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
-                      <span className="font-bold text-[#26364A] dark:text-white text-xs">
+                      <Building2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                      <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs">
                         Pendaftaran Otomatis Kontraktor Baru
                       </span>
                     </div>
@@ -3343,22 +3343,22 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         onChange={e => setAutoRegisterNewContractors(e.target.checked)}
                         className="sr-only peer"
                       />
-                      <div className="w-9 h-5 bg-[#CBD5E1] dark:bg-[#342b4e] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#6657C8] dark:peer-checked:bg-[#58149C]"></div>
+                      <div className="w-9 h-5 bg-[#CBD5E1] dark:bg-[#342b4e] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#CBD5E1] after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[var(--theme-primary)] dark:peer-checked:bg-[#58149C]"></div>
                     </label>
                   </div>
-                  <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                     {autoRegisterNewContractors
                       ? 'Aktif — Kontraktor yang belum ada di master data akan langsung didaftarkan otomatis saat import disimpan.'
                       : 'Nonaktif — Kontraktor baru tidak ditambahkan ke Master Database.'}
                   </p>
                 </div>
 
-                <div className="p-3 bg-[#F4F7FB] dark:bg-[#160d29] rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] space-y-2">
+                <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#26364A] dark:text-white text-xs">
+                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs">
                       Ukuran Batch Pemrosesan (Asynchronous Staging):
                     </span>
-                    <span className="font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                    <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                       {Math.ceil(validationSummary.valid / batchSize)} batch
                     </span>
                   </div>
@@ -3370,8 +3370,8 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         onClick={() => setBatchSize(sizeOpt)}
                         className={`py-2 px-3 rounded-xl border text-[11px] font-mono font-bold cursor-pointer transition-colors ${
                           batchSize === sizeOpt
-                            ? 'bg-white dark:bg-[#1e1238] border-[#6657C8] text-[#5145A6] dark:text-[#DAB9FF] ring-1 ring-[#6657C8]/30'
-                            : 'bg-[#F4F7FB] dark:bg-[#160d29] border-[#DDE6F0] dark:border-[#3b1d78] text-[#52647A] dark:text-[#CABDE8]'
+                            ? 'bg-white dark:bg-[#1e1238] border-[var(--theme-primary)] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ring-1 ring-[var(--theme-primary)]/30'
+                            : 'bg-[var(--theme-bg)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
                         }`}
                       >
                         {sizeOpt} WO / batch
@@ -3380,16 +3380,16 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   </div>
                 </div>
 
-                <div className="p-3 bg-[#F4F7FB] dark:bg-[#160d29] rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] space-y-2">
-                  <span className="font-bold text-[#26364A] dark:text-white text-xs block">
+                <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-2">
+                  <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs block">
                     Kebijakan Duplikasi Nomor WO:
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <label
                       className={`p-2.5 rounded-xl border text-[11px] cursor-pointer flex items-center gap-2 transition-colors ${
                         duplicatePolicy === 'skip'
-                          ? 'bg-white dark:bg-[#1e1238] border-[#6657C8] font-bold text-[#5145A6] dark:text-[#DAB9FF] ring-1 ring-[#6657C8]/30'
-                          : 'bg-[#F4F7FB] dark:bg-[#160d29] border-[#DDE6F0] dark:border-[#3b1d78] text-[#52647A] dark:text-[#CABDE8]'
+                          ? 'bg-white dark:bg-[#1e1238] border-[var(--theme-primary)] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ring-1 ring-[var(--theme-primary)]/30'
+                          : 'bg-[var(--theme-bg)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
                       }`}
                     >
                       <input
@@ -3397,15 +3397,15 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         name="dupPolicy"
                         checked={duplicatePolicy === 'skip'}
                         onChange={() => setDuplicatePolicy('skip')}
-                        className="text-[#5145A6]"
+                        className="text-[var(--theme-primary-deep)]"
                       />
                       <span>Lewati Duplikat (Skip)</span>
                     </label>
                     <label
                       className={`p-2.5 rounded-xl border text-[11px] cursor-pointer flex items-center gap-2 transition-colors ${
                         duplicatePolicy === 'update_allowed'
-                          ? 'bg-white dark:bg-[#1e1238] border-[#6657C8] font-bold text-[#5145A6] dark:text-[#DAB9FF] ring-1 ring-[#6657C8]/30'
-                          : 'bg-[#F4F7FB] dark:bg-[#160d29] border-[#DDE6F0] dark:border-[#3b1d78] text-[#52647A] dark:text-[#CABDE8]'
+                          ? 'bg-white dark:bg-[#1e1238] border-[var(--theme-primary)] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ring-1 ring-[var(--theme-primary)]/30'
+                          : 'bg-[var(--theme-bg)] dark:bg-[#160d29] border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
                       }`}
                     >
                       <input
@@ -3413,7 +3413,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         name="dupPolicy"
                         checked={duplicatePolicy === 'update_allowed'}
                         onChange={() => setDuplicatePolicy('update_allowed')}
-                        className="text-[#5145A6]"
+                        className="text-[var(--theme-primary-deep)]"
                       />
                       <span>Perbarui WO (Update)</span>
                     </label>
@@ -3431,13 +3431,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
       {mainTab === 'history_delete' && canDeleteImportedData && (
         <div className="space-y-5">
           <div className="card-3d-lavender rounded-2xl p-6 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E2E8F0] dark:border-[#3b1d78] pb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--theme-border)] dark:border-[#3b1d78] pb-4">
               <div>
-                <h3 className="font-display text-sm sm:text-base font-extrabold text-[#26364A] dark:text-white flex items-center gap-2">
+                <h3 className="font-display text-sm sm:text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
                   <History className="w-4 h-4 text-[#BA1A1A]" />
                   <span>Riwayat &amp; Hapus Data Import per Tanggal</span>
                 </h3>
-                <p className="text-xs text-[#52647A] dark:text-[#CABDE8] mt-1">
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-1">
                   Filter dan hapus data tiket hasil import berdasarkan tanggal import. Batas rentang data yang dapat dihapus adalah <strong>maksimal 7 hari kalender</strong> sejak data diimpor.
                 </p>
               </div>
@@ -3521,16 +3521,16 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
               </div>
             )}
 
-            <div className="p-4 bg-[#F4F7FB] dark:bg-[#160d29] rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <div className="p-4 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <div className="flex-1">
-                <label className="block text-[11px] font-bold text-[#26364A] dark:text-white mb-1">
+                <label className="block text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white mb-1">
                   Pilih / Filter Tanggal Import untuk Dihapus
                 </label>
                 <input
                   type="date"
                   value={selectedPurgeDate}
                   onChange={e => setSelectedPurgeDate(e.target.value)}
-                  className="tactile-debossed-input w-full px-3 py-2 text-xs border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl bg-white dark:bg-[#1e1238] text-[#26364A] dark:text-white"
+                  className="tactile-debossed-input w-full px-3 py-2 text-xs border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl bg-white dark:bg-[#1e1238] text-[var(--theme-text-primary)] dark:text-white"
                 />
               </div>
 
@@ -3582,7 +3582,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             </div>
 
             <div className="space-y-3">
-              <h4 className="text-xs font-extrabold text-[#52647A] dark:text-[#CABDE8] uppercase tracking-wider">
+              <h4 className="text-xs font-extrabold text-[var(--theme-text-secondary)] dark:text-[#CABDE8] uppercase tracking-wider">
                 Daftar Tanggal Import Tersimpan di Sistem
               </h4>
 
@@ -3600,14 +3600,14 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
                 if (sortedDates.length === 0) {
                   return (
-                    <div className="p-6 text-center text-[#8492A5] italic text-xs border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl">
+                    <div className="p-6 text-center text-[var(--theme-text-muted)] italic text-xs border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl">
                       Belum ada data tiket yang tersimpan di sistem.
                     </div>
                   );
                 }
 
                 return (
-                  <div className="border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl overflow-hidden divide-y divide-[#E2E8F0] dark:divide-[#3b1d78]">
+                  <div className="border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl overflow-hidden divide-y divide-[var(--theme-border)] dark:divide-[#3b1d78]">
                     {sortedDates.map(dateStr => {
                       const count = dateMap[dateStr];
                       const target = new Date(dateStr);
@@ -3618,20 +3618,20 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                       return (
                         <div
                           key={dateStr}
-                          className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 odd:bg-white even:bg-[#F8FAFD] dark:odd:bg-transparent dark:even:bg-transparent hover:bg-[#EDF3F8] dark:hover:bg-[#160d29] transition-colors"
+                          className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 odd:bg-white even:bg-[var(--theme-surface-soft)] dark:odd:bg-transparent dark:even:bg-transparent hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#160d29] transition-colors"
                         >
                           <div className="flex items-center gap-3">
                             <div
                               className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
                                 isEligible
                                   ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600'
-                                  : 'bg-[#F4F7FB] dark:bg-[#261942] text-[#8492A5]'
+                                  : 'bg-[var(--theme-bg)] dark:bg-[#261942] text-[var(--theme-text-muted)]'
                               }`}
                             >
                               <Calendar className="w-4 h-4" />
                             </div>
                             <div>
-                              <div className="font-bold text-[#26364A] dark:text-white text-xs flex items-center gap-2 flex-wrap">
+                              <div className="font-bold text-[var(--theme-text-primary)] dark:text-white text-xs flex items-center gap-2 flex-wrap">
                                 <span className="font-mono">{dateStr}</span>
                                 {isEligible ? (
                                   <span className="text-[10px] bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
@@ -3639,13 +3639,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                                     <span>Dalam Rentang 7 Hari ({diffDays === 0 ? 'Hari Ini' : `${diffDays} hari lalu`})</span>
                                   </span>
                                 ) : (
-                                  <span className="text-[10px] bg-[#F4F7FB] dark:bg-[#261942] text-[#8492A5] dark:text-[#A79BC0] px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                                  <span className="text-[10px] bg-[var(--theme-bg)] dark:bg-[#261942] text-[var(--theme-text-muted)] dark:text-[#A79BC0] px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
                                     <Lock className="w-3 h-3" />
                                     <span>Terkunci ({diffDays} hari lalu, &gt; 7 hari)</span>
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8] mt-0.5">
+                              <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
                                 Total {count} data Work Order tersimpan pada tanggal ini.
                               </p>
                             </div>
@@ -3673,7 +3673,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                             ) : (
                               <span
                                 title="Data telah melewati batas retensi 7 hari kalender dan dilindungi dari penghapusan massal"
-                                className="px-3 py-1.5 bg-[#F4F7FB] dark:bg-[#160d29] text-[#8492A5] text-xs rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] flex items-center gap-1.5 cursor-not-allowed"
+                                className="px-3 py-1.5 bg-[var(--theme-bg)] dark:bg-[#160d29] text-[var(--theme-text-muted)] text-xs rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] flex items-center gap-1.5 cursor-not-allowed"
                               >
                                 <Lock className="w-3.5 h-3.5" />
                                 <span>Terkunci (Proteksi Audit)</span>
@@ -3789,14 +3789,14 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             </div>
 
             {purgeProgressOp && (
-              <div className="p-3 bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl space-y-2">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[#26364A] dark:text-white">
+              <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white">
                   <span>{purgeProgressLabel || purgeProgressOp.stageLabel}</span>
                   <span className="font-mono">
                     {purgeProgressOp.processedCount}/{purgeProgressOp.totalCount} WO
                   </span>
                 </div>
-                <div className="w-full h-2 rounded-full bg-[#DDE6F0] dark:bg-[#2a174f] overflow-hidden">
+                <div className="w-full h-2 rounded-full bg-[var(--theme-border)] dark:bg-[#2a174f] overflow-hidden">
                   <div
                     className="h-full bg-[#BA1A1A] dark:bg-rose-500 transition-all duration-300"
                     style={{
@@ -3820,7 +3820,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             )}
 
             <div>
-              <label className="block font-bold text-[#26364A] dark:text-white mb-1">
+              <label className="block font-bold text-[var(--theme-text-primary)] dark:text-white mb-1">
                 Alasan Penghapusan (Wajib diisi):
               </label>
               <textarea
@@ -3829,12 +3829,12 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                 placeholder="misal: Salah input file import, data duplikat dari vendor..."
                 value={purgeReason}
                 onChange={e => setPurgeReason(e.target.value)}
-                className="tactile-debossed-input w-full p-2.5 border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] text-[#26364A] dark:text-white disabled:opacity-60"
+                className="tactile-debossed-input w-full p-2.5 border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] text-[var(--theme-text-primary)] dark:text-white disabled:opacity-60"
               />
             </div>
 
             <div>
-              <label className="block font-bold text-[#26364A] dark:text-white mb-1">
+              <label className="block font-bold text-[var(--theme-text-primary)] dark:text-white mb-1">
                 Ketik <span className="font-mono text-[#BA1A1A] font-bold">HAPUS IMPORT</span> untuk konfirmasi:
               </label>
               <input
@@ -3843,7 +3843,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                 placeholder="HAPUS IMPORT"
                 value={purgeConfirmPhrase}
                 onChange={e => setPurgeConfirmPhrase(e.target.value)}
-                className="tactile-debossed-input w-full px-3 py-2 border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] text-[#26364A] dark:text-white font-mono disabled:opacity-60"
+                className="tactile-debossed-input w-full px-3 py-2 border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] text-[var(--theme-text-primary)] dark:text-white font-mono disabled:opacity-60"
               />
             </div>
           </div>
@@ -3856,24 +3856,24 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
       {mainTab === 'export' && (
         <div className="space-y-5">
           <div className="card-3d-lavender rounded-2xl p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E2E8F0] dark:border-[#3b1d78]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#EAE8FF] to-[#DDF4F4] dark:from-[#7135B5] dark:to-[#58149C] border border-[#C5BEEF] dark:border-transparent text-[#5145A6] dark:text-white flex items-center justify-center font-bold shadow-[0_2px_0_#D2DAEA] dark:shadow-[0_2px_0_#35105E] shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] dark:from-[#7135B5] dark:to-[#58149C] border border-[var(--theme-primary-border)] dark:border-transparent text-[var(--theme-primary-deep)] dark:text-white flex items-center justify-center font-bold shadow-[0_2px_0_#D2DAEA] dark:shadow-[0_2px_0_#35105E] shrink-0">
                   <Download className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-display text-sm sm:text-base font-extrabold text-[#26364A] dark:text-white">
+                  <h3 className="font-display text-sm sm:text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                     Pusat Ekspor Data Work Order &amp; Template Blank Lapangan
                   </h3>
-                  <p className="text-xs text-[#52647A] dark:text-[#CABDE8] mt-0.5">
+                  <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
                     Ekspor seluruh data Work Order ke format Excel (.xlsx) atau CSV deterministik, serta unduh template penugasan Korlap &amp; Teknisi.
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <span className="text-xs text-[#52647A] dark:text-[#CABDE8]">Total Tiket Tersimpan:</span>
-                <span className="px-3 py-1 rounded-full bg-[#EAE8FF] dark:bg-[#2e1459] font-mono font-bold text-xs text-[#5145A6] dark:text-[#DAB9FF] border border-[#C5BEEF] dark:border-[#5b35b1]">
+                <span className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">Total Tiket Tersimpan:</span>
+                <span className="px-3 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] font-mono font-bold text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-primary-border)] dark:border-[#5b35b1]">
                   {tickets.filter(t => !t.isArchived && !t.isDeleted).length} WO
                 </span>
               </div>
@@ -3889,7 +3889,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
             <div className={`grid grid-cols-1 ${isCompactUI ? '' : 'lg:grid-cols-3'} gap-6 pt-5 text-xs`}>
               {/* Card 1: Format Template Ekspor */}
               <div className="space-y-3">
-                <label className="block font-extrabold text-[#26364A] dark:text-white uppercase tracking-wider text-[11px]">
+                <label className="block font-extrabold text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider text-[11px]">
                   1. Pilih Format Kolom Ekspor:
                 </label>
                 <div className="space-y-2.5">
@@ -3898,14 +3898,14 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     onClick={() => setExportFormat('full_46')}
                     className={`w-full text-left p-3.5 rounded-xl border flex items-start gap-3 transition-all cursor-pointer ${
                       exportFormat === 'full_46'
-                        ? 'border-[#6657C8] bg-[#EAE8FF] dark:bg-[#2e1459] text-[#26364A] dark:text-white ring-2 ring-[#6657C8]/30 dark:ring-[#7135B5]/30'
-                        : 'border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F4F7FB] dark:bg-[#160d29] hover:border-[#94A3B8] dark:hover:border-[#a78bfa] text-[#52647A] dark:text-[#CABDE8]'
+                        ? 'border-[var(--theme-primary)] bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-text-primary)] dark:text-white ring-2 ring-[var(--theme-primary)]/30 dark:ring-[#7135B5]/30'
+                        : 'border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29] hover:border-[#94A3B8] dark:hover:border-[#a78bfa] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
                     }`}
                   >
-                    <FileSpreadsheet className="w-5 h-5 text-[#5145A6] dark:text-[#DAB9FF] mt-0.5 shrink-0" />
+                    <FileSpreadsheet className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] mt-0.5 shrink-0" />
                     <div>
-                      <div className="font-bold text-[#26364A] dark:text-white">Format Master 46 Kolom</div>
-                      <div className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                      <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">Format Master 46 Kolom</div>
+                      <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                         Sesuai standar template BASE_DATA_WO (semua field identitas, teknis, jadwal, mitra).
                       </div>
                     </div>
@@ -3917,13 +3917,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     className={`w-full text-left p-3.5 rounded-xl border flex items-start gap-3 transition-all cursor-pointer ${
                       exportFormat === 'korlap_template'
                         ? 'border-amber-600 bg-amber-50/70 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 ring-2 ring-amber-500/30'
-                        : 'border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F4F7FB] dark:bg-[#160d29] hover:border-[#94A3B8] dark:hover:border-[#a78bfa] text-[#52647A] dark:text-[#CABDE8]'
+                        : 'border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29] hover:border-[#94A3B8] dark:hover:border-[#a78bfa] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
                     }`}
                   >
                     <Building2 className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
                     <div>
-                      <div className="font-bold text-[#26364A] dark:text-white">Template WO Korlap</div>
-                      <div className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                      <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">Template WO Korlap</div>
+                      <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                         Format ringkas koordinator: WO Number, ID Cust, Lokasi, Mitra, Leader, Slot Time.
                       </div>
                     </div>
@@ -3935,13 +3935,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     className={`w-full text-left p-3.5 rounded-xl border flex items-start gap-3 transition-all cursor-pointer ${
                       exportFormat === 'teknisi_template'
                         ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 ring-2 ring-emerald-500/30'
-                        : 'border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F4F7FB] dark:bg-[#160d29] hover:border-[#94A3B8] dark:hover:border-[#a78bfa] text-[#52647A] dark:text-[#CABDE8]'
+                        : 'border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29] hover:border-[#94A3B8] dark:hover:border-[#a78bfa] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]'
                     }`}
                   >
                     <Wrench className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
                     <div>
-                      <div className="font-bold text-[#26364A] dark:text-white">Template Assigned Teknisi</div>
-                      <div className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                      <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">Template Assigned Teknisi</div>
+                      <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                         Format penugasan teknisi: WO Number, FAT/Port, Installer Name, Slot Time, Status.
                       </div>
                     </div>
@@ -3951,18 +3951,18 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
               {/* Card 2: Filter Data yang Diekspor */}
               <div className="space-y-3">
-                <label className="block font-extrabold text-[#26364A] dark:text-white uppercase tracking-wider text-[11px]">
+                <label className="block font-extrabold text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider text-[11px]">
                   2. Filter Data Work Order:
                 </label>
-                <div className="space-y-3 p-4 rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F4F7FB] dark:bg-[#160d29]">
+                <div className="space-y-3 p-4 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29]">
                   <div>
-                    <label className="block text-[#52647A] dark:text-[#CABDE8] font-bold mb-1">
+                    <label className="block text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-bold mb-1">
                       Filter Mitra Kontraktor:
                     </label>
                     <select
                       value={exportContractor}
                       onChange={e => setExportContractor(e.target.value)}
-                      className="tactile-debossed-input w-full px-3 py-2 rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] bg-white dark:bg-[#1e1238] text-[#26364A] dark:text-white font-semibold"
+                      className="tactile-debossed-input w-full px-3 py-2 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] bg-white dark:bg-[#1e1238] text-[var(--theme-text-primary)] dark:text-white font-semibold"
                     >
                       <option value="ALL">Semua Mitra Kontraktor</option>
                       {contractors.map((c, cIdx) => (
@@ -3972,13 +3972,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                   </div>
 
                   <div>
-                    <label className="block text-[#52647A] dark:text-[#CABDE8] font-bold mb-1">
+                    <label className="block text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-bold mb-1">
                       Filter Status Penugasan:
                     </label>
                     <select
                       value={exportStatus}
                       onChange={e => setExportStatus(e.target.value)}
-                      className="tactile-debossed-input w-full px-3 py-2 rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] bg-white dark:bg-[#1e1238] text-[#26364A] dark:text-white font-semibold"
+                      className="tactile-debossed-input w-full px-3 py-2 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] bg-white dark:bg-[#1e1238] text-[var(--theme-text-primary)] dark:text-white font-semibold"
                     >
                       <option value="ALL">Semua Status</option>
                       <option value="UNASSIGNED">Belum Ditugaskan ke Teknisi</option>
@@ -3987,10 +3987,10 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     </select>
                   </div>
 
-                  <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#3b1d78] text-[11.5px] text-[#52647A] dark:text-[#CABDE8]">
+                  <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#3b1d78] text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                     <div>
                       WO Siap Ekspor:{' '}
-                      <strong className="text-[#5145A6] dark:text-[#DAB9FF] font-mono font-bold">
+                      <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono font-bold">
                         {
                           tickets.filter(t => {
                             if (t.isArchived || t.isDeleted) return false;
@@ -4030,11 +4030,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
 
               {/* Card 3: Download Blank Templates */}
               <div className="space-y-3">
-                <label className="block font-extrabold text-[#26364A] dark:text-white uppercase tracking-wider text-[11px]">
+                <label className="block font-extrabold text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider text-[11px]">
                   3. Unduh Template Blank:
                 </label>
-                <div className="space-y-2.5 p-4 rounded-xl border border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F4F7FB] dark:bg-[#160d29]">
-                  <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8]">
+                <div className="space-y-2.5 p-4 rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-bg)] dark:bg-[#160d29]">
+                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                     Unduh file spreadsheet template kosong berheader resmi untuk diisi secara offline sebelum diimpor kembali:
                   </p>
 
@@ -4044,13 +4044,13 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     className="btn-3d-lilac w-full text-left p-2.5 rounded-xl flex items-center justify-between cursor-pointer"
                   >
                     <div className="flex items-center gap-2">
-                      <FileDown className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
+                      <FileDown className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                       <div>
-                        <div className="font-bold text-[#26364A] dark:text-white">Template Import Whitelist WO</div>
-                        <div className="text-[10px] text-[#8492A5]">22 Kolom Whitelist resmi MoraJaws</div>
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">Template Import Whitelist WO</div>
+                        <div className="text-[10px] text-[var(--theme-text-muted)]">22 Kolom Whitelist resmi MoraJaws</div>
                       </div>
                     </div>
-                    <Download className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                    <Download className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                   </button>
 
                   <button
@@ -4061,11 +4061,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     <div className="flex items-center gap-2">
                       <FileDown className="w-4 h-4 text-amber-600" />
                       <div>
-                        <div className="font-bold text-[#26364A] dark:text-white">Template WO Korlap</div>
-                        <div className="text-[10px] text-[#8492A5]">Untuk bulk assign Leader / Korlap</div>
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">Template WO Korlap</div>
+                        <div className="text-[10px] text-[var(--theme-text-muted)]">Untuk bulk assign Leader / Korlap</div>
                       </div>
                     </div>
-                    <Download className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                    <Download className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                   </button>
 
                   <button
@@ -4076,11 +4076,11 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                     <div className="flex items-center gap-2">
                       <FileDown className="w-4 h-4 text-emerald-600" />
                       <div>
-                        <div className="font-bold text-[#26364A] dark:text-white">Template Assigned Teknisi</div>
-                        <div className="text-[10px] text-[#8492A5]">Untuk bulk assign teknisi di lapangan</div>
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">Template Assigned Teknisi</div>
+                        <div className="text-[10px] text-[var(--theme-text-muted)]">Untuk bulk assign teknisi di lapangan</div>
                       </div>
                     </div>
-                    <Download className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                    <Download className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                   </button>
                 </div>
               </div>
@@ -4122,34 +4122,34 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
         >
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <div className="p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78]">
-                <div className="text-[10px] font-bold uppercase text-[#8492A5]">Status Akhir</div>
-                <div className="font-mono font-extrabold text-[#26364A] dark:text-white mt-0.5 uppercase">
+              <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Status Akhir</div>
+                <div className="font-mono font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 uppercase">
                   {activeImportJob.status}
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78]">
-                <div className="text-[10px] font-bold uppercase text-[#8492A5]">Template / Format</div>
-                <div className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] mt-0.5">
+              <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Template / Format</div>
+                <div className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] mt-0.5">
                   {activeImportJob.templateType} ({activeImportJob.sourceFormat})
                 </div>
               </div>
-              <div className="p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] col-span-2 sm:col-span-1">
-                <div className="text-[10px] font-bold uppercase text-[#8492A5]">Total / Sukses / Gagal</div>
-                <div className="font-mono font-extrabold text-[#26364A] dark:text-white mt-0.5 tabular-nums">
+              <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] col-span-2 sm:col-span-1">
+                <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Total / Sukses / Gagal</div>
+                <div className="font-mono font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 tabular-nums">
                   {activeImportJob.totalRows} / {activeImportJob.successfulRows} / {activeImportJob.failedRows}
                 </div>
               </div>
             </div>
 
             {activeImportJob.batches && activeImportJob.batches.length > 0 && (
-              <div className="border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl overflow-hidden">
-                <div className="px-3.5 py-2 bg-[#F4F7FB] dark:bg-[#160d29] border-b border-[#DDE6F0] dark:border-[#3b1d78] font-bold text-[#26364A] dark:text-white">
+              <div className="border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl overflow-hidden">
+                <div className="px-3.5 py-2 bg-[var(--theme-bg)] dark:bg-[#160d29] border-b border-[var(--theme-border)] dark:border-[#3b1d78] font-bold text-[var(--theme-text-primary)] dark:text-white">
                   Rincian Pemrosesan Per Batch ({activeImportJob.batches.length} Batch)
                 </div>
                 <div className="overflow-x-auto max-h-64">
                   <table className="w-full text-left text-[11px]">
-                    <thead className="bg-white dark:bg-[#1e1238] border-b border-[#E2E8F0] dark:border-[#3b1d78] text-[#52647A] dark:text-[#CABDE8]">
+                    <thead className="bg-white dark:bg-[#1e1238] border-b border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                       <tr>
                         <th className="px-3 py-2 font-bold">Batch</th>
                         <th className="px-3 py-2 font-bold">Baris</th>
@@ -4159,20 +4159,20 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         <th className="px-3 py-2 font-bold text-right">Gagal</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#3b1d78]">
+                    <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#3b1d78]">
                       {activeImportJob.batches.map(b => (
                         <tr key={b.id} className="bg-white/70 dark:bg-[#160d29]/60">
-                          <td className="px-3 py-2 font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                          <td className="px-3 py-2 font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                             #{b.batchNumber}
                           </td>
-                          <td className="px-3 py-2 font-mono text-[#52647A] dark:text-[#CABDE8]">
+                          <td className="px-3 py-2 font-mono text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                             {b.startRow}–{b.endRow}
                           </td>
                           <td className="px-3 py-2 font-mono uppercase">{b.status}</td>
                           <td className="px-3 py-2 font-mono text-right text-emerald-700 dark:text-emerald-300 font-bold">
                             {b.successfulRows}
                           </td>
-                          <td className="px-3 py-2 font-mono text-right text-[#5145A6] dark:text-[#DAB9FF]">
+                          <td className="px-3 py-2 font-mono text-right text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                             {b.duplicateRows}
                           </td>
                           <td className="px-3 py-2 font-mono text-right text-[#BA1A1A] dark:text-rose-300 font-bold">
@@ -4247,19 +4247,19 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
         >
           <div className="space-y-3 text-xs">
             {isLoadingJobErrors ? (
-              <div className="py-10 flex items-center justify-center gap-2 text-[#5145A6] dark:text-[#DAB9FF] font-semibold">
+              <div className="py-10 flex items-center justify-center gap-2 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-semibold">
                 <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Memuat catatan error dari backend...</span>
               </div>
             ) : jobErrorRows.length === 0 && unimportedLocalErrorRows.length === 0 ? (
-              <div className="p-6 text-center rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] text-[#52647A] dark:text-[#CABDE8]">
+              <div className="p-6 text-center rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
                 Tidak ada rincian baris gagal atau duplikat yang tersimpan pada batch ini.
               </div>
             ) : (
-              <div className="border border-[#DDE6F0] dark:border-[#3b1d78] rounded-xl overflow-hidden">
+              <div className="border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl overflow-hidden">
                 <div className="overflow-x-auto max-h-80">
                   <table className="w-full text-left text-[11px]">
-                    <thead className="bg-[#F4F7FB] dark:bg-[#160d29] border-b border-[#DDE6F0] dark:border-[#3b1d78] text-[#52647A] dark:text-[#CABDE8] sticky top-0">
+                    <thead className="bg-[var(--theme-bg)] dark:bg-[#160d29] border-b border-[var(--theme-border)] dark:border-[#3b1d78] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] sticky top-0">
                       <tr>
                         <th className="px-3 py-2 font-bold">Baris</th>
                         <th className="px-3 py-2 font-bold">WO Number</th>
@@ -4267,35 +4267,35 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                         <th className="px-3 py-2 font-bold">Alasan Gagal / Catatan</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#3b1d78]">
+                    <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#3b1d78]">
                       {jobErrorRows.map(err => (
                         <tr key={err.id} className="bg-white/80 dark:bg-[#1e1238]/60">
-                          <td className="px-3 py-2 font-mono text-[#52647A] dark:text-[#CABDE8] whitespace-nowrap">
+                          <td className="px-3 py-2 font-mono text-[var(--theme-text-secondary)] dark:text-[#CABDE8] whitespace-nowrap">
                             #{err.rowNumber}{err.batchNumber ? ` (B${err.batchNumber})` : ''}
                           </td>
-                          <td className="px-3 py-2 font-mono font-bold text-[#26364A] dark:text-white whitespace-nowrap">
+                          <td className="px-3 py-2 font-mono font-bold text-[var(--theme-text-primary)] dark:text-white whitespace-nowrap">
                             {err.woNumber || '-'}
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 err.errorCode === 'WO_DUPLICATE'
-                                  ? 'bg-[#EAE8FF] text-[#5145A6] dark:bg-purple-950 dark:text-[#DAB9FF]'
+                                  ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950 dark:text-[#DAB9FF]'
                                   : 'bg-rose-100 text-[#BA1A1A] dark:bg-rose-950 dark:text-rose-300'
                               }`}
                             >
                               {err.errorCode}
                             </span>
                           </td>
-                          <td className="px-3 py-2 text-[#26364A] dark:text-[#E9D5FF]">{err.errorMessage}</td>
+                          <td className="px-3 py-2 text-[var(--theme-text-primary)] dark:text-[#E9D5FF]">{err.errorMessage}</td>
                         </tr>
                       ))}
                       {unimportedLocalErrorRows.map(r => (
                         <tr key={`local-err-${r.rowIndex}`} className="bg-amber-50/40 dark:bg-amber-950/20">
-                          <td className="px-3 py-2 font-mono text-[#52647A] dark:text-[#CABDE8] whitespace-nowrap">
+                          <td className="px-3 py-2 font-mono text-[var(--theme-text-secondary)] dark:text-[#CABDE8] whitespace-nowrap">
                             #{r.rowIndex + 1} (Lokal)
                           </td>
-                          <td className="px-3 py-2 font-mono font-bold text-[#26364A] dark:text-white whitespace-nowrap">
+                          <td className="px-3 py-2 font-mono font-bold text-[var(--theme-text-primary)] dark:text-white whitespace-nowrap">
                             {r.mapped?.woNumber || '-'}
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
@@ -4303,7 +4303,7 @@ export const TextToTableImporter: React.FC<TextToTableImporterProps> = ({ onImpo
                               {r.statusType || 'INVALID'}
                             </span>
                           </td>
-                          <td className="px-3 py-2 text-[#26364A] dark:text-[#E9D5FF]">
+                          <td className="px-3 py-2 text-[var(--theme-text-primary)] dark:text-[#E9D5FF]">
                             {(r.validationErrors || []).join(' | ') || 'Format kolom wajib tidak valid'}
                           </td>
                         </tr>

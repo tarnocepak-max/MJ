@@ -18,6 +18,35 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&family=DM+Sans:wght@400;500;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script>
+      (function () {
+        try {
+          var raw = window.localStorage.getItem('dispatch_system_ui_config_v4');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var globalCfg = (parsed && parsed.global) || {};
+          var mode = globalCfg.themeMode || 'light';
+          var isDark =
+            mode === 'dark' ||
+            (mode === 'system' &&
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var allowed = { indigo: 1, blue: 1, emerald: 1, slate: 1, violet: 1 };
+          var rawAccent = typeof globalCfg.primaryColor === 'string' ? globalCfg.primaryColor.trim().toLowerCase() : 'indigo';
+          var accent = allowed[rawAccent] ? rawAccent : 'indigo';
+          var root = document.documentElement;
+          root.dataset.mjThemeMode = isDark ? 'dark' : 'light';
+          if (isDark) {
+            root.classList.add('dark');
+            root.removeAttribute('data-mj-accent');
+            root.style.colorScheme = 'dark';
+          } else {
+            root.classList.remove('dark');
+            root.setAttribute('data-mj-accent', accent);
+            root.style.colorScheme = 'light';
+          }
+        } catch (_e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

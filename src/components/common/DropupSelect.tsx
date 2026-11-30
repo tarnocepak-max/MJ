@@ -194,7 +194,7 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
         } border text-left inline-flex items-center transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
           isOpen
             ? 'border-[#38BDF8] dark:border-[#A855F7] ring-2 ring-[#38BDF8]/25 dark:ring-[#A855F7]/30 bg-white dark:bg-[#1E2B4A]'
-            : 'border-[#DDE6F0] dark:border-[#2B3D63] bg-white/95 dark:bg-[#15223D] text-[#26364A] dark:text-[#F1F5F9] hover:border-[#94A3B8] dark:hover:border-[#475569]'
+            : 'border-[var(--theme-border)] dark:border-[#2B3D63] bg-white/95 dark:bg-[#15223D] text-[var(--theme-text-primary)] dark:text-[#F1F5F9] hover:border-[#94A3B8] dark:hover:border-[#475569]'
         } ${triggerClassName}`}
       >
         <span className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
@@ -251,7 +251,7 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
             }`}
           >
             {menuTitle && (
-              <div className="px-2.5 py-1.5 border-b border-[#EDF3F8] dark:border-[#1E2E4E] flex items-center justify-between gap-2">
+              <div className="px-2.5 py-1.5 border-b border-[var(--theme-bg-secondary)] dark:border-[#1E2E4E] flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#475569] dark:text-[#93C5FD]">
                   {menuTitle}
                 </span>

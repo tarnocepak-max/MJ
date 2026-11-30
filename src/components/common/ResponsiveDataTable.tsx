@@ -259,16 +259,16 @@ export function ResponsiveDataTable<T>({
         </div>
       )}
 
-      <div className="bg-white/88 dark:bg-[#0F172A] backdrop-blur-xl border border-[#DDE6F0] dark:border-slate-800 rounded-2xl shadow-[0_12px_28px_-10px_rgba(38,54,74,0.08)] dark:shadow-xs overflow-hidden">
+      <div className="bg-white/88 dark:bg-[#0F172A] backdrop-blur-xl border border-[var(--theme-border)] dark:border-slate-800 rounded-2xl shadow-[0_12px_28px_-10px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-xs overflow-hidden">
         {useCardLayout ? (
           /* MOBILE PRIORITY CARDS WITH HEADER FILTER/SORT STRIP & EXPANDABLE DETAILS */
-          <div className="p-3 space-y-2.5 bg-[#F4F7FB]/80 dark:bg-[#0B1220]">
+          <div className="p-3 space-y-2.5 bg-[var(--theme-bg)]/80 dark:bg-[#0B1220]">
             {interactiveCols.length > 0 && (
               <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
                 {interactiveCols.map(col => (
                   <div
                     key={col.key}
-                    className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#0F172A] border border-[#DDE6F0] dark:border-slate-800 text-[10.5px] font-bold text-[#52647A] dark:text-slate-300"
+                    className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#0F172A] border border-[var(--theme-border)] dark:border-slate-800 text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-slate-300"
                   >
                     {renderColumnHeader(col)}
                   </div>
@@ -277,16 +277,16 @@ export function ResponsiveDataTable<T>({
             )}
 
             {selectable && onToggleSelectAll && data.length > 0 && (
-              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0F172A] border border-[#DDE6F0] dark:border-slate-800 text-xs">
+              <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#0F172A] border border-[var(--theme-border)] dark:border-slate-800 text-xs">
                 <button
                   type="button"
                   onClick={onToggleSelectAll}
-                  className="inline-flex items-center gap-2 font-bold text-[#6657C8] dark:text-[#38BDF8] min-h-[40px] px-1 cursor-pointer"
+                  className="inline-flex items-center gap-2 font-bold text-[var(--theme-primary)] dark:text-[#38BDF8] min-h-[40px] px-1 cursor-pointer"
                 >
                   {allSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4 opacity-70" />}
                   <span>{allSelected ? 'Batalkan Pilih Semua' : 'Pilih Semua Halaman Ini'}</span>
                 </button>
-                <span className="font-mono text-[11px] font-bold text-[#52647A] dark:text-slate-400 tabular-nums">
+                <span className="font-mono text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-slate-400 tabular-nums">
                   {selectedKeys?.size || 0} dipilih
                 </span>
               </div>
@@ -315,8 +315,8 @@ export function ResponsiveDataTable<T>({
                     onClick={() => onRowClick?.(row)}
                     className={`bg-white/95 dark:bg-[#0F172A] rounded-xl border p-3.5 transition-all space-y-3 ${
                       isSelected
-                        ? 'border-[#6657C8] dark:border-[#2563EB] ring-2 ring-[#6657C8]/20 dark:ring-[#2563EB]/20'
-                        : 'border-[#DDE6F0] dark:border-slate-800'
+                        ? 'border-[var(--theme-primary)] dark:border-[#2563EB] ring-2 ring-[var(--theme-primary)]/20 dark:ring-[#2563EB]/20'
+                        : 'border-[var(--theme-border)] dark:border-slate-800'
                     } ${onRowClick ? 'cursor-pointer active:scale-[0.995]' : ''}`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
@@ -329,18 +329,18 @@ export function ResponsiveDataTable<T>({
                               onToggleSelect(key);
                             }}
                             aria-label="Pilih item"
-                            className="min-w-[44px] min-h-[44px] -ml-1.5 -mt-1.5 flex items-center justify-center text-[#6657C8] dark:text-[#38BDF8] cursor-pointer shrink-0"
+                            className="min-w-[44px] min-h-[44px] -ml-1.5 -mt-1.5 flex items-center justify-center text-[var(--theme-primary)] dark:text-[#38BDF8] cursor-pointer shrink-0"
                           >
                             {isSelected ? <CheckSquare className="w-4.5 h-4.5" /> : <Square className="w-4.5 h-4.5 opacity-60" />}
                           </button>
                         )}
 
                         <div className="min-w-0 flex-1 space-y-1">
-                          <div className="font-bold text-xs sm:text-sm text-[#26364A] dark:text-white leading-snug break-words">
+                          <div className="font-bold text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white leading-snug break-words">
                             {mobileTitle(row)}
                           </div>
                           {mobileSubtitle && (
-                            <div className="text-[11px] text-[#52647A] dark:text-slate-400 leading-snug break-words">
+                            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400 leading-snug break-words">
                               {mobileSubtitle(row)}
                             </div>
                           )}
@@ -352,13 +352,13 @@ export function ResponsiveDataTable<T>({
                     </div>
 
                     {primaryColumns.length > 0 && (
-                      <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2 border-t border-[#DDE6F0] dark:border-slate-800 text-xs">
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2 border-t border-[var(--theme-border)] dark:border-slate-800 text-xs">
                         {primaryColumns.map(col => (
                           <div key={col.key} className="min-w-0">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-slate-400">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-slate-400">
                               {col.label}
                             </div>
-                            <div className={`mt-0.5 text-[#26364A] dark:text-slate-100 font-medium break-words ${col.numeric ? 'font-mono tabular-nums' : ''}`}>
+                            <div className={`mt-0.5 text-[var(--theme-text-primary)] dark:text-slate-100 font-medium break-words ${col.numeric ? 'font-mono tabular-nums' : ''}`}>
                               {col.renderMobile ? col.renderMobile(row, index) : col.render(row, index)}
                             </div>
                           </div>
@@ -375,20 +375,20 @@ export function ResponsiveDataTable<T>({
                             toggleExpand(key);
                           }}
                           aria-expanded={isExpanded}
-                          className="w-full min-h-[42px] px-3 py-1.5 rounded-lg bg-[#F8FAFD] dark:bg-[#1E293B] hover:bg-[#F0EDFF] dark:hover:bg-slate-800 border border-[#DDE6F0] dark:border-slate-700 flex items-center justify-between text-[11px] font-bold text-[#5145A6] dark:text-[#38BDF8] cursor-pointer transition-colors"
+                          className="w-full min-h-[42px] px-3 py-1.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#1E293B] hover:bg-[var(--theme-primary-softer)] dark:hover:bg-slate-800 border border-[var(--theme-border)] dark:border-slate-700 flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#38BDF8] cursor-pointer transition-colors"
                         >
                           <span>{isExpanded ? 'Tutup Detail Tambahan' : `Lihat ${secondaryColumns.length} Detail Lainnya`}</span>
                           {isExpanded ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
                         </button>
 
                         {isExpanded && (
-                          <div className="mt-2.5 pt-2.5 border-t border-dashed border-[#DDE6F0] dark:border-slate-800 grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
+                          <div className="mt-2.5 pt-2.5 border-t border-dashed border-[var(--theme-border)] dark:border-slate-800 grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
                             {secondaryColumns.map(col => (
                               <div key={col.key} className="min-w-0">
-                                <div className="text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-slate-400">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-slate-400">
                                   {col.label}
                                 </div>
-                                <div className={`mt-0.5 text-[#26364A] dark:text-slate-100 break-words ${col.numeric ? 'font-mono tabular-nums' : ''}`}>
+                                <div className={`mt-0.5 text-[var(--theme-text-primary)] dark:text-slate-100 break-words ${col.numeric ? 'font-mono tabular-nums' : ''}`}>
                                   {col.renderMobile ? col.renderMobile(row, index) : col.render(row, index)}
                                 </div>
                               </div>
@@ -409,7 +409,7 @@ export function ResponsiveDataTable<T>({
               <thead
                 className={`${
                   stickyHeader ? 'sticky top-0 z-10' : ''
-                } bg-[#EDF3F8] dark:bg-[#1E293B] text-[11px] font-bold text-[#52647A] dark:text-slate-300 uppercase tracking-wide border-b border-[#DDE6F0] dark:border-slate-800`}
+                } bg-[var(--theme-bg-secondary)] dark:bg-[#1E293B] text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-slate-300 uppercase tracking-wide border-b border-[var(--theme-border)] dark:border-slate-800`}
               >
                 <tr>
                   {selectable && (
@@ -418,7 +418,7 @@ export function ResponsiveDataTable<T>({
                         type="button"
                         onClick={onToggleSelectAll}
                         aria-label="Pilih semua baris"
-                        className="text-[#6657C8] dark:text-[#38BDF8] cursor-pointer inline-flex items-center justify-center"
+                        className="text-[var(--theme-primary)] dark:text-[#38BDF8] cursor-pointer inline-flex items-center justify-center"
                       >
                         {allSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4 opacity-70" />}
                       </button>
@@ -438,13 +438,13 @@ export function ResponsiveDataTable<T>({
                     );
                   })}
                   {hasActionsColumn && (
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap sticky right-0 z-20 bg-[#EDF3F8] dark:bg-[#1E293B] shadow-[-4px_0_6px_-2px_rgba(38,54,74,0.05)] dark:shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)]">
+                    <th className="py-2.5 px-3 text-right whitespace-nowrap sticky right-0 z-20 bg-[var(--theme-bg-secondary)] dark:bg-[#1E293B] shadow-[-4px_0_6px_-2px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.04)]">
                       {desktopActionHeader}
                     </th>
                   )}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#DDE6F0] dark:divide-slate-800">
+              <tbody className="divide-y divide-[var(--theme-border)] dark:divide-slate-800">
                 {data.length === 0 ? (
                   <tr>
                     <td
@@ -476,10 +476,10 @@ export function ResponsiveDataTable<T>({
                       <tr
                         key={key}
                         onClick={() => onRowClick?.(row)}
-                        className={`transition-colors hover:bg-[#F0EDFF]/65 dark:hover:bg-[#1E293B]/70 ${
+                        className={`transition-colors hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#1E293B]/70 ${
                           isSelected
-                            ? 'bg-[#EAE8FF]/70 dark:bg-blue-950/30'
-                            : 'bg-white odd:bg-white even:bg-[#F8FAFD] dark:bg-[#0F172A] dark:odd:bg-[#0F172A] dark:even:bg-[#0F172A]'
+                            ? 'bg-[var(--theme-primary-soft)]/70 dark:bg-blue-950/30'
+                            : 'bg-white odd:bg-white even:bg-[var(--theme-surface-soft)] dark:bg-[#0F172A] dark:odd:bg-[#0F172A] dark:even:bg-[#0F172A]'
                         } ${onRowClick ? 'cursor-pointer' : ''} ${getRowClassName ? getRowClassName(row, index) : ''}`}
                       >
                         {selectable && (
@@ -493,7 +493,7 @@ export function ResponsiveDataTable<T>({
                             <button
                               type="button"
                               aria-label="Pilih baris"
-                              className="text-[#6657C8] dark:text-[#38BDF8] cursor-pointer inline-flex items-center justify-center"
+                              className="text-[var(--theme-primary)] dark:text-[#38BDF8] cursor-pointer inline-flex items-center justify-center"
                             >
                               {isSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4 opacity-60" />}
                             </button>
@@ -515,7 +515,7 @@ export function ResponsiveDataTable<T>({
                         })}
                         {hasActionsColumn && (
                           <td
-                            className="py-2.5 px-3 text-right whitespace-nowrap sticky right-0 z-10 bg-inherit shadow-[-4px_0_6px_-2px_rgba(38,54,74,0.04)] dark:shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.03)]"
+                            className="py-2.5 px-3 text-right whitespace-nowrap sticky right-0 z-10 bg-inherit shadow-[-4px_0_6px_-2px_rgba(var(--theme-text-rgb),0.04)] dark:shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.03)]"
                             onClick={e => e.stopPropagation()}
                           >
                             {renderDesktopActions ? (

@@ -51,18 +51,18 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
   };
 
   return (
-    <div className="rounded-[18px] p-3.5 bg-[#EAE8FF]/55 dark:bg-[#231144]/90 border border-[#DCE3F2] dark:border-[#5424A8]/60 space-y-3">
+    <div className="rounded-[18px] p-3.5 bg-[var(--theme-primary-soft)]/55 dark:bg-[#231144]/90 border border-[var(--theme-border)] dark:border-[#5424A8]/60 space-y-3">
       {/* Header + Master Toggle */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-8 h-8 rounded-[11px] bg-white dark:bg-[#30104B] text-[#5145A6] dark:text-[#DEC8FF] flex items-center justify-center border border-[#DDE6F0] dark:border-[#5D30B5] shrink-0">
+          <div className="w-8 h-8 rounded-[11px] bg-white dark:bg-[#30104B] text-[var(--theme-primary-deep)] dark:text-[#DEC8FF] flex items-center justify-center border border-[var(--theme-border)] dark:border-[#5D30B5] shrink-0">
             <BellRing className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-extrabold text-[#26364A] dark:text-white truncate">
+            <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
               Notification Sound Settings
             </div>
-            <div className="text-[10.5px] text-[#52647A] dark:text-[#BFB2DC] truncate">
+            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#BFB2DC] truncate">
               {soundSettings.enabled
                 ? `Aktif · Master ${draftMasterVolume}% (${soundScope === 'global' ? 'Global' : 'Perangkat'})`
                 : soundSettings.criticalSeparate
@@ -107,17 +107,17 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
       )}
 
       {/* Master Volume Slider (0-100%) */}
-      <div className="rounded-[12px] bg-white/85 dark:bg-[#190B33]/85 border border-[#DDE6F0] dark:border-[#4B238F] p-2.5 space-y-1.5">
+      <div className="rounded-[12px] bg-white/85 dark:bg-[#190B33]/85 border border-[var(--theme-border)] dark:border-[#4B238F] p-2.5 space-y-1.5">
         <div className="flex items-center justify-between text-[11px]">
-          <span className="font-bold text-[#26364A] dark:text-[#EEE5FF]">Master Volume</span>
+          <span className="font-bold text-[var(--theme-text-primary)] dark:text-[#EEE5FF]">Master Volume</span>
           <div className="flex items-center gap-2">
-            <span className="font-mono font-extrabold text-[#5145A6] dark:text-[#D5B8FF] tabular-nums">
+            <span className="font-mono font-extrabold text-[var(--theme-primary-deep)] dark:text-[#D5B8FF] tabular-nums">
               {draftMasterVolume}%
             </span>
             <button
               type="button"
               onClick={() => previewSound(selectedCategory, draftMasterVolume)}
-              className="text-[10px] font-bold text-[#5145A6] dark:text-[#C9A8FF] hover:underline cursor-pointer"
+              className="text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#C9A8FF] hover:underline cursor-pointer"
             >
               Preview
             </button>
@@ -134,7 +134,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
           onTouchEnd={() => commitMasterVolume(draftMasterVolume)}
           onBlur={() => commitMasterVolume(draftMasterVolume)}
           aria-label="Master Volume"
-          className="w-full h-1.5 bg-[#DDE6F0] dark:bg-[#351766] rounded-lg appearance-none cursor-pointer accent-[#6657C8]"
+          className="w-full h-1.5 bg-[var(--theme-border)] dark:bg-[#351766] rounded-lg appearance-none cursor-pointer accent-[var(--theme-primary)]"
         />
       </div>
 
@@ -146,8 +146,8 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
           onClick={() => updateSoundSettings({ muteNormal: !soundSettings.muteNormal })}
           className={`px-2.5 py-2 rounded-[12px] border text-left transition-all cursor-pointer ${
             soundSettings.muteNormal
-              ? 'bg-[#F0EDFF] border-[#6657C8]/50 text-[#5145A6] dark:bg-[#8648F5]/25 dark:border-[#8648F5]/55 dark:text-white'
-              : 'bg-white/80 dark:bg-[#190B33]/75 border-[#DDE6F0] dark:border-[#4B238F] text-[#52647A] dark:text-[#CFC3EC]'
+              ? 'bg-[var(--theme-primary-softer)] border-[var(--theme-primary)]/50 text-[var(--theme-primary-deep)] dark:bg-[#8648F5]/25 dark:border-[#8648F5]/55 dark:text-white'
+              : 'bg-white/80 dark:bg-[#190B33]/75 border-[var(--theme-border)] dark:border-[#4B238F] text-[var(--theme-text-secondary)] dark:text-[#CFC3EC]'
           }`}
         >
           <div className="flex items-center justify-between gap-1 text-[10.5px] font-bold">
@@ -168,7 +168,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
           className={`px-2.5 py-2 rounded-[12px] border text-left transition-all cursor-pointer ${
             soundSettings.criticalSeparate
               ? 'bg-[#FCE9EB] border-[#F3C5CA] text-[#D45B66] dark:bg-rose-500/18 dark:border-rose-400/40 dark:text-rose-200'
-              : 'bg-white/80 dark:bg-[#190B33]/75 border-[#DDE6F0] dark:border-[#4B238F] text-[#52647A] dark:text-[#CFC3EC]'
+              : 'bg-white/80 dark:bg-[#190B33]/75 border-[var(--theme-border)] dark:border-[#4B238F] text-[var(--theme-text-secondary)] dark:text-[#CFC3EC]'
           }`}
         >
           <div className="flex items-center justify-between gap-1 text-[10.5px] font-bold">
@@ -189,7 +189,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
           value={selectedCategory}
           onChange={e => setSelectedCategory(e.target.value as NotificationSoundCategory)}
           aria-label="Pilih kategori suara"
-          className="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-[11px] text-[11px] font-bold bg-white dark:bg-[#190C33] text-[#26364A] dark:text-white border border-[#DDE6F0] dark:border-[#5D30B5] outline-none"
+          className="flex-1 min-w-[130px] px-2.5 py-1.5 rounded-[11px] text-[11px] font-bold bg-white dark:bg-[#190C33] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-border)] dark:border-[#5D30B5] outline-none"
         >
           {SOUND_CATEGORY_CATALOG.map(cat => (
             <option key={cat.id} value={cat.id}>
@@ -224,7 +224,7 @@ export const NotificationSettings: React.FC<NotificationSettingsProps> = ({
           <button
             type="button"
             onClick={onOpenFullAudioEngine}
-            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#5145A6] dark:text-[#C59CFF] hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#C59CFF] hover:underline cursor-pointer"
           >
             <span>Buka Pengaturan Suara Lengkap</span>
             <ArrowUpRight className="w-3.5 h-3.5" />

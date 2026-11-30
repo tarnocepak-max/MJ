@@ -862,7 +862,7 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
               <button
                 type="button"
                 onClick={() => (onSelectTicket ? onSelectTicket(t) : navigateToDataDeletion({ category: 'work_orders', search: t.woNumber }))}
-                className="px-2 py-1 bg-[#F0EDFF] hover:bg-[#6657C8] text-[#5145A6] hover:text-white dark:bg-[#27104A] dark:hover:bg-[#7135b5] dark:text-[#D8B4FE] dark:hover:text-white rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 font-semibold text-[11px]"
+                className="px-2 py-1 bg-[var(--theme-primary-softer)] hover:bg-[var(--theme-primary)] text-[var(--theme-primary-deep)] hover:text-white dark:bg-[#27104A] dark:hover:bg-[#7135b5] dark:text-[#D8B4FE] dark:hover:text-white rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 font-semibold text-[11px]"
                 title="Lihat Detail Work Order"
               >
                 <Eye className="w-3 h-3" />

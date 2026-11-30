@@ -53,11 +53,11 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
 
   if (isMiniMode) {
     return (
-      <div className="p-2 border-t border-[#E8DDF7]/90 dark:border-white/[0.12] flex flex-col items-center gap-1.5 shrink-0">
+      <div className="p-2 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] flex flex-col items-center gap-1.5 shrink-0">
         <div
           onMouseEnter={e => onTooltipShow?.(e, `${displayName} (${roleLabel})`)}
           onMouseLeave={() => onTooltipHide?.()}
-          className="w-11 h-11 rounded-[14px] mj-sb-profile-card dark:bg-white/[0.06] dark:border dark:border-white/[0.14] flex items-center justify-center text-[12px] font-extrabold text-[#7135B5] dark:text-[#D8B4FE]"
+          className="w-11 h-11 rounded-[14px] mj-sb-profile-card dark:bg-white/[0.06] dark:border dark:border-white/[0.14] flex items-center justify-center text-[12px] font-extrabold text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]"
           title={`${displayName} (${roleLabel})`}
         >
           {initials}
@@ -70,7 +70,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           onFocus={e => onTooltipShow?.(e, 'Ganti Password')}
           onMouseLeave={() => onTooltipHide?.()}
           onBlur={() => onTooltipHide?.()}
-          className="w-11 h-9 rounded-xl mj-sb-item text-[#7135B5] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
+          className="w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
           aria-label="Ganti Password"
         >
           <KeyRound className="w-4 h-4" />
@@ -84,7 +84,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
             onFocus={e => onTooltipShow?.(e, 'Kelola Sesi Staf')}
             onMouseLeave={() => onTooltipHide?.()}
             onBlur={() => onTooltipHide?.()}
-            className="w-11 h-9 rounded-xl mj-sb-item text-[#7135B5] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
+            className="w-11 h-9 rounded-xl mj-sb-item text-[var(--theme-sb-primary)] dark:bg-[#281744] dark:border dark:border-[rgba(185,154,255,0.18)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] dark:hover:bg-[#35105E] flex items-center justify-center cursor-pointer"
             aria-label="Kelola Sesi Staf"
           >
             <Shield className="w-4 h-4" />
@@ -108,22 +108,22 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
   }
 
   return (
-    <div className="p-3.5 border-t border-[#E8DDF7]/90 dark:border-white/[0.12] shrink-0 space-y-2.5">
+    <div className="p-3.5 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] shrink-0 space-y-2.5">
       <div className="p-2.5 rounded-[16px] mj-sb-profile-card dark:bg-white/[0.06] dark:backdrop-blur-xl dark:border dark:border-white/[0.12] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] flex items-center gap-2.5">
-        <div className="w-9 h-9 rounded-[12px] bg-gradient-to-br from-[#7135B5] to-[#A380FE] dark:from-[#7135b5] dark:to-[#9b59f6] text-white font-display font-extrabold text-[12px] flex items-center justify-center shadow-[0_4px_10px_-3px_rgba(113,53,181,0.45)] shrink-0">
+        <div className="w-9 h-9 rounded-[12px] bg-gradient-to-br from-[var(--theme-sb-primary)] to-[var(--theme-sb-secondary)] dark:from-[#7135b5] dark:to-[#9b59f6] text-white font-display font-extrabold text-[12px] flex items-center justify-center shadow-[0_4px_10px_-3px_rgba(var(--theme-sb-rgb),0.45)] shrink-0">
           {initials}
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[12.5px] font-bold text-[#261442] dark:text-white truncate">
+            <span className="text-[12.5px] font-bold text-[var(--theme-sb-text-primary)] dark:text-white truncate">
               {displayName}
             </span>
-            <span className="px-1.5 py-0.5 rounded-md bg-[#F0EAFE] dark:bg-[#35105E] text-[#7135B5] dark:text-[#D8B4FE] text-[9.5px] font-bold shrink-0">
+            <span className="px-1.5 py-0.5 rounded-md bg-[var(--theme-sb-soft)] dark:bg-[#35105E] text-[var(--theme-sb-primary)] dark:text-[#D8B4FE] text-[9.5px] font-bold shrink-0">
               {roleLabel}
             </span>
           </div>
           {scopeSubtitle && (
-            <div className="text-[10.5px] text-[#81758F] dark:text-[#A78BFA] truncate mt-0.5">
+            <div className="text-[10.5px] text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] truncate mt-0.5">
               {scopeSubtitle}
             </div>
           )}
@@ -136,10 +136,10 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           onClick={onChangePassword}
           className={`flex-1 flex items-center justify-center gap-1.5 px-2.5 ${
             isDrawerMode ? 'min-h-[44px]' : 'py-2'
-          } rounded-xl bg-[#FDFBFF] hover:bg-[#F0EAFE] text-[#261442] border border-[#E8DDF7] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(38,20,66,0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
+          } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-text-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
           title="Ganti Password Akun"
         >
-          <KeyRound className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#B99AFF] shrink-0" />
+          <KeyRound className="w-3.5 h-3.5 text-[var(--theme-sb-primary)] dark:text-[#B99AFF] shrink-0" />
           <span>Password</span>
         </button>
 
@@ -149,7 +149,7 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
             onClick={onOpenSessions}
             className={`flex items-center justify-center gap-1.5 px-2.5 ${
               isDrawerMode ? 'min-h-[44px]' : 'py-2'
-            } rounded-xl bg-[#FDFBFF] hover:bg-[#F0EAFE] text-[#7135B5] border border-[#E8DDF7] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(38,20,66,0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
+            } rounded-xl bg-[var(--theme-sb-bg)] hover:bg-[var(--theme-sb-soft)] text-[var(--theme-sb-primary)] border border-[var(--theme-sb-border)] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_2px_6px_-2px_rgba(var(--theme-sb-deep-rgb),0.08)] dark:btn-3d-lilac dark:border-white/[0.12] dark:bg-[#22123F]/80 dark:text-[#D8B4FE] dark:hover:bg-[#35105E] text-[11px] font-bold transition-all duration-200 cursor-pointer whitespace-nowrap`}
             title="Kelola Sesi Staf Aktif"
           >
             <span>Sesi</span>

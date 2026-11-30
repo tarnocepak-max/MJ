@@ -226,7 +226,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
       case 'Success':
         return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800';
       case 'Syncing':
-        return 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#2A174B] dark:text-[#E8DDFF] border-[#C5BEEF] dark:border-[#5B289B]';
+        return 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2A174B] dark:text-[#E8DDFF] border-[var(--theme-primary-border)] dark:border-[#5B289B]';
       case 'Partial Success':
         return 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border-amber-300 dark:border-amber-800';
       case 'Failed':
@@ -235,7 +235,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
       case 'Pending':
       case 'Unconfigured':
       default:
-        return 'bg-[#F4F7FB] text-[#52647A] dark:bg-[#1F1638] dark:text-[#CEC0E8] border-[#DDE6F0] dark:border-[#35105E]';
+        return 'bg-[var(--theme-bg)] text-[var(--theme-text-secondary)] dark:bg-[#1F1638] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]';
     }
   };
 
@@ -244,15 +244,15 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
       {/* Top Banner & Title */}
       <div className="card-3d-lavender rounded-2xl p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-[#DDF4F4] border border-[#BDE4E8] text-[#2E7D8B] dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:border-[#FBCFE8]/25 dark:text-white rounded-full text-[10.5px] font-extrabold uppercase tracking-wider mb-2 shadow-xs">
+          <div className="inline-flex items-center gap-2 px-3 py-1 bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:border-[#FBCFE8]/25 dark:text-white rounded-full text-[10.5px] font-extrabold uppercase tracking-wider mb-2 shadow-xs">
             <Radio className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#FBCFE8]" />
             <span>MoraJaws Sync Engine &amp; Pipeline Health</span>
           </div>
-          <h2 className="text-xl sm:text-2xl font-display font-extrabold text-[#26364A] dark:text-white tracking-tight flex items-center gap-2.5">
-            <Database className="w-6 h-6 text-[#5145A6] dark:text-[#D8B4FE]" />
+          <h2 className="text-xl sm:text-2xl font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight flex items-center gap-2.5">
+            <Database className="w-6 h-6 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
             <span>Monitoring Sinkronisasi Database</span>
           </h2>
-          <p className="text-xs sm:text-sm text-[#52647A] dark:text-[#CEC0E8] mt-1 max-w-2xl">
+          <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1 max-w-2xl">
             Pantau status koneksi, latensi, transaksi dua arah antara Database Aplikasi MoraJaws dan Google Sheets terhubung secara real-time.
           </p>
         </div>
@@ -316,7 +316,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
         {/* Card 1: App Database Connection */}
         <div className="card-3d-lavender p-5 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase tracking-wider">
+            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase tracking-wider">
               Database Aplikasi
             </span>
             <div
@@ -335,9 +335,9 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
             <span className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${getStatusBadge(monitoringStatus.appDbStatus)}`}>
               {monitoringStatus.appDbStatus}
             </span>
-            <span className="text-[11px] text-[#8492A5] dark:text-[#CEC0E8]">PostgreSQL</span>
+            <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">PostgreSQL</span>
           </div>
-          <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] pt-1">
+          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] pt-1">
             Status:{' '}
             <strong
               className={
@@ -357,10 +357,10 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
         {/* Card 2: Google Sheets Connection */}
         <div className="card-3d-lavender p-5 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase tracking-wider">
+            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase tracking-wider">
               Google Sheets Terhubung
             </span>
-            <div className="w-8 h-8 rounded-xl bg-[#DDF4F4] border border-[#BDE4E8] dark:border-transparent dark:bg-[#2A174B] text-[#2E7D8B] dark:text-[#D8B4FE] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-[#2A174B] text-[#2E7D8B] dark:text-[#D8B4FE] flex items-center justify-center">
               <FileSpreadsheet className="w-4 h-4" />
             </div>
           </div>
@@ -368,11 +368,11 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
             <span className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${getStatusBadge(monitoringStatus.sheetsStatus)}`}>
               {monitoringStatus.sheetsStatus}
             </span>
-            <span className="text-[11px] text-[#8492A5] dark:text-[#CEC0E8]">
+            <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
               {googleSheetsConfig.sheetName || 'Work_Orders'}
             </span>
           </div>
-          <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] pt-1 truncate" title={googleSheetsConfig.spreadsheetTitle || googleSheetsConfig.spreadsheetId || 'Belum dihubungkan'}>
+          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] pt-1 truncate" title={googleSheetsConfig.spreadsheetTitle || googleSheetsConfig.spreadsheetId || 'Belum dihubungkan'}>
             Sumber: {googleSheetsConfig.spreadsheetTitle || googleSheetsConfig.spreadsheetId || 'Belum dikonfigurasi'}
           </p>
         </div>
@@ -380,10 +380,10 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
         {/* Card 3: Last Sync Status */}
         <div className="card-3d-lavender p-5 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase tracking-wider">
+            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase tracking-wider">
               Status Terakhir
             </span>
-            <div className="w-8 h-8 rounded-xl bg-[#EAE8FF] border border-[#C5BEEF] dark:border-transparent dark:bg-[#2A174B] text-[#5145A6] dark:text-[#D8B4FE] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-[#2A174B] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] flex items-center justify-center">
               <Clock className="w-4 h-4" />
             </div>
           </div>
@@ -392,7 +392,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
               {monitoringStatus.lastSyncStatus}
             </span>
           </div>
-          <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] pt-1 font-mono tabular-nums">
+          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] pt-1 font-mono tabular-nums">
             {monitoringStatus.lastSyncAt
               ? `Waktu: ${new Date(monitoringStatus.lastSyncAt).toLocaleTimeString('id-ID')} WIB`
               : 'Belum pernah disinkronkan'}
@@ -402,17 +402,17 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
         {/* Card 4: Record Statistics */}
         <div className="card-3d-lavender p-5 rounded-2xl space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase tracking-wider">
+            <span className="text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase tracking-wider">
               Total Record Diproses
             </span>
-            <div className="w-8 h-8 rounded-xl bg-[#EAE8FF] border border-[#C5BEEF] dark:border-transparent dark:bg-[#2A174B] text-[#5145A6] dark:text-[#D8B4FE] flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-[var(--theme-primary-soft)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-[#2A174B] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] flex items-center justify-center">
               <Layers className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-extrabold text-[#26364A] dark:text-white font-mono tabular-nums pt-1">
+          <div className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums pt-1">
             {monitoringStatus.totalRecordsProcessed}
           </div>
-          <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] flex items-center gap-3 font-mono tabular-nums">
+          <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-3 font-mono tabular-nums">
             <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Sukses: {monitoringStatus.totalRecordsProcessed}</span>
             <span className="text-rose-600 dark:text-rose-400 font-semibold">Gagal: {monitoringStatus.totalRecordsFailed}</span>
           </div>
@@ -421,12 +421,12 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
 
       {/* Sync History Table */}
       <div className="card-3d-lavender rounded-2xl p-4 sm:p-6 space-y-4">
-        <div className="border-b border-[#DDE6F0] dark:border-[#35105E] pb-3">
-          <h3 className="text-sm font-bold text-[#26364A] dark:text-white flex items-center gap-2">
-            <History className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />
+        <div className="border-b border-[var(--theme-border)] dark:border-[#35105E] pb-3">
+          <h3 className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
+            <History className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
             <span>Riwayat &amp; Log Transaksi Sinkronisasi</span>
           </h3>
-          <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] mt-0.5">
+          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
             Setiap proses mencatat Job ID unik, durasi eksekusi, volume data, dan operator inisiator. Gunakan ikon search/filter pada header kolom tabel.
           </p>
         </div>
@@ -449,7 +449,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
             description: 'Tekan tombol "Sinkronkan Sekarang" di atas untuk menjalankan sinkronisasi pertama.'
           }}
           mobileTitle={item => (
-            <span className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE]">{item.jobId}</span>
+            <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{item.jobId}</span>
           )}
           mobileSubtitle={item => (
             <span className="capitalize">
@@ -474,7 +474,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
                 placeholder: 'Cari Job ID / Operator...'
               },
               render: item => (
-                <span className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE]">{item.jobId}</span>
+                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{item.jobId}</span>
               )
             },
             {
@@ -483,7 +483,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
               priority: 'hidden_mobile',
               sortable: true,
               render: item => (
-                <span className="capitalize font-medium text-[#26364A] dark:text-white">
+                <span className="capitalize font-medium text-[var(--theme-text-primary)] dark:text-white">
                   {item.syncType.replace('_', ' ')}
                 </span>
               )
@@ -494,7 +494,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
               priority: 'hidden_mobile',
               sortable: true,
               render: item => (
-                <span className="text-[#52647A] dark:text-[#CEC0E8] text-[11px] font-mono tabular-nums whitespace-nowrap">
+                <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] font-mono tabular-nums whitespace-nowrap">
                   {new Date(item.startedAt).toLocaleString('id-ID')}
                 </span>
               )
@@ -506,7 +506,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
               numeric: true,
               sortable: true,
               render: item => (
-                <span className="text-[#52647A] dark:text-[#CEC0E8] text-[11px] font-mono tabular-nums">
+                <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] font-mono tabular-nums">
                   {item.durationMs ? `${item.durationMs} ms` : '-'}
                 </span>
               )
@@ -560,7 +560,7 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
               priority: 'secondary',
               sortable: true,
               render: item => (
-                <span className="text-[#26364A] dark:text-[#E8DDFF] text-xs">
+                <span className="text-[var(--theme-text-primary)] dark:text-[#E8DDFF] text-xs">
                   {item.initiatedBy} {item.initiatedByRole ? `(${item.initiatedByRole})` : ''}
                 </span>
               )
@@ -606,49 +606,49 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
         }
       >
         {selectedHistoryItem && (
-          <div className="p-3.5 bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl space-y-2 font-mono text-xs">
+          <div className="p-3.5 bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl space-y-2 font-mono text-xs">
             <div className="flex justify-between gap-3">
-              <span className="text-[#52647A] dark:text-[#CEC0E8] font-sans">Job ID:</span>
-              <span className="font-bold text-[#5145A6] dark:text-[#D8B4FE] text-right">{selectedHistoryItem.jobId}</span>
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-sans">Job ID:</span>
+              <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] text-right">{selectedHistoryItem.jobId}</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#52647A] dark:text-[#CEC0E8] font-sans">Sumber Data:</span>
-              <span className="text-[#26364A] dark:text-white text-right">{selectedHistoryItem.dataSource}</span>
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-sans">Sumber Data:</span>
+              <span className="text-[var(--theme-text-primary)] dark:text-white text-right">{selectedHistoryItem.dataSource}</span>
             </div>
             <div className="flex justify-between gap-3 items-center">
-              <span className="text-[#52647A] dark:text-[#CEC0E8] font-sans">Status:</span>
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-sans">Status:</span>
               <span className={`px-2 py-0.5 rounded text-[10.5px] font-bold ${getStatusBadge(selectedHistoryItem.status)}`}>
                 {selectedHistoryItem.status}
               </span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#52647A] dark:text-[#CEC0E8] font-sans">Waktu Mulai:</span>
-              <span className="text-[#26364A] dark:text-white text-right">{new Date(selectedHistoryItem.startedAt).toLocaleString('id-ID')}</span>
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-sans">Waktu Mulai:</span>
+              <span className="text-[var(--theme-text-primary)] dark:text-white text-right">{new Date(selectedHistoryItem.startedAt).toLocaleString('id-ID')}</span>
             </div>
             {selectedHistoryItem.completedAt && (
               <div className="flex justify-between gap-3">
-                <span className="text-[#52647A] dark:text-[#CEC0E8] font-sans">Waktu Selesai:</span>
-                <span className="text-[#26364A] dark:text-white text-right">{new Date(selectedHistoryItem.completedAt).toLocaleString('id-ID')}</span>
+                <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-sans">Waktu Selesai:</span>
+                <span className="text-[var(--theme-text-primary)] dark:text-white text-right">{new Date(selectedHistoryItem.completedAt).toLocaleString('id-ID')}</span>
               </div>
             )}
             <div className="flex justify-between gap-3">
-              <span className="text-[#52647A] dark:text-[#CEC0E8] font-sans">Total Diproses:</span>
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-sans">Total Diproses:</span>
               <span className="font-bold text-emerald-600 dark:text-emerald-400">{selectedHistoryItem.processedCount} baris</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#52647A] dark:text-[#CEC0E8] font-sans">Berhasil:</span>
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-sans">Berhasil:</span>
               <span className="font-bold text-emerald-600 dark:text-emerald-400">{selectedHistoryItem.successCount} baris</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#52647A] dark:text-[#CEC0E8] font-sans">Gagal:</span>
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-sans">Gagal:</span>
               <span className="font-bold text-rose-600 dark:text-rose-400">{selectedHistoryItem.failedCount} baris</span>
             </div>
             <div className="flex justify-between gap-3">
-              <span className="text-[#52647A] dark:text-[#CEC0E8] font-sans">Inisiator:</span>
-              <span className="text-[#26364A] dark:text-white font-semibold text-right">{selectedHistoryItem.initiatedBy}</span>
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-sans">Inisiator:</span>
+              <span className="text-[var(--theme-text-primary)] dark:text-white font-semibold text-right">{selectedHistoryItem.initiatedBy}</span>
             </div>
             {selectedHistoryItem.errorSummary && (
-              <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] text-rose-600 text-[11px] font-sans">
+              <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] text-rose-600 text-[11px] font-sans">
                 <strong>Catatan Error:</strong> {selectedHistoryItem.errorSummary}
               </div>
             )}

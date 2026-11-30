@@ -31,11 +31,11 @@ interface ImportJobMonitorPanelProps {
 const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   staging: {
     label: 'STAGING',
-    cls: 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-purple-950/70 dark:text-purple-300 dark:border-purple-800'
+    cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-purple-950/70 dark:text-purple-300 dark:border-purple-800'
   },
   queued: {
     label: 'ANTRIAN',
-    cls: 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-purple-950/70 dark:text-purple-300 dark:border-purple-800'
+    cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-purple-950/70 dark:text-purple-300 dark:border-purple-800'
   },
   processing: {
     label: 'MEMPROSES',
@@ -47,7 +47,7 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   },
   completed: {
     label: 'SELESAI',
-    cls: 'bg-[#DDF4F4] text-[#2E7D8B] border-[#BDE4E8] dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800'
+    cls: 'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] border-[var(--theme-primary-border)] dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800'
   },
   completed_with_errors: {
     label: 'SELESAI (ADA ERROR)',
@@ -140,35 +140,35 @@ export const ImportJobMonitorPanel: React.FC<ImportJobMonitorPanelProps> = ({
       {activeJob && (
         <div className="card-3d-lavender rounded-2xl p-5 space-y-4">
           {/* Header Row */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[#E2E8F0] dark:border-[#3b1d78]">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#3b1d78]">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold border tracking-wider ${badge.cls}`}>
                   {badge.label}
                 </span>
-                <span className="font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF] truncate">
+                <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
                   {activeJob.id}
                 </span>
-                <span className="text-[11px] font-mono text-[#8492A5] dark:text-[#A79BC0]">
+                <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                   • {activeJob.templateType} • {activeJob.batchSize} WO/batch
                 </span>
               </div>
 
-              <h4 className="font-display font-extrabold text-sm sm:text-base text-[#26364A] dark:text-white flex items-center gap-2 truncate">
+              <h4 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2 truncate">
                 {isBusy && (activeJob.status === 'staging' || activeJob.status === 'processing' || activeJob.status === 'queued') ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
+                  <Loader2 className="w-4 h-4 animate-spin text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
                 ) : activeJob.status === 'completed' ? (
                   <CheckCircle2 className="w-4 h-4 text-[#2E7D8B] dark:text-emerald-400 shrink-0" />
                 ) : activeJob.status === 'cancelled' || activeJob.status === 'failed' ? (
                   <XCircle className="w-4 h-4 text-[#BA1A1A] dark:text-rose-400 shrink-0" />
                 ) : (
-                  <Activity className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
+                  <Activity className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
                 )}
                 <span className="truncate">{activeJob.sourceFile}</span>
               </h4>
 
               {phaseLabel && (
-                <p className="text-xs text-[#52647A] dark:text-[#CABDE8] font-medium">
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-medium">
                   {phaseLabel}
                 </p>
               )}
@@ -235,21 +235,21 @@ export const ImportJobMonitorPanel: React.FC<ImportJobMonitorPanelProps> = ({
           {/* Progress Bar */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs font-mono tabular-nums">
-              <span className="text-[#52647A] dark:text-[#CABDE8] font-semibold">
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#CABDE8] font-semibold">
                 Batch {activeJob.completedBatches}/{activeJob.totalBatches} • Aktif #{activeJob.currentBatch || 0}
               </span>
-              <span className="font-extrabold text-[#5145A6] dark:text-[#DAB9FF]">
+              <span className="font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                 {activeJob.progressPercent.toFixed(1)}% ({activeJob.processedRows}/{activeJob.totalRows})
               </span>
             </div>
-            <div className="w-full h-2.5 rounded-full bg-[#E4F0F6] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] overflow-hidden">
+            <div className="w-full h-2.5 rounded-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] overflow-hidden">
               <div
                 className={`h-full transition-all duration-300 rounded-full ${
                   activeJob.status === 'failed'
                     ? 'bg-rose-500'
                     : activeJob.status === 'completed_with_errors'
                     ? 'bg-amber-500'
-                    : 'bg-gradient-to-r from-[#5145A6] via-[#6657C8] to-[#2E7D8B]'
+                    : 'bg-gradient-to-r from-[var(--theme-primary-deep)] via-[var(--theme-primary)] to-[#2E7D8B]'
                 }`}
                 style={{ width: `${Math.min(100, Math.max(0, activeJob.progressPercent))}%` }}
               />
@@ -258,27 +258,27 @@ export const ImportJobMonitorPanel: React.FC<ImportJobMonitorPanelProps> = ({
 
           {/* Telemetry Counters */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
-            <div className="p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78]">
-              <div className="text-[10px] font-bold uppercase text-[#8492A5]">Total Baris</div>
-              <div className="text-base font-extrabold font-mono tabular-nums text-[#26364A] dark:text-white">
+            <div className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+              <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Total Baris</div>
+              <div className="text-base font-extrabold font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-white">
                 {activeJob.totalRows.toLocaleString('id-ID')}
               </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78]">
-              <div className="text-[10px] font-bold uppercase text-[#8492A5]">Diproses</div>
-              <div className="text-base font-extrabold font-mono tabular-nums text-[#26364A] dark:text-white">
+            <div className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+              <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)]">Diproses</div>
+              <div className="text-base font-extrabold font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-white">
                 {activeJob.processedRows.toLocaleString('id-ID')}
               </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#DDF4F4]/60 dark:bg-emerald-950/30 border border-[#BDE4E8] dark:border-emerald-800">
+            <div className="p-2.5 rounded-xl bg-[var(--theme-secondary-soft)]/60 dark:bg-emerald-950/30 border border-[var(--theme-primary-border)] dark:border-emerald-800">
               <div className="text-[10px] font-bold uppercase text-[#2E7D8B] dark:text-emerald-300">Sukses</div>
               <div className="text-base font-extrabold font-mono tabular-nums text-[#2E7D8B] dark:text-emerald-300">
                 {activeJob.successfulRows.toLocaleString('id-ID')}
               </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#EAE8FF]/70 dark:bg-purple-950/40 border border-[#C5BEEF] dark:border-purple-800">
-              <div className="text-[10px] font-bold uppercase text-[#5145A6] dark:text-[#DAB9FF]">Duplikat</div>
-              <div className="text-base font-extrabold font-mono tabular-nums text-[#5145A6] dark:text-[#DAB9FF]">
+            <div className="p-2.5 rounded-xl bg-[var(--theme-primary-soft)]/70 dark:bg-purple-950/40 border border-[var(--theme-primary-border)] dark:border-purple-800">
+              <div className="text-[10px] font-bold uppercase text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">Duplikat</div>
+              <div className="text-base font-extrabold font-mono tabular-nums text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                 {activeJob.duplicateRows.toLocaleString('id-ID')}
               </div>
             </div>
@@ -288,12 +288,12 @@ export const ImportJobMonitorPanel: React.FC<ImportJobMonitorPanelProps> = ({
                 {activeJob.failedRows.toLocaleString('id-ID')}
               </div>
             </div>
-            <div className="p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78]">
-              <div className="text-[10px] font-bold uppercase text-[#8492A5] flex items-center gap-1">
+            <div className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78]">
+              <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)] flex items-center gap-1">
                 <Clock className="w-3 h-3" />
                 <span>Durasi</span>
               </div>
-              <div className="text-base font-extrabold font-mono tabular-nums text-[#26364A] dark:text-white">
+              <div className="text-base font-extrabold font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-white">
                 {formatDuration(activeJob.durationMs)}
               </div>
             </div>
@@ -302,22 +302,22 @@ export const ImportJobMonitorPanel: React.FC<ImportJobMonitorPanelProps> = ({
           {/* Batch Strip */}
           {activeJob.batches && activeJob.batches.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[11px] font-bold text-[#52647A] dark:text-[#CABDE8] flex items-center gap-1.5">
-                <FileSpreadsheet className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+              <div className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CABDE8] flex items-center gap-1.5">
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                 <span>Status Per Batch ({activeJob.batches.length} Batch)</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {activeJob.batches.map(b => {
                   const colorCls =
                     b.status === 'completed'
-                      ? 'bg-[#DDF4F4] text-[#2E7D8B] border-[#BDE4E8] dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800'
+                      ? 'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] border-[var(--theme-primary-border)] dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800'
                       : b.status === 'processing'
                       ? 'bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950/80 dark:text-sky-300 dark:border-sky-700 animate-pulse'
                       : b.status === 'failed'
                       ? 'bg-rose-100 text-[#BA1A1A] border-rose-300 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-800'
                       : b.status === 'cancelled'
                       ? 'bg-slate-100 text-slate-600 border-slate-300 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700'
-                      : 'bg-white text-[#52647A] border-[#DDE6F0] dark:bg-[#1e1238] dark:text-[#CABDE8] dark:border-[#3b1d78]';
+                      : 'bg-white text-[var(--theme-text-secondary)] border-[var(--theme-border)] dark:bg-[#1e1238] dark:text-[#CABDE8] dark:border-[#3b1d78]';
 
                   return (
                     <span

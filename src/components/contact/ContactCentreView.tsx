@@ -765,32 +765,32 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         }}
         className={`relative w-full text-left p-3.5 rounded-2xl transition-all duration-150 cursor-pointer border ${
           isSelected
-            ? 'bg-gradient-to-br from-[#F0EDFF] via-white to-[#DDF4F4] dark:from-[#241145] dark:via-[#241145] dark:to-[#241145] dark:bg-[#241145] border-[#6657C8]/50 dark:border-[#A380FE]/60 shadow-[0_3px_0_#DDE6F0,0_8px_16px_-6px_rgba(81,69,166,0.14)] dark:shadow-[0_3px_0_#130826]'
-            : 'bg-white dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#3B1D78] hover:bg-[#F4F7FB] dark:hover:bg-[#27104A]/80'
+            ? 'bg-gradient-to-br from-[var(--theme-primary-softer)] via-white to-[var(--theme-secondary-soft)] dark:from-[#241145] dark:via-[#241145] dark:to-[#241145] dark:bg-[#241145] border-[var(--theme-primary)]/50 dark:border-[#A380FE]/60 shadow-[0_3px_0_var(--theme-border),0_8px_16px_-6px_rgba(var(--theme-primary-deep-rgb),0.14)] dark:shadow-[0_3px_0_#130826]'
+            : 'bg-white dark:bg-[#1E1238] border-[var(--theme-border)] dark:border-[#3B1D78] hover:bg-[var(--theme-bg)] dark:hover:bg-[#27104A]/80'
         }`}
       >
         {isSelected && (
           <span
             aria-hidden="true"
-            className="absolute left-1.5 top-3 bottom-3 w-1 rounded-full bg-[#6657C8] dark:bg-[#D8B4FE]"
+            className="absolute left-1.5 top-3 bottom-3 w-1 rounded-full bg-[var(--theme-primary)] dark:bg-[#D8B4FE]"
           />
         )}
         <div className={`${isSelected ? 'pl-3' : ''} flex flex-col gap-1`}>
           <div className="flex items-center justify-between gap-2">
             <span
               className={`text-[11px] font-mono font-bold tracking-wider truncate tabular-nums ${
-                isSelected ? 'text-[#5145A6] dark:text-[#D8B4FE]' : 'text-[#8492A5] dark:text-[#C5B3DF]'
+                isSelected ? 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]' : 'text-[var(--theme-text-muted)] dark:text-[#C5B3DF]'
               }`}
             >
               {t.woNumber}
             </span>
-            <span className="text-[11px] font-mono text-[#8492A5] dark:text-[#A493C2] shrink-0 tabular-nums">
+            <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A493C2] shrink-0 tabular-nums">
               {lastTime ? formatWibTime(lastTime) : t.slotTime || '-'}
             </span>
           </div>
 
           <div className="flex items-center justify-between gap-2">
-            <h4 className="font-display text-[13.5px] font-bold text-[#26364A] dark:text-white truncate">
+            <h4 className="font-display text-[13.5px] font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
               {t.customerName}
             </h4>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -800,12 +800,12 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                 </span>
               )}
               {!isUrgent && isB2B && (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#D8B4FE] text-[9.5px] font-bold">
+                <span className="px-1.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] text-[9.5px] font-bold">
                   B2B
                 </span>
               )}
               {unread > 0 ? (
-                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[#6657C8] dark:bg-[#7135B5] text-white font-mono text-[10px] font-bold flex items-center justify-center shadow-xs tabular-nums">
+                <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135B5] text-white font-mono text-[10px] font-bold flex items-center justify-center shadow-xs tabular-nums">
                   {unread > 99 ? '99+' : unread}
                 </span>
               ) : (
@@ -814,14 +814,14 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
             </div>
           </div>
 
-          <p className="text-xs text-[#52647A] dark:text-[#C5B3DF] truncate">
+          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] truncate">
             {queueTypers.length > 0 ? (
-              <span className="italic font-semibold text-[#5145A6] dark:text-[#D8B4FE]">
+              <span className="italic font-semibold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
                 {queueTypers[0].userName} sedang mengetik...
               </span>
             ) : lastMsg ? (
               <>
-                <span className={`font-semibold ${isSelected ? 'text-[#5145A6] dark:text-[#D8B4FE]' : 'text-[#26364A] dark:text-white'}`}>
+                <span className={`font-semibold ${isSelected ? 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]' : 'text-[var(--theme-text-primary)] dark:text-white'}`}>
                   {lastMsg.senderName?.split(' ')[0]}:
                 </span>{' '}
                 {lastMsg.text || (lastMsg.attachments?.length ? `[${lastMsg.attachments.length} Foto Bukti]` : '')}
@@ -839,15 +839,15 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
 
           <div className="flex items-center gap-1.5 mt-1 flex-wrap">
             {t.slotTime && (
-              <span className="px-1.5 py-0.5 rounded bg-[#EDF3F8] dark:bg-[#160D29] text-[#52647A] dark:text-[#C5B3DF] text-[10px] font-medium tracking-wide truncate max-w-[110px]">
+              <span className="px-1.5 py-0.5 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] text-[10px] font-medium tracking-wide truncate max-w-[110px]">
                 {t.slotTime}
               </span>
             )}
             <span
               className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${
                 isSelected
-                  ? 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#D8B4FE]'
-                  : 'bg-[#F4F7FB] text-[#52647A] dark:bg-[#27104A] dark:text-[#C5B3DF]'
+                  ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#D8B4FE]'
+                  : 'bg-[var(--theme-bg)] text-[var(--theme-text-secondary)] dark:bg-[#27104A] dark:text-[#C5B3DF]'
               }`}
             >
               {t.statusWOInstaller || 'ASSIGNED'}
@@ -872,9 +872,9 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col w-full h-full min-h-0 flex-1 overflow-hidden bg-[#F3F8FC] dark:bg-[#140827]">
+    <div className="flex flex-col w-full h-full min-h-0 flex-1 overflow-hidden bg-[var(--theme-bg)] dark:bg-[#140827]">
       {/* Main Fullscreen Workspace */}
-      <div className="flex-1 flex min-h-0 overflow-hidden relative bg-[#F3F8FC] dark:bg-[#140827]">
+      <div className="flex-1 flex min-h-0 overflow-hidden relative bg-[var(--theme-bg)] dark:bg-[#140827]">
         {/* LEFT PANEL: Live Feeds Queue Strip */}
         <aside
           className={`${
@@ -883,10 +883,10 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                 ? 'flex w-full'
                 : 'hidden'
               : 'flex w-72 lg:w-80 xl:w-96'
-          } flex-shrink-0 flex-col bg-white dark:bg-[#160D29] shadow-sm z-10 min-h-0 overflow-hidden border-r border-[#DDE6F0] dark:border-[#35105E]`}
+          } flex-shrink-0 flex-col bg-white dark:bg-[#160D29] shadow-sm z-10 min-h-0 overflow-hidden border-r border-[var(--theme-border)] dark:border-[#35105E]`}
         >
           {/* Panel Header: Search, Live Counts & Filter Chips */}
-          <div className="p-3 bg-white dark:bg-[#160D29] flex flex-col gap-2.5 border-b border-[#DDE6F0] dark:border-[#35105E] shrink-0 relative">
+          <div className="p-3 bg-white dark:bg-[#160D29] flex flex-col gap-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E] shrink-0 relative">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 {onExitLiveChat && (
@@ -906,10 +906,10 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   }`}
                   title={isStreamLive ? 'SSE Stream & Supabase Terhubung' : 'Mode Lokal / Offline'}
                 />
-                <span className="font-display text-sm font-bold text-[#26364A] dark:text-white truncate">
+                <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                   Live Feeds
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-[#DDF4F4] dark:bg-[#27104A] text-[#2E7D8B] dark:text-[#D8B4FE] text-[11px] font-bold tabular-nums shrink-0 border border-[#BDE4E8] dark:border-[#5B35B1]">
+                <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#27104A] text-[#2E7D8B] dark:text-[#D8B4FE] text-[11px] font-bold tabular-nums shrink-0 border border-[var(--theme-primary-border)] dark:border-[#5B35B1]">
                   {availableTickets.length} Aktif
                 </span>
               </div>
@@ -933,8 +933,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   onClick={() => void handleToggleLiveChatSound()}
                   className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
                     isLiveChatSoundOn
-                      ? 'bg-[#EAE8FF] dark:bg-[#27104A] text-[#5145A6] dark:text-[#D8B4FE] border-[#6657C8]/40 dark:border-[#7135B5]/40'
-                      : 'btn-3d-icon text-[#8492A5] dark:text-[#A493C2]'
+                      ? 'bg-[var(--theme-primary-soft)] dark:bg-[#27104A] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border-[var(--theme-primary)]/40 dark:border-[#7135B5]/40'
+                      : 'btn-3d-icon text-[var(--theme-text-muted)] dark:text-[#A493C2]'
                   }`}
                   title={
                     isLiveChatSoundOn
@@ -952,7 +952,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     onClick={() => setIsFilterPopoverOpen(prev => !prev)}
                     className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
                       isFilterPopoverOpen || !['all', 'all_unread', 'approval', 'field'].includes(activeCategoryFilter)
-                        ? 'bg-[#EAE8FF] dark:bg-[#27104A] text-[#5145A6] dark:text-[#D8B4FE] border-[#6657C8]/50 dark:border-[#7135B5]/50'
+                        ? 'bg-[var(--theme-primary-soft)] dark:bg-[#27104A] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border-[var(--theme-primary)]/50 dark:border-[#7135B5]/50'
                         : 'btn-3d-icon'
                     }`}
                     title="Filter Lanjutan & Kategori Chat"
@@ -964,8 +964,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   {/* Category Popover Menu */}
                   {isFilterPopoverOpen && (
                     <div className="card-3d-lavender absolute right-0 top-12 z-30 w-64 rounded-xl p-2.5 space-y-1.5">
-                      <div className="flex items-center justify-between px-1 pb-1 border-b border-[#E2E8F0] dark:border-[#35105E]">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#C5B3DF]">
+                      <div className="flex items-center justify-between px-1 pb-1 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#C5B3DF]">
                           Topik Operasional
                         </span>
                         {canManageCategories && (
@@ -975,7 +975,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                               setIsFilterPopoverOpen(false);
                               setIsSettingsOpen(true);
                             }}
-                            className="text-[11px] font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE] hover:underline flex items-center gap-1 cursor-pointer"
+                            className="text-[11px] font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] hover:underline flex items-center gap-1 cursor-pointer"
                           >
                             <Settings className="w-3 h-3" />
                             <span>Kelola Tag</span>
@@ -995,8 +995,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                               }}
                               className={`w-full flex items-center justify-between px-2.5 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                                 isCatSelected
-                                  ? 'bg-[#6657C8] dark:bg-[#58149C] text-white'
-                                  : 'text-[#26364A] dark:text-[#E8DDFF] hover:bg-[#EDF3F8] dark:hover:bg-[#27104A]'
+                                  ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
+                                  : 'text-[var(--theme-text-primary)] dark:text-[#E8DDFF] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#27104A]'
                               }`}
                             >
                               <span className="truncate">#{g.category.name}</span>
@@ -1015,20 +1015,20 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
 
             {/* Search Well */}
             <div className="relative w-full flex items-center">
-              <Search className="w-4 h-4 text-[#8492A5] dark:text-[#A493C2] absolute left-3.5 pointer-events-none" />
+              <Search className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A493C2] absolute left-3.5 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Cari WO, ID Pelanggan, Teknisi..."
-                className="tactile-debossed-input w-full min-h-[44px] pl-10 pr-9 py-2 bg-[#F4F7FB] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#4B386B] rounded-xl text-xs text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none focus:ring-2 focus:ring-[#6657C8] focus:bg-white dark:focus:bg-[#160D29] transition-all"
+                className="tactile-debossed-input w-full min-h-[44px] pl-10 pr-9 py-2 bg-[var(--theme-bg)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] focus:bg-white dark:focus:bg-[#160D29] transition-all"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 p-1 text-[#8492A5] hover:text-[#26364A] dark:hover:text-white cursor-pointer"
+                  className="absolute right-2.5 p-1 text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
                   aria-label="Hapus pencarian"
                 >
                   <X className="w-4 h-4" />
@@ -1044,7 +1044,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                 className={`px-3 min-h-[38px] rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer tabular-nums transition-all shrink-0 ${
                   activeCategoryFilter === 'all'
                     ? 'tactile-chip-active'
-                    : 'tactile-chip text-[#52647A]'
+                    : 'tactile-chip text-[var(--theme-text-secondary)]'
                 }`}
               >
                 Semua ({searchFilteredTickets.length})
@@ -1055,7 +1055,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                 className={`px-3 min-h-[38px] rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer tabular-nums transition-all shrink-0 ${
                   activeCategoryFilter === 'all_unread'
                     ? 'tactile-chip-active'
-                    : 'tactile-chip text-[#52647A]'
+                    : 'tactile-chip text-[var(--theme-text-secondary)]'
                 }`}
               >
                 Unread ({allUnreadTickets.length})
@@ -1077,7 +1077,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                 className={`px-3 min-h-[38px] rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer tabular-nums transition-all shrink-0 ${
                   activeCategoryFilter === 'field'
                     ? 'tactile-chip-active'
-                    : 'tactile-chip text-[#5145A6] dark:text-[#D8B4FE]'
+                    : 'tactile-chip text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]'
                 }`}
               >
                 Lapangan ({fieldTickets.length})
@@ -1086,13 +1086,13 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
           </div>
 
           {/* Scrollable Ticket List */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-2.5 bg-[#F3F8FC] dark:bg-[#140827]">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-2.5 bg-[var(--theme-bg)] dark:bg-[#140827]">
             {conversationList.length === 0 ? (
-              <div className="p-7 text-center text-xs text-[#8492A5] dark:text-[#C5B3DF] space-y-2.5">
+              <div className="p-7 text-center text-xs text-[var(--theme-text-muted)] dark:text-[#C5B3DF] space-y-2.5">
                 {activeCategoryFilter === 'all_unread' ? (
                   <>
                     <CheckCircle2 className="w-8 h-8 text-[#16A36A] mx-auto" />
-                    <div className="font-bold text-[#26364A] dark:text-white">
+                    <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">
                       Semua Pesan Baru Telah Dibaca
                     </div>
                     <p className="text-[11px] leading-relaxed">
@@ -1108,8 +1108,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   </>
                 ) : (
                   <>
-                    <AlertCircle className="w-7 h-7 text-[#5145A6] dark:text-[#D8B4FE] mx-auto" />
-                    <div className="font-bold text-[#26364A] dark:text-white">
+                    <AlertCircle className="w-7 h-7 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] mx-auto" />
+                    <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">
                       Tidak Ada Tiket di Antrean
                     </div>
                     <p className="text-[11px] leading-relaxed">
@@ -1135,23 +1135,23 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
           </div>
 
           {/* Quick Operator Footprint */}
-          <div className="px-3.5 py-2.5 bg-white dark:bg-[#160D29] border-t border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between text-[11px] text-[#8492A5] dark:text-[#C5B3DF] shrink-0 gap-2">
+          <div className="px-3.5 py-2.5 bg-white dark:bg-[#160D29] border-t border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between text-[11px] text-[var(--theme-text-muted)] dark:text-[#C5B3DF] shrink-0 gap-2">
             <span className="flex items-center gap-1.5 min-w-0 truncate">
-              <Headphones className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE] shrink-0" />
+              <Headphones className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] shrink-0" />
               <span className="truncate font-medium">
                 {currentUser?.role === 'installer' ? 'Teknisi' : currentUser?.role === 'leader' ? 'Korlap' : 'Dispatcher'}:{' '}
-                <strong className="text-[#26364A] dark:text-white">{currentUser?.name || '-'}</strong>
+                <strong className="text-[var(--theme-text-primary)] dark:text-white">{currentUser?.name || '-'}</strong>
               </span>
             </span>
             <div className="flex items-center gap-2 shrink-0">
-              <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A493C2] uppercase">
+              <span className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2] uppercase">
                 {currentUser?.area || activeTicket?.area || `${activeTechnicianCount} TECH`}
               </span>
               <button
                 type="button"
                 onClick={handleRefreshQueue}
                 disabled={isRefreshing}
-                className="btn-3d-icon w-8 h-8 !text-[#5145A6] dark:!text-[#D8B4FE] font-bold cursor-pointer disabled:opacity-50"
+                className="btn-3d-icon w-8 h-8 !text-[var(--theme-primary-deep)] dark:!text-[#D8B4FE] font-bold cursor-pointer disabled:opacity-50"
                 title="Sinkronkan antrean chat"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -1294,7 +1294,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
               );
             })()
           ) : (
-            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[#8492A5] dark:text-[#C5B3DF] space-y-3">
+            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-[var(--theme-text-muted)] dark:text-[#C5B3DF] space-y-3">
               {isCompactUI && (
                 <button
                   type="button"
@@ -1304,8 +1304,8 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   Lihat Daftar Antrean WO
                 </button>
               )}
-              <MessageSquare className="w-12 h-12 text-[#5145A6] dark:text-[#D8B4FE]" />
-              <div className="font-display font-bold text-base text-[#26364A] dark:text-white">
+              <MessageSquare className="w-12 h-12 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
+              <div className="font-display font-bold text-base text-[var(--theme-text-primary)] dark:text-white">
                 Pilih Work Order untuk Memulai LiveChat
               </div>
               <p className="text-xs max-w-md leading-relaxed">
@@ -1338,7 +1338,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         title="Bukti Foto Lapangan"
       >
         {zoomImage && (
-          <div className="flex items-center justify-center min-h-[260px] bg-[#26364A]/95 dark:bg-[#160D29]/95 rounded-xl p-2 sm:p-4">
+          <div className="flex items-center justify-center min-h-[260px] bg-[var(--theme-text-primary)]/95 dark:bg-[#160D29]/95 rounded-xl p-2 sm:p-4">
             <img
               src={zoomImage}
               alt="Bukti Foto Zoom"
@@ -1378,10 +1378,10 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
       >
         <div className="space-y-4">
           {/* Create / Edit Category Form */}
-          <div className="mj-tactile-well p-4 border border-[#DDE6F0] dark:border-[#35105E] space-y-3">
+          <div className="mj-tactile-well p-4 border border-[var(--theme-border)] dark:border-[#35105E] space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
-                <label className="text-[10.5px] font-semibold text-[#52647A] dark:text-[#C5B3DF] block mb-1">
+                <label className="text-[10.5px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] block mb-1">
                   Nama Kategori (Wajib)
                 </label>
                 <input
@@ -1389,11 +1389,11 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   placeholder="Mis. PROGRESS, KENDALA_REDAMAN..."
                   value={newCatName}
                   onChange={e => setNewCatName(e.target.value)}
-                  className="tactile-debossed-input w-full min-h-[42px] px-3 py-1.5 bg-white dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#4B386B] rounded-lg text-xs text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6657C8]"
+                  className="tactile-debossed-input w-full min-h-[42px] px-3 py-1.5 bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-lg text-xs text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]"
                 />
               </div>
               <div>
-                <label className="text-[10.5px] font-semibold text-[#52647A] dark:text-[#C5B3DF] block mb-1">
+                <label className="text-[10.5px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] block mb-1">
                   Warna Tag
                 </label>
                 <div className="flex items-center gap-2">
@@ -1401,15 +1401,15 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     type="color"
                     value={newCatColor}
                     onChange={e => setNewCatColor(e.target.value)}
-                    className="w-10 h-10 rounded border border-[#DDE6F0] dark:border-[#4B386B] cursor-pointer"
+                    className="w-10 h-10 rounded border border-[var(--theme-border)] dark:border-[#4B386B] cursor-pointer"
                   />
-                  <span className="text-xs font-mono text-[#26364A] dark:text-white">{newCatColor}</span>
+                  <span className="text-xs font-mono text-[var(--theme-text-primary)] dark:text-white">{newCatColor}</span>
                 </div>
               </div>
             </div>
 
             <div>
-              <label className="text-[10.5px] font-semibold text-[#52647A] dark:text-[#C5B3DF] block mb-1">
+              <label className="text-[10.5px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] block mb-1">
                 Deskripsi Operasional (Opsional)
               </label>
               <input
@@ -1417,7 +1417,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                 placeholder="Keterangan alur penanganan tiket..."
                 value={newCatDesc}
                 onChange={e => setNewCatDesc(e.target.value)}
-                className="tactile-debossed-input w-full min-h-[42px] px-3 py-1.5 bg-white dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#4B386B] rounded-lg text-xs text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6657C8]"
+                className="tactile-debossed-input w-full min-h-[42px] px-3 py-1.5 bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-lg text-xs text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]"
               />
             </div>
 
@@ -1492,12 +1492,12 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                       cat.isActive
                         ? 'bg-[#ECFDF5] text-[#16A36A] dark:bg-emerald-950 dark:text-emerald-300'
-                        : 'bg-[#F4F7FB] text-[#52647A] dark:bg-slate-800 dark:text-slate-400'
+                        : 'bg-[var(--theme-bg)] text-[var(--theme-text-secondary)] dark:bg-slate-800 dark:text-slate-400'
                     }`}
                   >
                     {cat.isActive ? 'Aktif' : 'Nonaktif'}
                   </span>
-                  <span className="text-[10px] text-[#8492A5] font-mono tabular-nums">
+                  <span className="text-[10px] text-[var(--theme-text-muted)] font-mono tabular-nums">
                     {usageCount} tiket
                   </span>
                 </div>
@@ -1527,11 +1527,11 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     ).length;
                     return (
                       <div>
-                        <div className="font-bold text-[#26364A] dark:text-white">{cat.name}</div>
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">{cat.name}</div>
                         {cat.description && (
-                          <div className="text-[10.5px] text-[#52647A] dark:text-[#CEC0E8]">{cat.description}</div>
+                          <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">{cat.description}</div>
                         )}
-                        <div className="text-[10px] text-[#8492A5] font-mono mt-0.5 tabular-nums">
+                        <div className="text-[10px] text-[var(--theme-text-muted)] font-mono mt-0.5 tabular-nums">
                           Digunakan pada {usageCount} tiket
                         </div>
                       </div>
@@ -1549,7 +1549,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                       className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer ${
                         cat.isActive
                           ? 'bg-[#ECFDF5] text-[#16A36A] dark:bg-emerald-950 dark:text-emerald-300'
-                          : 'bg-[#F4F7FB] text-[#52647A] dark:bg-slate-800 dark:text-slate-400'
+                          : 'bg-[var(--theme-bg)] text-[var(--theme-text-secondary)] dark:bg-slate-800 dark:text-slate-400'
                       }`}
                     >
                       {cat.isActive ? 'Aktif' : 'Nonaktif'}
@@ -1600,7 +1600,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     setNewCatColor(cat.color);
                     setNewCatDesc(cat.description || '');
                   }}
-                  className="p-1 text-[#5145A6] dark:text-[#D8B4FE] hover:bg-[#EDF3F8] dark:hover:bg-[#35105E] rounded cursor-pointer"
+                  className="p-1 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#35105E] rounded cursor-pointer"
                   title="Edit Kategori"
                 >
                   <Edit2 className="w-3.5 h-3.5" />

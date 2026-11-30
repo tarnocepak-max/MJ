@@ -234,8 +234,8 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
     >
       <div className="space-y-4">
         {/* Live Photo Evidence Readiness Counter for Unsuccess (Min 4 Valid incl. 3 Mandatory) */}
-        <div className="flex items-center justify-between gap-2 flex-wrap px-3 py-2 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[11px] font-mono">
-          <span className="font-bold text-[#52647A] dark:text-[#C4B5D6]">
+        <div className="flex items-center justify-between gap-2 flex-wrap px-3 py-2 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[11px] font-mono">
+          <span className="font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
             Syarat Foto Unsuccess
           </span>
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -260,7 +260,7 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
               Foto Valid: {effectiveVerifiedCount}/7
             </span>
             {uploadingCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full font-bold border bg-[#EAE8FF] dark:bg-violet-950/60 text-[#5145A6] dark:text-violet-300 border-[#DCE3F2] dark:border-violet-700">
+              <span className="px-2 py-0.5 rounded-full font-bold border bg-[var(--theme-primary-soft)] dark:bg-violet-950/60 text-[var(--theme-primary-deep)] dark:text-violet-300 border-[var(--theme-border)] dark:border-violet-700">
                 Upload: {uploadingCount}
               </span>
             )}
@@ -307,7 +307,7 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
 
         {/* Strictly 3 Level-1 Category Cards: Pending, Reschedule, Cancel */}
         <div className="space-y-2">
-          <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[#52647A] dark:text-[#C4B5D6]">
+          <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
             Pilih Kategori Unsuccess *
           </label>
           <div className="grid grid-cols-1 gap-2">
@@ -362,10 +362,10 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
 
         {/* Level-2 Searchable Dropdown & Mandatory Remarks */}
         {selectedCategory && (
-          <div className="space-y-3 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
+          <div className="space-y-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
             {selectedCategory.matchedStatus ? (
               <div className="space-y-2">
-                <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[#52647A] dark:text-[#C4B5D6]">
+                <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
                   Reason WO ({selectedCategory.matchedStatus.name}) *
                 </label>
                 {selectedCategory.reasons.length === 0 ? (
@@ -398,11 +398,11 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="unsuccess-remarks-input"
-                  className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[#52647A] dark:text-[#C4B5D6]"
+                  className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]"
                 >
                   Remarks *
                 </label>
-                <span className="font-mono text-[10px] text-[#8492A5] dark:text-[#A79BC0]">
+                <span className="font-mono text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                   {remarksReport.trim().length} karakter
                 </span>
               </div>
@@ -416,7 +416,7 @@ export const UnsuccessStatusModal: React.FC<UnsuccessStatusModalProps> = ({
                   if (formError) setFormError(null);
                 }}
                 placeholder="Masukkan keterangan penyebab atau kondisi pekerjaan..."
-                className={`w-full px-3 py-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 resize-none ${
+                className={`w-full px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 resize-none ${
                   activeCategoryTone?.focusRing || 'focus:ring-[#D45B66] dark:focus:ring-rose-500'
                 }`}
               />

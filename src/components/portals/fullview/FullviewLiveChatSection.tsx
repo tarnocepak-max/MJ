@@ -146,7 +146,7 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
       onClick={() => {
         if (!isChatActive) onActivateChat();
       }}
-      className="flex flex-col flex-1 h-full min-h-0 rounded-xl overflow-hidden border border-[#DDE6F0] dark:border-[#1E2E4E] bg-[#0B1326] shadow-xs"
+      className="flex flex-col flex-1 h-full min-h-0 rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-[#1E2E4E] bg-[#0B1326] shadow-xs"
     >
       <LiveChatHeader
         ticket={activeTicket}

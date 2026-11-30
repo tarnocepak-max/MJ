@@ -151,7 +151,7 @@ const SEMANTIC_UNSUCCESS_STYLES: Record<UnsuccessOptionKey, SemanticStatusToneSt
     cardSelected:
       'bg-[#FFFBEB]/95 dark:bg-amber-950/55 border-[#FBBF24] dark:border-amber-400 text-[#B45309] dark:text-amber-100 shadow-[0_2px_10px_-2px_rgba(217,119,6,0.2)]',
     cardIdle:
-      'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#FBBF24]/80',
+      'bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] hover:border-[#FBBF24]/80',
     iconSelected: 'bg-[#D97706] dark:bg-amber-500 text-white shadow-[0_0_8px_rgba(217,119,6,0.45)]',
     iconIdle: 'bg-[#FFFBEB] dark:bg-amber-950/60 text-[#B45309] dark:text-amber-300',
     radioSelected: 'bg-[#D97706] dark:bg-amber-500 border-[#D97706] dark:border-amber-400 text-white',
@@ -165,7 +165,7 @@ const SEMANTIC_UNSUCCESS_STYLES: Record<UnsuccessOptionKey, SemanticStatusToneSt
     cardSelected:
       'bg-[#EFF6FF]/95 dark:bg-sky-950/55 border-[#60A5FA] dark:border-sky-400 text-[#1D4ED8] dark:text-sky-100 shadow-[0_2px_10px_-2px_rgba(37,99,235,0.22)]',
     cardIdle:
-      'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#60A5FA]/80',
+      'bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] hover:border-[#60A5FA]/80',
     iconSelected: 'bg-[#2563EB] dark:bg-sky-500 text-white shadow-[0_0_8px_rgba(37,99,235,0.45)]',
     iconIdle: 'bg-[#EFF6FF] dark:bg-sky-950/60 text-[#1D4ED8] dark:text-sky-300',
     radioSelected: 'bg-[#2563EB] dark:bg-sky-500 border-[#2563EB] dark:border-sky-400 text-white',
@@ -179,7 +179,7 @@ const SEMANTIC_UNSUCCESS_STYLES: Record<UnsuccessOptionKey, SemanticStatusToneSt
     cardSelected:
       'bg-[#FFF1F2]/95 dark:bg-rose-950/60 border-[#FB7185] dark:border-rose-400 text-[#BE123C] dark:text-rose-100 shadow-[0_2px_10px_-2px_rgba(225,29,72,0.22)]',
     cardIdle:
-      'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#FB7185]/80',
+      'bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] hover:border-[#FB7185]/80',
     iconSelected: 'bg-[#E11D48] dark:bg-rose-600 text-white shadow-[0_0_8px_rgba(225,29,72,0.45)]',
     iconIdle: 'bg-[#FFF1F2] dark:bg-rose-950/60 text-[#BE123C] dark:text-rose-300',
     radioSelected: 'bg-[#E11D48] dark:bg-rose-500 border-[#E11D48] dark:border-rose-400 text-white',

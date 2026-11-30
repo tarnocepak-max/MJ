@@ -127,7 +127,7 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
               <div className="w-7 h-7 rounded-full bg-[#162442] border border-[#2C4270] flex items-center justify-center text-[#7DD3FC] shrink-0 mt-0.5">
                 <Bot className="w-3.5 h-3.5" />
               </div>
-              <div className="flex-1 min-w-0 rounded-2xl rounded-tl-xs bg-[#111D35]/92 border border-[#243759] p-3 text-[#E2E8F0] shadow-xs">
+              <div className="flex-1 min-w-0 rounded-2xl rounded-tl-xs bg-[#111D35]/92 border border-[#243759] p-3 text-[var(--theme-border)] shadow-xs">
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <span className="text-[10px] font-bold text-[#7DD3FC] uppercase tracking-wider">
                     Telemetri Penugasan WO

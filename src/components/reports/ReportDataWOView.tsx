@@ -447,19 +447,19 @@ export const ReportDataWOView: React.FC = () => {
       {/* Header */}
       <div className={`card-3d-lavender p-4 sm:p-5 flex flex-col justify-between gap-3.5 ${isCompactUI ? '' : 'lg:flex-row lg:items-center'}`}>
         <div className="flex items-start sm:items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#6657C8] to-[#2E7D8B] dark:from-[#5B289B] dark:to-[#35105E] text-white flex items-center justify-center font-bold shadow-sm shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[var(--theme-primary)] to-[#2E7D8B] dark:from-[#5B289B] dark:to-[#35105E] text-white flex items-center justify-center font-bold shadow-sm shrink-0">
             <BarChart3 className="w-5 h-5" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm sm:text-base font-display font-extrabold text-[#26364A] dark:text-white tracking-tight">
+              <h2 className="text-sm sm:text-base font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
                 Pusat Laporan &amp; Rekapitulasi Data Work Order
               </h2>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#EAE8FF] dark:bg-[#6b103b] text-[#5145A6] dark:text-white border border-[#C5BEEF] dark:border-[#9E245E]/60 whitespace-nowrap">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[var(--theme-primary-soft)] dark:bg-[#6b103b] text-[var(--theme-primary-deep)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#9E245E]/60 whitespace-nowrap">
                 Column Search &amp; Global Sort
               </span>
             </div>
-            <p className="text-xs text-[#52647A] dark:text-[#C5B3DF] mt-0.5 leading-relaxed">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] mt-0.5 leading-relaxed">
               DataTable interaktif dengan pencarian mandiri per-kolom, pengurutan 3-state, dan ekspor multi-format.
             </p>
           </div>
@@ -547,14 +547,14 @@ export const ReportDataWOView: React.FC = () => {
             className={`px-3.5 py-2 min-h-[44px] sm:min-h-[36px] rounded-xl flex items-center gap-2 transition-all whitespace-nowrap cursor-pointer shrink-0 ${
               reportType === tab.id
                 ? 'btn-3d-primary font-bold'
-                : 'text-[#52647A] dark:text-[#C5B3DF] hover:text-[#26364A] dark:hover:text-white'
+                : 'text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
             }`}
           >
             <span>{tab.label}</span>
             <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-mono tabular-nums ${
               reportType === tab.id
                 ? 'bg-white/20 text-white'
-                : 'bg-[#EAE8FF] dark:bg-[#2E1654] text-[#5145A6] dark:text-[#D8B4FE]'
+                : 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1654] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]'
             }`}>
               {tab.count}
             </span>
@@ -568,13 +568,13 @@ export const ReportDataWOView: React.FC = () => {
       <>
       {/* Interactive Data Table / Responsive Priority Cards */}
       <div className="card-3d-lavender overflow-hidden">
-        <div className="px-4 sm:px-5 py-3 border-b border-[#DDE6F0] dark:border-[#361F5E] flex flex-wrap items-center justify-between text-xs gap-2">
+        <div className="px-4 sm:px-5 py-3 border-b border-[var(--theme-border)] dark:border-[#361F5E] flex flex-wrap items-center justify-between text-xs gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-bold text-[#26364A] dark:text-white">
-              Hasil Laporan: <span className="font-mono tabular-nums text-[#5145A6] dark:text-[#D8B4FE]">{sortedReportData.length}</span> Work Order
+            <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+              Hasil Laporan: <span className="font-mono tabular-nums text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{sortedReportData.length}</span> Work Order
             </span>
             {sortState.column && (
-              <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[#F4F7FB] text-[#52647A] dark:bg-[#1E1238] dark:text-[#C5B3DF]">
+              <span className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-[var(--theme-bg)] text-[var(--theme-text-secondary)] dark:bg-[#1E1238] dark:text-[#C5B3DF]">
                 Sort: {sortState.column} ({sortState.direction})
               </span>
             )}
@@ -638,7 +638,7 @@ export const ReportDataWOView: React.FC = () => {
                 }}
               />
               <div className="flex items-center gap-1 ml-auto">
-                <ArrowUpDown className="w-3.5 h-3.5 text-[#8492A5] dark:text-[#A493C2] shrink-0" />
+                <ArrowUpDown className="w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-[#A493C2] shrink-0" />
                 <select
                   aria-label="Urutkan Laporan"
                   value={sortState.column || 'woNumber'}
@@ -646,7 +646,7 @@ export const ReportDataWOView: React.FC = () => {
                     setSortState({ column: e.target.value, direction: sortState.direction || 'asc' });
                     setCurrentPage(1);
                   }}
-                  className="tactile-debossed-input px-2 py-1.5 min-h-[36px] rounded-xl text-[11px] font-semibold text-[#26364A] dark:text-white"
+                  className="tactile-debossed-input px-2 py-1.5 min-h-[36px] rounded-xl text-[11px] font-semibold text-[var(--theme-text-primary)] dark:text-white"
                 >
                   <option value="woNumber">WO</option>
                   <option value="appointmentDate">Tanggal</option>
@@ -671,7 +671,7 @@ export const ReportDataWOView: React.FC = () => {
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <span className="text-[#8492A5] dark:text-[#A493C2] text-[11px]">Tampilkan:</span>
+              <span className="text-[var(--theme-text-muted)] dark:text-[#A493C2] text-[11px]">Tampilkan:</span>
               <select
                 value={pageSize}
                 onChange={e => {
@@ -679,7 +679,7 @@ export const ReportDataWOView: React.FC = () => {
                   setPageSize(val);
                   setCurrentPage(1);
                 }}
-                className="tactile-debossed-input px-2.5 py-1 rounded-lg text-xs text-[#26364A] dark:text-white"
+                className="tactile-debossed-input px-2.5 py-1 rounded-lg text-xs text-[var(--theme-text-primary)] dark:text-white"
               >
                 <option value={10}>10</option>
                 <option value={25}>25</option>
@@ -687,15 +687,15 @@ export const ReportDataWOView: React.FC = () => {
                 <option value={100}>100</option>
                 <option value="ALL">Semua</option>
               </select>
-              <span className="text-[#8492A5] dark:text-[#A493C2] text-[11px]">baris</span>
+              <span className="text-[var(--theme-text-muted)] dark:text-[#A493C2] text-[11px]">baris</span>
             </div>
           )}
         </div>
 
         {sortedReportData.length === 0 ? (
-          <div className="p-12 text-center text-[#8492A5] dark:text-[#A493C2] text-xs space-y-2.5">
-            <AlertCircle className="w-8 h-8 mx-auto text-[#8492A5] dark:text-[#5B289B]" />
-            <div className="font-semibold text-[#52647A] dark:text-[#E8DDFF]">
+          <div className="p-12 text-center text-[var(--theme-text-muted)] dark:text-[#A493C2] text-xs space-y-2.5">
+            <AlertCircle className="w-8 h-8 mx-auto text-[var(--theme-text-muted)] dark:text-[#5B289B]" />
+            <div className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]">
               Tidak ada data yang sesuai dengan kombinasi filter dan pencarian.
             </div>
             {hasActiveFilters && (
@@ -710,7 +710,7 @@ export const ReportDataWOView: React.FC = () => {
           </div>
         ) : isCompactUI ? (
           /* Mobile Priority Cards with Expandable Secondary Details */
-          <div className="p-3 space-y-2.5 bg-[#F4F7FB]/70 dark:bg-[#160D29]/70">
+          <div className="p-3 space-y-2.5 bg-[var(--theme-bg)]/70 dark:bg-[#160D29]/70">
             {paginatedData.map((t, idx) => {
               const globalIdx = pageSize === 'ALL' ? idx + 1 : (currentPage - 1) * pageSize + idx + 1;
               const isExpanded = Boolean(expandedCards[t.id]);
@@ -725,15 +725,15 @@ export const ReportDataWOView: React.FC = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-mono text-[#8492A5] dark:text-[#A493C2] tabular-nums">#{globalIdx}</span>
-                        <span className="font-mono font-bold text-xs text-[#5145A6] dark:text-[#D8B4FE] tabular-nums">
+                        <span className="text-[10px] font-mono text-[var(--theme-text-muted)] dark:text-[#A493C2] tabular-nums">#{globalIdx}</span>
+                        <span className="font-mono font-bold text-xs text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
                           {t.woNumber}
                         </span>
                       </div>
-                      <div className="font-bold text-xs text-[#26364A] dark:text-white mt-0.5 break-words">
+                      <div className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white mt-0.5 break-words">
                         {t.customerName || '-'}
                       </div>
-                      <div className="text-[11px] font-mono text-[#8492A5] dark:text-[#A493C2] tabular-nums">
+                      <div className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A493C2] tabular-nums">
                         ID: {t.idCustomer || t.customerId || '-'}
                       </div>
                     </div>
@@ -742,22 +742,22 @@ export const ReportDataWOView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2 border-t border-[#DDE6F0] dark:border-[#361F5E] text-[11px]">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#361F5E] text-[11px]">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <MapPin className="w-3.5 h-3.5 text-[#8492A5] dark:text-[#A493C2] shrink-0" />
-                      <span className="truncate text-[#26364A] dark:text-[#E8DDFF] font-medium">
+                      <MapPin className="w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-[#A493C2] shrink-0" />
+                      <span className="truncate text-[var(--theme-text-primary)] dark:text-[#E8DDFF] font-medium">
                         {t.area || '-'}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <Calendar className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE] shrink-0" />
-                      <span className="truncate font-mono text-[#5145A6] dark:text-[#D8B4FE] tabular-nums">
+                      <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] shrink-0" />
+                      <span className="truncate font-mono text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] tabular-nums">
                         {t.appointmentDate || '-'}
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <Clock className="w-3.5 h-3.5 text-[#8492A5] dark:text-[#A493C2] shrink-0" />
-                      <span className="truncate text-[#52647A] dark:text-[#C5B3DF] font-mono tabular-nums">
+                      <Clock className="w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-[#A493C2] shrink-0" />
+                      <span className="truncate text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] font-mono tabular-nums">
                         {t.slotTime || '-'}
                       </span>
                     </div>
@@ -780,24 +780,24 @@ export const ReportDataWOView: React.FC = () => {
                   </button>
 
                   {isExpanded && (
-                    <div className="pt-2.5 border-t border-dashed border-[#C5BEEF] dark:border-[#3F2370] space-y-2 text-[11px]">
+                    <div className="pt-2.5 border-t border-dashed border-[var(--theme-primary-border)] dark:border-[#3F2370] space-y-2 text-[11px]">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#8492A5] dark:text-[#A493C2] flex items-center gap-1">
+                        <span className="text-[var(--theme-text-muted)] dark:text-[#A493C2] flex items-center gap-1">
                           <Building2 className="w-3.5 h-3.5" /> Kontraktor:
                         </span>
-                        <span className="font-semibold text-[#26364A] dark:text-white text-right">
+                        <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white text-right">
                           {contractorLabel}
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#8492A5] dark:text-[#A493C2]">Status Agent:</span>
+                        <span className="text-[var(--theme-text-muted)] dark:text-[#A493C2]">Status Agent:</span>
                         <StatusAgentBadge status={t.statusWOAgent} />
                       </div>
                       <div>
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A493C2] mb-0.5">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A493C2] mb-0.5">
                           Catatan / Remarks
                         </div>
-                        <p className="text-[#26364A] dark:text-[#E8DDFF] break-words mj-tactile-well p-2.5 rounded-xl">
+                        <p className="text-[var(--theme-text-primary)] dark:text-[#E8DDFF] break-words mj-tactile-well p-2.5 rounded-xl">
                           {remarksText}
                         </p>
                       </div>
@@ -810,9 +810,9 @@ export const ReportDataWOView: React.FC = () => {
         ) : (
           <div className="overflow-x-auto max-h-[560px]">
             <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-[#EDF3F8] dark:bg-[#241145] text-[11px] font-bold text-[#26364A] dark:text-[#F3EAFF] uppercase sticky top-0 z-10 shadow-xs">
+              <thead className="bg-[var(--theme-bg-secondary)] dark:bg-[#241145] text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-[#F3EAFF] uppercase sticky top-0 z-10 shadow-xs">
                 {/* Header Row with 3-State Sorting (Feature 3) */}
-                <tr className="border-b border-[#DDE6F0] dark:border-[#3F2370]">
+                <tr className="border-b border-[var(--theme-border)] dark:border-[#3F2370]">
                   <th className="py-2.5 px-3 w-12 text-center">No</th>
                   <th className="py-2.5 px-3 min-w-[130px]">
                     <HeaderSearchPopover
@@ -981,28 +981,28 @@ export const ReportDataWOView: React.FC = () => {
                 </tr>
               </thead>
 
-              <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#361F5E]">
+              <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#361F5E]">
                 {paginatedData.map((t, idx) => {
                   const globalIdx = pageSize === 'ALL' ? idx + 1 : (currentPage - 1) * pageSize + idx + 1;
                   return (
-                    <tr key={t.id} className="even:bg-[#F8FAFD] odd:bg-white dark:even:bg-transparent dark:odd:bg-transparent hover:bg-[#EDF3F8] dark:hover:bg-[#1E1238]/60 transition-colors">
-                      <td className="py-2.5 px-3 font-mono tabular-nums text-[#8492A5] dark:text-[#A493C2] text-center">{globalIdx}</td>
-                      <td className="py-2.5 px-3 font-mono font-bold tabular-nums text-[#5145A6] dark:text-[#D8B4FE]">{t.woNumber}</td>
-                      <td className="py-2.5 px-3 font-mono tabular-nums text-[#26364A] dark:text-[#E8DDFF]">{t.idCustomer || t.customerId || '-'}</td>
-                      <td className="py-2.5 px-3 font-semibold text-[#26364A] dark:text-white">{t.customerName}</td>
-                      <td className="py-2.5 px-3 text-[#52647A] dark:text-[#C5B3DF]">{t.area || '-'}</td>
-                      <td className="py-2.5 px-3 whitespace-nowrap text-[#5145A6] dark:text-[#D8B4FE] font-mono tabular-nums font-medium">
+                    <tr key={t.id} className="even:bg-[var(--theme-surface-soft)] odd:bg-white dark:even:bg-transparent dark:odd:bg-transparent hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#1E1238]/60 transition-colors">
+                      <td className="py-2.5 px-3 font-mono tabular-nums text-[var(--theme-text-muted)] dark:text-[#A493C2] text-center">{globalIdx}</td>
+                      <td className="py-2.5 px-3 font-mono font-bold tabular-nums text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{t.woNumber}</td>
+                      <td className="py-2.5 px-3 font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-[#E8DDFF]">{t.idCustomer || t.customerId || '-'}</td>
+                      <td className="py-2.5 px-3 font-semibold text-[var(--theme-text-primary)] dark:text-white">{t.customerName}</td>
+                      <td className="py-2.5 px-3 text-[var(--theme-text-secondary)] dark:text-[#C5B3DF]">{t.area || '-'}</td>
+                      <td className="py-2.5 px-3 whitespace-nowrap text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-mono tabular-nums font-medium">
                         {t.appointmentDate || '-'}
                       </td>
-                      <td className="py-2.5 px-3 text-[#52647A] dark:text-[#C5B3DF] font-mono tabular-nums whitespace-nowrap">{t.slotTime || '-'}</td>
-                      <td className="py-2.5 px-3 text-[#52647A] dark:text-[#C5B3DF]">{t.contactorName || t.contractorName || '-'}</td>
+                      <td className="py-2.5 px-3 text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] font-mono tabular-nums whitespace-nowrap">{t.slotTime || '-'}</td>
+                      <td className="py-2.5 px-3 text-[var(--theme-text-secondary)] dark:text-[#C5B3DF]">{t.contactorName || t.contractorName || '-'}</td>
                       <td className="py-2.5 px-3 font-medium text-emerald-600 dark:text-emerald-400">
-                        {t.installerName || <span className="text-[#8492A5] dark:text-[#A493C2] italic">Belum Di-assign</span>}
+                        {t.installerName || <span className="text-[var(--theme-text-muted)] dark:text-[#A493C2] italic">Belum Di-assign</span>}
                       </td>
                       <td className="py-2.5 px-3">
                         <StatusInstallerBadge status={t.statusWOInstaller} />
                       </td>
-                      <td className="py-2.5 px-3 text-[#52647A] dark:text-[#C5B3DF] max-w-xs truncate" title={t.remarksWOInstaller || t.remarksAgent || ''}>
+                      <td className="py-2.5 px-3 text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] max-w-xs truncate" title={t.remarksWOInstaller || t.remarksAgent || ''}>
                         {t.remarksWOInstaller || t.remarksAgent || '-'}
                       </td>
                     </tr>

@@ -261,7 +261,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#070B24] flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden transition-colors selection:bg-purple-500/30 selection:text-white pt-safe pb-safe">
+    <div className="min-h-screen bg-[var(--theme-bg)] dark:bg-[#070B24] flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden transition-colors selection:bg-purple-500/30 selection:text-white pt-safe pb-safe">
       {/* Dual-Theme Official Visual Identity Background (Light Crystal Sky / Dark Deep Space + Neon Fiber Optic) */}
       <ThemeBrandBackground variant="login" />
 
@@ -287,12 +287,12 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             />
           </div>
 
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white/80 dark:bg-white/[0.10] backdrop-blur-md border border-[#D8CCF3] dark:border-white/[0.16] rounded-full text-[#5145A6] dark:text-cyan-200 text-xs font-semibold shadow-sm">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white/80 dark:bg-white/[0.10] backdrop-blur-md border border-[var(--theme-primary-border)] dark:border-white/[0.16] rounded-full text-[var(--theme-primary-deep)] dark:text-cyan-200 text-xs font-semibold shadow-sm">
             <Server className="w-3.5 h-3.5 text-[#0891B2] dark:text-[#5de6ff]" />
             <span>MoraRepublic Fiber Operations Command</span>
           </div>
 
-          <p className="text-xs sm:text-sm text-[#52647A] dark:text-white/70 mt-2.5 max-w-sm mx-auto leading-relaxed">
+          <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] dark:text-white/70 mt-2.5 max-w-sm mx-auto leading-relaxed">
             Masukkan identitas akun resmi MoraJaws. Hak akses dan peran staf diverifikasi melalui Supabase Auth.
           </p>
         </div>
@@ -308,12 +308,12 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           )}
 
           {/* Supabase Auth Gateway Notice */}
-          <div className="mb-5 p-3.5 bg-[#F4F1FF]/85 dark:bg-white/[0.06] border border-[#DDD6FE] dark:border-white/[0.12] rounded-xl flex items-center justify-between gap-3 text-xs text-[#26364A] dark:text-white/90 backdrop-blur-md">
+          <div className="mb-5 p-3.5 bg-[#F4F1FF]/85 dark:bg-white/[0.06] border border-[#DDD6FE] dark:border-white/[0.12] rounded-xl flex items-center justify-between gap-3 text-xs text-[var(--theme-text-primary)] dark:text-white/90 backdrop-blur-md">
             <div className="flex items-center gap-3 min-w-0">
               <ShieldCheck className="w-5 h-5 text-[#6D28D9] dark:text-[#5de6ff] shrink-0" />
               <div className="leading-snug min-w-0">
                 <span className="font-bold text-[#1E1B3A] dark:text-white block truncate">Portal Autentikasi Staf MoraJaws</span>
-                <span className="text-[#52647A] dark:text-white/60 text-[11px] block truncate">MoraJaws Custom Authentication &amp; Supabase PostgreSQL</span>
+                <span className="text-[var(--theme-text-secondary)] dark:text-white/60 text-[11px] block truncate">MoraJaws Custom Authentication &amp; Supabase PostgreSQL</span>
               </div>
             </div>
             <div className="hidden sm:block shrink-0 opacity-90">
@@ -324,7 +324,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Username / Email field */}
             <div>
-              <label className="block text-xs font-bold text-[#26364A] dark:text-slate-200 mb-1.5">
+              <label className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-slate-200 mb-1.5">
                 Nama Pengguna atau Email
               </label>
               <div className="relative">
@@ -339,14 +339,14 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                   placeholder="Masukkan nama pengguna atau email"
                   value={username}
                   onChange={e => setUsername(e.target.value)}
-                  className="w-full pl-10 pr-3.5 py-2.5 min-h-[44px] bg-[#F8FAFD] dark:bg-white/[0.07] border border-[#CFDCE8] dark:border-white/[0.16] rounded-xl text-sm sm:text-xs font-medium text-[#1E1B3A] dark:text-white placeholder-[#8492A5] dark:placeholder-white/40 shadow-[inset_0_2px_4px_rgba(38,54,74,0.05)] dark:shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] focus:outline-hidden focus:ring-2 focus:ring-[#7C3AED]/35 dark:focus:ring-purple-400/50 focus:bg-white dark:focus:bg-white/[0.11] transition-all"
+                  className="w-full pl-10 pr-3.5 py-2.5 min-h-[44px] bg-[var(--theme-surface-soft)] dark:bg-white/[0.07] border border-[var(--theme-border-strong)] dark:border-white/[0.16] rounded-xl text-sm sm:text-xs font-medium text-[#1E1B3A] dark:text-white placeholder-[var(--theme-text-muted)] dark:placeholder-white/40 shadow-[inset_0_2px_4px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] focus:outline-hidden focus:ring-2 focus:ring-[#7C3AED]/35 dark:focus:ring-purple-400/50 focus:bg-white dark:focus:bg-white/[0.11] transition-all"
                 />
               </div>
             </div>
 
             {/* Password field with show/hide toggle */}
             <div>
-              <label className="block text-xs font-bold text-[#26364A] dark:text-slate-200 mb-1.5">
+              <label className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-slate-200 mb-1.5">
                 Kata Sandi
               </label>
               <div className="relative">
@@ -360,7 +360,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                   placeholder="Masukkan kata sandi akun"
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  className="w-full pl-10 pr-11 py-2.5 min-h-[44px] bg-[#F8FAFD] dark:bg-white/[0.07] border border-[#CFDCE8] dark:border-white/[0.16] rounded-xl text-sm sm:text-xs font-medium text-[#1E1B3A] dark:text-white placeholder-[#8492A5] dark:placeholder-white/40 shadow-[inset_0_2px_4px_rgba(38,54,74,0.05)] dark:shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] focus:outline-hidden focus:ring-2 focus:ring-[#7C3AED]/35 dark:focus:ring-purple-400/50 focus:bg-white dark:focus:bg-white/[0.11] transition-all"
+                  className="w-full pl-10 pr-11 py-2.5 min-h-[44px] bg-[var(--theme-surface-soft)] dark:bg-white/[0.07] border border-[var(--theme-border-strong)] dark:border-white/[0.16] rounded-xl text-sm sm:text-xs font-medium text-[#1E1B3A] dark:text-white placeholder-[var(--theme-text-muted)] dark:placeholder-white/40 shadow-[inset_0_2px_4px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] focus:outline-hidden focus:ring-2 focus:ring-[#7C3AED]/35 dark:focus:ring-purple-400/50 focus:bg-white dark:focus:bg-white/[0.11] transition-all"
                 />
                 <button
                   type="button"
@@ -376,7 +376,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
 
             {/* Remember session checkbox */}
             <div className="flex items-center justify-between text-xs pt-1">
-              <label className="flex items-center gap-2.5 cursor-pointer select-none text-[#52647A] dark:text-white/75 min-h-[36px]">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none text-[var(--theme-text-secondary)] dark:text-white/75 min-h-[36px]">
                 <input
                   type="checkbox"
                   checked={rememberSession}
@@ -424,14 +424,14 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                   setTokenSuccess(null);
                   setTokenMode(true);
                 }}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5145A6] hover:text-[#6D28D9] dark:text-cyan-200/90 dark:hover:text-cyan-100 underline underline-offset-4 cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--theme-primary-deep)] hover:text-[#6D28D9] dark:text-cyan-200/90 dark:hover:text-cyan-100 underline underline-offset-4 cursor-pointer"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 <span>Punya Token Reset Sandi? Atur Ulang Kata Sandi</span>
               </button>
             </div>
           ) : (
-            <form onSubmit={handleTokenResetSubmit} className="mt-5 pt-5 border-t border-[#DDE6F0] dark:border-white/15 space-y-3 text-xs">
+            <form onSubmit={handleTokenResetSubmit} className="mt-5 pt-5 border-t border-[var(--theme-border)] dark:border-white/15 space-y-3 text-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-[#1E1B3A] dark:text-white flex items-center gap-1.5">
                   <KeyRound className="w-4 h-4 text-[#6D28D9] dark:text-[#5de6ff]" />
@@ -440,7 +440,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                 <button
                   type="button"
                   onClick={() => setTokenMode(false)}
-                  className="text-[#52647A] hover:text-[#1E1B3A] dark:text-white/60 dark:hover:text-white cursor-pointer"
+                  className="text-[var(--theme-text-secondary)] hover:text-[#1E1B3A] dark:text-white/60 dark:hover:text-white cursor-pointer"
                 >
                   Tutup
                 </button>
@@ -459,7 +459,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                 placeholder="Username atau Email"
                 value={tokenIdentifier}
                 onChange={e => setTokenIdentifier(e.target.value)}
-                className="w-full px-3 py-2 min-h-[40px] bg-[#F8FAFD] dark:bg-white/[0.06] border border-[#CFDCE8] dark:border-white/[0.15] rounded-xl text-[#1E1B3A] dark:text-white placeholder-[#8492A5] dark:placeholder-white/40"
+                className="w-full px-3 py-2 min-h-[40px] bg-[var(--theme-surface-soft)] dark:bg-white/[0.06] border border-[var(--theme-border-strong)] dark:border-white/[0.15] rounded-xl text-[#1E1B3A] dark:text-white placeholder-[var(--theme-text-muted)] dark:placeholder-white/40"
               />
 
               <input
@@ -468,7 +468,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                 placeholder="Tempel Token Reset dari Superadmin"
                 value={resetTokenInput}
                 onChange={e => setResetTokenInput(e.target.value)}
-                className="w-full px-3 py-2 min-h-[40px] bg-[#F8FAFD] dark:bg-white/[0.06] border border-[#CFDCE8] dark:border-white/[0.15] rounded-xl text-[#1E1B3A] dark:text-white font-mono placeholder-[#8492A5] dark:placeholder-white/40"
+                className="w-full px-3 py-2 min-h-[40px] bg-[var(--theme-surface-soft)] dark:bg-white/[0.06] border border-[var(--theme-border-strong)] dark:border-white/[0.15] rounded-xl text-[#1E1B3A] dark:text-white font-mono placeholder-[var(--theme-text-muted)] dark:placeholder-white/40"
               />
 
               <div className="relative">
@@ -479,7 +479,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                   placeholder={`Kata Sandi Baru (Maks. ${MAX_PASSWORD_LENGTH} karakter)`}
                   value={tokenNewPassword}
                   onChange={e => setTokenNewPassword(e.target.value.slice(0, MAX_PASSWORD_LENGTH))}
-                  className="w-full pl-3 pr-10 py-2 min-h-[40px] bg-[#F8FAFD] dark:bg-white/[0.06] border border-[#CFDCE8] dark:border-white/[0.15] rounded-xl text-[#1E1B3A] dark:text-white placeholder-[#8492A5] dark:placeholder-white/40"
+                  className="w-full pl-3 pr-10 py-2 min-h-[40px] bg-[var(--theme-surface-soft)] dark:bg-white/[0.06] border border-[var(--theme-border-strong)] dark:border-white/[0.15] rounded-xl text-[#1E1B3A] dark:text-white placeholder-[var(--theme-text-muted)] dark:placeholder-white/40"
                 />
                 <button
                   type="button"
@@ -498,11 +498,11 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                 placeholder="Konfirmasi Kata Sandi Baru"
                 value={tokenConfirmPassword}
                 onChange={e => setTokenConfirmPassword(e.target.value.slice(0, MAX_PASSWORD_LENGTH))}
-                className="w-full px-3 py-2 min-h-[40px] bg-[#F8FAFD] dark:bg-white/[0.06] border border-[#CFDCE8] dark:border-white/[0.15] rounded-xl text-[#1E1B3A] dark:text-white placeholder-[#8492A5] dark:placeholder-white/40"
+                className="w-full px-3 py-2 min-h-[40px] bg-[var(--theme-surface-soft)] dark:bg-white/[0.06] border border-[var(--theme-border-strong)] dark:border-white/[0.15] rounded-xl text-[#1E1B3A] dark:text-white placeholder-[var(--theme-text-muted)] dark:placeholder-white/40"
               />
 
               {tokenNewPassword && (
-                <div className="p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-black/25 border border-[#DDE6F0] dark:border-white/10 space-y-1 text-[11px]">
+                <div className="p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-black/25 border border-[var(--theme-border)] dark:border-white/10 space-y-1 text-[11px]">
                   {tokenPolicy.rules.map(r => (
                     <div key={r.id} className={`flex items-center gap-1.5 ${r.passed ? 'text-emerald-600 dark:text-emerald-300' : 'text-[#64748B] dark:text-white/55'}`}>
                       {r.passed ? <Check className="w-3 h-3 shrink-0" /> : <X className="w-3 h-3 shrink-0" />}
@@ -523,12 +523,12 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           )}
 
           {/* Security footnote */}
-          <div className="mt-6 pt-5 border-t border-[#DDE6F0] dark:border-white/10 text-center space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 text-[11px] text-[#52647A] dark:text-white/60">
+          <div className="mt-6 pt-5 border-t border-[var(--theme-border)] dark:border-white/10 text-center space-y-1.5">
+            <div className="inline-flex items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-white/60">
               <Lock className="w-3.5 h-3.5 text-[#0891B2] dark:text-[#5de6ff]" />
               <span>Akses dibatasi hanya untuk staf berwenang. Semua aktivitas diaudit.</span>
             </div>
-            <div className="text-[10px] font-semibold tracking-wider uppercase text-[#6657C8]/85 dark:text-purple-300/70">
+            <div className="text-[10px] font-semibold tracking-wider uppercase text-[var(--theme-primary)]/85 dark:text-purple-300/70">
               Powered by MoraRepublic Technology Ecosystem
             </div>
           </div>

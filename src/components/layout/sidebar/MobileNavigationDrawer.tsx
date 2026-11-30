@@ -37,7 +37,7 @@ export const MobileNavigationDrawer: React.FC<MobileNavigationDrawerProps> = ({
     <>
       <div
         style={{ zIndex: Math.max(45, drawerZ - 2) }}
-        className="fixed inset-0 bg-[#261442]/35 dark:bg-slate-950/70 backdrop-blur-xs transition-opacity duration-200"
+        className="fixed inset-0 bg-[rgba(var(--theme-sb-deep-rgb),0.35)] dark:bg-slate-950/70 backdrop-blur-xs transition-opacity duration-200"
         onClick={onClose}
         aria-hidden="true"
       />

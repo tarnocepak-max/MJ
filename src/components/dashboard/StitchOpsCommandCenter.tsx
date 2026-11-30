@@ -401,9 +401,9 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     const items = [
       { key: 'checkin', label: 'Check-In / Progress', count: c.checkedInProgress, color: '#3E81C6' },
       { key: 'complete', label: 'Approved - Done', count: c.approvedDone, color: '#218A63' },
-      { key: 'approval', label: 'Butuh Approval', count: c.butuhApproval, color: '#6657C8' },
+      { key: 'approval', label: 'Butuh Approval', count: c.butuhApproval, color: 'var(--theme-primary)' },
       { key: 'revision', label: 'Revisi / Rejected', count: c.revisionRejected, color: '#C88735' },
-      { key: 'reschedule', label: 'Reschedule', count: c.approvedReschedule || c.reportReschedule, color: '#65B8C4' },
+      { key: 'reschedule', label: 'Reschedule', count: c.approvedReschedule || c.reportReschedule, color: 'var(--theme-secondary)' },
       { key: 'pending', label: 'Pending', count: c.approvedPending || c.reportPending, color: '#E0A84B' },
       { key: 'cancel', label: 'Cancel', count: c.approvedCancel || c.reportCancel, color: '#D45B66' }
     ];
@@ -411,7 +411,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     const sumBuckets = items.reduce((acc, i) => acc + i.count, 0);
     const remaining = Math.max(0, total - sumBuckets);
     if (remaining > 0) {
-      items.push({ key: 'idle', label: 'Belum Check-in / Open', count: remaining, color: '#DCE3F2' });
+      items.push({ key: 'idle', label: 'Belum Check-in / Open', count: remaining, color: 'var(--theme-border)' });
     }
 
     const denominator = Math.max(total, sumBuckets, 1);
@@ -642,21 +642,21 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
       <div className="card-3d-lavender rounded-xl p-5 space-y-4 flex flex-col justify-between">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-base font-extrabold text-[#26364A] dark:text-white">
+            <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
               WO Distribution Mix
             </h2>
-            <p className="text-[11px] text-[#52647A] dark:text-[#cabde8] tabular-nums">
+            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums">
               Proporsi live dari <AnimatedCount value={c.totalToday} isLoading={showLoadingPlaceholder} /> Work Order
             </p>
           </div>
-          <span className="px-2 py-0.5 rounded-full bg-[#DDF4F4] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold border border-[#BDE4E8] dark:border-transparent">
+          <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] text-[10px] font-bold border border-[var(--theme-primary-border)] dark:border-transparent">
             Today
           </span>
         </div>
 
         <div className="flex flex-col items-center justify-center relative py-1">
           <svg className="w-40 h-40 transform -rotate-90" viewBox="0 0 120 120" aria-label="WO Distribution Donut Chart">
-            <circle cx="60" cy="60" fill="transparent" r="46" className="stroke-[#EDF3F8] dark:stroke-[#2e1459]" strokeWidth="14" />
+            <circle cx="60" cy="60" fill="transparent" r="46" className="stroke-[var(--theme-bg-secondary)] dark:stroke-[#2e1459]" strokeWidth="14" />
             {c.totalToday > 0 &&
               donutSegments.map(seg =>
                 seg.count > 0 ? (
@@ -675,10 +675,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               )}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center">
-            <span className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white leading-none tabular-nums">
+            <span className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tabular-nums">
               <AnimatedCount value={c.totalToday} isLoading={showLoadingPlaceholder} />
             </span>
-            <span className="text-[9.5px] font-bold text-[#8492A5] dark:text-[#cabde8] uppercase tracking-wider mt-1">
+            <span className="text-[9.5px] font-bold text-[var(--theme-text-muted)] dark:text-[#cabde8] uppercase tracking-wider mt-1">
               TOTAL WO
             </span>
             <span className="text-[10px] font-bold text-[#218A63] dark:text-emerald-300 mt-0.5 tabular-nums">
@@ -692,7 +692,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             {
               label: 'Checked-In',
               count: c.checkedInProgress,
-              dot: 'bg-[#65B8C4] dark:bg-sky-500',
+              dot: 'bg-[var(--theme-secondary)] dark:bg-sky-500',
               filter: 'checked_in_progress' as WOKpiFilterKey
             },
             {
@@ -704,7 +704,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             {
               label: 'Butuh Approval',
               count: c.butuhApproval,
-              dot: 'bg-[#6657C8] dark:bg-[#58149c]',
+              dot: 'bg-[var(--theme-primary)] dark:bg-[#58149c]',
               filter: 'butuh_approval' as WOKpiFilterKey
             },
             {
@@ -718,13 +718,13 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               key={item.label}
               type="button"
               onClick={() => onDrillDown(item.filter)}
-              className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0]/70 dark:border-transparent hover:bg-[#EAE8FF] dark:hover:bg-[#2a194b] transition-colors text-left cursor-pointer"
+              className="flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)]/70 dark:border-transparent hover:bg-[var(--theme-primary-soft)] dark:hover:bg-[#2a194b] transition-colors text-left cursor-pointer"
             >
-              <span className="flex items-center gap-1.5 truncate text-[#52647A] dark:text-[#cabde8] font-semibold">
+              <span className="flex items-center gap-1.5 truncate text-[var(--theme-text-secondary)] dark:text-[#cabde8] font-semibold">
                 <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
                 <span className="truncate">{item.label}</span>
               </span>
-              <span className="font-bold text-[#26364A] dark:text-white tabular-nums">
+              <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 <AnimatedCount value={item.count} isLoading={showLoadingPlaceholder} />
               </span>
             </button>
@@ -735,11 +735,11 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
       {/* 1. Compact Leader Filter & Export Bar (Primary Import/Sync/Health controls live in DashboardCommandHub above) */}
       <div className="card-3d-lavender rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-display text-sm font-extrabold text-[#26364A] dark:text-white tracking-tight">
+          <h2 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
             Filter Leader &amp; Export Matriks
           </h2>
           {lastKpiWib && (
-            <span className="text-[11px] font-mono text-[#52647A] dark:text-[#cabde8] tabular-nums">
+            <span className="text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums">
               Update: {lastKpiWib} WIB
             </span>
           )}
@@ -754,7 +754,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 setLeaderFilter(e.target.value);
                 setFeedPage(1);
               }}
-              className="w-full pl-3 pr-8 py-1.5 bg-[#F8FAFD] dark:bg-[#160d29] rounded-lg text-xs font-semibold text-[#26364A] dark:text-white border border-[#DDE6F0] dark:border-[#3b1d78] focus:outline-none focus:ring-2 focus:ring-[#6657C8]/25 appearance-none cursor-pointer"
+              className="w-full pl-3 pr-8 py-1.5 bg-[var(--theme-surface-soft)] dark:bg-[#160d29] rounded-lg text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-border)] dark:border-[#3b1d78] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/25 appearance-none cursor-pointer"
             >
               <option value="ALL">Semua Leader / Korlap</option>
               {leaderOptions.map(l => (
@@ -763,7 +763,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 </option>
               ))}
             </select>
-            <ChevronDown className="w-4 h-4 text-[#8492A5] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <ChevronDown className="w-4 h-4 text-[var(--theme-text-muted)] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
 
           <button
@@ -807,7 +807,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         >
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#dab9ff]">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                 Geotag &amp; Optical Node Telemetry
               </span>
               <span className="px-2 py-0.5 rounded-full bg-[#E7F1FB] dark:bg-sky-950/70 text-[#3E81C6] dark:text-sky-300 text-[10px] font-bold tabular-nums">
@@ -815,12 +815,12 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               </span>
             </div>
             <div className="flex items-baseline gap-2">
-              <span className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums">
+              <span className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 <AnimatedCount value={telemetry.geotagVerifiedCount} suffix=" Foto Rumah" isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-xs font-semibold text-[#52647A] dark:text-[#cabde8]">valid GPS</span>
+              <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">valid GPS</span>
             </div>
-            <div className="text-[11px] font-semibold text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
+            <div className="text-[11px] font-semibold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
               <AnimatedCount value={telemetry.oltCount} suffix=" OLT" isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={telemetry.fatCount} suffix=" FAT" isLoading={showLoadingPlaceholder} />
             </div>
           </div>
@@ -876,19 +876,19 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between pb-5 gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-display text-lg font-extrabold text-[#26364A] dark:text-white">
+              <span className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                 Standard WO Lifecycle Pipeline
               </span>
-              <span className="px-2 py-0.5 rounded text-[10.5px] font-bold bg-[#EAE8FF] dark:bg-[#58149c] text-[#5145A6] dark:text-white uppercase tracking-wider">
+              <span className="px-2 py-0.5 rounded text-[10.5px] font-bold bg-[var(--theme-primary-soft)] dark:bg-[#58149c] text-[var(--theme-primary-deep)] dark:text-white uppercase tracking-wider">
                 AppFlow Live
               </span>
             </div>
-            <p className="text-xs text-[#52647A] dark:text-[#cabde8] mt-0.5">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-0.5">
               Alur operasional terintegrasi: Import WO → Distribusi Leader → Assign Teknisi → Check-in PROGRESS &amp;
               Foto Rumah Geotag → Report → Approval → Closed.
             </p>
           </div>
-          <div className="flex items-center gap-2 text-[11px] font-semibold text-[#8492A5] dark:text-[#cabde8] shrink-0">
+          <div className="flex items-center gap-2 text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#cabde8] shrink-0">
             <span className="w-2 h-2 rounded-full bg-[#218A63] dark:bg-emerald-500" />
             <span>Auto-sync Supabase aktif</span>
           </div>
@@ -897,10 +897,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         <div className="relative py-3 px-2 overflow-x-auto">
           <div className="min-w-[840px] relative">
             {/* Background Connecting Track */}
-            <div className="absolute top-7 left-12 right-12 h-1 bg-[#DDE6F0] dark:bg-[#35105e] rounded-full z-0" />
+            <div className="absolute top-7 left-12 right-12 h-1 bg-[var(--theme-border)] dark:bg-[#35105e] rounded-full z-0" />
             {/* Active Progress Track */}
             <div
-              className="absolute top-7 left-12 h-1 bg-gradient-to-r from-[#218A63] via-[#65B8C4] to-[#6657C8] dark:from-emerald-500 dark:via-sky-500 dark:to-[#7135b5] rounded-full z-0 transition-all duration-500"
+              className="absolute top-7 left-12 h-1 bg-gradient-to-r from-[#218A63] via-[var(--theme-secondary)] to-[var(--theme-primary)] dark:from-emerald-500 dark:via-sky-500 dark:to-[#7135b5] rounded-full z-0 transition-all duration-500"
               style={{ width: `calc(${pipelineFillPct}% - 6rem)` }}
             />
 
@@ -915,22 +915,22 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   className={`w-14 h-14 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${
                     c.totalToday > 0
                       ? 'bg-[#218A63] dark:bg-emerald-500 text-white shadow-[0_4px_12px_rgba(33,138,99,0.28),inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[0_4px_12px_rgba(16,185,129,0.35),inset_0_1px_0_rgba(255,255,255,0.4)]'
-                      : 'bg-[#EDF3F8] dark:bg-[#2a174a] text-[#52647A] dark:text-[#cabde8] border border-[#DDE6F0] dark:border-[#3b1d78]'
+                      : 'bg-[var(--theme-bg-secondary)] dark:bg-[#2a174a] text-[var(--theme-text-secondary)] dark:text-[#cabde8] border border-[var(--theme-border)] dark:border-[#3b1d78]'
                   }`}
                 >
                   <CloudDownload className="w-6 h-6" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[#26364A] dark:text-white uppercase tracking-wider">
+                <span className="mt-3 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider">
                   1. Import WO
                 </span>
                 <span
                   className={`text-xs font-bold tabular-nums ${
-                    c.totalToday > 0 ? 'text-[#218A63] dark:text-emerald-300' : 'text-[#8492A5] dark:text-[#cabde8]'
+                    c.totalToday > 0 ? 'text-[#218A63] dark:text-emerald-300' : 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
                   }`}
                 >
                   <AnimatedCount value={c.totalToday} suffix=" Ingested" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">{todayWIB}</span>
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80 mt-0.5">{todayWIB}</span>
               </button>
 
               {/* Stage 2: Distribusi Leader */}
@@ -943,22 +943,22 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   className={`w-14 h-14 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${
                     telemetry.mappedCount > 0
                       ? 'bg-[#218A63] dark:bg-emerald-500 text-white shadow-[0_4px_12px_rgba(33,138,99,0.28),inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[0_4px_12px_rgba(16,185,129,0.35),inset_0_1px_0_rgba(255,255,255,0.4)]'
-                      : 'bg-[#EDF3F8] dark:bg-[#2a174a] text-[#52647A] dark:text-[#cabde8] border border-[#DDE6F0] dark:border-[#3b1d78]'
+                      : 'bg-[var(--theme-bg-secondary)] dark:bg-[#2a174a] text-[var(--theme-text-secondary)] dark:text-[#cabde8] border border-[var(--theme-border)] dark:border-[#3b1d78]'
                   }`}
                 >
                   <Users className="w-6 h-6" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[#26364A] dark:text-white uppercase tracking-wider">
+                <span className="mt-3 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider">
                   2. Auto Leader
                 </span>
                 <span
                   className={`text-xs font-bold tabular-nums ${
-                    telemetry.mappedCount > 0 ? 'text-[#218A63] dark:text-emerald-300' : 'text-[#8492A5] dark:text-[#cabde8]'
+                    telemetry.mappedCount > 0 ? 'text-[#218A63] dark:text-emerald-300' : 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
                   }`}
                 >
                   <AnimatedCount value={telemetry.mappedCount} suffix=" Mapped" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80 mt-0.5">
                   {c.unmappedDistribution > 0 ? <><AnimatedCount value={c.unmappedDistribution} isLoading={showLoadingPlaceholder} /> Unmapped</> : 'Vendor Routing'}
                 </span>
               </button>
@@ -973,22 +973,22 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   className={`w-14 h-14 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${
                     c.assigned > 0
                       ? 'bg-[#218A63] dark:bg-emerald-500 text-white shadow-[0_4px_12px_rgba(33,138,99,0.28),inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[0_4px_12px_rgba(16,185,129,0.35),inset_0_1px_0_rgba(255,255,255,0.4)]'
-                      : 'bg-[#EDF3F8] dark:bg-[#2a174a] text-[#52647A] dark:text-[#cabde8] border border-[#DDE6F0] dark:border-[#3b1d78]'
+                      : 'bg-[var(--theme-bg-secondary)] dark:bg-[#2a174a] text-[var(--theme-text-secondary)] dark:text-[#cabde8] border border-[var(--theme-border)] dark:border-[#3b1d78]'
                   }`}
                 >
                   <UserCheck className="w-6 h-6" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[#26364A] dark:text-white uppercase tracking-wider">
+                <span className="mt-3 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider">
                   3. Assignment
                 </span>
                 <span
                   className={`text-xs font-bold tabular-nums ${
-                    c.assigned > 0 ? 'text-[#218A63] dark:text-emerald-300' : 'text-[#8492A5] dark:text-[#cabde8]'
+                    c.assigned > 0 ? 'text-[#218A63] dark:text-emerald-300' : 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
                   }`}
                 >
                   <AnimatedCount value={c.assigned} suffix=" Assigned" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80 mt-0.5">
                   {c.unassigned > 0 ? <><AnimatedCount value={c.unassigned} isLoading={showLoadingPlaceholder} /> Buffer</> : 'Penuh'}
                 </span>
               </button>
@@ -1000,13 +1000,13 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 className="flex flex-col items-center text-center group cursor-pointer"
               >
                 <div
-                  className={`relative w-14 h-14 rounded-xl bg-gradient-to-tr from-[#3E81C6] to-[#65B8C4] dark:from-sky-600 dark:to-sky-400 text-white flex items-center justify-center shadow-[0_6px_18px_rgba(62,129,198,0.32),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_0_20px_rgba(2,132,199,0.5),inset_0_1px_0_rgba(255,255,255,0.6)] transition-transform group-hover:scale-105 ${
+                  className={`relative w-14 h-14 rounded-xl bg-gradient-to-tr from-[#3E81C6] to-[var(--theme-secondary)] dark:from-sky-600 dark:to-sky-400 text-white flex items-center justify-center shadow-[0_6px_18px_rgba(62,129,198,0.32),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_0_20px_rgba(2,132,199,0.5),inset_0_1px_0_rgba(255,255,255,0.6)] transition-transform group-hover:scale-105 ${
                     c.checkedInProgress > 0 ? 'animate-pulse' : ''
                   }`}
                 >
                   <Camera className="w-6 h-6" />
                   {c.checkedInProgress > 0 && (
-                    <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 bg-[#26364A] dark:bg-[#1f1638] text-white text-[9px] font-bold rounded-full">
+                    <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 bg-[var(--theme-text-primary)] dark:bg-[#1f1638] text-white text-[9px] font-bold rounded-full">
                       LIVE
                     </span>
                   )}
@@ -1014,7 +1014,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 <span className="mt-3 text-[11px] font-bold text-[#2E7D8B] dark:text-sky-300 uppercase tracking-wider">
                   4. Check-in &amp; Geo
                 </span>
-                <span className="text-xs text-[#26364A] dark:text-sky-200 font-bold tabular-nums">
+                <span className="text-xs text-[var(--theme-text-primary)] dark:text-sky-200 font-bold tabular-nums">
                   <AnimatedCount value={c.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
                 </span>
                 <span className="text-[10.5px] text-[#3E81C6] dark:text-sky-400 font-semibold mt-0.5">
@@ -1031,19 +1031,19 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${
                     telemetry.totalReported > 0
-                      ? 'bg-[#6657C8] dark:bg-[#6a46c1] text-white shadow-[0_4px_12px_rgba(102,87,200,0.3)] dark:shadow-[0_4px_12px_rgba(106,70,193,0.35)]'
-                      : 'bg-[#EDF3F8] dark:bg-[#2a194b] text-[#52647A] dark:text-[#cabde8] border border-[#DDE6F0] dark:border-transparent'
+                      ? 'bg-[var(--theme-primary)] dark:bg-[#6a46c1] text-white shadow-[0_4px_12px_rgba(var(--theme-primary-rgb),0.3)] dark:shadow-[0_4px_12px_rgba(106,70,193,0.35)]'
+                      : 'bg-[var(--theme-bg-secondary)] dark:bg-[#2a194b] text-[var(--theme-text-secondary)] dark:text-[#cabde8] border border-[var(--theme-border)] dark:border-transparent'
                   }`}
                 >
                   <FileCheck2 className="w-6 h-6" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[#26364A] dark:text-white uppercase tracking-wider">
+                <span className="mt-3 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider">
                   5. Tech Report
                 </span>
-                <span className="text-xs text-[#6657C8] dark:text-[#dab9ff] font-bold tabular-nums">
+                <span className="text-xs text-[var(--theme-primary)] dark:text-[#dab9ff] font-bold tabular-nums">
                   <AnimatedCount value={telemetry.totalReported} suffix=" Submitted" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80 mt-0.5">
                   Complete: <AnimatedCount value={c.reportComplete} isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
@@ -1057,19 +1057,19 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 <div
                   className={`w-14 h-14 rounded-xl flex items-center justify-center transition-transform group-hover:scale-105 ${
                     c.butuhApproval > 0
-                      ? 'bg-[#5145A6] dark:bg-[#7135b5] text-white shadow-[0_4px_12px_rgba(81,69,166,0.3)] dark:shadow-[0_4px_12px_rgba(113,53,181,0.35)]'
-                      : 'bg-[#EDF3F8] dark:bg-[#2a194b] text-[#52647A] dark:text-[#cabde8] border border-[#DDE6F0] dark:border-transparent'
+                      ? 'bg-[var(--theme-primary-deep)] dark:bg-[#7135b5] text-white shadow-[0_4px_12px_rgba(var(--theme-primary-deep-rgb),0.3)] dark:shadow-[0_4px_12px_rgba(113,53,181,0.35)]'
+                      : 'bg-[var(--theme-bg-secondary)] dark:bg-[#2a194b] text-[var(--theme-text-secondary)] dark:text-[#cabde8] border border-[var(--theme-border)] dark:border-transparent'
                   }`}
                 >
                   <ShieldCheck className="w-6 h-6" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[#26364A] dark:text-white uppercase tracking-wider">
+                <span className="mt-3 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider">
                   6. Verification
                 </span>
-                <span className="text-xs text-[#5145A6] dark:text-[#dab9ff] font-bold tabular-nums">
+                <span className="text-xs text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums">
                   <AnimatedCount value={c.butuhApproval} suffix=" Pending QA" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">Dispatch Review</span>
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80 mt-0.5">Dispatch Review</span>
               </button>
 
               {/* Stage 7: Terminal State */}
@@ -1078,16 +1078,16 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 onClick={() => onDrillDown('closed')}
                 className="flex flex-col items-center text-center group cursor-pointer"
               >
-                <div className="w-14 h-14 rounded-xl bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff] border border-[#DCE3F2] dark:border-transparent flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] transition-transform group-hover:scale-105">
+                <div className="w-14 h-14 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] border border-[var(--theme-border)] dark:border-transparent flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] transition-transform group-hover:scale-105">
                   <GitBranch className="w-6 h-6" />
                 </div>
-                <span className="mt-3 text-[11px] font-bold text-[#26364A] dark:text-white uppercase tracking-wider">
+                <span className="mt-3 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white uppercase tracking-wider">
                   7. Terminal State
                 </span>
-                <span className="text-xs text-[#5145A6] dark:text-[#dab9ff] font-bold tabular-nums">
+                <span className="text-xs text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums">
                   <AnimatedCount value={c.approvedDone} suffix=" Done" isLoading={showLoadingPlaceholder} />
                 </span>
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80 mt-0.5">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80 mt-0.5">
                   Closed: <AnimatedCount value={c.closed} isLoading={showLoadingPlaceholder} />
                 </span>
               </button>
@@ -1102,36 +1102,36 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         <div className="card-3d-lavender rounded-xl p-5 flex flex-col justify-between space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-base font-extrabold text-[#26364A] dark:text-white">
+              <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                 FTTH Node &amp; Vendor Load
               </h2>
-              <p className="text-[11px] text-[#52647A] dark:text-[#cabde8]">
+              <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                 Kapasitas node FAT/OLT &amp; beban mitra
               </p>
             </div>
-            <span className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff] text-[10px] font-bold">
+            <span className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10px] font-bold">
               <AnimatedCount value={effectiveSummary.byVendor.length} suffix=" Mitra" isLoading={showLoadingPlaceholder} />
             </span>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] space-y-2">
+          <div className="p-3.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-display text-sm font-extrabold text-[#26364A] dark:text-white truncate">
+              <span className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
                 {topVendorLoad ? topVendorLoad.contractorName : 'Belum ada beban vendor'}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-[#6657C8] dark:bg-[#58149c] text-white text-[10px] font-bold shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#58149c] text-white text-[10px] font-bold shrink-0">
                 Primary Vendor
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-[#52647A] dark:text-[#cabde8] tabular-nums">
+            <div className="flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums">
               <span>
                 Quota: {topVendorLoad && c.totalToday > 0 ? <><AnimatedCount value={topVendorLoad.total} isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} /></> : <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />}
               </span>
               <span><AnimatedCount value={telemetry.fatCount} suffix=" FAT Mapped" isLoading={showLoadingPlaceholder} /></span>
             </div>
-            <div className="w-full bg-[#EDF3F8] dark:bg-[#2a194b] h-2 rounded-full overflow-hidden">
+            <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#2a194b] h-2 rounded-full overflow-hidden">
               <div
-                className="bg-gradient-to-r from-[#6657C8] to-[#65B8C4] dark:from-[#58149c] dark:to-[#7135b5] h-full rounded-full transition-all duration-500"
+                className="bg-gradient-to-r from-[var(--theme-primary)] to-[var(--theme-secondary)] dark:from-[#58149c] dark:to-[#7135b5] h-full rounded-full transition-all duration-500"
                 style={{
                   width: `${
                     topVendorLoad && c.totalToday > 0
@@ -1147,20 +1147,20 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             <button
               type="button"
               onClick={() => onDrillDown('total_today')}
-              className="p-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] hover:border-[#6657C8]/60 transition-colors cursor-pointer"
+              className="p-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-primary)]/60 transition-colors cursor-pointer"
             >
-              <div className="text-[10px] font-bold uppercase text-[#8492A5] dark:text-[#cabde8]">ACTIVE FATS</div>
-              <div className="font-display text-xl font-extrabold text-[#26364A] dark:text-white mt-0.5 tabular-nums">
+              <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)] dark:text-[#cabde8]">ACTIVE FATS</div>
+              <div className="font-display text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5 tabular-nums">
                 <AnimatedCount value={telemetry.fatCount} isLoading={showLoadingPlaceholder} />
               </div>
             </button>
             <button
               type="button"
               onClick={() => onDrillDown('checked_in_progress')}
-              className="p-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] hover:border-[#6657C8]/60 transition-colors cursor-pointer"
+              className="p-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] hover:border-[var(--theme-primary)]/60 transition-colors cursor-pointer"
             >
-              <div className="text-[10px] font-bold uppercase text-[#8492A5] dark:text-[#cabde8]">OLT ACTIVE</div>
-              <div className="font-display text-xl font-extrabold text-[#5145A6] dark:text-[#dab9ff] mt-0.5 tabular-nums">
+              <div className="text-[10px] font-bold uppercase text-[var(--theme-text-muted)] dark:text-[#cabde8]">OLT ACTIVE</div>
+              <div className="font-display text-xl font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] mt-0.5 tabular-nums">
                 <AnimatedCount value={telemetry.oltCount} isLoading={showLoadingPlaceholder} />
               </div>
             </button>
@@ -1176,14 +1176,14 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             </button>
           </div>
 
-          <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105e] flex items-center justify-between text-[11px]">
-            <span className="text-[#52647A] dark:text-[#cabde8] truncate">
+          <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-between text-[11px]">
+            <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate">
               Tech Aktif: <AnimatedCount value={telemetry.activeInstallers} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={telemetry.totalInstallers || telemetry.activeInstallers} isLoading={showLoadingPlaceholder} />
             </span>
             <button
               type="button"
               onClick={() => onNavigate('sla_monitoring')}
-              className="font-bold text-[#5145A6] dark:text-[#dab9ff] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
+              className="font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
             >
               <span>Rebalance Load</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -1195,14 +1195,14 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         <div className="card-3d-lavender rounded-xl p-5 flex flex-col justify-between space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-[#DDF4F4] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] flex items-center justify-center border border-[#BDE4E8] dark:border-transparent">
+              <div className="w-8 h-8 rounded-lg bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff] flex items-center justify-center border border-[var(--theme-primary-border)] dark:border-transparent">
                 <Server className="w-4 h-4" />
               </div>
               <div>
-                <h2 className="font-display text-base font-extrabold text-[#26364A] dark:text-white">
+                <h2 className="font-display text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                   Telemetry Engine
                 </h2>
-                <p className="text-[11px] text-[#52647A] dark:text-[#cabde8]">
+                <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                   Live sync, IndexedDB &amp; audit trail
                 </p>
               </div>
@@ -1211,9 +1211,9 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
           </div>
 
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] text-xs">
-              <span className="font-semibold text-[#52647A] dark:text-[#cabde8]">Transport Sync</span>
-              <span className="inline-flex items-center gap-1.5 font-bold text-[#26364A] dark:text-white" title={globalSyncStatus.detailLabel}>
+            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] text-xs">
+              <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Transport Sync</span>
+              <span className="inline-flex items-center gap-1.5 font-bold text-[var(--theme-text-primary)] dark:text-white" title={globalSyncStatus.detailLabel}>
                 <span
                   className={`w-2 h-2 rounded-full ${
                     globalSyncStatus.state === 'connected'
@@ -1227,23 +1227,23 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] text-xs">
-              <span className="font-semibold text-[#52647A] dark:text-[#cabde8]">Offline Sync</span>
-              <span className="font-bold text-[#26364A] dark:text-white tabular-nums">
+            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] text-xs">
+              <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Offline Sync</span>
+              <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 {pendingCount === 0 ? 'Ready (IndexedDB)' : <><AnimatedCount value={pendingCount} /> Pending</>}
               </span>
             </div>
 
-            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] text-xs">
-              <span className="font-semibold text-[#52647A] dark:text-[#cabde8]">Audit Trail</span>
-              <span className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#160D29] text-[#5145A6] dark:text-white border border-[#DCE3F2] dark:border-transparent font-mono text-[11px] font-bold tabular-nums">
+            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] text-xs">
+              <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Audit Trail</span>
+              <span className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#160D29] text-[var(--theme-primary-deep)] dark:text-white border border-[var(--theme-border)] dark:border-transparent font-mono text-[11px] font-bold tabular-nums">
                 <AnimatedCount value={todayAuditCount} suffix=" events today" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105e] flex items-center justify-between text-[11px]">
-            <span className="font-mono text-[#8492A5] dark:text-[#cabde8]">Sync: {syncStatus}</span>
+          <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-between text-[11px]">
+            <span className="font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">Sync: {syncStatus}</span>
             <button
               type="button"
               onClick={() =>
@@ -1253,7 +1253,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                     : 'history_progress'
                 )
               }
-              className="font-bold text-[#5145A6] dark:text-[#dab9ff] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              className="font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
               <span>Full Log</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -1267,14 +1267,14 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="font-display text-lg font-extrabold text-[#26364A] dark:text-white">
+              <h2 className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                 Recent Critical WO Operational Feed
               </h2>
               <span className="px-2 py-0.5 rounded-full bg-[#E4F5EC] dark:bg-emerald-950/60 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent text-[10.5px] font-bold">
                 Live Ticker
               </span>
             </div>
-            <p className="text-xs text-[#52647A] dark:text-[#cabde8]">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
               Stream Work Order aktif hari ini ({todayWIB}) dengan alamat pelanggan, status approval, dan validasi Foto Rumah geotag.
             </p>
           </div>
@@ -1325,7 +1325,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         <div className="overflow-x-auto -mx-2 px-2">
           <table className="w-full text-left border-collapse mj-zebra-table">
             <thead>
-              <tr className="bg-[#EDF3F8] dark:bg-[#160d29] text-[#52647A] dark:text-[#cabde8] text-[10.5px] font-bold uppercase tracking-wider border-y border-[#DDE6F0] dark:border-transparent">
+              <tr className="bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] text-[var(--theme-text-secondary)] dark:text-[#cabde8] text-[10.5px] font-bold uppercase tracking-wider border-y border-[var(--theme-border)] dark:border-transparent">
                 <th className="py-3 px-3 rounded-l-lg">
                   <HeaderSearchPopover
                     label="WO ID & Node"
@@ -1428,11 +1428,11 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                 <th className="py-3 px-3 text-right rounded-r-lg">ACTION</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#DDE6F0] dark:divide-[#35105e] text-xs">
+            <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#35105e] text-xs">
               {pagedFeedTickets.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 px-4 text-center text-[#8492A5] dark:text-[#cabde8]">
-                    <div className="font-semibold text-sm text-[#26364A] dark:text-white">
+                  <td colSpan={6} className="py-10 px-4 text-center text-[var(--theme-text-muted)] dark:text-[#cabde8]">
+                    <div className="font-semibold text-sm text-[var(--theme-text-primary)] dark:text-white">
                       Tidak ada Work Order yang cocok dengan filter aktif
                     </div>
                     <p className="text-xs mt-1">
@@ -1458,26 +1458,26 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                   return (
                     <tr
                       key={ticket.id}
-                      className="hover:bg-[#F0EDFF]/65 dark:hover:bg-[#2a194b]/50 transition-colors"
+                      className="hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#2a194b]/50 transition-colors"
                     >
                       <td className="py-3.5 px-3 align-top">
                         <button
                           type="button"
                           onClick={() => (onSelectTicket ? onSelectTicket(ticket, 'overview') : onNavigate('tickets'))}
-                          className="font-mono font-bold text-[#5145A6] dark:text-[#dab9ff] hover:underline text-left cursor-pointer whitespace-nowrap"
+                          className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:underline text-left cursor-pointer whitespace-nowrap"
                         >
                           {ticket.woNumber}
                         </button>
-                        <div className="text-[11px] text-[#8492A5] dark:text-[#cabde8] mt-0.5 truncate max-w-[185px]">
+                        <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#cabde8] mt-0.5 truncate max-w-[185px]">
                           {nodeLabel || ticket.area || '-'}
                         </div>
                       </td>
 
                       <td className="py-3.5 px-3 align-top min-w-[210px] max-w-[280px]">
-                        <div className="font-bold text-[#26364A] dark:text-white truncate">
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                           {ticket.customerName}
                         </div>
-                        <div className="text-[11px] text-[#52647A] dark:text-[#cabde8] leading-snug mt-0.5">
+                        <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-snug mt-0.5">
                           {fullAddress}
                         </div>
                         {mapsInfo.url && (
@@ -1485,7 +1485,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                             href={mapsInfo.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#6657C8] dark:text-[#a380fe] hover:underline mt-0.5"
+                            className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[var(--theme-primary)] dark:text-[#a380fe] hover:underline mt-0.5"
                           >
                             <MapPin className="w-3 h-3" />
                             <span>View Google Maps Pin</span>
@@ -1498,7 +1498,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                           <div
                             className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 ${
                               ticket.installerName
-                                ? 'bg-[#6657C8] dark:bg-[#7135b5] text-white'
+                                ? 'bg-[var(--theme-primary)] dark:bg-[#7135b5] text-white'
                                 : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-950/70 dark:text-amber-200'
                             }`}
                           >
@@ -1508,13 +1508,13 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                             <div
                               className={`font-semibold truncate max-w-[140px] ${
                                 ticket.installerName
-                                  ? 'text-[#26364A] dark:text-white'
+                                  ? 'text-[var(--theme-text-primary)] dark:text-white'
                                   : 'italic text-[#9D661F] dark:text-amber-300'
                               }`}
                             >
                               {ticket.installerName || 'BELUM ASSIGN'}
                             </div>
-                            <div className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8] truncate max-w-[140px]">
+                            <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8] truncate max-w-[140px]">
                               {ticket.leaderName ? `Lead: ${ticket.leaderName}` : ticket.contactorName || ticket.contractorName || '-'}
                             </div>
                           </div>
@@ -1537,7 +1537,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                             <div className="flex items-center gap-1 flex-wrap">
                               <StatusAgentBadge status={ticket.statusWOAgent} />
                               {ticket.statusWOAgent !== 'Closed' && String(ticket.ticketResult || '').trim().toLowerCase() === 'closed' && (
-                                <span className="px-1.5 py-0.5 rounded bg-[#26364A] dark:bg-slate-800 text-white text-[9.5px] font-bold uppercase">
+                                <span className="px-1.5 py-0.5 rounded bg-[var(--theme-text-primary)] dark:bg-slate-800 text-white text-[9.5px] font-bold uppercase">
                                   Closed
                                 </span>
                               )}
@@ -1553,7 +1553,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                               ? 'text-[#218A63] dark:text-emerald-300'
                               : geotag.tone === 'amber'
                               ? 'text-[#9D661F] dark:text-amber-300'
-                              : 'text-[#52647A] dark:text-[#cabde8]'
+                              : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
                           }`}
                         >
                           {geotag.tone === 'emerald' ? (
@@ -1565,7 +1565,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
                           )}
                           <span className="whitespace-nowrap">{geotag.label}</span>
                         </div>
-                        <div className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8] mt-0.5 tabular-nums">
+                        <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8] mt-0.5 tabular-nums">
                           {geotag.sublabel}
                         </div>
                       </td>
@@ -1639,7 +1639,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
         </div>
 
         {/* Pagination Footer */}
-        <div className="pt-3 border-t border-[#DDE6F0] dark:border-[#35105e] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#52647A] dark:text-[#cabde8] tabular-nums">
+        <div className="pt-3 border-t border-[var(--theme-border)] dark:border-[#35105e] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums">
           <span>
             Menampilkan{' '}
             {feedTickets.length === 0
@@ -1660,7 +1660,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
               <ChevronLeft className="w-3.5 h-3.5" />
               <span>Sebelumnya</span>
             </button>
-            <span className="px-3 py-1 bg-[#6657C8] dark:bg-[#58149c] text-white rounded-md font-bold">
+            <span className="px-3 py-1 bg-[var(--theme-primary)] dark:bg-[#58149c] text-white rounded-md font-bold">
               {safeFeedPage} / {totalFeedPages}
             </span>
             <button
@@ -1677,23 +1677,23 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
       </div>
 
       {/* 7. Operational Guardrails & Policy Banner */}
-      <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-r from-[#F8FAFD] via-white to-[#EAE8FF]/70 dark:bg-none dark:bg-[#1a0f30] border border-[#DDE6F0] dark:border-[#3b1d78] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_2px_rgba(33,24,58,0.04)] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-xl bg-gradient-to-r from-[var(--theme-surface-soft)] via-white to-[var(--theme-primary-soft)]/70 dark:bg-none dark:bg-[#1a0f30] border border-[var(--theme-border)] dark:border-[#3b1d78] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_2px_rgba(33,24,58,0.04)] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[#6657C8] to-[#5145A6] dark:from-[#7135b5] dark:to-[#7135b5] text-white flex items-center justify-center shadow-xs shrink-0">
+          <div className="w-10 h-10 rounded-lg bg-gradient-to-br from-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#7135b5] dark:to-[#7135b5] text-white flex items-center justify-center shadow-xs shrink-0">
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h3 className="font-display text-sm font-extrabold text-[#26364A] dark:text-white">
+            <h3 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
               FTTH Protocol &amp; RBAC Governance Active
             </h3>
-            <p className="text-xs text-[#52647A] dark:text-[#cabde8]">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
               Laporan teknis 3-tingkat &amp; bukti foto geotag diverifikasi sebelum penutupan WO untuk tanggal{' '}
               <span className="font-mono font-semibold">{todayWIB}</span>.
             </p>
           </div>
         </div>
         <div className="flex items-center gap-3 self-stretch sm:self-auto justify-end shrink-0">
-          <span className="text-[11px] font-mono text-[#8492A5] dark:text-[#cabde8]">
+          <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">
             DB: {databaseStatus.toUpperCase()}
           </span>
           <button

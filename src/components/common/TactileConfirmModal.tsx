@@ -101,7 +101,7 @@ export const TactileConfirmModal: React.FC<TactileConfirmModalProps> = ({
         zIndex: layerZ,
         ...(vvMetrics.keyboardInset > 0 ? { paddingBottom: `${vvMetrics.keyboardInset}px` } : {})
       }}
-      className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#26364A]/35 dark:bg-black/70 backdrop-blur-[4px] animate-in fade-in duration-150"
+      className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[var(--theme-text-primary)]/35 dark:bg-black/70 backdrop-blur-[4px] animate-in fade-in duration-150"
     >
       <div className="absolute inset-0" onClick={() => !isSubmitting && onClose()} />
 
@@ -113,11 +113,11 @@ export const TactileConfirmModal: React.FC<TactileConfirmModalProps> = ({
       >
         {/* Pull handle on mobile */}
         <div className="flex justify-center pt-2.5 pb-1 sm:hidden shrink-0">
-          <div className="w-10 h-1.5 rounded-full bg-[#CFDCE8] dark:bg-[#5424A8]" />
+          <div className="w-10 h-1.5 rounded-full bg-[var(--theme-border-strong)] dark:bg-[#5424A8]" />
         </div>
 
         {/* Header */}
-        <div className="px-4 sm:px-5 pt-3.5 pb-3.5 bg-white/80 dark:bg-[#190C30]/80 border-b border-[#DDE6F0] dark:border-[#3D1D72] flex items-start justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 pt-3.5 pb-3.5 bg-white/80 dark:bg-[#190C30]/80 border-b border-[var(--theme-border)] dark:border-[#3D1D72] flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-start gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-[14px] flex items-center justify-center shrink-0 border ${
@@ -125,7 +125,7 @@ export const TactileConfirmModal: React.FC<TactileConfirmModalProps> = ({
                   ? 'bg-[#FCE9EB] dark:bg-rose-950/75 border-[#F2BCC2] dark:border-rose-500/40 text-[#D45B66] dark:text-rose-300'
                   : isWarning
                   ? 'bg-[#FFF2D9] dark:bg-amber-950/75 border-[#F4D392] dark:border-amber-500/40 text-[#C88735] dark:text-amber-300'
-                  : 'bg-[#DDF4F4] dark:bg-[#341668] border-[#DDE6F0] dark:border-[#8648F5]/55 text-[#5145A6] dark:text-[#DEC8FF]'
+                  : 'bg-[var(--theme-secondary-soft)] dark:bg-[#341668] border-[var(--theme-border)] dark:border-[#8648F5]/55 text-[var(--theme-primary-deep)] dark:text-[#DEC8FF]'
               }`}
             >
               <IconComp className="w-5 h-5" />
@@ -137,12 +137,12 @@ export const TactileConfirmModal: React.FC<TactileConfirmModalProps> = ({
                     ? 'text-[#D45B66] dark:text-rose-300'
                     : isWarning
                     ? 'text-[#C88735] dark:text-amber-300'
-                    : 'text-[#6657C8] dark:text-[#C9A8FF]'
+                    : 'text-[var(--theme-primary)] dark:text-[#C9A8FF]'
                 }`}
               >
                 {badge}
               </span>
-              <h3 className="font-display font-extrabold text-[17px] text-[#26364A] dark:text-white leading-snug mt-0.5">
+              <h3 className="font-display font-extrabold text-[17px] text-[var(--theme-text-primary)] dark:text-white leading-snug mt-0.5">
                 {title}
               </h3>
             </div>
@@ -162,14 +162,14 @@ export const TactileConfirmModal: React.FC<TactileConfirmModalProps> = ({
         {/* Body */}
         <div className="p-4 sm:p-5 space-y-4 flex-1 min-h-0 overflow-y-auto overscroll-contain">
           {subtitle && (
-            <p className="text-[12.5px] text-[#52647A] dark:text-[#E9D5FF]/90 leading-relaxed">
+            <p className="text-[12.5px] text-[var(--theme-text-secondary)] dark:text-[#E9D5FF]/90 leading-relaxed">
               {subtitle}
             </p>
           )}
 
           {reasonOptions && reasonOptions.length > 0 && (
             <div className="space-y-2">
-              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
+              <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 Pilih Alasan Operasional
               </label>
               <div className="space-y-2">
@@ -185,25 +185,25 @@ export const TactileConfirmModal: React.FC<TactileConfirmModalProps> = ({
                       }}
                       className={`w-full text-left p-3 rounded-xl border transition-all flex items-start gap-3 cursor-pointer ${
                         active
-                          ? 'bg-[#F0EDFF] dark:bg-[#35105E] border-[#6657C8] dark:border-[#A380FE] shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_2px_0_#D2CEF2] dark:shadow-none'
-                          : 'bg-white dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E] hover:border-[#65B8C4]'
+                          ? 'bg-[var(--theme-primary-softer)] dark:bg-[#35105E] border-[var(--theme-primary)] dark:border-[#A380FE] shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_2px_0_var(--theme-primary-border)] dark:shadow-none'
+                          : 'bg-white dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-secondary)]'
                       }`}
                     >
                       <span
                         className={`mt-0.5 w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
                           active
-                            ? 'border-[#6657C8] bg-[#6657C8] dark:border-[#DAB9FF] dark:bg-[#DAB9FF]'
-                            : 'border-[#CFDCE8] dark:border-[#4B386B]'
+                            ? 'border-[var(--theme-primary)] bg-[var(--theme-primary)] dark:border-[#DAB9FF] dark:bg-[#DAB9FF]'
+                            : 'border-[var(--theme-border-strong)] dark:border-[#4B386B]'
                         }`}
                       >
                         {active && <span className="w-1.5 h-1.5 rounded-full bg-white dark:bg-[#160D29]" />}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="font-bold text-[12.5px] text-[#26364A] dark:text-white">
+                        <div className="font-bold text-[12.5px] text-[var(--theme-text-primary)] dark:text-white">
                           {opt.label}
                         </div>
                         {opt.description && (
-                          <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]/80 mt-0.5">
+                          <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]/80 mt-0.5">
                             {opt.description}
                           </div>
                         )}
@@ -216,7 +216,7 @@ export const TactileConfirmModal: React.FC<TactileConfirmModalProps> = ({
           )}
 
           <div>
-            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8] mb-1.5">
+            <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1.5">
               {notesLabel} {requireNotes && <span className="text-[#D45B66] dark:text-[#BA1A1A]">*</span>}
             </label>
             <textarea
@@ -227,7 +227,7 @@ export const TactileConfirmModal: React.FC<TactileConfirmModalProps> = ({
                 if (localError) setLocalError(null);
               }}
               placeholder={notesPlaceholder}
-              className="tactile-debossed-input w-full rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] p-3 text-[12.5px] text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#58149C]"
+              className="tactile-debossed-input w-full rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] p-3 text-[12.5px] text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#58149C]"
             />
           </div>
 
@@ -237,7 +237,7 @@ export const TactileConfirmModal: React.FC<TactileConfirmModalProps> = ({
         </div>
 
         {/* Footer 3D Tactile Buttons */}
-        <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-[#F8FAFD] dark:bg-[#140929] border-t border-[#DDE6F0] dark:border-[#3D1D72] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface-soft)] dark:bg-[#140929] border-t border-[var(--theme-border)] dark:border-[#3D1D72] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             disabled={isSubmitting}

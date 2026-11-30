@@ -34,8 +34,8 @@ export const WorkOrderAddressBlock: React.FC<WorkOrderAddressBlockProps> = ({
     : isCamera
     ? 'text-[11.5px] font-semibold text-[#f5eeff] leading-[1.35]'
     : isDetail
-    ? 'text-[12.5px] font-semibold text-[#26394E] dark:text-[#f5eeff] leading-[1.4]'
-    : 'text-[11.5px] font-semibold text-[#26394E] dark:text-[#f5eeff] leading-[1.35]';
+    ? 'text-[12.5px] font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-[1.4]'
+    : 'text-[11.5px] font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-[1.35]';
 
   const secondaryLineClass = isBanner
     ? 'text-[11px] text-white/90 leading-[1.35]'
@@ -46,13 +46,13 @@ export const WorkOrderAddressBlock: React.FC<WorkOrderAddressBlockProps> = ({
     : 'text-[11px] text-[#4A5D73] dark:text-[#C4B5D6] leading-[1.35]';
 
   const additionalRowClass = isBanner
-    ? 'mt-1 pt-1 border-t border-white/20 text-[10.5px] text-[#DDF4F4] leading-[1.35] flex items-start gap-1'
+    ? 'mt-1 pt-1 border-t border-white/20 text-[10.5px] text-[var(--theme-secondary-soft)] leading-[1.35] flex items-start gap-1'
     : isCamera
     ? 'mt-1 pt-1 border-t border-white/15 text-[10.5px] text-[#d0bcff] leading-[1.35] flex items-start gap-1'
-    : 'mt-1 pt-1 border-t border-[#DDE6F0]/80 dark:border-[#35105E]/80 text-[10.5px] text-[#5145A6] dark:text-[#DAB9FF] leading-[1.35] flex items-start gap-1';
+    : 'mt-1 pt-1 border-t border-[var(--theme-border)]/80 dark:border-[#35105E]/80 text-[10.5px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] leading-[1.35] flex items-start gap-1';
 
   const iconColorClass = isBanner
-    ? 'text-[#DDF4F4]'
+    ? 'text-[var(--theme-secondary-soft)]'
     : isCamera
     ? 'text-[#d0bcff]'
     : 'text-[#2E7D8B] dark:text-[#A380FE]';

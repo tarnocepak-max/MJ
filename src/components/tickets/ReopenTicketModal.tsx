@@ -118,7 +118,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
           height: viewportStyle.dialogHeight,
           maxHeight: viewportStyle.dialogMaxHeight || 'calc(100dvh - 2rem)'
         }}
-        className="w-full max-w-xl rounded-[24px] overflow-hidden flex flex-col bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#F2C97D] dark:border-amber-700/70 shadow-[0_24px_60px_-15px_rgba(38,20,66,0.34)] dark:shadow-2xl"
+        className="w-full max-w-xl rounded-[24px] overflow-hidden flex flex-col bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[#F2C97D] dark:border-amber-700/70 shadow-[0_24px_60px_-15px_rgba(var(--theme-text-rgb),0.34)] dark:shadow-2xl"
       >
         {/* 1. Header Warning */}
         <div className="shrink-0 px-5 sm:px-6 py-4 bg-gradient-to-r from-[#FFF7E6] via-[#FFFDF8] to-[#FCEEEB] dark:from-[#2C1810] dark:via-[#231438] dark:to-[#1E1238] border-b border-[#F5D69B] dark:border-amber-800/60 flex items-start justify-between gap-3">
@@ -134,7 +134,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
               </div>
               <h2
                 id="reopen-ticket-modal-title"
-                className="font-display text-lg font-extrabold text-[#261442] dark:text-white mt-1"
+                className="font-display text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-1"
               >
                 Re-open Ticket
               </h2>
@@ -149,7 +149,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
             disabled={isSubmitting}
             onClick={onClose}
             aria-label="Tutup modal Re-open Ticket"
-            className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center bg-white/80 hover:bg-[#FEF0D1] text-[#5B4B73] border border-[#E8DDF7] dark:bg-[#22123F] dark:hover:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#3B1D78] transition-colors cursor-pointer disabled:opacity-50"
+            className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center bg-white/80 hover:bg-[#FEF0D1] text-[var(--theme-text-secondary)] border border-[var(--theme-primary-border)] dark:bg-[#22123F] dark:hover:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#3B1D78] transition-colors cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>
@@ -159,18 +159,18 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
         <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden">
           <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-4 space-y-4">
             {/* 2. Ticket Summary */}
-            <div className="rounded-2xl bg-white dark:bg-[#160D29]/90 border border-[#E8DDF7] dark:border-[#35105E] p-3.5 space-y-2.5 text-xs">
+            <div className="rounded-2xl bg-white dark:bg-[#160D29]/90 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-3.5 space-y-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#F1E9FC] dark:border-[#2C1852]">
                 <div>
-                  <span className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA] block">
+                  <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
                     WO Number
                   </span>
-                  <span className="font-mono text-sm font-extrabold text-[#261442] dark:text-white">
+                  <span className="font-mono text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                     {ticket.woNumber}
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA] block">
+                  <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] block">
                     Status Approval Sebelumnya
                   </span>
                   <span className="font-bold text-[#16A36A] dark:text-emerald-300">
@@ -181,21 +181,21 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
-                  <span className="text-[11px] text-[#7A6A93] dark:text-[#A78BFA]">Pelanggan:</span>{' '}
-                  <strong className="text-[#261442] dark:text-white">{ticket.customerName}</strong>
-                  <span className="font-mono text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] ml-1">
+                  <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Pelanggan:</span>{' '}
+                  <strong className="text-[var(--theme-text-primary)] dark:text-white">{ticket.customerName}</strong>
+                  <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] ml-1">
                     ({ticket.idCustomer || '-'})
                   </span>
                 </div>
                 <div>
-                  <span className="text-[11px] text-[#7A6A93] dark:text-[#A78BFA]">Contractor / Area:</span>{' '}
-                  <strong className="text-[#261442] dark:text-white">
+                  <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Contractor / Area:</span>{' '}
+                  <strong className="text-[var(--theme-text-primary)] dark:text-white">
                     {contractor} • {area}
                   </strong>
                 </div>
                 {latestApproval && (
-                  <div className="sm:col-span-2 text-[11px] text-[#5B4B73] dark:text-[#CEC0E8]">
-                    Disetujui oleh <strong className="text-[#261442] dark:text-white">{latestApproval.approvedBy}</strong> pada{' '}
+                  <div className="sm:col-span-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    Disetujui oleh <strong className="text-[var(--theme-text-primary)] dark:text-white">{latestApproval.approvedBy}</strong> pada{' '}
                     <span className="font-mono">{formatJakartaTimestamp(latestApproval.timestamp)}</span>
                   </div>
                 )}
@@ -207,7 +207,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="reopen-reason-input"
-                  className="text-xs font-bold text-[#261442] dark:text-white"
+                  className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white"
                 >
                   Reason for Re-open <span className="text-[#BA1A1A] dark:text-rose-400">*</span>
                 </label>
@@ -215,7 +215,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
                   className={`text-[11px] font-mono font-semibold tabular-nums ${
                     validation.valid
                       ? 'text-[#16A36A] dark:text-emerald-400'
-                      : 'text-[#81758F] dark:text-[#A78BFA]'
+                      : 'text-[var(--theme-text-muted)] dark:text-[#A78BFA]'
                   }`}
                 >
                   {validation.trimmed.length}/{MIN_REOPEN_REASON_LENGTH} min karakter
@@ -232,7 +232,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
                   if (errorMsg) setErrorMsg(null);
                 }}
                 placeholder="Tuliskan alasan jelas mengapa ticket ini harus dibuka kembali (minimal 10 karakter), misalnya revisi redaman OPM, foto evidence kurang jelas, atau kendala pelanggan..."
-                className="w-full rounded-xl px-3.5 py-2.5 text-xs bg-white dark:bg-[#160D29] text-[#261442] dark:text-white placeholder:text-[#9A8BB0] dark:placeholder:text-[#7E6B9D] border border-[#D8C7F3] dark:border-[#4B386B] focus:outline-none focus:ring-2 focus:ring-[#7135B5]/40 dark:focus:ring-[#A380FE]/50 disabled:opacity-60 resize-y"
+                className="w-full rounded-xl px-3.5 py-2.5 text-xs bg-white dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white placeholder:text-[#9A8BB0] dark:placeholder:text-[#7E6B9D] border border-[#D8C7F3] dark:border-[#4B386B] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/40 dark:focus:ring-[#A380FE]/50 disabled:opacity-60 resize-y"
               />
             </div>
 
@@ -262,7 +262,7 @@ export const ReopenTicketModal: React.FC<ReopenTicketModalProps> = ({
           </div>
 
           {/* 5. Action Buttons */}
-          <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-[#F6F1FE] dark:bg-[#160D29] border-t border-[#E8DDF7] dark:border-[#35105E] flex items-center justify-end gap-2.5">
+          <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-[#F6F1FE] dark:bg-[#160D29] border-t border-[var(--theme-primary-border)] dark:border-[#35105E] flex items-center justify-end gap-2.5">
             <button
               type="button"
               disabled={isSubmitting}

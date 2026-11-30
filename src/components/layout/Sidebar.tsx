@@ -678,7 +678,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Global Search Bar */}
       {isMiniMode ? (
-        <div className="px-2 py-2.5 border-b border-[#E8DDF7]/90 dark:border-white/10 flex flex-col items-center shrink-0">
+        <div className="px-2 py-2.5 border-b border-[var(--theme-sb-border)]/90 dark:border-white/10 flex flex-col items-center shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -689,16 +689,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onFocus={e => handleTooltipShow(e, 'Cari menu & No. WO (Ctrl+K)')}
             onMouseLeave={handleTooltipHide}
             onBlur={handleTooltipHide}
-            className="w-11 h-10 rounded-[14px] mj-sb-item bg-[#FDFBFF] dark:bg-[#281744] dark:hover:bg-[#35105E] text-[#7135B5] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] flex items-center justify-center border border-[#E8DDF7] dark:border-[rgba(185,154,255,0.18)] cursor-pointer"
+            className="w-11 h-10 rounded-[14px] mj-sb-item bg-[var(--theme-sb-bg)] dark:bg-[#281744] dark:hover:bg-[#35105E] text-[var(--theme-sb-primary)] dark:text-[#B99AFF] dark:hover:text-[#DCC5FF] flex items-center justify-center border border-[var(--theme-sb-border)] dark:border-[rgba(185,154,255,0.18)] cursor-pointer"
             aria-label="Cari di Sidebar"
           >
             <Search className="w-4 h-4" />
           </button>
         </div>
       ) : (
-        <div className="px-3.5 py-2.5 border-b border-[#E8DDF7]/90 dark:border-white/[0.12] shrink-0">
+        <div className="px-3.5 py-2.5 border-b border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] shrink-0">
           <div className="relative flex items-center w-full">
-            <Search className="w-3.5 h-3.5 text-[#81758F] dark:text-[#B9A5D8] absolute left-3 pointer-events-none shrink-0" />
+            <Search className="w-3.5 h-3.5 text-[var(--theme-sb-text-secondary)] dark:text-[#B9A5D8] absolute left-3 pointer-events-none shrink-0" />
             <input
               ref={searchInputRef}
               type="text"
@@ -722,7 +722,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   setSearchQuery('');
                   searchInputRef.current?.focus();
                 }}
-                className="absolute right-2 p-1 rounded-md text-[#81758F] dark:text-[#A78BFA] hover:text-[#7135B5] dark:hover:text-white hover:bg-[#F0EAFE] dark:hover:bg-[#35105E] transition-colors cursor-pointer"
+                className="absolute right-2 p-1 rounded-md text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] hover:text-[var(--theme-sb-primary)] dark:hover:text-white hover:bg-[var(--theme-sb-soft)] dark:hover:bg-[#35105E] transition-colors cursor-pointer"
                 title="Bersihkan pencarian"
                 aria-label="Bersihkan pencarian"
               >
@@ -730,7 +730,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </button>
             ) : (
               !isDrawerMode && (
-                <kbd className="absolute right-2.5 px-1.5 py-0.5 bg-[#F0EAFE] dark:bg-[#160D29]/90 border border-[#E8DDF7] dark:border-[#35105E] rounded-md text-[9px] font-mono font-bold text-[#7135B5] dark:text-[#A78BFA] pointer-events-none">
+                <kbd className="absolute right-2.5 px-1.5 py-0.5 bg-[var(--theme-sb-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-sb-border)] dark:border-[#35105E] rounded-md text-[9px] font-mono font-bold text-[var(--theme-sb-primary)] dark:text-[#A78BFA] pointer-events-none">
                   Ctrl K
                 </kbd>
               )
@@ -766,7 +766,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             })}
 
             {workspaceCategories.length > 0 && (
-              <div className="w-8 h-px bg-[#E8DDF7] dark:bg-[#35105E] my-1.5" />
+              <div className="w-8 h-px bg-[var(--theme-sb-border)] dark:bg-[#35105E] my-1.5" />
             )}
 
             {/* Collapsed Section C: Workspace Items */}
@@ -798,12 +798,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="space-y-3" data-testid="sidebar-search-results">
             {/* Group A: Live RBAC Menu & Feature Results */}
             <div className="space-y-1">
-              <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold text-[#81758F] dark:text-[#A78BFA] uppercase tracking-wider">
+              <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-wider">
                 <span>Menu &amp; Fitur (RBAC)</span>
-                <span className="font-mono text-[#7135B5] dark:text-[#D8B4FE]">{matchedMenus.length}</span>
+                <span className="font-mono text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]">{matchedMenus.length}</span>
               </div>
               {matchedMenus.length === 0 ? (
-                <p className="px-2.5 py-1.5 text-[11px] text-[#81758F] italic">
+                <p className="px-2.5 py-1.5 text-[11px] text-[var(--theme-sb-text-secondary)] italic">
                   Tidak ada menu yang cocok.
                 </p>
               ) : (
@@ -825,7 +825,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       } rounded-[12px] text-xs cursor-pointer transition-all duration-200 ${
                         isActive
                           ? `backdrop-blur-md font-bold ${itemPalette.activeRowClass}`
-                          : `border border-transparent text-[#261442] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] ${itemPalette.hoverRowClass}`
+                          : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] ${itemPalette.hoverRowClass}`
                       }`}
                     >
                       <ColoredNavIcon
@@ -838,14 +838,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <div className="flex-1 min-w-0 text-left">
                         <div className="truncate font-semibold">{item.label}</div>
                         {item.group && (
-                          <div className={`text-[9.5px] truncate ${isActive ? 'opacity-80' : 'text-[#81758F] dark:text-[#A78BFA]/80'}`}>
+                          <div className={`text-[9.5px] truncate ${isActive ? 'opacity-80' : 'text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA]/80'}`}>
                             {item.group}
                           </div>
                         )}
                       </div>
                       <ArrowUpRight
                         className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${
-                          isActive ? 'opacity-90' : 'text-[#81758F] dark:text-[#A78BFA]'
+                          isActive ? 'opacity-90' : 'text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA]'
                         }`}
                       />
                     </button>
@@ -855,13 +855,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
 
             {/* Group B: Live Work Order Search Results */}
-            <div className="space-y-1 pt-2 border-t border-[#E8DDF7] dark:border-[#35105E]/60">
-              <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold text-[#81758F] dark:text-[#A78BFA] uppercase tracking-wider">
+            <div className="space-y-1 pt-2 border-t border-[var(--theme-sb-border)] dark:border-[#35105E]/60">
+              <div className="px-2 py-1 flex items-center justify-between text-[10px] font-bold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-wider">
                 <span>Work Order</span>
                 {isSearching ? (
-                  <Loader2 className="w-3 h-3 animate-spin text-[#7135B5] dark:text-[#D8B4FE]" />
+                  <Loader2 className="w-3 h-3 animate-spin text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]" />
                 ) : (
-                  <span className="font-mono text-[#7135B5] dark:text-[#D8B4FE]">{searchResults.length}</span>
+                  <span className="font-mono text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]">{searchResults.length}</span>
                 )}
               </div>
 
@@ -870,7 +870,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
 
               {!isSearching && searchResults.length === 0 ? (
-                <p className="px-2.5 py-1.5 text-[11px] text-[#81758F] italic">
+                <p className="px-2.5 py-1.5 text-[11px] text-[var(--theme-sb-text-secondary)] italic">
                   Tidak ada Work Order cocok.
                 </p>
               ) : (
@@ -890,22 +890,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           onChangeState('closed');
                         }
                       }}
-                      className="w-full text-left px-2.5 py-2 rounded-[12px] bg-[#FDFBFF] dark:bg-[#1E1236]/80 hover:bg-[#F0EAFE] dark:hover:bg-[#35105E] border border-[#E8DDF7] dark:border-[#35105E]/70 transition-colors cursor-pointer space-y-1"
+                      className="w-full text-left px-2.5 py-2 rounded-[12px] bg-[var(--theme-sb-bg)] dark:bg-[#1E1236]/80 hover:bg-[var(--theme-sb-soft)] dark:hover:bg-[#35105E] border border-[var(--theme-sb-border)] dark:border-[#35105E]/70 transition-colors cursor-pointer space-y-1"
                     >
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-mono text-[11px] font-bold text-[#7135B5] dark:text-white truncate">
+                        <span className="font-mono text-[11px] font-bold text-[var(--theme-sb-primary)] dark:text-white truncate">
                           {t.woNumber || '-'}
                         </span>
-                        <span className="px-1.5 py-0.5 rounded bg-[#F0EAFE] dark:bg-[#35105E] text-[#7135B5] dark:text-[#D8B4FE] text-[9px] font-bold shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--theme-sb-soft)] dark:bg-[#35105E] text-[var(--theme-sb-primary)] dark:text-[#D8B4FE] text-[9px] font-bold shrink-0">
                           {apptDate}
                         </span>
                       </div>
-                      <div className="text-[11px] font-medium text-[#261442] dark:text-[#CEC0E8] truncate">
+                      <div className="text-[11px] font-medium text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] truncate">
                         {t.customerName || '-'}
                       </div>
-                      <div className="flex items-center justify-between gap-1.5 text-[9.5px] text-[#81758F] dark:text-[#8B8495]">
+                      <div className="flex items-center justify-between gap-1.5 text-[9.5px] text-[var(--theme-sb-text-secondary)] dark:text-[#8B8495]">
                         <span className="truncate">{t.idCustomer || t.installerName || '-'}</span>
-                        <span className="text-[#7135B5] dark:text-[#A78BFA] font-semibold shrink-0">
+                        <span className="text-[var(--theme-sb-primary)] dark:text-[#A78BFA] font-semibold shrink-0">
                           {t.statusWOInstaller || t.statusWOAgent || 'OPEN'}
                         </span>
                       </div>
@@ -919,7 +919,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <>
             {/* Section B — Main Navigation (4 Standalone Menus) */}
             <section className="space-y-1.5" data-testid="sidebar-section-operational">
-              <div className="px-2 text-[10px] font-extrabold text-[#81758F] dark:text-[#8B8495] uppercase tracking-[0.12em]">
+              <div className="px-2 text-[10px] font-extrabold text-[var(--theme-sb-text-secondary)] dark:text-[#8B8495] uppercase tracking-[0.12em]">
                 Main Navigation
               </div>
               <div className="space-y-1">
@@ -948,10 +948,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {/* Section C — Workspace Accordion (5 Independent Categories) */}
             {workspaceCategories.length > 0 && (
               <section
-                className="pt-3 border-t border-[#E8DDF7]/90 dark:border-white/[0.12] space-y-2"
+                className="pt-3 border-t border-[var(--theme-sb-border)]/90 dark:border-white/[0.12] space-y-2"
                 data-testid="sidebar-section-workspace"
               >
-                <div className="px-2 text-[10px] font-extrabold text-[#81758F] dark:text-[#A78BFA] uppercase tracking-[0.12em]">
+                <div className="px-2 text-[10px] font-extrabold text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] uppercase tracking-[0.12em]">
                   Workspace
                 </div>
                 <AccordionNavigation

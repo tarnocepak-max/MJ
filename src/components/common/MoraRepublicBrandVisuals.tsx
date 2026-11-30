@@ -262,7 +262,7 @@ export const ThemeBrandBackground: React.FC<ThemeBrandBackgroundProps> = ({
         className="absolute inset-0 block dark:hidden"
         style={{
           background:
-            'radial-gradient(circle at 82% 18%, rgba(34,211,238,0.16) 0%, transparent 45%), radial-gradient(circle at 18% 85%, rgba(139,92,246,0.18) 0%, transparent 50%), linear-gradient(145deg, #F5F7FC 0%, #ECE9FE 52%, #E4F0F8 100%)'
+            'var(--theme-bg-fallback-gradient, radial-gradient(circle at 82% 18%, rgba(34,211,238,0.16) 0%, transparent 45%), radial-gradient(circle at 18% 85%, rgba(139,92,246,0.18) 0%, transparent 50%), linear-gradient(145deg, #F5F7FC 0%, #ECE9FE 52%, #E4F0F8 100%))'
         }}
       />
       <div
@@ -307,15 +307,27 @@ export const ThemeBrandBackground: React.FC<ThemeBrandBackgroundProps> = ({
         </picture>
       )}
 
-      {/* 4. Calibrated Contrast-Safe Scrims (Light Mode Soft Crystal Mist | Dark Mode Midnight Space) */}
+      {/* 4. Calibrated Contrast-Safe Scrims (Light Mode Theme-Aware | Dark Mode Midnight Space) */}
       {isLogin ? (
         <>
-          <div className="block dark:hidden absolute inset-0 bg-gradient-to-br from-[#F6F8FC]/65 via-[#F4F2FE]/42 to-transparent" />
+          <div
+            className="block dark:hidden absolute inset-0"
+            style={{
+              background:
+                'var(--theme-scrim-login, linear-gradient(135deg, rgba(246,248,252,0.65) 0%, rgba(244,242,254,0.42) 52%, transparent 100%))'
+            }}
+          />
           <div className="hidden dark:block absolute inset-0 bg-gradient-to-br from-[#070B24]/65 via-[#0F0B30]/48 to-[#070A22]/35" />
         </>
       ) : (
         <>
-          <div className="block dark:hidden absolute inset-0 bg-gradient-to-br from-[#F4F7FB]/88 via-[#F4F7FB]/74 to-[#F0EDFF]/46" />
+          <div
+            className="block dark:hidden absolute inset-0"
+            style={{
+              background:
+                'var(--theme-scrim-app, linear-gradient(135deg, rgba(244,247,251,0.88) 0%, rgba(244,247,251,0.74) 52%, rgba(240,237,255,0.46) 100%))'
+            }}
+          />
           <div className="hidden dark:block absolute inset-0 bg-gradient-to-br from-[#0A0D28]/88 via-[#110D33]/82 to-[#140D2D]/70" />
         </>
       )}

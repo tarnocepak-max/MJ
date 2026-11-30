@@ -599,10 +599,10 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
           className="card-3d-lavender rounded-2xl overflow-hidden"
         >
           {/* Crystal Aqua-Violet / Dark Purple Header Strip */}
-          <div className="bg-gradient-to-r from-[#5145A6] via-[#6657C8] to-[#2E7D8B] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#35105E] text-white px-4 py-3 flex items-center justify-between gap-2">
+          <div className="bg-gradient-to-r from-[var(--theme-primary-deep)] via-[var(--theme-primary)] to-[#2E7D8B] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#35105E] text-white px-4 py-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#DDF4F4] dark:bg-[#DAB9FF] animate-pulse shrink-0" />
-              <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[#DDF4F4] dark:text-[#EEDBFF]">
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#DAB9FF] animate-pulse shrink-0" />
+              <span className="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-secondary-soft)] dark:text-[#EEDBFF]">
                 PEKERJAAN AKTIF
               </span>
               <span className="text-white/40">·</span>
@@ -610,7 +610,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 {activeHeroTicket.woNumber}
               </span>
             </div>
-            <span className="px-2 py-0.5 rounded-full bg-white/15 border border-white/20 font-mono text-[10px] font-bold text-[#DDF4F4] dark:text-[#EEDBFF] shrink-0">
+            <span className="px-2 py-0.5 rounded-full bg-white/15 border border-white/20 font-mono text-[10px] font-bold text-[var(--theme-secondary-soft)] dark:text-[#EEDBFF] shrink-0">
               {activeHeroTicket.slotTime || 'Hari Ini'}
             </span>
           </div>
@@ -619,14 +619,14 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             {/* Customer & Category Row + Full-width Formatted Address */}
             <div className="space-y-2">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <h2 className="font-display font-extrabold text-base sm:text-lg text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words min-w-0 flex-1">
+                <h2 className="font-display font-extrabold text-base sm:text-lg text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug whitespace-normal break-words min-w-0 flex-1">
                   {activeHeroTicket.customerName}
                 </h2>
-                <span className="px-2.5 py-1 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[10px] font-bold shrink-0">
+                <span className="px-2.5 py-1 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[10px] font-bold shrink-0">
                   {activeHeroTicket.ticketCategory || activeHeroTicket.appointmentType || 'PSB'}
                 </span>
               </div>
-              <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-2.5">
+              <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-2.5">
                 <WorkOrderAddressBlock
                   ticket={activeHeroTicket}
                   variant="card"
@@ -636,12 +636,12 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             </div>
 
             {/* 4-Step Progres Lapangan Tracker */}
-            <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-3 space-y-2">
+            <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-3 space-y-2">
               <div className="flex items-center justify-between text-[10.5px] font-bold">
-                <span className="uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+                <span className="uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                   Progres Lapangan
                 </span>
-                <span className="font-mono text-[#52647A] dark:text-[#C4B5D6]">
+                <span className="font-mono text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
                   {heroGuidance.stageLabel}
                 </span>
               </div>
@@ -652,7 +652,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                     className={`px-1.5 py-1.5 rounded-lg border text-center text-[10px] font-bold truncate ${
                       step.done
                         ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
-                        : 'bg-white dark:bg-[#1E1238] text-[#52647A] dark:text-[#A79BC0] border-[#DDE6F0] dark:border-[#35105E]'
+                        : 'bg-white dark:bg-[#1E1238] text-[var(--theme-text-secondary)] dark:text-[#A79BC0] border-[var(--theme-border)] dark:border-[#35105E]'
                     }`}
                   >
                     {step.label}
@@ -663,20 +663,20 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
 
             {/* Distribution Point + DW Strip */}
             <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] block">
+              <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">
                   Titik Distribusi (ODP/FAT)
                 </span>
-                <span className="font-mono font-extrabold text-xs text-[#26364A] dark:text-[#f5eeff] truncate block mt-0.5">
+                <span className="font-mono font-extrabold text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate block mt-0.5">
                   {activeHeroTicket.fatCode || activeHeroTicket.fdtCode || 'Belum Diset'}
                   {activeHeroTicket.fatPort ? ` · P${activeHeroTicket.fatPort}` : ''}
                 </span>
               </div>
-              <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] block">
+              <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">
                   Est. DW / Redaman
                 </span>
-                <span className="font-mono font-extrabold text-xs text-[#5145A6] dark:text-[#DAB9FF] truncate block mt-0.5">
+                <span className="font-mono font-extrabold text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate block mt-0.5">
                   {activeHeroTicket.dropcoreLength ? `${activeHeroTicket.dropcoreLength}m DW` : 'DW -'}
                   {heroOpmVal !== null ? ` · ${heroOpmVal} dBm` : ''}
                 </span>
@@ -750,19 +750,19 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {/* 3. ALERT PENUGASAN BARU MASUK (IF UNSTARTED TASK EXISTS)        */}
       {/* =============================================================== */}
       {newestAssignedTicket && (
-        <section className="rounded-2xl bg-gradient-to-r from-[#5145A6] via-[#6657C8] to-[#2E7D8B] dark:from-[#2D115B] dark:via-[#35105E] dark:to-[#480123] text-white p-4 shadow-md border border-[#BDE4E8]/40 dark:border-[#A380FE]/30 space-y-2.5">
+        <section className="rounded-2xl bg-gradient-to-r from-[var(--theme-primary-deep)] via-[var(--theme-primary)] to-[#2E7D8B] dark:from-[#2D115B] dark:via-[#35105E] dark:to-[#480123] text-white p-4 shadow-md border border-[var(--theme-primary-border)]/40 dark:border-[#A380FE]/30 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-mono font-extrabold uppercase tracking-wider text-[#DDF4F4] dark:text-[#EEDBFF]">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25 text-[10px] font-mono font-extrabold uppercase tracking-wider text-[var(--theme-secondary-soft)] dark:text-[#EEDBFF]">
               <Sparkles className="w-3 h-3" />
               <span>Penugasan Baru Masuk ({summary.tugasBaru} WO)</span>
             </div>
-            <span className="font-mono text-[11px] font-bold text-[#DDF4F4] dark:text-[#DAB9FF]">
+            <span className="font-mono text-[11px] font-bold text-[var(--theme-secondary-soft)] dark:text-[#DAB9FF]">
               {newestAssignedTicket.slotTime || 'Hari Ini'}
             </span>
           </div>
 
           <div className="min-w-0">
-            <div className="font-mono text-xs font-bold text-[#DDF4F4] dark:text-[#DAB9FF]">
+            <div className="font-mono text-xs font-bold text-[var(--theme-secondary-soft)] dark:text-[#DAB9FF]">
               {newestAssignedTicket.woNumber}
             </div>
             <h3 className="font-display font-extrabold text-sm sm:text-base text-white leading-snug whitespace-normal break-words">
@@ -806,7 +806,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         <div className="flex items-center justify-between gap-2 px-0.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="font-display font-extrabold text-sm sm:text-base text-[#26364A] dark:text-[#f5eeff] leading-tight">
+              <h2 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-tight">
                 Field Dispatch
               </h2>
               {(() => {
@@ -828,7 +828,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                       effectiveTone === 'offline' || effectiveTone === 'error'
                         ? 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700/60'
                         : effectiveTone === 'syncing' || effectiveTone === 'polling' || effectiveTone === 'reconnecting'
-                        ? 'bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border-[#DCE3F2] dark:border-[#4B386B]'
+                        ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#4B386B]'
                         : 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
                     }`}
                   >
@@ -837,7 +837,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                         effectiveTone === 'offline' || effectiveTone === 'error'
                           ? 'bg-[#D4933E] dark:bg-[#B45309]'
                           : effectiveTone === 'syncing' || effectiveTone === 'polling' || effectiveTone === 'reconnecting'
-                          ? 'bg-[#6657C8] dark:bg-[#DAB9FF] animate-pulse'
+                          ? 'bg-[var(--theme-primary)] dark:bg-[#DAB9FF] animate-pulse'
                           : 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
                       }`}
                     />
@@ -846,7 +846,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 );
               })()}
             </div>
-            <p className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] mt-0.5">
+            <p className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5">
               Matriks 6 Status Work Order · {shortTodayLabel}
             </p>
           </div>
@@ -860,7 +860,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               isKpiLoading ? 'mj-btn-loading' : ''
             }`}
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF] ${isKpiLoading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ${isKpiLoading ? 'animate-spin' : ''}`} />
             <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
@@ -887,8 +887,8 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               sublabel: 'Foto Rumah + GPS Valid',
               value: fieldDispatchCounts.checkIn,
               icon: Camera,
-              accentBg: 'bg-[#DDF4F4] dark:bg-[#2A194B]',
-              accentBorder: 'border-[#BDE4E8] dark:border-[#4B386B]',
+              accentBg: 'bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B]',
+              accentBorder: 'border-[var(--theme-primary-border)] dark:border-[#4B386B]',
               accentText: 'text-[#2E7D8B] dark:text-[#DAB9FF]',
               dotBg: 'bg-[#2E7D8B] dark:bg-[#7135B5]'
             },
@@ -909,10 +909,10 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               sublabel: 'Status: REQUESTED',
               value: fieldDispatchCounts.requested,
               icon: ClipboardList,
-              accentBg: 'bg-[#EAE8FF] dark:bg-[#2A194B]',
-              accentBorder: 'border-[#DCE3F2] dark:border-[#5B35B1]',
-              accentText: 'text-[#5145A6] dark:text-[#DAB9FF]',
-              dotBg: 'bg-[#6657C8] dark:bg-[#6D28D9]'
+              accentBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#2A194B]',
+              accentBorder: 'border-[var(--theme-border)] dark:border-[#5B35B1]',
+              accentText: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]',
+              dotBg: 'bg-[var(--theme-primary)] dark:bg-[#6D28D9]'
             },
             {
               key: 'field_reschedule' as WOKpiFilterKey,
@@ -920,10 +920,10 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               sublabel: 'Report: Reschedule',
               value: fieldDispatchCounts.reschedule,
               icon: CalendarClock,
-              accentBg: 'bg-[#F0EDFF] dark:bg-[#2A194B]',
-              accentBorder: 'border-[#DCE3F2] dark:border-[#4B386B]',
-              accentText: 'text-[#5145A6] dark:text-[#EEDBFF]',
-              dotBg: 'bg-[#5145A6] dark:bg-[#A380FE]'
+              accentBg: 'bg-[var(--theme-primary-softer)] dark:bg-[#2A194B]',
+              accentBorder: 'border-[var(--theme-border)] dark:border-[#4B386B]',
+              accentText: 'text-[var(--theme-primary-deep)] dark:text-[#EEDBFF]',
+              dotBg: 'bg-[var(--theme-primary-deep)] dark:bg-[#A380FE]'
             },
             {
               key: 'field_pending' as WOKpiFilterKey,
@@ -955,12 +955,12 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 key={card.key}
                 type="button"
                 onClick={() => handleFieldKpiDrillDown(card.key)}
-                className="card-3d-lavender rounded-2xl p-3 sm:p-3.5 text-left hover:border-[#65B8C4]/70 dark:hover:border-[#A380FE]/60 active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-2"
+                className="card-3d-lavender rounded-2xl p-3 sm:p-3.5 text-left hover:border-[var(--theme-secondary)]/70 dark:hover:border-[#A380FE]/60 active:scale-[0.985] transition-all cursor-pointer flex flex-col justify-between gap-2"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${card.dotBg}`} />
-                    <span className="font-display font-bold text-xs sm:text-[13px] text-[#26364A] dark:text-[#f5eeff] truncate">
+                    <span className="font-display font-bold text-xs sm:text-[13px] text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
                       {card.label}
                     </span>
                   </div>
@@ -979,16 +979,16 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                       value={card.value}
                       isLoading={showSkeleton}
                       loadingPlaceholder={
-                        <span className="inline-block h-7 w-10 rounded-lg bg-[#EDF3F8] dark:bg-[#2A194B] animate-pulse" />
+                        <span className="inline-block h-7 w-10 rounded-lg bg-[var(--theme-bg-secondary)] dark:bg-[#2A194B] animate-pulse" />
                       }
                     />
                   </span>
-                  <span className="text-[10px] font-semibold text-[#8492A5] dark:text-[#A79BC0] truncate">
+                  <span className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
                     WO
                   </span>
                 </div>
 
-                <span className="text-[10.5px] font-medium text-[#52647A] dark:text-[#C4B5D6] truncate block">
+                <span className="text-[10.5px] font-medium text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] truncate block">
                   {card.sublabel}
                 </span>
               </button>
@@ -1001,16 +1001,16 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {/* 5. OPERATIONAL BUCKET SUMMARY + PROGRESS PEKERJAAN HARI INI     */}
       {/* =============================================================== */}
       <section className="card-3d-lavender rounded-2xl p-3.5 space-y-2.5">
-        <div className="grid grid-cols-3 gap-2 pb-2.5 border-b border-[#DDE6F0] dark:border-[#35105E]">
+        <div className="grid grid-cols-3 gap-2 pb-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
           <button
             type="button"
             onClick={() => handleNavigateBucket('tugas_baru')}
-            className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] hover:bg-[#EDF3F8] dark:hover:bg-[#2A194B] border border-[#DDE6F0] dark:border-[#35105E] px-2.5 py-2 text-left transition-colors cursor-pointer"
+            className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-2 text-left transition-colors cursor-pointer"
           >
-            <span className="text-[10px] font-bold text-[#52647A] dark:text-[#A79BC0] uppercase block truncate">
+            <span className="text-[10px] font-bold text-[var(--theme-text-secondary)] dark:text-[#A79BC0] uppercase block truncate">
               Tugas Baru
             </span>
-            <span className="font-display text-lg font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
+            <span className="font-display text-lg font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
               <AnimatedCount value={summary.tugasBaru} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} />
             </span>
           </button>
@@ -1018,9 +1018,9 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
           <button
             type="button"
             onClick={() => handleNavigateBucket('dalam_proses')}
-            className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] hover:bg-[#EDF3F8] dark:hover:bg-[#2A194B] border border-[#DDE6F0] dark:border-[#35105E] px-2.5 py-2 text-left transition-colors cursor-pointer"
+            className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-2 text-left transition-colors cursor-pointer"
           >
-            <span className="text-[10px] font-bold text-[#52647A] dark:text-[#A79BC0] uppercase block truncate">
+            <span className="text-[10px] font-bold text-[var(--theme-text-secondary)] dark:text-[#A79BC0] uppercase block truncate">
               Dalam Proses
             </span>
             <span className="font-display text-lg font-extrabold text-[#9D661F] dark:text-amber-300 tabular-nums">
@@ -1031,9 +1031,9 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
           <button
             type="button"
             onClick={() => handleNavigateBucket('selesai')}
-            className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] hover:bg-[#EDF3F8] dark:hover:bg-[#2A194B] border border-[#DDE6F0] dark:border-[#35105E] px-2.5 py-2 text-left transition-colors cursor-pointer"
+            className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-2 text-left transition-colors cursor-pointer"
           >
-            <span className="text-[10px] font-bold text-[#52647A] dark:text-[#A79BC0] uppercase block truncate">
+            <span className="text-[10px] font-bold text-[var(--theme-text-secondary)] dark:text-[#A79BC0] uppercase block truncate">
               WO Selesai
             </span>
             <span className="font-display text-lg font-extrabold text-[#218A63] dark:text-emerald-400 tabular-nums">
@@ -1042,16 +1042,16 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 text-[11px] text-[#52647A] dark:text-[#C4B5D6] flex-wrap pt-0.5">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] flex-wrap pt-0.5">
           <span>
-            Appointment Hari Ini: <strong className="text-[#26364A] dark:text-[#f5eeff]"><AnimatedCount value={summary.totalToday} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /></strong> · Check-In Foto:{' '}
-            <strong className="text-[#26364A] dark:text-[#f5eeff]"><AnimatedCount value={fieldDispatchCounts.checkIn} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /></strong>
+            Appointment Hari Ini: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]"><AnimatedCount value={summary.totalToday} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /></strong> · Check-In Foto:{' '}
+            <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]"><AnimatedCount value={fieldDispatchCounts.checkIn} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /></strong>
           </span>
           {summary.awaitingApproval > 0 && (
             <button
               type="button"
               onClick={() => handleNavigateBucket('selesai')}
-              className="font-bold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+              className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline cursor-pointer"
             >
               <AnimatedCount value={summary.awaitingApproval} isLoading={isKpiLoading && !kpiSummary && myAllAssignedTickets.length === 0} /> Menunggu QC Dispatch →
             </button>
@@ -1064,7 +1064,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       {/* =============================================================== */}
       {hasImportantNotifications && (
         <section className="card-3d-lavender rounded-2xl p-3.5 space-y-2 border-[#F2CF95] dark:border-amber-700/60">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[#26364A] dark:text-[#f5eeff]">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
             <Bell className="w-4 h-4 text-[#9D661F] dark:text-amber-300" />
             <span>Notifikasi Penting</span>
           </div>
@@ -1117,8 +1117,8 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             ))}
 
             {(!isOnline || pendingCount > 0) && (
-              <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2 text-xs">
-                <span className="text-[#26364A] dark:text-[#f5eeff] font-medium truncate">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2 text-xs">
+                <span className="text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-medium truncate">
                   {!isOnline
                     ? `Offline (${pendingCount} perubahan tersimpan lokal)`
                     : failedCount > 0
@@ -1148,14 +1148,14 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         <div className="flex items-center justify-between gap-2 px-0.5">
           <div className="flex items-center gap-1.5">
             <Calendar className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF]" />
-            <h2 className="font-display font-bold text-sm sm:text-base text-[#26364A] dark:text-[#f5eeff]">
+            <h2 className="font-display font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
               Jadwal Tugas Hari Ini ({prioritizedTodayTickets.length})
             </h2>
           </div>
           <button
             type="button"
             onClick={() => handleNavigateBucket('tugas_baru')}
-            className="text-xs font-bold text-[#5145A6] dark:text-[#DAB9FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
             <span>Daftar Tugas</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -1165,20 +1165,20 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         {/* Debossed Search */}
         {todayTickets.length > 0 && (
           <div className="relative">
-            <Search className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="Cari No. WO, Customer, Alamat, ID Pelanggan..."
-              className="tactile-debossed-input w-full min-h-[42px] pl-9 pr-8 py-1.5 bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5]"
+              className="tactile-debossed-input w-full min-h-[42px] pl-9 pr-8 py-1.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Hapus pencarian"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8492A5] hover:text-[#26364A] dark:hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1188,13 +1188,13 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
 
         {prioritizedTodayTickets.length === 0 ? (
           <div className="card-3d-lavender rounded-2xl p-6 text-center space-y-2.5">
-            <div className="w-11 h-11 mx-auto rounded-xl bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center border border-[#DCE3F2] dark:border-[#4B386B]">
+            <div className="w-11 h-11 mx-auto rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center border border-[var(--theme-border)] dark:border-[#4B386B]">
               <Wrench className="w-5 h-5" />
             </div>
-            <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-[#f5eeff]">
+            <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
               {todayTickets.length === 0 ? 'Belum Ada Appointment Hari Ini' : 'Tidak Ada WO yang Cocok'}
             </h3>
-            <p className="text-xs text-[#52647A] dark:text-[#C4B5D6] max-w-sm mx-auto">
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] max-w-sm mx-auto">
               {todayTickets.length === 0
                 ? 'WO yang didistribusikan Leader untuk hari ini akan muncul otomatis di sini.'
                 : 'Ubah kata kunci pencarian atau buka daftar lengkap Work Order.'}
@@ -1229,7 +1229,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                   onClick={() =>
                     handleOpenFullview(ticket, bucket === 'dalam_proses' ? guidance.section : undefined)
                   }
-                  className="card-3d-lavender rounded-2xl p-3.5 space-y-2.5 hover:border-[#65B8C4] dark:hover:border-[#A380FE] transition-colors cursor-pointer"
+                  className="card-3d-lavender rounded-2xl p-3.5 space-y-2.5 hover:border-[var(--theme-secondary)] dark:hover:border-[#A380FE] transition-colors cursor-pointer"
                 >
                   {/* Top Row: Left Slot Time / Checkmark Block + Main WO Meta + Right Chevron */}
                   <div className="flex items-center gap-2.5">
@@ -1238,8 +1238,8 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                         bucket === 'selesai'
                           ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 border-[#B7E4CC] dark:border-emerald-700/60 text-[#218A63] dark:text-emerald-300'
                           : bucket === 'dalam_proses'
-                          ? 'bg-gradient-to-br from-[#5145A6] to-[#2E7D8B] dark:bg-none dark:bg-[#2D115B] border-[#6657C8] dark:border-[#58149C] text-white'
-                          : 'bg-[#F8FAFD] dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E] text-[#5145A6] dark:text-[#DAB9FF]'
+                          ? 'bg-gradient-to-br from-[var(--theme-primary-deep)] to-[#2E7D8B] dark:bg-none dark:bg-[#2D115B] border-[var(--theme-primary)] dark:border-[#58149C] text-white'
+                          : 'bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
                       }`}
                     >
                       {bucket === 'selesai' ? (
@@ -1254,7 +1254,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
 
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] break-words min-w-0">
+                        <span className="font-mono text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] break-words min-w-0">
                           {ticket.woNumber}
                         </span>
                         <div className="flex items-center gap-1 shrink-0">
@@ -1269,18 +1269,18 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                               {opmMeasured} dBm
                             </span>
                           )}
-                          <ChevronRight className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0]" />
+                          <ChevronRight className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0]" />
                         </div>
                       </div>
 
-                      <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
+                      <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
                         {ticket.customerName}
                       </h3>
                     </div>
                   </div>
 
                   {/* Full-width Structured Address Well */}
-                  <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-2.5 py-2">
+                  <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-2">
                     <WorkOrderAddressBlock
                       ticket={ticket}
                       variant="card"
@@ -1289,7 +1289,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                   </div>
 
                   {/* Status Badges + Tech Strip */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl px-2.5 py-1.5 text-[11px] text-[#52647A] dark:text-[#C4B5D6]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl px-2.5 py-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
                     {(() => {
                       const cardBadges = resolveWorkOrderHeaderStatusBadges({
                         statusWOInstaller: ticket.statusWOInstaller || 'Assigned',
@@ -1311,7 +1311,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                         </div>
                       );
                     })()}
-                    <span className="font-mono shrink-0 text-[#5145A6] dark:text-[#DAB9FF] font-bold">
+                    <span className="font-mono shrink-0 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold">
                       {bucket === 'dalam_proses'
                         ? `Foto ${photoCount}/${PHOTO_SLOT_DEFINITIONS.length}`
                         : bucket === 'selesai' && ticket.checkOutAt
@@ -1416,7 +1416,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             }}
             className="mj-btn-installer-neutral px-3.5 py-2.5 text-xs font-bold gap-2 cursor-pointer"
           >
-            <QrCode className="w-4 h-4 shrink-0 text-[#5145A6] dark:text-[#DAB9FF]" />
+            <QrCode className="w-4 h-4 shrink-0 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
             <span className="truncate">Scan Serial ONT</span>
           </button>
 
@@ -1474,7 +1474,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         size="sm"
         mobileVariant="sheet"
         zIndexClass="z-60"
-        icon={<HelpCircle className="w-5 h-5 text-[#5145A6] dark:text-[#DAB9FF]" />}
+        icon={<HelpCircle className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />}
         title="Bantuan Korlap & Kendala"
         subtitle={
           modalTargetTicket
@@ -1484,14 +1484,14 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
       >
         {modalTargetTicket && (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
               <button
                 type="button"
                 onClick={() => setHelpMode('korlap')}
                 className={`min-h-[38px] py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
                   helpMode === 'korlap'
-                    ? 'bg-white dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] shadow-2xs'
-                    : 'text-[#52647A] dark:text-[#A79BC0]'
+                    ? 'bg-white dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shadow-2xs'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#A79BC0]'
                 }`}
               >
                 <HelpCircle className="w-3.5 h-3.5" />
@@ -1503,7 +1503,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 className={`min-h-[38px] py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
                   helpMode === 'reschedule'
                     ? 'bg-white dark:bg-[#2A194B] text-[#9D661F] dark:text-amber-300 shadow-2xs'
-                    : 'text-[#52647A] dark:text-[#A79BC0]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#A79BC0]'
                 }`}
               >
                 <CalendarClock className="w-3.5 h-3.5" />
@@ -1515,7 +1515,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                 className={`min-h-[38px] py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
                   helpMode === 'darurat'
                     ? 'bg-white dark:bg-[#2A194B] text-[#9B2C37] dark:text-rose-300 shadow-2xs'
-                    : 'text-[#52647A] dark:text-[#A79BC0]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#A79BC0]'
                 }`}
               >
                 <ShieldAlert className="w-3.5 h-3.5" />
@@ -1526,7 +1526,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
             {derivedLeader.phone && (
               <a
                 href={`tel:${derivedLeader.phone}`}
-                className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-xs font-bold text-[#5145A6] dark:text-[#DAB9FF]"
+                className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]"
               >
                 <span className="inline-flex items-center gap-2 truncate">
                   <Phone className="w-4 h-4 shrink-0" />
@@ -1538,7 +1538,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
 
             <form onSubmit={handleSubmitHelp} className="space-y-3">
               <div>
-                <label className="block text-xs font-bold text-[#26364A] dark:text-[#f5eeff] mb-1">
+                <label className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] mb-1">
                   {helpMode === 'darurat'
                     ? 'Laporan Darurat (Kirim ke Dispatch & Korlap)'
                     : helpMode === 'reschedule'
@@ -1551,7 +1551,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
                   value={helpNote}
                   onChange={e => setHelpNote(e.target.value)}
                   placeholder="Tuliskan detail kondisi lapangan secara jelas..."
-                  className="w-full p-3 rounded-xl border border-[#DDE6F0] dark:border-[#35105E] bg-[#EDF3F8] dark:bg-[#160D29] text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#58149c]"
+                  className="w-full p-3 rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#58149c]"
                 />
               </div>
 

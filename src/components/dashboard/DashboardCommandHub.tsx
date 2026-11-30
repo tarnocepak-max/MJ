@@ -83,7 +83,7 @@ export const DashboardCommandHub: React.FC<DashboardCommandHubProps> = ({
   const visibleMetrics = summaryMetrics.slice(0, 3);
 
   const syncBadgeTone = !syncStatus
-    ? 'text-[#52647A] dark:text-[#CEC0E8] border-[#DDE6F0] dark:border-white/15 bg-white/80 dark:bg-white/5'
+    ? 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-white/15 bg-white/80 dark:bg-white/5'
     : syncStatus.state === 'connected'
     ? 'text-[#166534] dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/35 bg-emerald-50/90 dark:bg-emerald-950/45'
     : syncStatus.state === 'polling' || syncStatus.state === 'syncing' || syncStatus.state === 'reconnecting'

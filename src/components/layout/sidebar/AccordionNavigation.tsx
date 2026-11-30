@@ -53,28 +53,28 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                         isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
                       } rounded-[12px] text-[11px] font-bold uppercase tracking-[0.07em] cursor-pointer border transition-colors duration-200 ${
                         isOpen || hasActiveChild
-                          ? 'bg-[#EDE3FC] border-[#E8DDF7] text-[#261442] dark:bg-[#35105E]/70 dark:border-[#7135B5]/55 dark:text-white'
-                          : 'bg-[#F0EAFE] border-[#E8DDF7] text-[#261442] hover:bg-[#EAE1FD] dark:bg-[#22123F]/75 dark:border-[#35105E]/80 dark:text-[#CEC0E8] dark:hover:bg-[#2D1754] dark:hover:text-white'
+                          ? 'bg-[var(--theme-sb-soft-end)] border-[var(--theme-sb-border)] text-[var(--theme-sb-text-primary)] dark:bg-[#35105E]/70 dark:border-[#7135B5]/55 dark:text-white'
+                          : 'bg-[var(--theme-sb-soft)] border-[var(--theme-sb-border)] text-[var(--theme-sb-text-primary)] hover:bg-[var(--theme-sb-soft-hover)] dark:bg-[#22123F]/75 dark:border-[#35105E]/80 dark:text-[#CEC0E8] dark:hover:bg-[#2D1754] dark:hover:text-white'
                       }`
                     : `group w-full flex items-center justify-between gap-2 px-2.5 ${
                         isDrawerMode ? 'min-h-[44px] py-2' : 'py-2'
                       } rounded-[12px] text-[11px] font-bold uppercase tracking-[0.07em] cursor-pointer border transition-all duration-200 ${
                         hasActiveChild
                           ? `backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.72)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${catPalette.accordionActiveTriggerClass}`
-                          : `border-transparent text-[#6E627E] dark:text-[#CEC0E8] hover:text-[#261442] dark:hover:text-white hover:-translate-y-[0.5px] ${catPalette.hoverRowClass}`
+                          : `border-transparent text-[var(--theme-sb-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-sb-text-primary)] dark:hover:text-white hover:-translate-y-[0.5px] ${catPalette.hoverRowClass}`
                       }`
                 }
               >
                 {isSystemAdmin && (isOpen || hasActiveChild) && (
                   <span
                     aria-hidden="true"
-                    className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[#7135B5] dark:bg-[#A380FE]"
+                    className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--theme-sb-primary)] dark:bg-[#A380FE]"
                   />
                 )}
                 <div className="flex items-center gap-2 min-w-0">
                   {isSystemAdmin ? (
                     <span
-                      className={`w-5 h-5 rounded-[6.5px] flex items-center justify-center shrink-0 bg-[#FDFBFF] border border-[#E8DDF7] transition-colors duration-200 ${
+                      className={`w-5 h-5 rounded-[6.5px] flex items-center justify-center shrink-0 bg-[var(--theme-sb-bg)] border border-[var(--theme-sb-border)] transition-colors duration-200 ${
                         isOpen || hasActiveChild
                           ? 'dark:bg-[#2A174B] dark:border-[#58289C]/60'
                           : 'dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]'
@@ -83,7 +83,7 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                       <CatIcon
                         aria-hidden="true"
                         strokeWidth={2.1}
-                        className={`w-[12.5px] h-[12.5px] text-[#7135B5] transition-colors duration-200 ${
+                        className={`w-[12.5px] h-[12.5px] text-[var(--theme-sb-primary)] transition-colors duration-200 ${
                           isOpen || hasActiveChild
                             ? 'dark:text-[#D8B4FE]'
                             : 'dark:text-[#B99AFF] dark:group-hover:text-[#DCC5FF]'
@@ -102,7 +102,7 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                   <span className="truncate">{cat.name}</span>
                   {!isSystemAdmin && hasActiveChild && !isOpen && (
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${catPalette.accordionAccentDotClass} shrink-0 shadow-[0_0_6px_rgba(139,92,246,0.45)]`}
+                      className={`w-1.5 h-1.5 rounded-full ${catPalette.accordionAccentDotClass} shrink-0 shadow-[0_0_6px_rgba(var(--theme-sb-rgb),0.45)]`}
                       aria-hidden="true"
                     />
                   )}
@@ -110,13 +110,13 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                 <ChevronDown
                   className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ease-out ${
                     isSystemAdmin
-                      ? 'text-[#7135B5] dark:text-[#D8B4FE]'
+                      ? 'text-[var(--theme-sb-primary)] dark:text-[#D8B4FE]'
                       : 'opacity-75 group-hover:opacity-100'
                   } ${isOpen ? 'rotate-180' : 'rotate-0'}`}
                 />
               </button>
             ) : (
-              <div className="w-full flex items-center gap-2 px-2.5 pt-2 pb-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#6E627E] dark:text-[#A78BFA]">
+              <div className="w-full flex items-center gap-2 px-2.5 pt-2 pb-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA]">
                 <ColoredNavIcon
                   icon={CatIcon}
                   itemId={cat.id}
@@ -138,10 +138,10 @@ export const AccordionNavigation: React.FC<AccordionNavigationProps> = ({
                 <div
                   className={`space-y-0.5 pl-2.5 ml-2 border-l py-0.5 transition-colors duration-200 ${
                     isSystemAdmin
-                      ? 'border-[#E8DDF7] dark:border-white/[0.12]'
+                      ? 'border-[var(--theme-sb-border)] dark:border-white/[0.12]'
                       : hasActiveChild
-                      ? 'border-[#C4B5FD]/85 dark:border-white/25'
-                      : 'border-[#E8DDF7] dark:border-white/[0.10]'
+                      ? 'border-[var(--theme-primary-border)] dark:border-white/25'
+                      : 'border-[var(--theme-sb-border)] dark:border-white/[0.10]'
                   }`}
                 >
                   {cat.submenus.map(sub => {

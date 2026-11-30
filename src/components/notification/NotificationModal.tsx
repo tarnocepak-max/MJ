@@ -52,14 +52,14 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
   return (
     <div
       style={{ zIndex: modalZ }}
-      className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#26364A]/35 dark:bg-black/70 backdrop-blur-[4px]"
+      className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[var(--theme-text-primary)]/35 dark:bg-black/70 backdrop-blur-[4px]"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         onClick={e => e.stopPropagation()}
-        className={`w-full ${maxWidthClass} max-h-[92dvh] flex flex-col mj-notif-glass-panel rounded-t-[24px] sm:rounded-[22px] overflow-hidden text-[#26364A] dark:text-white animate-in fade-in zoom-in-95 duration-200`}
+        className={`w-full ${maxWidthClass} max-h-[92dvh] flex flex-col mj-notif-glass-panel rounded-t-[24px] sm:rounded-[22px] overflow-hidden text-[var(--theme-text-primary)] dark:text-white animate-in fade-in zoom-in-95 duration-200`}
       >
         {/* Header */}
         <div className={`px-5 py-4 text-white flex items-center justify-between gap-3 shrink-0 ${MODAL_HEADER_GRADIENT[variant]}`}>
@@ -94,7 +94,7 @@ export const NotificationModal: React.FC<NotificationModalProps> = ({
 
         {/* Footer */}
         {footer && (
-          <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-[#EDF3F8]/85 dark:bg-[#140929] border-t border-[#DDE6F0] dark:border-[#3D1D72] flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+          <div className="px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-[var(--theme-bg-secondary)]/85 dark:bg-[#140929] border-t border-[var(--theme-border)] dark:border-[#3D1D72] flex flex-wrap items-center justify-end gap-2.5 shrink-0">
             {footer}
           </div>
         )}

@@ -228,7 +228,7 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeChipShadow: '0 4px 12px -2px rgba(113, 53, 181, 0.45), inset 0 1px 0 rgba(255,255,255,0.45)'
   },
 
-  // 9. System Administration: Clean Solid Purple — Minimal Premium Enterprise
+  // 9. System Administration: Clean Solid Theme — Minimal Premium Enterprise
   admin: {
     key: 'admin',
     gradId: 'mj-nav-grad-admin',
@@ -238,17 +238,17 @@ export const NAV_CATEGORY_PALETTES: Record<NavColorCategoryKey, NavCategoryPalet
     activeStrokeFrom: '#A78BFA',
     activeStrokeTo: '#C4B5FD',
     chipClass:
-      'bg-[#F0EAFE] border border-[#E8DDF7] dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
+      'bg-[var(--theme-sb-soft)] border border-[var(--theme-sb-border)] dark:bg-[#281744] dark:border-[rgba(185,154,255,0.18)] dark:group-hover:bg-[#311B52] dark:group-hover:border-[rgba(220,197,255,0.30)]',
     activeChipClass:
-      'bg-[#F0EAFE] border border-[#D8C5F4] dark:bg-[#58149C] dark:border-[#A380FE]/55',
+      'bg-[var(--theme-sb-soft)] border border-[var(--theme-primary-border)] dark:bg-[#58149C] dark:border-[#A380FE]/55',
     activeRowClass:
-      'bg-[#EDE3FC] border border-[#E8DDF7] text-[#261442] dark:bg-[#35105E]/85 dark:border-[#7135B5]/60 dark:text-white',
+      'bg-[var(--theme-sb-soft-end)] border border-[var(--theme-sb-border)] text-[var(--theme-sb-text-primary)] dark:bg-[#35105E]/85 dark:border-[#7135B5]/60 dark:text-white',
     hoverRowClass:
-      'hover:bg-[#F5F0FE] hover:border-[#E8DDF7] dark:hover:bg-[#35105E]/45 dark:hover:border-[#58289C]/45',
-    accordionAccentDotClass: 'bg-[#7135B5] dark:bg-[#A380FE]',
+      'hover:bg-[var(--theme-sb-bg-tint)] hover:border-[var(--theme-sb-border)] dark:hover:bg-[#35105E]/45 dark:hover:border-[#58289C]/45',
+    accordionAccentDotClass: 'bg-[var(--theme-sb-primary)] dark:bg-[#A380FE]',
     accordionActiveTriggerClass:
-      'bg-[#EDE3FC] border-[#E8DDF7] text-[#261442] dark:bg-[#35105E]/70 dark:border-[#7135B5]/55 dark:text-white',
-    activeGlowShadow: '0 1px 3px rgba(38, 20, 66, 0.06)',
+      'bg-[var(--theme-sb-soft-end)] border-[var(--theme-sb-border)] text-[var(--theme-sb-text-primary)] dark:bg-[#35105E]/70 dark:border-[#7135B5]/55 dark:text-white',
+    activeGlowShadow: '0 1px 3px rgba(var(--theme-sb-deep-rgb), 0.06)',
     activeChipShadow: 'none'
   }
 };

@@ -826,7 +826,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       <div className="w-full flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-col gap-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-[#EAE8FF] dark:bg-[#7135b5]/30 text-[#5145A6] dark:text-[#dab9ff] border border-[#DCE3F2] dark:border-transparent font-mono text-[11px] uppercase tracking-wider font-bold">
+            <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#7135b5]/30 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] border border-[var(--theme-border)] dark:border-transparent font-mono text-[11px] uppercase tracking-wider font-bold">
               QC Audit Desk • Stage 04
             </span>
             <span
@@ -850,15 +850,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               />
               <span>{globalSyncStatus.label}</span>
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-[#DDF4F4] dark:bg-[#261447] text-[#2E7D8B] dark:text-[#dab9ff] border border-[#BDE4E8] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
+            <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#261447] text-[#2E7D8B] dark:text-[#dab9ff] border border-[var(--theme-primary-border)] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
               WIB: {todayWIB}
             </span>
           </div>
 
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#26364A] dark:text-white tracking-tight leading-tight">
+          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight">
             Dispatch Command — Verification Operations &amp; QC Desk
           </h1>
-          <p className="text-xs sm:text-sm text-[#52647A] dark:text-[#cabde8] max-w-3xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-[var(--theme-text-secondary)] dark:text-[#cabde8] max-w-3xl leading-relaxed">
             Verifikasi telemetri optik real-time, 3-point bukti foto lapangan, dan keputusan persetujuan penyelesaian Work Order.
           </p>
         </div>
@@ -874,13 +874,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             }}
             className={`px-3.5 py-2.5 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-2 cursor-pointer ${
               autoRefreshEnabled
-                ? 'btn-3d-lilac ring-1 ring-[#6657C8]/40 dark:bg-none dark:bg-[#35105e] dark:text-[#dab9ff] dark:border-[#7135b5]'
+                ? 'btn-3d-lilac ring-1 ring-[var(--theme-primary)]/40 dark:bg-none dark:bg-[#35105e] dark:text-[#dab9ff] dark:border-[#7135b5]'
                 : 'btn-3d-lilac dark:bg-none dark:bg-[#1e1238] dark:text-white dark:border-[#3b1d78]'
             }`}
             title="Aktifkan/nonaktifkan Auto-Refresh tiap 10 detik atau klik Refresh manual"
           >
             <RefreshCw
-              className={`w-4 h-4 text-[#5145A6] dark:text-[#dab9ff] ${
+              className={`w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] ${
                 isRefreshingNow || isDataLoading || autoRefreshEnabled ? 'animate-spin' : ''
               }`}
             />
@@ -914,7 +914,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             onClick={handleJumpToHotDesk}
             className="btn-3d-primary px-4 py-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
           >
-            <Zap className="w-4 h-4 text-[#EAE8FF] dark:text-[#eedbff]" />
+            <Zap className="w-4 h-4 text-[var(--theme-primary-soft)] dark:text-[#eedbff]" />
             <span>Buka Hot Desk Verifikasi (<AnimatedCount value={queueBuckets.pendingList.length} isLoading={showLoadingPlaceholder} />)</span>
           </button>
         </div>
@@ -930,14 +930,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             setQueueFilter('all');
             handleJumpToHotDesk();
           }}
-          className="relative overflow-hidden text-left rounded-xl bg-gradient-to-br from-[#DDF4F4]/95 via-white/95 to-[#EAE8FF]/95 border border-[#BDE4E8] text-[#26364A] shadow-[0_8px_24px_rgba(101,184,196,0.16),inset_0_1px_0_rgba(255,255,255,0.9)] dark:border-transparent dark:from-[#7135b5] dark:via-[#58149c] dark:to-[#342b4e] dark:text-white dark:shadow-lg p-4 flex flex-col justify-between hover:-translate-y-0.5 transition-all cursor-pointer"
+          className="relative overflow-hidden text-left rounded-xl bg-gradient-to-br from-[var(--theme-secondary-soft)]/95 via-white/95 to-[var(--theme-primary-soft)]/95 border border-[var(--theme-primary-border)] text-[var(--theme-text-primary)] shadow-[0_8px_24px_rgba(101,184,196,0.16),inset_0_1px_0_rgba(255,255,255,0.9)] dark:border-transparent dark:from-[#7135b5] dark:via-[#58149c] dark:to-[#342b4e] dark:text-white dark:shadow-lg p-4 flex flex-col justify-between hover:-translate-y-0.5 transition-all cursor-pointer"
         >
-          <div className="absolute -right-6 -bottom-6 w-32 h-32 rounded-full bg-[#65B8C4]/20 dark:bg-[#eedbff]/10 blur-xl pointer-events-none" />
+          <div className="absolute -right-6 -bottom-6 w-32 h-32 rounded-full bg-[var(--theme-secondary)]/20 dark:bg-[#eedbff]/10 blur-xl pointer-events-none" />
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] uppercase font-bold text-[#2E7D8B] dark:text-[#eedbff] tracking-wider">
               MENUNGGU VERIFIKASI
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-white/85 border border-[#BDE4E8] text-[#2E7D8B] dark:border-transparent dark:bg-white/15 backdrop-blur dark:text-[#eedbff] text-[10.5px] font-bold flex items-center gap-1 shrink-0">
+            <span className="px-2 py-0.5 rounded-full bg-white/85 border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:border-transparent dark:bg-white/15 backdrop-blur dark:text-[#eedbff] text-[10.5px] font-bold flex items-center gap-1 shrink-0">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
                   queueBuckets.pendingList.length > 0 ? 'bg-[#C88735] dark:bg-amber-400 animate-pulse' : 'bg-[#218A63] dark:bg-emerald-400'
@@ -949,12 +949,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
-              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#26364A] dark:text-white tabular-nums">
+              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 <AnimatedCount value={counts.butuhApproval} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[#5145A6] dark:text-[#dab9ff]">WO</span>
+              <span className="text-sm font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">WO</span>
             </div>
-            <p className="text-[11.5px] text-[#52647A] dark:text-[#dab9ff]/90 mt-1.5 tabular-nums">
+            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#dab9ff]/90 mt-1.5 tabular-nums">
               Backlog Aging Avg:{' '}
               {telemetryStats.avgAgingMin !== null ? `${telemetryStats.avgAgingMin} Menit` : '0 Menit'}
             </p>
@@ -972,22 +972,22 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
         {/* KPI 2: Verifikasi Hari Ini */}
         <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[#52647A] dark:text-[#cabde8]">
+          <div className="flex items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
             <span className="text-[11px] uppercase font-bold tracking-wider">VERIFIKASI HARI INI</span>
-            <ShieldCheck className="w-5 h-5 text-[#6657C8] dark:text-[#dab9ff]" />
+            <ShieldCheck className="w-5 h-5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
           </div>
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
-              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#26364A] dark:text-white tabular-nums">
+              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 <AnimatedCount value={telemetryStats.verifiedTodayTotal} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[#52647A] dark:text-[#cabde8]">WO</span>
+              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">WO</span>
             </div>
-            <p className="text-[11.5px] text-[#52647A] dark:text-[#cabde8] mt-1.5 tabular-nums">
+            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-1.5 tabular-nums">
               <AnimatedCount value={telemetryStats.approvedToday} isLoading={showLoadingPlaceholder} /> Disetujui • <AnimatedCount value={telemetryStats.revisionToday} isLoading={showLoadingPlaceholder} /> Diminta Revisi
             </p>
           </div>
-          <div className="w-full bg-[#EDF3F8] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden flex">
+          <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden flex">
             <div
               className="bg-[#218A63] dark:bg-emerald-500 h-full transition-all"
               style={{ width: `${telemetryStats.approvedSharePct}%` }}
@@ -1001,22 +1001,22 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
         {/* KPI 3: WO Dalam Progress */}
         <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[#52647A] dark:text-[#cabde8]">
+          <div className="flex items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
             <span className="text-[11px] uppercase font-bold tracking-wider">WO DALAM PROGRESS</span>
-            <GitBranch className="w-5 h-5 text-[#6657C8] dark:text-[#dab9ff]" />
+            <GitBranch className="w-5 h-5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
           </div>
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
-              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#26364A] dark:text-white tabular-nums">
+              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 <AnimatedCount value={counts.checkedInProgress} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[#52647A] dark:text-[#cabde8]">WO</span>
+              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">WO</span>
             </div>
-            <p className="text-[11.5px] text-[#52647A] dark:text-[#cabde8] mt-1.5">
+            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-1.5">
               Penarikan dropcore / aktivasi ONT
             </p>
           </div>
-          <div className="flex items-center gap-1.5 text-[#5145A6] dark:text-[#dab9ff] text-[11px] font-semibold">
+          <div className="flex items-center gap-1.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[11px] font-semibold">
             <Radio className="w-3.5 h-3.5 shrink-0" />
             <span>Live field dispatch tracking</span>
           </div>
@@ -1024,18 +1024,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
         {/* KPI 4: Check-in Valid (Rumah) */}
         <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
-          <div className="flex items-center justify-between text-[#52647A] dark:text-[#cabde8]">
+          <div className="flex items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
             <span className="text-[11px] uppercase font-bold tracking-wider">CHECK-IN VALID (RUMAH)</span>
             <MapPin className="w-5 h-5 text-[#218A63] dark:text-emerald-400" />
           </div>
           <div className="py-2.5">
             <div className="flex items-baseline gap-2">
-              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#26364A] dark:text-white tabular-nums">
+              <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 <AnimatedCount value={telemetryStats.geotagValidToday} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[#52647A] dark:text-[#cabde8]">WO</span>
+              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">WO</span>
             </div>
-            <p className="text-[11.5px] text-[#52647A] dark:text-[#cabde8] mt-1.5 tabular-nums">
+            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-1.5 tabular-nums">
               <AnimatedCount value={telemetryStats.geotagValidPct} suffix="%" isLoading={showLoadingPlaceholder} /> matched optical geotag
             </p>
           </div>
@@ -1054,7 +1054,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           }}
           className="text-left card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 shadow-sm hover:shadow-md transition-all flex flex-col justify-between cursor-pointer"
         >
-          <div className="flex items-center justify-between text-[#52647A] dark:text-[#cabde8]">
+          <div className="flex items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
             <span className="text-[11px] uppercase font-bold tracking-wider">PERLU REVISI TEKNISI</span>
             <RotateCcw className="w-5 h-5 text-[#C88735] dark:text-amber-400" />
           </div>
@@ -1063,9 +1063,9 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               <span className="font-display text-4xl font-extrabold leading-none tracking-tight text-[#9D661F] dark:text-amber-300 tabular-nums">
                 <AnimatedCount value={counts.revisionRejected} padStart={2} isLoading={showLoadingPlaceholder} />
               </span>
-              <span className="text-sm font-bold text-[#52647A] dark:text-[#cabde8]">WO</span>
+              <span className="text-sm font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">WO</span>
             </div>
-            <p className="text-[11.5px] text-[#52647A] dark:text-[#cabde8] mt-1.5">
+            <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] mt-1.5">
               Redaman FAT/Dropcore &amp; bukti ulang
             </p>
           </div>
@@ -1077,27 +1077,27 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       </div>
 
       {/* 2B. Role Dispatch Canonical KPI Breakdown Strip (7 Outcome & Rate KPIs) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5 p-3 rounded-xl bg-white/85 dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78] shadow-sm backdrop-blur-md">
+      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5 p-3 rounded-xl bg-white/85 dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] shadow-sm backdrop-blur-md">
         {[
-          { label: 'Total Ticket', numValue: counts.totalToday, suffix: '', sub: `WIB ${todayWIB}`, tone: 'text-[#26364A] dark:text-white' },
+          { label: 'Total Ticket', numValue: counts.totalToday, suffix: '', sub: `WIB ${todayWIB}`, tone: 'text-[var(--theme-text-primary)] dark:text-white' },
           { label: 'Done', numValue: counts.approvedDone, suffix: '', sub: 'Approved - Done', tone: 'text-[#218A63] dark:text-emerald-300' },
           { label: 'Pending', numValue: counts.approvedPending, suffix: '', sub: 'Approved - Pending', tone: 'text-[#C88735] dark:text-amber-200' },
-          { label: 'Reschedule', numValue: counts.approvedReschedule, suffix: '', sub: 'Approved - Resched', tone: 'text-[#6657C8] dark:text-[#dab9ff]' },
+          { label: 'Reschedule', numValue: counts.approvedReschedule, suffix: '', sub: 'Approved - Resched', tone: 'text-[var(--theme-primary)] dark:text-[#dab9ff]' },
           { label: 'Cancel', numValue: counts.approvedCancel, suffix: '', sub: 'Approved - Cancel', tone: 'text-[#9B2C37] dark:text-rose-300' },
-          { label: 'Approval Rate', numValue: counts.approvalRatePct, suffix: '%', sub: `${counts.approved}/${counts.totalToday} Closed`, tone: 'text-[#5145A6] dark:text-[#dab9ff]' },
+          { label: 'Approval Rate', numValue: counts.approvalRatePct, suffix: '%', sub: `${counts.approved}/${counts.totalToday} Closed`, tone: 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]' },
           { label: 'Completion Rate', numValue: counts.completionRatePct, suffix: '%', sub: `${counts.approvedDone}/${counts.totalToday} Done`, tone: 'text-[#218A63] dark:text-emerald-300' }
         ].map(item => (
           <div
             key={item.label}
-            className="px-3 py-2 rounded-lg bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e]"
+            className="px-3 py-2 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e]"
           >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#cabde8] truncate">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8] truncate">
               {item.label}
             </div>
             <div className={`font-display text-xl font-extrabold tabular-nums mt-0.5 ${item.tone}`}>
               <AnimatedCount value={item.numValue} suffix={item.suffix} isLoading={showLoadingPlaceholder} />
             </div>
-            <div className="text-[10px] text-[#8492A5] dark:text-[#cabde8]/80 truncate">
+            <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80 truncate">
               {item.sub}
             </div>
           </div>
@@ -1112,33 +1112,33 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="w-3 h-3 rounded-full bg-[#6657C8] dark:bg-[#7135b5] shrink-0" />
-                <span className="font-display text-sm font-bold text-[#26364A] dark:text-white truncate">
+                <span className="w-3 h-3 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135b5] shrink-0" />
+                <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                   Antrean Verifikasi Lapangan
                 </span>
               </div>
-              <span className="px-2.5 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#35105e] text-[#5145A6] dark:text-[#dab9ff] font-mono text-[11px] font-bold shrink-0 tabular-nums">
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105e] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-mono text-[11px] font-bold shrink-0 tabular-nums">
                 <AnimatedCount value={displayedQueue.length} suffix=" Aktif" isLoading={showLoadingPlaceholder} />
               </span>
             </div>
 
             {/* Search Input */}
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-[#8492A5] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3.5 h-3.5 text-[var(--theme-text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Cari WO, Pelanggan, Teknisi, FAT..."
                 aria-label="Cari antrean verifikasi"
-                className="w-full pl-8 pr-7 py-2 rounded-lg bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] text-xs text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none focus:ring-2 focus:ring-[#6657C8]/25"
+                className="w-full pl-8 pr-7 py-2 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/25"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label="Hapus pencarian"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8492A5] hover:text-[#5145A6] cursor-pointer"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--theme-text-muted)] hover:text-[var(--theme-primary-deep)] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1146,7 +1146,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             </div>
 
             {/* Filter Tabs */}
-            <div className="grid grid-cols-3 gap-1 bg-[#EDF3F8] dark:bg-[#160d29] p-1 rounded-lg border border-[#DDE6F0] dark:border-[#35105e]">
+            <div className="grid grid-cols-3 gap-1 bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] p-1 rounded-lg border border-[var(--theme-border)] dark:border-[#35105e]">
               <button
                 type="button"
                 onClick={() => {
@@ -1155,8 +1155,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 }}
                 className={`py-1.5 px-2 text-center text-[11px] font-bold rounded transition-all cursor-pointer truncate ${
                   queueFilter === 'all' && !criticalOnlyToggle
-                    ? 'bg-white dark:bg-[#2e1459] text-[#5145A6] dark:text-white shadow-sm'
-                    : 'text-[#52647A] dark:text-[#cabde8] hover:text-[#26364A] dark:hover:text-white'
+                    ? 'bg-white dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-white shadow-sm'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
                 }`}
               >
                 Semua (<AnimatedCount value={queueBuckets.allQueue.length} isLoading={showLoadingPlaceholder} />)
@@ -1170,7 +1170,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 className={`py-1.5 px-2 text-center text-[11px] font-bold rounded transition-all cursor-pointer truncate ${
                   queueFilter === 'critical' || criticalOnlyToggle
                     ? 'bg-white dark:bg-[#2e1459] text-[#9B2C37] dark:text-rose-300 shadow-sm'
-                    : 'text-[#52647A] dark:text-[#cabde8] hover:text-[#26364A] dark:hover:text-white'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
                 }`}
               >
                 Kritis SLA (<AnimatedCount value={queueBuckets.criticalQueue.length} isLoading={showLoadingPlaceholder} />)
@@ -1184,7 +1184,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 className={`py-1.5 px-2 text-center text-[11px] font-bold rounded transition-all cursor-pointer truncate ${
                   queueFilter === 'revision'
                     ? 'bg-white dark:bg-[#2e1459] text-[#9D661F] dark:text-amber-300 shadow-sm'
-                    : 'text-[#52647A] dark:text-[#cabde8] hover:text-[#26364A] dark:hover:text-white'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
                 }`}
               >
                 Revisi Baru (<AnimatedCount value={queueBuckets.revisionList.length} isLoading={showLoadingPlaceholder} />)
@@ -1195,12 +1195,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           {/* Ticket Queue Cards */}
           <div className="flex flex-col gap-3">
             {displayedQueue.length === 0 ? (
-              <div className="bg-white/90 dark:bg-[#1e1238] rounded-xl p-6 text-center border border-[#DDE6F0] dark:border-[#3b1d78] space-y-2">
+              <div className="bg-white/90 dark:bg-[#1e1238] rounded-xl p-6 text-center border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-[#218A63] dark:text-emerald-500 mx-auto" />
-                <p className="text-sm font-bold text-[#26364A] dark:text-white">
+                <p className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                   Antrean Verifikasi Bersih
                 </p>
-                <p className="text-xs text-[#52647A] dark:text-[#cabde8]">
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                   Tidak ada Work Order yang cocok dengan filter antrean saat ini.
                 </p>
               </div>
@@ -1228,12 +1228,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         setSelectedTicketId(ticket.id);
                       }
                     }}
-                    className={`w-full text-left rounded-xl p-4 transition-all cursor-pointer border focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] ${
+                    className={`w-full text-left rounded-xl p-4 transition-all cursor-pointer border focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] ${
                       isSelected
-                        ? 'bg-gradient-to-r from-[#DDF4F4]/70 via-white to-[#EAE8FF]/60 dark:from-[#35105e] dark:via-[#1e1238] dark:to-[#1e1238] border-[#6657C8] dark:border-[#7135b5] shadow-md ring-1 ring-[#6657C8]/30 dark:ring-[#7135b5]/40'
+                        ? 'bg-gradient-to-r from-[var(--theme-secondary-soft)]/70 via-white to-[var(--theme-primary-soft)]/60 dark:from-[#35105e] dark:via-[#1e1238] dark:to-[#1e1238] border-[var(--theme-primary)] dark:border-[#7135b5] shadow-md ring-1 ring-[var(--theme-primary)]/30 dark:ring-[#7135b5]/40'
                         : isCriticalSla
                         ? 'bg-[#FCE9EB]/55 dark:bg-rose-950/20 border-[#F3C5CA] dark:border-rose-900/60 shadow-sm hover:shadow-md'
-                        : 'bg-white/90 dark:bg-[#1e1238] border-[#DDE6F0] dark:border-[#3b1d78] shadow-sm hover:shadow-md'
+                        : 'bg-white/90 dark:bg-[#1e1238] border-[var(--theme-border)] dark:border-[#3b1d78] shadow-sm hover:shadow-md'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 pb-2">
@@ -1241,10 +1241,10 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         <span
                           className={`px-2 py-0.5 rounded font-mono text-[10.5px] font-bold ${
                             isSelected
-                              ? 'bg-[#6657C8] dark:bg-[#7135b5] text-white'
+                              ? 'bg-[var(--theme-primary)] dark:bg-[#7135b5] text-white'
                               : isCriticalSla
                               ? 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-900/70 dark:text-rose-200'
-                              : 'bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff]'
+                              : 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
                           }`}
                         >
                           #{ticket.woNumber}
@@ -1278,31 +1278,31 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             ? 'text-[#9B2C37] dark:text-rose-300'
                             : appStat === 'APPROVED'
                             ? 'text-[#218A63] dark:text-emerald-300'
-                            : 'text-[#5145A6] dark:text-[#dab9ff]'
+                            : 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
                         }`}
                       >
                         {formatRelativeMinutes(waitMin)}
                       </span>
                     </div>
 
-                    <h3 className="font-display text-sm sm:text-[15px] font-bold text-[#26364A] dark:text-white tracking-tight truncate">
+                    <h3 className="font-display text-sm sm:text-[15px] font-bold text-[var(--theme-text-primary)] dark:text-white tracking-tight truncate">
                       {ticket.customerName}
                     </h3>
 
-                    <p className="text-xs text-[#52647A] dark:text-[#cabde8] flex items-start gap-1 mt-1 leading-snug">
-                      <MapPin className="w-3.5 h-3.5 text-[#8492A5] shrink-0 mt-0.5" />
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] flex items-start gap-1 mt-1 leading-snug">
+                      <MapPin className="w-3.5 h-3.5 text-[var(--theme-text-muted)] shrink-0 mt-0.5" />
                       <span className="line-clamp-2">
                         {ticket.address || ticket.streetName || '-'}
                         {ticket.area ? `, ${ticket.area}` : ''}
                       </span>
                     </p>
 
-                    <div className="mt-3 pt-2 border-t border-[#DDE6F0] dark:border-[#35105e] flex items-center justify-between gap-2 text-[11px]">
+                    <div className="mt-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-between gap-2 text-[11px]">
                       <div className="flex items-center gap-2 min-w-0">
-                        <div className="w-6 h-6 rounded-full bg-[#EAE8FF] dark:bg-[#7135b5]/40 flex items-center justify-center text-[#5145A6] dark:text-[#dab9ff] font-bold text-[10px] shrink-0">
+                        <div className="w-6 h-6 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#7135b5]/40 flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold text-[10px] shrink-0">
                           {getInitials(ticket.installerName)}
                         </div>
-                        <span className="font-medium text-[#26364A] dark:text-white truncate">
+                        <span className="font-medium text-[var(--theme-text-primary)] dark:text-white truncate">
                           {ticket.installerName || 'Belum Assign'}
                           {ticket.contactorName ? ` (${ticket.contactorName})` : ''}
                         </span>
@@ -1314,7 +1314,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             proof.verifiedPointsCount === 3
                               ? 'text-[#218A63] dark:text-emerald-300'
                               : proof.hasOpmProof
-                              ? 'text-[#5145A6] dark:text-[#dab9ff]'
+                              ? 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
                               : 'text-[#9D661F] dark:text-amber-300'
                           }`}
                         >
@@ -1338,7 +1338,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             setSelectedTicketId(ticket.id);
                             setHotDeskModalOpen(true);
                           }}
-                          className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105e] hover:bg-[#6657C8] dark:hover:bg-[#7135b5] hover:text-white text-[#5145A6] dark:text-[#dab9ff] text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                          className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105e] hover:bg-[var(--theme-primary)] dark:hover:bg-[#7135b5] hover:text-white text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap"
                           title="Buka Hot Desk QC Modal"
                         >
                           Hot Desk
@@ -1364,10 +1364,10 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           {/* Quick SLA Verification Aging Distribution Card */}
           <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] uppercase font-bold text-[#52647A] dark:text-[#cabde8] tracking-wider">
+              <span className="text-[11px] uppercase font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8] tracking-wider">
                 SLA Verification Aging Distribution
               </span>
-              <span className="text-[11px] text-[#5145A6] dark:text-[#dab9ff] font-bold tabular-nums">
+              <span className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums">
                 {telemetryStats.targetMetPct}% Target Met
               </span>
             </div>
@@ -1375,15 +1375,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             <div className="space-y-2.5">
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="flex items-center gap-2 text-[#26364A] dark:text-white">
+                  <span className="flex items-center gap-2 text-[var(--theme-text-primary)] dark:text-white">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#218A63] dark:bg-emerald-500" />
                     <span>&lt; 15 Menit (Optimal)</span>
                   </span>
-                  <span className="font-bold text-[#26364A] dark:text-white tabular-nums">
+                  <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                     {telemetryStats.optimalUnder15} WO
                   </span>
                 </div>
-                <div className="w-full bg-[#EDF3F8] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden">
+                <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden">
                   <div
                     className="bg-[#218A63] dark:bg-emerald-500 h-full transition-all"
                     style={{
@@ -1399,15 +1399,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="flex items-center gap-2 text-[#26364A] dark:text-white">
+                  <span className="flex items-center gap-2 text-[var(--theme-text-primary)] dark:text-white">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#C88735] dark:bg-amber-500" />
                     <span>15 - 30 Menit (Waspada)</span>
                   </span>
-                  <span className="font-bold text-[#26364A] dark:text-white tabular-nums">
+                  <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                     {telemetryStats.warning15To30} WO
                   </span>
                 </div>
-                <div className="w-full bg-[#EDF3F8] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden">
+                <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden">
                   <div
                     className="bg-[#C88735] dark:bg-amber-500 h-full transition-all"
                     style={{
@@ -1423,7 +1423,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="flex items-center gap-2 text-[#26364A] dark:text-white">
+                  <span className="flex items-center gap-2 text-[var(--theme-text-primary)] dark:text-white">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#D45B66] dark:bg-[#ba1a1a]" />
                     <span>&gt; 30 Menit (Kritis SLA)</span>
                   </span>
@@ -1431,7 +1431,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     {telemetryStats.criticalOver30} WO
                   </span>
                 </div>
-                <div className="w-full bg-[#EDF3F8] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden">
+                <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-1.5 rounded-full overflow-hidden">
                   <div
                     className="bg-[#D45B66] dark:bg-[#ba1a1a] h-full transition-all"
                     style={{
@@ -1452,11 +1452,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         <div ref={studioRef} className="lg:col-span-7 flex flex-col gap-5">
           {!selectedTicket || !selectedProof ? (
             <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-10 text-center space-y-3">
-              <ShieldCheck className="w-12 h-12 text-[#6657C8] dark:text-[#dab9ff] mx-auto" />
-              <h2 className="font-display text-lg font-bold text-[#26364A] dark:text-white">
+              <ShieldCheck className="w-12 h-12 text-[var(--theme-primary)] dark:text-[#dab9ff] mx-auto" />
+              <h2 className="font-display text-lg font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Pilih Work Order untuk Verifikasi QC
               </h2>
-              <p className="text-xs text-[#52647A] dark:text-[#cabde8] max-w-md mx-auto">
+              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] max-w-md mx-auto">
                 Klik salah satu tiket dari antrean di sebelah kiri untuk menginspeksi foto rumah, bacaan OPM redaman, labeling ODP/FAT, dan menjalankan keputusan Approval Dispatch.
               </p>
               <button
@@ -1470,7 +1470,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           ) : (
             <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-5 sm:p-6 flex flex-col gap-5">
               {/* Inspector Head */}
-              <div className="flex flex-col md:flex-row md:items-start justify-between pb-5 gap-4 bg-[#F8FAFD] dark:bg-[#160d29] -m-5 sm:-m-6 mb-0 p-5 sm:p-6 rounded-t-xl border-b border-[#DDE6F0] dark:border-[#35105e]">
+              <div className="flex flex-col md:flex-row md:items-start justify-between pb-5 gap-4 bg-[var(--theme-surface-soft)] dark:bg-[#160d29] -m-5 sm:-m-6 mb-0 p-5 sm:p-6 rounded-t-xl border-b border-[var(--theme-border)] dark:border-[#35105e]">
                 <div className="min-w-0 flex-1 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -1489,7 +1489,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           ? 'bg-[#E4F5EC] dark:bg-emerald-500/15 text-[#218A63] dark:text-emerald-300'
                           : selectedProof.houseGeoStatus === 'weak'
                           ? 'bg-[#FFF2D9] dark:bg-amber-500/15 text-[#9D661F] dark:text-amber-300'
-                          : 'bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff]'
+                          : 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
                       }`}
                     >
                       <span
@@ -1518,18 +1518,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <StatusAgentBadge status={selectedTicket.statusWOAgent} />
                     {String(selectedTicket.ticketResult || '').trim().toLowerCase() === 'closed' &&
                       selectedTicket.statusWOAgent !== 'Closed' && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#26364A] text-white dark:bg-slate-200 dark:text-slate-900 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--theme-text-primary)] text-white dark:bg-slate-200 dark:text-slate-900 text-[10px] font-bold">
                           Ticket: Closed
                         </span>
                       )}
                   </div>
 
                   <div>
-                    <h2 className="font-display text-xl font-extrabold text-[#26364A] dark:text-white tracking-tight">
+                    <h2 className="font-display text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
                       {selectedTicket.customerName}
                     </h2>
-                    <div className="text-xs sm:text-sm text-[#52647A] dark:text-[#cabde8] flex items-start gap-1.5 mt-1">
-                      <MapPin className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff] shrink-0 mt-0.5" />
+                    <div className="text-xs sm:text-sm text-[var(--theme-text-secondary)] dark:text-[#cabde8] flex items-start gap-1.5 mt-1">
+                      <MapPin className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0 mt-0.5" />
                       <span className="leading-snug">
                         {selectedTicket.address || selectedTicket.streetName || '-'}
                         {selectedTicket.clusterName ? ` (${selectedTicket.clusterName}` : ''}
@@ -1557,7 +1557,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           href={selectedMapsUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-[#22123f] border border-[#DDE6F0] dark:border-[#3b1d78] text-[11px] font-bold text-[#5145A6] dark:text-[#dab9ff] hover:border-[#6657C8] dark:hover:border-[#7135b5] transition-colors"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-[#22123f] border border-[var(--theme-border)] dark:border-[#3b1d78] text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:border-[var(--theme-primary)] dark:hover:border-[#7135b5] transition-colors"
                         >
                           <ExternalLink className="w-3 h-3" />
                           <span>Buka Google Maps</span>
@@ -1567,9 +1567,9 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         <button
                           type="button"
                           onClick={() => onSelectTicket(selectedTicket, 'overview')}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-[#22123f] border border-[#DDE6F0] dark:border-[#3b1d78] text-[11px] font-bold text-[#26364A] dark:text-white hover:border-[#6657C8] dark:hover:border-[#7135b5] transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-[#22123f] border border-[var(--theme-border)] dark:border-[#3b1d78] text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white hover:border-[var(--theme-primary)] dark:hover:border-[#7135b5] transition-colors cursor-pointer"
                         >
-                          <Eye className="w-3 h-3 text-[#5145A6] dark:text-[#dab9ff]" />
+                          <Eye className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                           <span>Detail 17-Section</span>
                         </button>
                       )}
@@ -1578,20 +1578,20 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 </div>
 
                 <div className="flex md:flex-col items-start md:items-end justify-between text-left md:text-right gap-1 shrink-0">
-                  <span className="text-[10.5px] uppercase text-[#8492A5] dark:text-[#cabde8] font-bold tracking-wider">
+                  <span className="text-[10.5px] uppercase text-[var(--theme-text-muted)] dark:text-[#cabde8] font-bold tracking-wider">
                     Paket / Layanan
                   </span>
-                  <span className="text-sm font-extrabold text-[#5145A6] dark:text-[#dab9ff]">
+                  <span className="text-sm font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                     {selectedTicket.serviceType || selectedTicket.plan || selectedTicket.ticketCategory || 'FTTH Install'}
                   </span>
-                  <span className="text-[11px] font-mono text-[#52647A] dark:text-[#cabde8]">
+                  <span className="text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                     {selectedTicket.ontModel ||
                       selectedTicket.ontBrand ||
                       selectedTicket.router ||
                       (selectedProof.ontSerial ? `SN: ${selectedProof.ontSerial}` : `Cust ID: ${selectedTicket.idCustomer || '-'}`)}
                   </span>
                   {selectedWaitMin !== null && (
-                    <span className="text-[10.5px] font-mono text-[#8492A5] dark:text-[#cabde8] tabular-nums">
+                    <span className="text-[10.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8] tabular-nums">
                       Aging: {selectedWaitMin} menit
                     </span>
                   )}
@@ -1601,7 +1601,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               {/* 3-Point Photographic Field Proof Checklist */}
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-display text-sm sm:text-base font-bold text-[#26364A] dark:text-white">
+                  <span className="font-display text-sm sm:text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
                     Photographic Field Proof — 3-Point Verification Checklist
                   </span>
                   <span
@@ -1616,8 +1616,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 </div>
 
                 {/* Proof Item 1: Foto Rumah Pelanggan & Geotag */}
-                <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] p-4 flex flex-col md:flex-row gap-4 items-center">
-                  <div className="relative w-full md:w-48 h-36 rounded-lg overflow-hidden shrink-0 shadow-sm bg-[#EDF3F8] dark:bg-[#22123f] group">
+                <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] p-4 flex flex-col md:flex-row gap-4 items-center">
+                  <div className="relative w-full md:w-48 h-36 rounded-lg overflow-hidden shrink-0 shadow-sm bg-[var(--theme-bg-secondary)] dark:bg-[#22123f] group">
                     {selectedProof.housePhotoUrl && !failedImages['house'] ? (
                       <button
                         type="button"
@@ -1641,13 +1641,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           onError={() => setFailedImages(prev => ({ ...prev, house: true }))}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
-                        <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#26364A]/85 dark:bg-[#342b4e]/85 text-white font-mono text-[10px] inline-flex items-center gap-1">
+                        <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[var(--theme-text-primary)]/85 dark:bg-[#342b4e]/85 text-white font-mono text-[10px] inline-flex items-center gap-1">
                           <ZoomIn className="w-3 h-3" />
                           <span>Zoom</span>
                         </div>
                       </button>
                     ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center text-[#8492A5] dark:text-[#cabde8] p-3 text-center gap-1.5">
+                      <div className="w-full h-full flex flex-col items-center justify-center text-[var(--theme-text-muted)] dark:text-[#cabde8] p-3 text-center gap-1.5">
                         <ImageOff className="w-6 h-6 opacity-70" />
                         <span className="text-[11px] font-semibold">Belum Ada Foto Rumah</span>
                       </div>
@@ -1664,7 +1664,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         >
                           1
                         </span>
-                        <span className="font-display text-sm font-bold text-[#26364A] dark:text-white truncate">
+                        <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                           Foto Rumah Pelanggan &amp; Geotag
                         </span>
                       </div>
@@ -1680,16 +1680,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </span>
                     </div>
 
-                    <p className="text-xs text-[#52647A] dark:text-[#cabde8] leading-relaxed">
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
                       {selectedTicket.technicalReport?.technicalDescription ||
                         selectedTicket.remarksWOInstaller ||
                         selectedTicket.houseLocation?.fieldNotes ||
                         'Foto tampak depan rumah pelanggan beserta titik koordinat GPS lapangan.'}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[#52647A] dark:text-[#cabde8] font-mono">
-                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[#DDE6F0] dark:border-[#3b1d78]">
-                        <Satellite className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
+                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] font-mono">
+                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                        <Satellite className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                         <span>
                           {selectedProof.hasHouseGeo
                             ? formatCoordinates(selectedProof.houseLat!, selectedProof.houseLng!)
@@ -1698,14 +1698,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </span>
 
                       {typeof selectedProof.houseAcc === 'number' && (
-                        <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[#DDE6F0] dark:border-[#3b1d78]">
+                        <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[var(--theme-border)] dark:border-[#3b1d78]">
                           <Ruler className="w-3.5 h-3.5 text-[#218A63] dark:text-emerald-600" />
                           <span>Deviasi ±{Math.round(selectedProof.houseAcc)}m</span>
                         </span>
                       )}
 
-                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[#DDE6F0] dark:border-[#3b1d78]">
-                        <Clock className="w-3.5 h-3.5 text-[#8492A5]" />
+                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                        <Clock className="w-3.5 h-3.5 text-[var(--theme-text-muted)]" />
                         <span>
                           {formatJakartaTimeOnly(
                             selectedProof.houseSlot?.capturedAtIso ||
@@ -1719,8 +1719,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 </div>
 
                 {/* Proof Item 2: Pengukuran Redaman Optik (OPM Roset) */}
-                <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] p-4 flex flex-col md:flex-row gap-4 items-center">
-                  <div className="relative w-full md:w-48 h-36 rounded-lg overflow-hidden shrink-0 shadow-sm bg-gradient-to-br from-[#EDF3F8] to-[#DDF4F4] border border-[#BDE4E8] text-[#26364A] dark:bg-none dark:bg-[#0f081e] dark:border-transparent dark:text-white flex flex-col items-center justify-center p-3">
+                <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] p-4 flex flex-col md:flex-row gap-4 items-center">
+                  <div className="relative w-full md:w-48 h-36 rounded-lg overflow-hidden shrink-0 shadow-sm bg-gradient-to-br from-[var(--theme-bg-secondary)] to-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[var(--theme-text-primary)] dark:bg-none dark:bg-[#0f081e] dark:border-transparent dark:text-white flex flex-col items-center justify-center p-3">
                     <span className="text-[10px] text-[#2E7D8B] dark:text-[#eedbff] uppercase tracking-wider font-semibold">
                       OPM Telemetry Readout
                     </span>
@@ -1728,7 +1728,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       <span
                         className={`font-display text-3xl font-extrabold leading-none tabular-nums ${
                           selectedProof.numericOpm === null
-                            ? 'text-[#8492A5] dark:text-[#cabde8]'
+                            ? 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
                             : selectedProof.isOpmOptimal
                             ? 'text-[#218A63] dark:text-emerald-400'
                             : 'text-[#C88735] dark:text-amber-300'
@@ -1738,7 +1738,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </span>
                       <span className="text-sm font-bold text-[#218A63] dark:text-emerald-200">dBm</span>
                     </div>
-                    <div className="text-[11px] text-[#5145A6] dark:text-[#e1bfff] flex items-center gap-1">
+                    <div className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#e1bfff] flex items-center gap-1">
                       <Activity className="w-3.5 h-3.5" />
                       <span>Roset Rx Power</span>
                     </div>
@@ -1752,12 +1752,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             subtitle: `${selectedTicket.woNumber} · ${selectedProof.numericOpm ?? '-'} dBm`
                           })
                         }
-                        className="mt-2 w-full bg-white/85 hover:bg-white text-[#2E7D8B] border border-[#BDE4E8] dark:border-transparent dark:bg-white/15 dark:hover:bg-white/25 rounded px-2 py-0.5 text-center text-[10px] font-bold dark:text-white cursor-pointer transition-colors"
+                        className="mt-2 w-full bg-white/85 hover:bg-white text-[#2E7D8B] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-white/15 dark:hover:bg-white/25 rounded px-2 py-0.5 text-center text-[10px] font-bold dark:text-white cursor-pointer transition-colors"
                       >
                         Lihat Foto OPM
                       </button>
                     ) : (
-                      <div className="mt-2 w-full bg-white/70 text-[#52647A] border border-[#DDE6F0] dark:border-transparent dark:bg-black/25 rounded px-2 py-0.5 text-center text-[9.5px] dark:text-[#cabde8]">
+                      <div className="mt-2 w-full bg-white/70 text-[var(--theme-text-secondary)] border border-[var(--theme-border)] dark:border-transparent dark:bg-black/25 rounded px-2 py-0.5 text-center text-[9.5px] dark:text-[#cabde8]">
                         {selectedTicket.fatRedamanDbm ? `FAT: ${selectedTicket.fatRedamanDbm} dBm` : 'Ambang: -15 s/d -25 dBm'}
                       </div>
                     )}
@@ -1772,12 +1772,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               ? 'bg-[#218A63] dark:bg-emerald-500'
                               : selectedProof.hasOpmProof
                               ? 'bg-[#C88735] dark:bg-amber-500'
-                              : 'bg-[#8492A5] dark:bg-[#7d7484]'
+                              : 'bg-[var(--theme-text-muted)] dark:bg-[#7d7484]'
                           }`}
                         >
                           2
                         </span>
-                        <span className="font-display text-sm font-bold text-[#26364A] dark:text-white truncate">
+                        <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                           Pengukuran Redaman Optik (OPM Roset)
                         </span>
                       </div>
@@ -1787,7 +1787,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             ? 'bg-[#E4F5EC] dark:bg-emerald-500/15 text-[#218A63] dark:text-emerald-300'
                             : selectedProof.hasOpmProof
                             ? 'bg-[#FFF2D9] dark:bg-amber-500/15 text-[#9D661F] dark:text-amber-300'
-                            : 'bg-[#EAE8FF] dark:bg-[#2e1459] text-[#52647A] dark:text-[#cabde8]'
+                            : 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
                         }`}
                       >
                         {selectedProof.isOpmOptimal ? (
@@ -1803,21 +1803,21 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </span>
                     </div>
 
-                    <p className="text-xs text-[#52647A] dark:text-[#cabde8] leading-relaxed">
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
                       {selectedProof.numericOpm !== null
                         ? `Redaman akhir di roset pelanggan terukur ${selectedProof.numericOpm.toFixed(2)} dBm (standar toleransi MoraJaws -15.00 dBm s/d -25.00 dBm).`
                         : 'Teknisi belum mengisi nilai redaman optik (OPM) di roset pelanggan.'}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[#52647A] dark:text-[#cabde8] font-mono">
-                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[#DDE6F0] dark:border-[#3b1d78]">
+                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] font-mono">
+                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[var(--theme-border)] dark:border-[#3b1d78]">
                         <Activity className="w-3.5 h-3.5 text-[#218A63] dark:text-emerald-600" />
                         <span>
                           Dropcore: {selectedTicket.dropcoreLengthMeter ?? selectedTicket.dropcoreLength ?? '-'} m
                         </span>
                       </span>
-                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[#DDE6F0] dark:border-[#3b1d78]">
-                        <Network className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
+                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                        <Network className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                         <span>
                           {selectedTicket.oltRegistrationStatus || (selectedTicket.oltCode ? `OLT: ${selectedTicket.oltCode}` : 'ONT Status -')}
                         </span>
@@ -1827,8 +1827,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 </div>
 
                 {/* Proof Item 3: Labeling Dropcore & Port ODP / FAT */}
-                <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] p-4 flex flex-col md:flex-row gap-4 items-center">
-                  <div className="relative w-full md:w-48 h-36 rounded-lg overflow-hidden shrink-0 shadow-sm bg-[#EDF3F8] dark:bg-[#22123f] group">
+                <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] p-4 flex flex-col md:flex-row gap-4 items-center">
+                  <div className="relative w-full md:w-48 h-36 rounded-lg overflow-hidden shrink-0 shadow-sm bg-[var(--theme-bg-secondary)] dark:bg-[#22123f] group">
                     {selectedProof.fatPhotoUrl && !failedImages['fat'] ? (
                       <button
                         type="button"
@@ -1852,13 +1852,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
                         {selectedProof.fatLabel && (
-                          <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#6657C8] dark:bg-[#58149c] text-white font-mono text-[10px] font-bold">
+                          <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[var(--theme-primary)] dark:bg-[#58149c] text-white font-mono text-[10px] font-bold">
                             {selectedProof.fatLabel}
                           </div>
                         )}
                       </button>
                     ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center text-[#8492A5] dark:text-[#cabde8] p-3 text-center gap-1.5">
+                      <div className="w-full h-full flex flex-col items-center justify-center text-[var(--theme-text-muted)] dark:text-[#cabde8] p-3 text-center gap-1.5">
                         <ImageOff className="w-6 h-6 opacity-70" />
                         <span className="text-[11px] font-semibold">Belum Ada Foto FAT / SN</span>
                       </div>
@@ -1875,7 +1875,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         >
                           3
                         </span>
-                        <span className="font-display text-sm font-bold text-[#26364A] dark:text-white truncate">
+                        <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                           Labeling Dropcore, Port ODP/FAT &amp; SN ONT
                         </span>
                       </div>
@@ -1891,23 +1891,23 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </span>
                     </div>
 
-                    <p className="text-xs text-[#52647A] dark:text-[#cabde8] leading-relaxed">
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
                       {selectedTicket.technicalReport?.correctiveAction ||
                         (selectedProof.fatLabel
                           ? `ODP/FAT ${selectedProof.fatLabel}${selectedTicket.fatPort ? ` Port #${selectedTicket.fatPort}` : ''} tercatat dengan perangkat ONT ${selectedProof.ontSerial || '-'}.`
                           : 'Dokumentasi ODP/FAT, port dropcore, dan barcode Serial Number ONT.')}
                     </p>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[#52647A] dark:text-[#cabde8] font-mono">
-                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[#DDE6F0] dark:border-[#3b1d78]">
-                        <Network className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
+                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] font-mono">
+                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                        <Network className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                         <span>
                           {selectedProof.fatLabel || 'FAT -'}
                           {selectedTicket.fatPort ? ` / Port ${selectedTicket.fatPort}` : ''}
                         </span>
                       </span>
-                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[#DDE6F0] dark:border-[#3b1d78]">
-                        <QrCode className="w-3.5 h-3.5 text-[#8492A5]" />
+                      <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[var(--theme-border)] dark:border-[#3b1d78]">
+                        <QrCode className="w-3.5 h-3.5 text-[var(--theme-text-muted)]" />
                         <span>SN: {selectedProof.ontSerial || '-'}</span>
                       </span>
                     </div>
@@ -1917,7 +1917,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 {/* Extra Uploaded Photos Strip (if any additional photoSlots or LiveChat images exist) */}
                 {selectedProof.extraPhotos.length > 0 && (
                   <div className="pt-1">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#cabde8] mb-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8] mb-2">
                       Bukti Tambahan Terunggah ({selectedProof.extraPhotos.length})
                     </div>
                     <div className="flex flex-wrap gap-2">
@@ -1926,11 +1926,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           key={`${p.url}-${idx}`}
                           type="button"
                           onClick={() => setZoomPhoto(p)}
-                          className="group relative w-20 h-16 rounded-lg overflow-hidden border border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F8FAFD] dark:bg-[#160d29] cursor-pointer"
+                          className="group relative w-20 h-16 rounded-lg overflow-hidden border border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-surface-soft)] dark:bg-[#160d29] cursor-pointer"
                           title={`${p.title} — ${p.subtitle}`}
                         >
                           <img src={p.url} alt={p.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                          <div className="absolute inset-x-0 bottom-0 bg-[#26364A]/80 dark:bg-[#1f1638]/75 text-[9px] text-white px-1 py-0.5 truncate">
+                          <div className="absolute inset-x-0 bottom-0 bg-[var(--theme-text-primary)]/80 dark:bg-[#1f1638]/75 text-[9px] text-white px-1 py-0.5 truncate">
                             {p.title}
                           </div>
                         </button>
@@ -1941,39 +1941,39 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               </div>
 
               {/* Technician Device & Field Telemetry Bar */}
-              <div className="rounded-xl bg-[#EAE8FF]/70 dark:bg-[#22123f] border border-[#DCE3F2] dark:border-[#3b1d78] p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="rounded-xl bg-[var(--theme-primary-soft)]/70 dark:bg-[#22123f] border border-[var(--theme-border)] dark:border-[#3b1d78] p-3.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-full bg-white dark:bg-[#160d29] flex items-center justify-center shadow-xs text-[#5145A6] dark:text-[#dab9ff] font-bold text-xs shrink-0">
+                  <div className="w-10 h-10 rounded-full bg-white dark:bg-[#160d29] flex items-center justify-center shadow-xs text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold text-xs shrink-0">
                     {getInitials(selectedTicket.installerName)}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-[#26364A] dark:text-white truncate">
+                    <div className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                       {selectedTicket.installerName || 'Teknisi Belum Assign'}
                     </div>
-                    <div className="text-xs text-[#52647A] dark:text-[#cabde8] truncate">
+                    <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate">
                       {selectedTicket.contactorName || 'Mitra'} • {selectedTicket.area || '-'}
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4 flex-wrap text-[11.5px] text-[#52647A] dark:text-[#cabde8]">
+                <div className="flex items-center gap-4 flex-wrap text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                   <div className="flex items-center gap-1.5">
                     <Clock className="w-4 h-4 text-[#218A63] dark:text-emerald-600" />
-                    <span className="font-semibold text-[#26364A] dark:text-white tabular-nums">
+                    <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                       Check-in: {formatJakartaTimeOnly(selectedTicket.checkInAt || selectedTicket.workStartedAt)}
                     </span>
                   </div>
                   {typeof selectedTicket.workDurationMinutes === 'number' && selectedTicket.workDurationMinutes > 0 && (
                     <div className="flex items-center gap-1.5">
                       <Activity className="w-4 h-4 text-[#218A63] dark:text-emerald-600" />
-                      <span className="font-semibold text-[#26364A] dark:text-white tabular-nums">
+                      <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                         Durasi: {selectedTicket.workDurationMinutes}m
                       </span>
                     </div>
                   )}
                   <div className="flex items-center gap-1.5">
-                    <Wrench className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
-                    <span className="font-semibold text-[#26364A] dark:text-white">
+                    <Wrench className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                    <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white">
                       {selectedTicket.houseLocation?.locationSource || 'MoraJaws Field PWA'}
                     </span>
                   </div>
@@ -1981,14 +1981,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               </div>
 
               {/* Verification Dispatch Action Bar */}
-              <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105e] space-y-3">
+              <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105e] space-y-3">
                 {/* Ringkasan Laporan Installer & Agent untuk Verifikasi */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 p-3 rounded-lg bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#35105e] text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 p-3 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] text-xs">
                   <div className="space-y-0.5 min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#dab9ff]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                       Laporan Installer
                     </span>
-                    <div className="font-semibold text-[#26364A] dark:text-white truncate">
+                    <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
                       {selectedTicket.progressReports?.[0]?.reportStatus ||
                         selectedTicket.technicalReport?.workResult ||
                         selectedTicket.statusWOInstaller}
@@ -1996,7 +1996,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         ? ` · ${selectedTicket.progressReports[0].reasonReport}`
                         : ''}
                     </div>
-                    <div className="text-[11px] text-[#52647A] dark:text-[#cabde8] line-clamp-2">
+                    <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] line-clamp-2">
                       {selectedTicket.progressReports?.[0]?.remarksReport ||
                         selectedTicket.technicalReport?.technicalDescription ||
                         selectedTicket.remarksWOInstaller ||
@@ -2004,13 +2004,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     </div>
                   </div>
                   <div className="space-y-0.5 min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#dab9ff]">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                       Laporan / Catatan Agent
                     </span>
-                    <div className="font-semibold text-[#26364A] dark:text-white truncate">
+                    <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
                       WO Agent: {selectedTicket.statusWOAgent} • WA: {selectedTicket.statusWhatsApp}
                     </div>
-                    <div className="text-[11px] text-[#52647A] dark:text-[#cabde8] line-clamp-2">
+                    <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] line-clamp-2">
                       {selectedTicket.remarksAgent || 'Belum ada catatan agent.'}
                     </div>
                   </div>
@@ -2018,12 +2018,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                 {canManageApproval ? (
                   <>
-                    <div className="p-3 rounded-lg bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] space-y-2">
+                    <div className="p-3 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-2">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-center">
                         <div>
                           <label
                             htmlFor="qc-desk-wo-agent-status"
-                            className="block text-xs font-bold text-[#26364A] dark:text-white mb-1"
+                            className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-white mb-1"
                           >
                             Dispatch Approval — Final Status WO Agent
                           </label>
@@ -2035,7 +2035,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               setSelectedWoAgentStatus(e.target.value as DispatchApprovalWoAgentStatus);
                               if (decisionError) setDecisionError(null);
                             }}
-                            className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#22123f] border border-[#CFDCE8] dark:border-[#5b35b1] text-xs font-bold text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6657C8]/35 disabled:opacity-60"
+                            className="w-full px-3 py-2 rounded-lg bg-white dark:bg-[#22123f] border border-[var(--theme-border-strong)] dark:border-[#5b35b1] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/35 disabled:opacity-60"
                           >
                             {DISPATCH_APPROVAL_OPTIONS.map(opt => (
                               <option key={opt.woAgentStatus} value={opt.woAgentStatus}>
@@ -2044,8 +2044,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             ))}
                           </select>
                         </div>
-                        <div className="text-[11px] text-[#52647A] dark:text-[#cabde8] space-y-0.5">
-                          <div className="font-bold text-[#5145A6] dark:text-[#dab9ff]">
+                        <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] space-y-0.5">
+                          <div className="font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                             Mapping Hasil: {getDispatchApprovalOutcomeLabel(selectedWoAgentStatus)}
                           </div>
                           <div>
@@ -2065,10 +2065,10 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label
                           htmlFor="qc-desk-decision-notes"
-                          className="text-xs font-bold text-[#26364A] dark:text-white"
+                          className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white"
                         >
                           Catatan Pemeriksaan Dispatch{' '}
-                          <span className="font-normal text-[#8492A5] dark:text-[#cabde8]">
+                          <span className="font-normal text-[var(--theme-text-muted)] dark:text-[#cabde8]">
                             (Wajib min. 3 karakter jika minta revisi)
                           </span>
                         </label>
@@ -2079,7 +2079,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               setDecisionNotes('Redaman optik sesuai standar, foto bukti lengkap dan sesuai SOP. Disetujui.');
                               setDecisionError(null);
                             }}
-                            className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[#DCE3F2] cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[var(--theme-border)] cursor-pointer"
                           >
                             Acc Redaman Normal
                           </button>
@@ -2089,7 +2089,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               setDecisionNotes('Foto rumah/OPM/barcode belum jelas, mohon unggah ulang.');
                               setDecisionError(null);
                             }}
-                            className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[#DCE3F2] cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[var(--theme-border)] cursor-pointer"
                           >
                             Kirim Ulang Foto
                           </button>
@@ -2099,7 +2099,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               setDecisionNotes('SOP lengkap, geotag valid, status koneksi pelanggan normal.');
                               setDecisionError(null);
                             }}
-                            className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[#DCE3F2] cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[var(--theme-border)] cursor-pointer"
                           >
                             SOP Lengkap
                           </button>
@@ -2116,7 +2116,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           if (decisionError) setDecisionError(null);
                         }}
                         placeholder="Tuliskan catatan verifikasi atau alasan revisi teknis untuk teknisi..."
-                        className="w-full p-2.5 rounded-lg bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] text-xs text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none focus:ring-2 focus:ring-[#6657C8]/30"
+                        className="w-full p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/30"
                       />
                     </div>
 
@@ -2168,7 +2168,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         {isApproving ? (
                           <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
-                          <ShieldCheck className="w-4 h-4 text-[#EAE8FF] dark:text-[#eedbff]" />
+                          <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-soft)] dark:text-[#eedbff]" />
                         )}
                         <span>
                           {selectedTicket.approvalStatus === 'BUTUH APPROVAL'
@@ -2181,7 +2181,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     </div>
                   </>
                 ) : (
-                  <div className="p-3 rounded-lg bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DDE6F0] dark:border-[#3b1d78] flex flex-wrap items-center justify-between gap-2 text-xs text-[#52647A] dark:text-[#cabde8]">
+                  <div className="p-3 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                     <span>
                       Mode Monitoring Read-Only: Keputusan Approve/Revisi hanya tersedia untuk role <strong>Dispatch</strong> dan <strong>Super Admin</strong>.
                     </span>
@@ -2205,7 +2205,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             {/* Technician Compliance Meter */}
             <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 flex flex-col justify-between gap-3">
               <div className="flex items-center justify-between">
-                <span className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+                <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                   Technician Compliance Meter
                 </span>
                 <ShieldCheck className="w-5 h-5 text-[#218A63] dark:text-emerald-600" />
@@ -2214,12 +2214,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               <div className="space-y-2.5">
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-[#52647A] dark:text-[#cabde8]">Optical Geotagging &amp; Foto Rumah</span>
+                    <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Optical Geotagging &amp; Foto Rumah</span>
                     <span className="font-bold text-[#218A63] dark:text-emerald-300 tabular-nums">
                       {telemetryStats.geoCompliancePct}% Valid
                     </span>
                   </div>
-                  <div className="w-full bg-[#EDF3F8] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
+                  <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
                     <div
                       className="bg-[#218A63] dark:bg-emerald-500 h-full transition-all"
                       style={{ width: `${telemetryStats.geoCompliancePct}%` }}
@@ -2229,14 +2229,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-[#52647A] dark:text-[#cabde8]">First-Time-Right (FTR) Approval Rate</span>
-                    <span className="font-bold text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
+                    <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">First-Time-Right (FTR) Approval Rate</span>
+                    <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
                       {telemetryStats.ftrRatePct}%
                     </span>
                   </div>
-                  <div className="w-full bg-[#EDF3F8] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
+                  <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
                     <div
-                      className="bg-[#6657C8] dark:bg-[#58149c] h-full transition-all"
+                      className="bg-[var(--theme-primary)] dark:bg-[#58149c] h-full transition-all"
                       style={{ width: `${telemetryStats.ftrRatePct}%` }}
                     />
                   </div>
@@ -2244,14 +2244,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                 <div>
                   <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-[#52647A] dark:text-[#cabde8]">3-Point Bukti Lengkap (Rumah + OPM + FAT)</span>
-                    <span className="font-bold text-[#26364A] dark:text-white tabular-nums">
+                    <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">3-Point Bukti Lengkap (Rumah + OPM + FAT)</span>
+                    <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                       {telemetryStats.proofCompletePct}%
                     </span>
                   </div>
-                  <div className="w-full bg-[#EDF3F8] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
+                  <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] h-2 rounded-full overflow-hidden">
                     <div
-                      className="bg-[#65B8C4] dark:bg-[#6a46c1] h-full transition-all"
+                      className="bg-[var(--theme-secondary)] dark:bg-[#6a46c1] h-full transition-all"
                       style={{ width: `${telemetryStats.proofCompletePct}%` }}
                     />
                   </div>
@@ -2262,18 +2262,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             {/* Field Network Live Topology Inspector */}
             <div className="card-3d-lavender rounded-xl dark:bg-[#1e1238] dark:border-[#3b1d78] p-4 flex flex-col justify-between gap-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+                <span className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                   Cluster OLT / FAT Hub Status
                 </span>
-                <span className="text-[11px] text-[#2E7D8B] dark:text-[#dab9ff] font-mono font-bold bg-[#DDF4F4] dark:bg-[#7135b5]/30 border border-[#BDE4E8] dark:border-transparent px-2 py-0.5 rounded truncate max-w-[140px]">
+                <span className="text-[11px] text-[#2E7D8B] dark:text-[#dab9ff] font-mono font-bold bg-[var(--theme-secondary-soft)] dark:bg-[#7135b5]/30 border border-[var(--theme-primary-border)] dark:border-transparent px-2 py-0.5 rounded truncate max-w-[140px]">
                   {clusterOltStats.hubLabel}
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 text-center">
-                <div className="bg-[#F8FAFD] dark:bg-[#160d29] p-2.5 rounded-lg border border-[#DDE6F0] dark:border-[#35105e]">
-                  <span className="text-[10.5px] text-[#52647A] dark:text-[#cabde8] block">WO Cluster Selesai</span>
-                  <span className="font-display text-lg text-[#26364A] dark:text-white font-bold tabular-nums">
+                <div className="bg-[var(--theme-surface-soft)] dark:bg-[#160d29] p-2.5 rounded-lg border border-[var(--theme-border)] dark:border-[#35105e]">
+                  <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] block">WO Cluster Selesai</span>
+                  <span className="font-display text-lg text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums">
                     {clusterOltStats.completedInCluster}/{clusterOltStats.totalClusterWo}
                   </span>
                   <span className="text-[10.5px] text-[#218A63] dark:text-emerald-300 block font-semibold">
@@ -2281,16 +2281,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </span>
                 </div>
 
-                <div className="bg-[#F8FAFD] dark:bg-[#160d29] p-2.5 rounded-lg border border-[#DDE6F0] dark:border-[#35105e]">
-                  <span className="text-[10.5px] text-[#52647A] dark:text-[#cabde8] block">Avg. Rx Power Cluster</span>
-                  <span className="font-display text-lg text-[#26364A] dark:text-white font-bold tabular-nums">
+                <div className="bg-[var(--theme-surface-soft)] dark:bg-[#160d29] p-2.5 rounded-lg border border-[var(--theme-border)] dark:border-[#35105e]">
+                  <span className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] block">Avg. Rx Power Cluster</span>
+                  <span className="font-display text-lg text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums">
                     {clusterOltStats.avgClusterDbm ?? '--'}
                   </span>
-                  <span className="text-[10px] text-[#52647A] dark:text-[#cabde8] block">dBm (Optical Avg)</span>
+                  <span className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] block">dBm (Optical Avg)</span>
                 </div>
               </div>
 
-              <div className="pt-1 flex items-center justify-between text-[11px] text-[#52647A] dark:text-[#cabde8]">
+              <div className="pt-1 flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                 <span className="flex items-center gap-1.5" title={globalSyncStatus.detailLabel}>
                   <span
                     className={`w-2 h-2 rounded-full ${
@@ -2303,7 +2303,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   />
                   <span>Sync: {globalSyncStatus.label}</span>
                 </span>
-                <span className="text-[#5145A6] dark:text-[#dab9ff] font-semibold">
+                <span className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-semibold">
                   {counts.totalToday} WO Today
                 </span>
               </div>
@@ -2349,13 +2349,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 className="relative w-full h-[100dvh] rounded-none bg-white/98 dark:bg-[#1e1238] flex flex-col overflow-hidden"
               >
             {/* Top Specular Bevel Line */}
-            <div className="h-[2px] w-full bg-gradient-to-r from-[#65B8C4] via-[#6657C8] to-[#5145A6] dark:from-cyan-400 dark:via-[#7135b5] dark:to-[#a380fe] opacity-95 shrink-0" />
+            <div className="h-[2px] w-full bg-gradient-to-r from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-cyan-400 dark:via-[#7135b5] dark:to-[#a380fe] opacity-95 shrink-0" />
 
             {/* MODAL HEADER */}
-            <div className="px-4 sm:px-6 lg:px-8 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 sm:py-4 bg-white dark:bg-[#1e1238] flex flex-col lg:flex-row lg:items-start justify-between gap-3 relative border-b border-[#DDE6F0] dark:border-[#35105e] shrink-0">
+            <div className="px-4 sm:px-6 lg:px-8 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 sm:py-4 bg-white dark:bg-[#1e1238] flex flex-col lg:flex-row lg:items-start justify-between gap-3 relative border-b border-[var(--theme-border)] dark:border-[#35105e] shrink-0">
               <div className="flex flex-col gap-1.5 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#DDF4F4] dark:bg-cyan-500/10 text-[#2E7D8B] dark:text-cyan-300 border border-[#BDE4E8] dark:border-transparent text-[11px] font-bold tracking-wide uppercase shadow-[inset_0_1px_0_0_rgba(255,255,255,0.8)] dark:shadow-none">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-cyan-500/10 text-[#2E7D8B] dark:text-cyan-300 border border-[var(--theme-primary-border)] dark:border-transparent text-[11px] font-bold tracking-wide uppercase shadow-[inset_0_1px_0_0_rgba(255,255,255,0.8)] dark:shadow-none">
                     <span className="w-2 h-2 rounded-full bg-[#2E7D8B] dark:bg-cyan-500 animate-ping" />
                     <span>HOT DESK QC VERIFIKASI</span>
                   </span>
@@ -2364,23 +2364,23 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     type="button"
                     onClick={() => handleCopyWo(selectedTicket.woNumber)}
                     title="Klik untuk menyalin ID WO"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105e] text-[#5145A6] dark:text-[#dab9ff] border border-[#DCE3F2] dark:border-transparent font-mono text-[11px] font-bold hover:bg-[#F0EDFF] cursor-pointer transition-colors"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105e] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] border border-[var(--theme-border)] dark:border-transparent font-mono text-[11px] font-bold hover:bg-[var(--theme-primary-softer)] cursor-pointer transition-colors"
                   >
                     <span>ID: {selectedTicket.woNumber}</span>
                     <Copy className="w-3 h-3 opacity-75" />
                   </button>
 
-                  <span className="text-[11px] font-semibold text-[#52647A] dark:text-[#cabde8] truncate">
+                  <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate">
                     • {selectedTicket.clusterName || selectedTicket.oltCode || 'Cluster FTTH'} / {selectedTicket.area || '-'}
                   </span>
                 </div>
 
-                <h2 className="font-display text-lg sm:text-[22px] font-bold text-[#26364A] dark:text-white tracking-tight leading-snug">
+                <h2 className="font-display text-lg sm:text-[22px] font-bold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-snug">
                   Review &amp; Validasi Tiket Selesai Lapangan (Dispatch Verification)
                 </h2>
 
-                <p className="text-xs text-[#52647A] dark:text-[#cabde8]">
-                  Pelanggan: <strong className="text-[#26364A] dark:text-white font-semibold">{selectedTicket.customerName}</strong> •{' '}
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                  Pelanggan: <strong className="text-[var(--theme-text-primary)] dark:text-white font-semibold">{selectedTicket.customerName}</strong> •{' '}
                   {selectedTicket.serviceType || selectedTicket.plan || selectedTicket.ticketCategory || 'FTTH Installation'}
                   {selectedTicket.idCustomer ? ` • ID ${selectedTicket.idCustomer}` : ''}
                 </p>
@@ -2430,13 +2430,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             </div>
 
             {/* PAGER BAR: Multi-Ticket Navigation */}
-            <div className="px-4 sm:px-6 lg:px-8 py-2.5 bg-[#EDF3F8] dark:bg-[#160d29] border-b border-[#DDE6F0] dark:border-[#35105e] flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="px-4 sm:px-6 lg:px-8 py-2.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] border-b border-[var(--theme-border)] dark:border-[#35105e] flex flex-wrap items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
-                <Layers className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
-                <span className="text-xs font-semibold text-[#26364A] dark:text-white">
+                <Layers className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                <span className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white">
                   Antrean Verifikasi:
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#6657C8] dark:bg-[#7135b5] text-white text-[11px] font-bold tabular-nums">
+                <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135b5] text-white text-[11px] font-bold tabular-nums">
                   Tiket {modalQueueIndex + 1} dari {modalQueue.length}
                 </span>
               </div>
@@ -2469,13 +2469,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 {/* LEFT COLUMN: FIELD EVIDENCE & TECHNICAL DATA AUDIT (7 Cols) */}
                 <div className="lg:col-span-7 flex flex-col gap-4">
                   {/* Context 1: Customer & Technician Spec Card */}
-                  <div className="p-4 bg-[#F8FAFD] dark:bg-[#160d29] rounded-xl border border-[#DDE6F0] dark:border-[#35105e] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9)] dark:shadow-none flex flex-col gap-3">
+                  <div className="p-4 bg-[var(--theme-surface-soft)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105e] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9)] dark:shadow-none flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0">
-                        <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#a78bfa]">
+                        <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#a78bfa]">
                           Alamat Lengkap Instalasi Fisik
                         </div>
-                        <div className="text-sm font-semibold text-[#26364A] dark:text-white leading-relaxed">
+                        <div className="text-sm font-semibold text-[var(--theme-text-primary)] dark:text-white leading-relaxed">
                           {selectedTicket.address || selectedTicket.streetName || '-'}
                           {selectedTicket.city ? `, ${selectedTicket.city}` : ''}
                           {selectedTicket.postalCode ? ` ${selectedTicket.postalCode}` : ''}
@@ -2505,20 +2505,20 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                       <div className="space-y-0.5">
-                        <div className="text-[11px] font-semibold text-[#52647A] dark:text-[#cabde8]">
+                        <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                           Paket Layanan ONT
                         </div>
-                        <div className="text-xs text-[#26364A] dark:text-white font-medium">
+                        <div className="text-xs text-[var(--theme-text-primary)] dark:text-white font-medium">
                           {selectedTicket.serviceType || selectedTicket.plan || selectedTicket.ticketCategory || 'FTTH'} (
                           {selectedTicket.ontModel || selectedTicket.ontBrand || selectedTicket.router || 'ONT FTTH'})
                         </div>
                       </div>
 
                       <div className="space-y-0.5">
-                        <div className="text-[11px] font-semibold text-[#52647A] dark:text-[#cabde8]">
+                        <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                           Teknisi Lapangan
                         </div>
-                        <div className="text-xs text-[#26364A] dark:text-white font-medium flex items-center gap-1.5">
+                        <div className="text-xs text-[var(--theme-text-primary)] dark:text-white font-medium flex items-center gap-1.5">
                           <span
                             className={`w-2 h-2 rounded-full shrink-0 ${
                               selectedTicket.installerName ? 'bg-[#218A63] dark:bg-emerald-500' : 'bg-[#C88735] dark:bg-amber-500'
@@ -2532,20 +2532,20 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </div>
 
                       <div className="space-y-0.5">
-                        <div className="text-[11px] font-semibold text-[#52647A] dark:text-[#cabde8]">
+                        <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                           Check-in Teknisi API
                         </div>
-                        <div className="text-xs text-[#26364A] dark:text-white font-mono font-medium">
+                        <div className="text-xs text-[var(--theme-text-primary)] dark:text-white font-mono font-medium">
                           {formatJakartaTimeOnly(selectedTicket.checkInAt || selectedTicket.workStartedAt)} •{' '}
                           {selectedTicket.houseLocation?.locationSource || 'Field PWA'}
                         </div>
                       </div>
 
                       <div className="space-y-0.5">
-                        <div className="text-[11px] font-semibold text-[#52647A] dark:text-[#cabde8]">
+                        <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                           Node OLT / FDT &amp; Material
                         </div>
-                        <div className="text-xs text-[#26364A] dark:text-white font-medium truncate">
+                        <div className="text-xs text-[var(--theme-text-primary)] dark:text-white font-medium truncate">
                           {selectedTicket.oltCode
                             ? `OLT ${selectedTicket.oltCode}${selectedTicket.fdtCode ? ` · FDT ${selectedTicket.fdtCode}` : ''}`
                             : selectedTicket.technicalReport?.usedMaterials || 'Dropcore & Terminal FTTH'}
@@ -2559,7 +2559,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           href={selectedMapsUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="btn-3d-ceramic inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold text-[#5145A6] dark:text-[#dab9ff]"
+                          className="btn-3d-ceramic inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]"
                         >
                           <ExternalLink className="w-3 h-3" />
                           <span>Buka Google Maps</span>
@@ -2574,7 +2574,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           }}
                           className="btn-3d-lilac inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer"
                         >
-                          <Eye className="w-3 h-3 text-[#5145A6] dark:text-[#dab9ff]" />
+                          <Eye className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                           <span>Detail 17-Section</span>
                         </button>
                       )}
@@ -2583,18 +2583,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                   {/* EVIDENCE SECTION TITLE */}
                   <div className="flex items-center justify-between pt-1">
-                    <span className="text-xs font-bold text-[#5145A6] dark:text-[#dab9ff] uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] uppercase tracking-wider flex items-center gap-1.5">
                       <Camera className="w-4 h-4" />
                       <span>Audit 3 Titik Bukti Lapangan</span>
                     </span>
-                    <span className="text-[11px] font-medium text-[#52647A] dark:text-[#cabde8]">
+                    <span className="text-[11px] font-medium text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                       {selectedProof.verifiedPointsCount}/3 Titik Terverifikasi
                     </span>
                   </div>
 
                   {/* EVIDENCE CARD 1: Foto Rumah & Plang */}
-                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[#DDE6F0] dark:border-[#35105e] shadow-[0_2px_8px_rgba(38,54,74,0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.05)] flex flex-col sm:flex-row gap-4">
-                    <div className="relative w-full sm:w-44 h-44 rounded-lg overflow-hidden bg-[#EDF3F8] dark:bg-[#22123f] shrink-0 shadow-[inset_0_0_0_1px_rgba(38,54,74,0.08)] group">
+                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[var(--theme-border)] dark:border-[#35105e] shadow-[0_2px_8px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.05)] flex flex-col sm:flex-row gap-4">
+                    <div className="relative w-full sm:w-44 h-44 rounded-lg overflow-hidden bg-[var(--theme-bg-secondary)] dark:bg-[#22123f] shrink-0 shadow-[inset_0_0_0_1px_rgba(var(--theme-text-rgb),0.08)] group">
                       {selectedProof.housePhotoUrl && !failedImages['modal_house'] ? (
                         <>
                           <img
@@ -2604,8 +2604,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             onError={() => setFailedImages(prev => ({ ...prev, modal_house: true }))}
                             className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
                           />
-                          <div className="absolute inset-0 bg-gradient-to-t from-[#26364A]/85 via-transparent to-transparent flex items-end p-2 pointer-events-none">
-                            <span className="text-[10px] text-white font-mono tracking-tight bg-[#26364A]/75 px-1.5 py-0.5 rounded truncate max-w-full">
+                          <div className="absolute inset-0 bg-gradient-to-t from-[var(--theme-text-primary)]/85 via-transparent to-transparent flex items-end p-2 pointer-events-none">
+                            <span className="text-[10px] text-white font-mono tracking-tight bg-[var(--theme-text-primary)]/75 px-1.5 py-0.5 rounded truncate max-w-full">
                               {selectedProof.hasHouseGeo
                                 ? `GPS: ${formatCoordinates(selectedProof.houseLat!, selectedProof.houseLng!)}`
                                 : 'GPS belum tercatat'}
@@ -2625,13 +2625,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             }
                             title="Perbesar Foto"
                             aria-label="Perbesar Foto Rumah"
-                            className="absolute top-2 right-2 p-1.5 rounded-md bg-[#26364A]/70 text-white hover:bg-[#26364A] transition-colors cursor-pointer"
+                            className="absolute top-2 right-2 p-1.5 rounded-md bg-[var(--theme-text-primary)]/70 text-white hover:bg-[var(--theme-text-primary)] transition-colors cursor-pointer"
                           >
                             <Maximize2 className="w-3.5 h-3.5" />
                           </button>
                         </>
                       ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center text-[#8492A5] dark:text-[#cabde8] p-3 text-center gap-1.5">
+                        <div className="w-full h-full flex flex-col items-center justify-center text-[var(--theme-text-muted)] dark:text-[#cabde8] p-3 text-center gap-1.5">
                           <ImageOff className="w-6 h-6 opacity-70" />
                           <span className="text-[11px] font-semibold">Belum Ada Foto Rumah</span>
                         </div>
@@ -2641,7 +2641,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <div className="flex-1 flex flex-col justify-between min-w-0">
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="text-sm font-bold text-[#26364A] dark:text-white truncate">
+                          <span className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                             Bukti 1: Foto Rumah &amp; Plang
                           </span>
                           <span
@@ -2654,14 +2654,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             {selectedProof.hasHouseValid ? 'PASS QC' : 'MENUNGGU'}
                           </span>
                         </div>
-                        <p className="text-xs text-[#52647A] dark:text-[#cabde8] mb-2 leading-relaxed">
+                        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-2 leading-relaxed">
                           {selectedTicket.technicalReport?.technicalDescription ||
                             selectedTicket.houseLocation?.fieldNotes ||
                             'Foto gerbang fasad dan jalur tarikan dropcore masuk ke dalam rumah.'}
                         </p>
                         <div className="space-y-1.5 text-xs">
-                          <div className="flex items-center justify-between py-1 px-2.5 rounded bg-[#EDF3F8] dark:bg-[#22123f]">
-                            <span className="text-[11px] text-[#52647A] dark:text-[#cabde8]">
+                          <div className="flex items-center justify-between py-1 px-2.5 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#22123f]">
+                            <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                               Radius Deviasi Geotag:
                             </span>
                             <span className="font-semibold font-mono text-[#218A63] dark:text-emerald-300">
@@ -2672,11 +2672,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                                 : 'Belum Ada GPS'}
                             </span>
                           </div>
-                          <div className="flex items-center justify-between py-1 px-2.5 rounded bg-[#EDF3F8] dark:bg-[#22123f]">
-                            <span className="text-[11px] text-[#52647A] dark:text-[#cabde8]">
+                          <div className="flex items-center justify-between py-1 px-2.5 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#22123f]">
+                            <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                               Status Geotag Lapangan:
                             </span>
-                            <span className="font-semibold font-mono text-[#5145A6] dark:text-[#dab9ff]">
+                            <span className="font-semibold font-mono text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                               {String(selectedProof.houseGeoStatus || (selectedProof.hasHouseGeo ? 'valid' : 'pending')).toUpperCase()}
                             </span>
                           </div>
@@ -2684,7 +2684,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </div>
 
                       <div className="pt-2 flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-[#8492A5] dark:text-[#a78bfa] font-mono">
+                        <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#a78bfa] font-mono">
                           Captured:{' '}
                           {formatJakartaTimeOnly(
                             selectedProof.houseSlot?.capturedAtIso ||
@@ -2705,7 +2705,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                                 gpsAccuracyMeters: selectedProof.houseAcc
                               })
                             }
-                            className="text-[#5145A6] dark:text-[#dab9ff] hover:text-[#6657C8] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:text-[var(--theme-primary)] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                           >
                             <span>Perbesar Foto</span>
                             <ArrowRight className="w-3.5 h-3.5" />
@@ -2716,15 +2716,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </div>
 
                   {/* EVIDENCE CARD 2: Telemetri Redaman OPM Roset */}
-                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[#DDE6F0] dark:border-[#35105e] shadow-[0_2px_8px_rgba(38,54,74,0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.05)] flex flex-col sm:flex-row gap-4 items-center">
-                    <div className="w-full sm:w-44 p-3.5 rounded-xl bg-gradient-to-br from-[#EDF3F8] to-[#DDF4F4] border border-[#BDE4E8] dark:bg-none dark:bg-[#0f081e] dark:border-transparent text-center flex flex-col justify-center items-center shadow-inner shrink-0">
+                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[var(--theme-border)] dark:border-[#35105e] shadow-[0_2px_8px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.05)] flex flex-col sm:flex-row gap-4 items-center">
+                    <div className="w-full sm:w-44 p-3.5 rounded-xl bg-gradient-to-br from-[var(--theme-bg-secondary)] to-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] dark:bg-none dark:bg-[#0f081e] dark:border-transparent text-center flex flex-col justify-center items-center shadow-inner shrink-0">
                       <span className="text-[10px] text-[#2E7D8B] dark:text-cyan-300 font-mono uppercase tracking-wider mb-1 font-bold">
                         Optical Power Meter
                       </span>
                       <div
                         className={`font-mono text-[2rem] font-bold tracking-tight leading-none py-1 tabular-nums ${
                           selectedProof.numericOpm === null
-                            ? 'text-[#8492A5] dark:text-[#cabde8]'
+                            ? 'text-[var(--theme-text-muted)] dark:text-[#cabde8]'
                             : selectedProof.isOpmOptimal
                             ? 'text-[#218A63] dark:text-emerald-400 dark:drop-shadow-[0_0_12px_rgba(52,211,153,0.45)]'
                             : 'text-[#C88735] dark:text-amber-300'
@@ -2745,7 +2745,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               subtitle: `${selectedTicket.woNumber} · ${selectedProof.numericOpm ?? '-'} dBm`
                             })
                           }
-                          className="mt-2 w-full bg-white/80 hover:bg-white text-[#5145A6] border border-[#DCE3F2] dark:border-transparent dark:bg-white/15 dark:hover:bg-white/25 dark:text-white rounded px-2 py-1 text-[10px] font-bold cursor-pointer transition-colors"
+                          className="mt-2 w-full bg-white/80 hover:bg-white text-[var(--theme-primary-deep)] border border-[var(--theme-border)] dark:border-transparent dark:bg-white/15 dark:hover:bg-white/25 dark:text-white rounded px-2 py-1 text-[10px] font-bold cursor-pointer transition-colors"
                         >
                           Lihat Foto OPM
                         </button>
@@ -2755,7 +2755,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <div className="flex-1 w-full flex flex-col justify-between min-w-0">
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="text-sm font-bold text-[#26364A] dark:text-white truncate">
+                          <span className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                             Bukti 2: Redaman Optik (Roset)
                           </span>
                           <span
@@ -2764,7 +2764,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                                 ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-500/12 dark:text-emerald-300'
                                 : selectedProof.hasOpmProof
                                 ? 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/12 dark:text-amber-300'
-                                : 'bg-[#EAE8FF] dark:bg-[#2e1459] text-[#52647A] dark:text-[#cabde8]'
+                                : 'bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-text-secondary)] dark:text-[#cabde8]'
                             }`}
                           >
                             {selectedProof.isOpmOptimal
@@ -2774,18 +2774,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               : 'BELUM DIUKUR'}
                           </span>
                         </div>
-                        <p className="text-xs text-[#52647A] dark:text-[#cabde8] mb-2">
+                        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-2">
                           Hasil ukur daya sinyal optik pada roset indoor sebelum masuk port optical ONT.
                         </p>
                         <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div className="p-2 rounded bg-[#EDF3F8] dark:bg-[#22123f]">
-                            <div className="text-[10.5px] text-[#52647A] dark:text-[#cabde8]">Ambang Batas SOP:</div>
-                            <div className="font-bold text-[#26364A] dark:text-white font-mono">
+                          <div className="p-2 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#22123f]">
+                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Ambang Batas SOP:</div>
+                            <div className="font-bold text-[var(--theme-text-primary)] dark:text-white font-mono">
                               -15.00 s/d -24.00 dBm
                             </div>
                           </div>
-                          <div className="p-2 rounded bg-[#EDF3F8] dark:bg-[#22123f]">
-                            <div className="text-[10.5px] text-[#52647A] dark:text-[#cabde8]">Dropcore / FAT dBm:</div>
+                          <div className="p-2 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#22123f]">
+                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Dropcore / FAT dBm:</div>
                             <div className="font-bold text-[#218A63] dark:text-emerald-300 font-mono">
                               {selectedTicket.dropcoreLengthMeter ?? selectedTicket.dropcoreLength ?? '-'}m •{' '}
                               {selectedTicket.fatRedamanDbm ?? '-'} dBm
@@ -2795,7 +2795,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </div>
 
                       <div className="pt-2 flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-[#8492A5] dark:text-[#a78bfa] font-mono">
+                        <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#a78bfa] font-mono">
                           OLT Node: {selectedTicket.oltCode || '-'}
                         </span>
                         <span className="text-[11px] text-[#218A63] dark:text-emerald-300 font-semibold flex items-center gap-1">
@@ -2809,7 +2809,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </div>
 
                   {/* EVIDENCE CARD 3: Labeling Barcode Dropcore & Port ODP/FAT */}
-                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[#DDE6F0] dark:border-[#35105e] shadow-[0_2px_8px_rgba(38,54,74,0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.05)] flex flex-col sm:flex-row gap-4 items-center">
+                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[var(--theme-border)] dark:border-[#35105e] shadow-[0_2px_8px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.05)] flex flex-col sm:flex-row gap-4 items-center">
                     {selectedProof.fatPhotoUrl && !failedImages['modal_fat'] ? (
                       <button
                         type="button"
@@ -2822,7 +2822,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             longitude: selectedProof.fatSlot?.longitude ?? selectedTicket.fatLocation?.longitude
                           })
                         }
-                        className="relative w-full sm:w-44 h-36 rounded-xl overflow-hidden bg-[#EAE8FF] dark:bg-[#22123f] shrink-0 group cursor-pointer"
+                        className="relative w-full sm:w-44 h-36 rounded-xl overflow-hidden bg-[var(--theme-primary-soft)] dark:bg-[#22123f] shrink-0 group cursor-pointer"
                       >
                         <img
                           src={selectedProof.fatPhotoUrl}
@@ -2831,15 +2831,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           onError={() => setFailedImages(prev => ({ ...prev, modal_fat: true }))}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         />
-                        <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#26364A]/85 text-white font-mono text-[10px] flex items-center gap-1">
+                        <div className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[var(--theme-text-primary)]/85 text-white font-mono text-[10px] flex items-center gap-1">
                           <ZoomIn className="w-3 h-3" />
                           <span>Zoom</span>
                         </div>
                       </button>
                     ) : (
-                      <div className="w-full sm:w-44 p-3 rounded-xl bg-[#EAE8FF] dark:bg-[#22123f] flex flex-col justify-center items-center text-center shrink-0 min-h-[120px]">
-                        <QrCode className="w-9 h-9 text-[#5145A6] dark:text-[#dab9ff] mb-1" />
-                        <span className="text-[11px] font-mono font-bold text-[#26364A] dark:text-white break-all">
+                      <div className="w-full sm:w-44 p-3 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#22123f] flex flex-col justify-center items-center text-center shrink-0 min-h-[120px]">
+                        <QrCode className="w-9 h-9 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] mb-1" />
+                        <span className="text-[11px] font-mono font-bold text-[var(--theme-text-primary)] dark:text-white break-all">
                           {selectedProof.ontSerial || selectedProof.fatLabel || 'BELUM SCAN'}
                         </span>
                         <span
@@ -2857,7 +2857,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <div className="flex-1 w-full flex flex-col justify-between min-w-0">
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="text-sm font-bold text-[#26364A] dark:text-white truncate">
+                          <span className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                             Bukti 3: Label Dropcore &amp; ODP
                           </span>
                           <span
@@ -2870,21 +2870,21 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             {selectedProof.hasFatOrOntProof ? 'VERIFIED' : 'MENUNGGU'}
                           </span>
                         </div>
-                        <p className="text-xs text-[#52647A] dark:text-[#cabde8] mb-2">
+                        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-2">
                           {selectedTicket.technicalReport?.correctiveAction ||
                             'Validasi penomoran port ODP/FAT fisik dan barcode serial number perangkat pelanggan.'}
                         </p>
                         <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div className="p-2 rounded bg-[#EDF3F8] dark:bg-[#22123f]">
-                            <div className="text-[10.5px] text-[#52647A] dark:text-[#cabde8]">ODP/FAT Induk &amp; Port:</div>
-                            <div className="font-bold text-[#26364A] dark:text-white font-mono truncate">
+                          <div className="p-2 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#22123f]">
+                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">ODP/FAT Induk &amp; Port:</div>
+                            <div className="font-bold text-[var(--theme-text-primary)] dark:text-white font-mono truncate">
                               {selectedProof.fatLabel || '-'}
                               {selectedTicket.fatPort ? ` / Port ${selectedTicket.fatPort}` : ''}
                             </div>
                           </div>
-                          <div className="p-2 rounded bg-[#EDF3F8] dark:bg-[#22123f]">
-                            <div className="text-[10.5px] text-[#52647A] dark:text-[#cabde8]">ONT SN / Device:</div>
-                            <div className="font-bold text-[#26364A] dark:text-white font-mono truncate">
+                          <div className="p-2 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#22123f]">
+                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">ONT SN / Device:</div>
+                            <div className="font-bold text-[var(--theme-text-primary)] dark:text-white font-mono truncate">
                               {selectedProof.ontSerial || selectedTicket.ontMacAddress || '-'}
                             </div>
                           </div>
@@ -2892,10 +2892,10 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </div>
 
                       <div className="pt-2 flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-[#8492A5] dark:text-[#a78bfa]">
+                        <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#a78bfa]">
                           Cluster: {selectedTicket.clusterName || selectedTicket.area || '-'}
                         </span>
-                        <span className="text-[11px] text-[#5145A6] dark:text-[#dab9ff] font-bold">
+                        <span className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold">
                           {selectedTicket.fatPort ? `Port ${selectedTicket.fatPort} Tagged` : 'Port Info'}
                         </span>
                       </div>
@@ -2905,7 +2905,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   {/* Extra Uploaded Photos Strip */}
                   {selectedProof.extraPhotos.length > 0 && (
                     <div className="pt-1">
-                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#cabde8] mb-2">
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8] mb-2">
                         Bukti Tambahan Terunggah ({selectedProof.extraPhotos.length})
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -2914,11 +2914,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             key={`modal-extra-${p.url}-${idx}`}
                             type="button"
                             onClick={() => setZoomPhoto(p)}
-                            className="group relative w-20 h-16 rounded-lg overflow-hidden border border-[#DDE6F0] dark:border-[#3b1d78] bg-[#F8FAFD] dark:bg-[#160d29] cursor-pointer"
+                            className="group relative w-20 h-16 rounded-lg overflow-hidden border border-[var(--theme-border)] dark:border-[#3b1d78] bg-[var(--theme-surface-soft)] dark:bg-[#160d29] cursor-pointer"
                             title={`${p.title} — ${p.subtitle}`}
                           >
                             <img src={p.url} alt={p.title} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-                            <div className="absolute inset-x-0 bottom-0 bg-[#26364A]/80 text-[9px] text-white px-1 py-0.5 truncate">
+                            <div className="absolute inset-x-0 bottom-0 bg-[var(--theme-text-primary)]/80 text-[9px] text-white px-1 py-0.5 truncate">
                               {p.title}
                             </div>
                           </button>
@@ -2972,14 +2972,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                                     {kr.reasonLabel || 'KENDALA LAPANGAN'}
                                   </span>
                                   {timeLabel && (
-                                    <span className="font-mono text-[#8492A5] dark:text-[#cabde8]">{timeLabel}</span>
+                                    <span className="font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">{timeLabel}</span>
                                   )}
                                 </div>
-                                <p className="text-xs text-[#26364A] dark:text-white leading-snug whitespace-pre-wrap">
+                                <p className="text-xs text-[var(--theme-text-primary)] dark:text-white leading-snug whitespace-pre-wrap">
                                   {kr.description}
                                 </p>
-                                <div className="text-[10.5px] text-[#52647A] dark:text-[#cabde8]">
-                                  Oleh: <strong className="text-[#26364A] dark:text-white">{kr.installerName}</strong>
+                                <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                                  Oleh: <strong className="text-[var(--theme-text-primary)] dark:text-white">{kr.installerName}</strong>
                                 </div>
                               </div>
                             </div>
@@ -2993,38 +2993,38 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 {/* RIGHT COLUMN: AUDIT CONTROLS, DISPATCH NOTES & DECISION ACTIONS (5 Cols) */}
                 <div className="lg:col-span-5 flex flex-col gap-4">
                   {/* CHECKLIST CONTAINER */}
-                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[#DDE6F0] dark:border-[#35105e] shadow-[0_2px_8px_rgba(38,54,74,0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.06)] flex flex-col gap-3">
+                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[var(--theme-border)] dark:border-[#35105e] shadow-[0_2px_8px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.06)] flex flex-col gap-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-[#26364A] dark:text-white flex items-center gap-1.5">
-                        <ClipboardCheck className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
+                      <span className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1.5">
+                        <ClipboardCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
                         <span>QC Verification Checklist</span>
                       </span>
                       <span
                         className={`text-[11px] font-bold tabular-nums ${
                           checkedQcCount === 4
                             ? 'text-[#218A63] dark:text-emerald-300'
-                            : 'text-[#5145A6] dark:text-[#dab9ff]'
+                            : 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
                         }`}
                       >
                         {checkedQcCount}/4 Item Checked
                       </span>
                     </div>
-                    <p className="text-xs text-[#52647A] dark:text-[#cabde8] -mt-1.5">
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] -mt-1.5">
                       Konfirmasi fisik sebelum menyetujui aktivasi final di sistem operasional.
                     </p>
 
-                    <label className="flex items-start gap-3 p-2.5 rounded-lg bg-[#F8FAFD] dark:bg-[#22123f] hover:bg-[#EDF3F8] dark:hover:bg-[#2a1650] cursor-pointer transition-colors">
+                    <label className="flex items-start gap-3 p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#22123f] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2a1650] cursor-pointer transition-colors">
                       <input
                         type="checkbox"
                         checked={qcChecklist.facadeAndCable}
                         onChange={e => setQcChecklist(prev => ({ ...prev, facadeAndCable: e.target.checked }))}
-                        className="mt-0.5 w-4 h-4 rounded accent-[#6657C8] dark:accent-[#58149c] cursor-pointer"
+                        className="mt-0.5 w-4 h-4 rounded accent-[var(--theme-primary)] dark:accent-[#58149c] cursor-pointer"
                       />
                       <div className="flex flex-col min-w-0">
-                        <span className="text-xs text-[#26364A] dark:text-white font-semibold">
+                        <span className="text-xs text-[var(--theme-text-primary)] dark:text-white font-semibold">
                           Foto Fasad &amp; Jalur Kabel Rapi
                         </span>
-                        <span className="text-[11px] text-[#52647A] dark:text-[#cabde8]">
+                        <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                           {selectedProof.hasHouseGeo
                             ? `Koordinat GIS tercatat (${formatCoordinates(selectedProof.houseLat!, selectedProof.houseLng!)}).`
                             : 'Verifikasi kesesuaian rumah target dan kerapian tarikan kabel.'}
@@ -3032,18 +3032,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </div>
                     </label>
 
-                    <label className="flex items-start gap-3 p-2.5 rounded-lg bg-[#F8FAFD] dark:bg-[#22123f] hover:bg-[#EDF3F8] dark:hover:bg-[#2a1650] cursor-pointer transition-colors">
+                    <label className="flex items-start gap-3 p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#22123f] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2a1650] cursor-pointer transition-colors">
                       <input
                         type="checkbox"
                         checked={qcChecklist.opticalAttenuation}
                         onChange={e => setQcChecklist(prev => ({ ...prev, opticalAttenuation: e.target.checked }))}
-                        className="mt-0.5 w-4 h-4 rounded accent-[#6657C8] dark:accent-[#58149c] cursor-pointer"
+                        className="mt-0.5 w-4 h-4 rounded accent-[var(--theme-primary)] dark:accent-[#58149c] cursor-pointer"
                       />
                       <div className="flex flex-col min-w-0">
-                        <span className="text-xs text-[#26364A] dark:text-white font-semibold">
+                        <span className="text-xs text-[var(--theme-text-primary)] dark:text-white font-semibold">
                           Redaman Optik Dalam Batas SOP
                         </span>
-                        <span className="text-[11px] text-[#52647A] dark:text-[#cabde8]">
+                        <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                           {selectedProof.numericOpm !== null
                             ? `Pengukuran OPM ${selectedProof.numericOpm.toFixed(2)} dBm (SOP -15 s/d -24 dBm).`
                             : 'Belum ada nilai OPM roset yang tercatat.'}
@@ -3051,18 +3051,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </div>
                     </label>
 
-                    <label className="flex items-start gap-3 p-2.5 rounded-lg bg-[#F8FAFD] dark:bg-[#22123f] hover:bg-[#EDF3F8] dark:hover:bg-[#2a1650] cursor-pointer transition-colors">
+                    <label className="flex items-start gap-3 p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#22123f] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2a1650] cursor-pointer transition-colors">
                       <input
                         type="checkbox"
                         checked={qcChecklist.dropcoreBarcodeAndFat}
                         onChange={e => setQcChecklist(prev => ({ ...prev, dropcoreBarcodeAndFat: e.target.checked }))}
-                        className="mt-0.5 w-4 h-4 rounded accent-[#6657C8] dark:accent-[#58149c] cursor-pointer"
+                        className="mt-0.5 w-4 h-4 rounded accent-[var(--theme-primary)] dark:accent-[#58149c] cursor-pointer"
                       />
                       <div className="flex flex-col min-w-0">
-                        <span className="text-xs text-[#26364A] dark:text-white font-semibold">
+                        <span className="text-xs text-[var(--theme-text-primary)] dark:text-white font-semibold">
                           Barcode Dropcore &amp; Port ODP/FAT Terpasang
                         </span>
-                        <span className="text-[11px] text-[#52647A] dark:text-[#cabde8]">
+                        <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                           {selectedProof.fatLabel || selectedProof.ontSerial
                             ? `FAT ${selectedProof.fatLabel || '-'}${selectedTicket.fatPort ? ` / Port ${selectedTicket.fatPort}` : ''} • SN ${selectedProof.ontSerial || '-'}`
                             : 'Pastikan label dropcore dan port ODP/FAT terdokumentasi.'}
@@ -3070,18 +3070,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </div>
                     </label>
 
-                    <label className="flex items-start gap-3 p-2.5 rounded-lg bg-[#F8FAFD] dark:bg-[#22123f] hover:bg-[#EDF3F8] dark:hover:bg-[#2a1650] cursor-pointer transition-colors">
+                    <label className="flex items-start gap-3 p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#22123f] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2a1650] cursor-pointer transition-colors">
                       <input
                         type="checkbox"
                         checked={qcChecklist.ontOnlineProvisioned}
                         onChange={e => setQcChecklist(prev => ({ ...prev, ontOnlineProvisioned: e.target.checked }))}
-                        className="mt-0.5 w-4 h-4 rounded accent-[#6657C8] dark:accent-[#58149c] cursor-pointer"
+                        className="mt-0.5 w-4 h-4 rounded accent-[var(--theme-primary)] dark:accent-[#58149c] cursor-pointer"
                       />
                       <div className="flex flex-col min-w-0">
-                        <span className="text-xs text-[#26364A] dark:text-white font-semibold">
+                        <span className="text-xs text-[var(--theme-text-primary)] dark:text-white font-semibold">
                           ONT Online &amp; Registrasi Core OLT
                         </span>
-                        <span className="text-[11px] text-[#52647A] dark:text-[#cabde8]">
+                        <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                           {selectedTicket.oltRegistrationStatus ||
                             (selectedTicket.oltCode ? `OLT ${selectedTicket.oltCode} siap aktivasi layanan.` : 'Verifikasi status registrasi ONT dan layanan aktif.')}
                         </span>
@@ -3090,14 +3090,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </div>
 
                   {/* DISPATCH APPROVAL FINAL WO AGENT STATUS & NOTES */}
-                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[#DDE6F0] dark:border-[#35105e] shadow-[0_2px_8px_rgba(38,54,74,0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.06)] flex flex-col gap-2.5">
+                  <div className="bg-white dark:bg-[#160d29] p-4 rounded-xl border border-[var(--theme-border)] dark:border-[#35105e] shadow-[0_2px_8px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_2px_8px_rgba(53,16,94,0.06)] flex flex-col gap-2.5">
                     <div className="space-y-1">
                       <label
                         htmlFor="hotdesk-wo-agent-status"
-                        className="text-xs font-bold text-[#26364A] dark:text-white flex items-center justify-between gap-2"
+                        className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center justify-between gap-2"
                       >
                         <span>Status Akhir WO Agent (Dispatch Approval)</span>
-                        <span className="text-[10px] font-mono text-[#5145A6] dark:text-[#dab9ff]">
+                        <span className="text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                           Ticket → Closed
                         </span>
                       </label>
@@ -3109,7 +3109,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           setSelectedWoAgentStatus(e.target.value as DispatchApprovalWoAgentStatus);
                           if (decisionError) setDecisionError(null);
                         }}
-                        className="w-full px-3 py-2 rounded-lg bg-[#F8FAFD] dark:bg-[#22123f] border border-[#CFDCE8] dark:border-[#5b35b1] text-xs font-bold text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6657C8] disabled:opacity-60"
+                        className="w-full px-3 py-2 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#22123f] border border-[var(--theme-border-strong)] dark:border-[#5b35b1] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] disabled:opacity-60"
                       >
                         {DISPATCH_APPROVAL_OPTIONS.map(opt => (
                           <option key={opt.woAgentStatus} value={opt.woAgentStatus}>
@@ -3117,17 +3117,17 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           </option>
                         ))}
                       </select>
-                      <p className="text-[10.5px] text-[#52647A] dark:text-[#cabde8]">
+                      <p className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                         Agent Note: {selectedTicket.remarksAgent || '-'}
                       </p>
                     </div>
 
                     <label
                       htmlFor="hotdesk-dispatcher-notes"
-                      className="text-sm font-bold text-[#26364A] dark:text-white flex items-center justify-between gap-2"
+                      className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center justify-between gap-2"
                     >
                       <span>Catatan Dispatcher QC</span>
-                      <span className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8] font-normal">
+                      <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8] font-normal">
                         Wajib jika Minta Revisi
                       </span>
                     </label>
@@ -3139,7 +3139,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           setDecisionNotes(prev => `${prev ? `${prev.trim()} ` : ''}Instalasi sangat rapi, redaman prima.`);
                           setDecisionError(null);
                         }}
-                        className="px-2.5 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#2e1459] hover:bg-[#6657C8] hover:text-white text-[#5145A6] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer"
+                        className="px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] hover:bg-[var(--theme-primary)] hover:text-white text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer"
                       >
                         + Instalasi Sangat Rapi
                       </button>
@@ -3185,19 +3185,19 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         if (decisionError) setDecisionError(null);
                       }}
                       placeholder="Tulis instruksi perbaikan jika tiket diminta revisi, atau catatan kelayakan teknis lapangan..."
-                      className="tactile-debossed-input w-full p-2.5 rounded-lg bg-[#F8FAFD] dark:bg-[#1e1238] border border-[#DDE6F0] dark:border-[#3b1d78] text-xs text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none focus:ring-2 focus:ring-[#6657C8] resize-none"
+                      className="tactile-debossed-input w-full p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] resize-none"
                     />
                   </div>
 
                   {/* PROVISIONING SUMMARY MINI-WIDGET */}
-                  <div className="p-3 rounded-xl bg-[#EDF3F8] dark:bg-[#22123f] border border-[#DDE6F0] dark:border-[#35105e] flex items-center justify-between gap-2">
+                  <div className="p-3 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#22123f] border border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Router className="w-5 h-5 text-[#5145A6] dark:text-[#dab9ff] shrink-0" />
+                      <Router className="w-5 h-5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
                       <div className="flex flex-col min-w-0">
-                        <span className="text-[11px] font-bold text-[#26364A] dark:text-white">
+                        <span className="text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white">
                           Auto-Provisioning Status
                         </span>
-                        <span className="text-xs text-[#52647A] dark:text-[#cabde8] truncate font-mono">
+                        <span className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate font-mono">
                           ONT SN: {selectedProof.ontSerial || 'Belum Terdaftar'} •{' '}
                           {selectedTicket.oltRegistrationStatus || (selectedProof.isOpmOptimal ? 'Ready to Bind' : 'Pending Check')}
                         </span>
@@ -3206,7 +3206,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <span
                       className={`px-2 py-1 rounded text-[10.5px] font-bold shrink-0 ${
                         selectedProof.ontSerial && (selectedProof.isOpmOptimal || selectedTicket.oltRegistrationStatus)
-                          ? 'bg-[#DDF4F4] text-[#2E7D8B] dark:bg-cyan-500/12 dark:text-cyan-300'
+                          ? 'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-cyan-500/12 dark:text-cyan-300'
                           : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/12 dark:text-amber-300'
                       }`}
                     >
@@ -3216,16 +3216,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                   {/* INLINE RESCHEDULE PANEL (when toggled) */}
                   {showReschedulePanel && canManageApproval && (
-                    <div className="p-3.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160d29] border border-[#DCE3F2] dark:border-[#7135b5]/40 space-y-2.5">
+                    <div className="p-3.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#7135b5]/40 space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#5145A6] dark:text-[#dab9ff] flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] flex items-center gap-1.5">
                           <CalendarClock className="w-4 h-4" />
                           <span>Jadwalkan Ulang Kunjungan (Reschedule)</span>
                         </span>
                         <button
                           type="button"
                           onClick={() => setShowReschedulePanel(false)}
-                          className="text-xs text-[#8492A5] hover:text-[#26364A] dark:hover:text-white cursor-pointer"
+                          className="text-xs text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
                         >
                           Batal
                         </button>
@@ -3233,24 +3233,24 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <div>
-                          <label className="block text-[10.5px] font-bold text-[#52647A] dark:text-[#cabde8] mb-1">
+                          <label className="block text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-1">
                             Tanggal Baru
                           </label>
                           <input
                             type="date"
                             value={rescheduleDate}
                             onChange={e => setRescheduleDate(e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#22123f] border border-[#DDE6F0] dark:border-[#3b1d78] text-xs text-[#26364A] dark:text-white"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#22123f] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10.5px] font-bold text-[#52647A] dark:text-[#cabde8] mb-1">
+                          <label className="block text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-1">
                             Slot Waktu
                           </label>
                           <select
                             value={rescheduleSlot}
                             onChange={e => setRescheduleSlot(e.target.value)}
-                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#22123f] border border-[#DDE6F0] dark:border-[#3b1d78] text-xs text-[#26364A] dark:text-white"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#22123f] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white"
                           >
                             {slotTimeOptions.map(slot => (
                               <option key={slot} value={slot}>
@@ -3262,7 +3262,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </div>
 
                       <div>
-                        <label className="block text-[10.5px] font-bold text-[#52647A] dark:text-[#cabde8] mb-1">
+                        <label className="block text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-1">
                           Alasan Reschedule
                         </label>
                         <input
@@ -3270,7 +3270,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           value={rescheduleReason}
                           onChange={e => setRescheduleReason(e.target.value)}
                           placeholder="Contoh: Pelanggan minta kunjungan ulang besok pagi..."
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#22123f] border border-[#DDE6F0] dark:border-[#3b1d78] text-xs text-[#26364A] dark:text-white"
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#22123f] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white"
                         />
                       </div>
 
@@ -3297,7 +3297,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             </div>
 
             {/* MODAL FOOTER: 3D TACTILE DECISION ACTION BUTTONS */}
-            <div className="px-4 sm:px-6 lg:px-8 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#EDF3F8] dark:bg-[#160d29] border-t border-[#DDE6F0] dark:border-[#35105e] flex flex-col sm:flex-row items-center justify-between gap-3 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9)] dark:shadow-none shrink-0">
+            <div className="px-4 sm:px-6 lg:px-8 py-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] border-t border-[var(--theme-border)] dark:border-[#35105e] flex flex-col sm:flex-row items-center justify-between gap-3 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9)] dark:shadow-none shrink-0">
               {canManageApproval ? (
                 <>
                   <div className="flex items-center gap-2.5 w-full sm:w-auto">
@@ -3321,7 +3321,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           : 'btn-3d-lilac'
                       }`}
                     >
-                      <CalendarClock className={`w-4 h-4 ${showReschedulePanel ? 'text-white' : 'text-[#5145A6] dark:text-[#dab9ff]'}`} />
+                      <CalendarClock className={`w-4 h-4 ${showReschedulePanel ? 'text-white' : 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'}`} />
                       <span>Reschedule</span>
                     </button>
                   </div>
@@ -3354,7 +3354,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </div>
                 </>
               ) : (
-                <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-[#52647A] dark:text-[#cabde8]">
+                <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                   <span>
                     Mode Monitoring Read-Only: Keputusan Approve/Revisi/Reschedule hanya tersedia untuk role <strong>Dispatch</strong> dan <strong>Super Admin</strong>.
                   </span>
@@ -3384,18 +3384,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               aria-label={zoomPhoto.title}
               onClick={() => setZoomPhoto(null)}
               style={{ zIndex: lightboxLayerZ }}
-              className="fixed inset-0 bg-[#26364A]/65 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+              className="fixed inset-0 bg-[var(--theme-text-primary)]/65 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
             >
               <div
                 onClick={e => e.stopPropagation()}
-                className="bg-white dark:bg-[#1e1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3b1d78] max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl"
+                className="bg-white dark:bg-[#1e1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3b1d78] max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl"
               >
-                <div className="px-4 py-3 border-b border-[#DDE6F0] dark:border-[#35105e] flex items-center justify-between gap-3 shrink-0">
+                <div className="px-4 py-3 border-b border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-between gap-3 shrink-0">
                   <div className="min-w-0">
-                    <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white truncate">
+                    <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                       {zoomPhoto.title}
                     </h3>
-                    <p className="text-xs font-mono text-[#8492A5] dark:text-[#cabde8] truncate">
+                    <p className="text-xs font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8] truncate">
                       {zoomPhoto.subtitle}
                     </p>
                   </div>
@@ -3409,7 +3409,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   </button>
                 </div>
 
-                <div className="bg-[#EDF3F8] dark:bg-[#160d29] flex items-center justify-center min-h-0 flex-1 overflow-auto p-2">
+                <div className="bg-[var(--theme-bg-secondary)] dark:bg-[#160d29] flex items-center justify-center min-h-0 flex-1 overflow-auto p-2">
                   <img
                     src={zoomPhoto.url}
                     alt={zoomPhoto.title}
@@ -3419,8 +3419,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 </div>
 
                 {isValidCoordinatePair(zoomPhoto.latitude, zoomPhoto.longitude) && (
-                  <div className="px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#F8FAFD] dark:bg-[#160d29] border-t border-[#DDE6F0] dark:border-[#35105e] flex flex-wrap items-center justify-between gap-2 text-xs font-mono shrink-0">
-                    <span className="text-[#26364A] dark:text-white">
+                  <div className="px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border-t border-[var(--theme-border)] dark:border-[#35105e] flex flex-wrap items-center justify-between gap-2 text-xs font-mono shrink-0">
+                    <span className="text-[var(--theme-text-primary)] dark:text-white">
                       GPS: {formatCoordinates(zoomPhoto.latitude!, zoomPhoto.longitude!)}
                       {typeof zoomPhoto.gpsAccuracyMeters === 'number'
                         ? ` (±${Math.round(zoomPhoto.gpsAccuracyMeters)}m)`
@@ -3430,7 +3430,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       href={buildGoogleMapsCoordinateUrl(zoomPhoto.latitude!, zoomPhoto.longitude!)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[#5145A6] dark:text-[#dab9ff] font-bold underline inline-flex items-center gap-1"
+                      className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold underline inline-flex items-center gap-1"
                     >
                       <span>Buka di Google Maps</span>
                       <ExternalLink className="w-3.5 h-3.5" />

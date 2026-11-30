@@ -52,11 +52,11 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
 
   if (!entries || entries.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-[#D8CCF3] dark:border-[#35105E] bg-white/75 dark:bg-[#160D29]/70 px-4 py-5 text-center space-y-1.5">
-        <div className="mx-auto w-9 h-9 rounded-xl bg-[#F3EAFF] dark:bg-[#2A194B] text-[#58149C] dark:text-[#DAB9FF] flex items-center justify-center">
+      <div className="rounded-2xl border border-dashed border-[var(--theme-primary-border)] dark:border-[#35105E] bg-white/75 dark:bg-[#160D29]/70 px-4 py-5 text-center space-y-1.5">
+        <div className="mx-auto w-9 h-9 rounded-xl bg-[var(--theme-primary-softer)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center">
           <FileSpreadsheet className="w-4 h-4" />
         </div>
-        <div className="text-xs font-bold text-[#26364A] dark:text-[#f5eeff]">{emptyTitle}</div>
+        <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{emptyTitle}</div>
         <p className="text-[11px] text-[#64748B] dark:text-[#A79BC0] max-w-md mx-auto">
           {emptyDescription}
         </p>
@@ -96,13 +96,13 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
               aria-hidden="true"
               className={`absolute -left-6 sm:-left-7 top-3.5 w-[22px] h-[22px] sm:w-6 sm:h-6 rounded-full flex items-center justify-center z-10 transition-colors ${
                 entry.isLatest
-                  ? 'bg-[#7135B5] text-white ring-4 ring-[#F3EAFF] shadow-[0_2px_8px_rgba(113,53,181,0.35)] dark:bg-[#7135B5] dark:ring-[#1E1238]'
-                  : 'bg-[#F3EAFF] text-[#5145A6] border border-[#C9B7F2] ring-4 ring-white/90 dark:bg-[#2A194B] dark:text-[#DAB9FF] dark:border-[#4B386B] dark:ring-[#1E1238]'
+                  ? 'bg-[var(--theme-primary)] text-white ring-4 ring-[var(--theme-primary-softer)] shadow-[0_2px_8px_rgba(var(--theme-primary-rgb),0.35)] dark:bg-[#7135B5] dark:ring-[#1E1238]'
+                  : 'bg-[var(--theme-primary-softer)] text-[var(--theme-primary-deep)] border border-[#C9B7F2] ring-4 ring-white/90 dark:bg-[#2A194B] dark:text-[#DAB9FF] dark:border-[#4B386B] dark:ring-[#1E1238]'
               }`}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  entry.isLatest ? 'bg-white' : 'bg-[#7135B5] dark:bg-[#DAB9FF]'
+                  entry.isLatest ? 'bg-white' : 'bg-[var(--theme-primary)] dark:bg-[#DAB9FF]'
                 }`}
               />
             </span>
@@ -129,8 +129,8 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                     <span
                       className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[10.5px] font-bold tracking-tight shrink-0 ${
                         entry.isLatest
-                          ? 'bg-[#7135B5] text-white shadow-xs dark:bg-[#7135B5] dark:text-white'
-                          : 'bg-[#EAE8FF] text-[#5145A6] border border-[#D4CEFA] dark:bg-[#2A194B] dark:text-[#DAB9FF] dark:border-[#4B386B]'
+                          ? 'bg-[var(--theme-primary)] text-white shadow-xs dark:bg-[#7135B5] dark:text-white'
+                          : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-[#2A194B] dark:text-[#DAB9FF] dark:border-[#4B386B]'
                       }`}
                     >
                       v{entry.versionNumber}
@@ -138,22 +138,22 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
 
                     <span
                       title={entry.timestampFullWib}
-                      className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#52647A] dark:text-[#C5B3DF] tabular-nums"
+                      className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] tabular-nums"
                     >
-                      <Clock className="w-3 h-3 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+                      <Clock className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
                       <span>{entry.timestampShortWib}</span>
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-[#26364A] dark:text-[#f5eeff]">
-                    <User className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
+                  <div className="flex items-center gap-1.5 min-w-0 text-xs font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
+                    <User className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
                     <span className="truncate">{entry.installerDisplay}</span>
                   </div>
                 </div>
 
                 <span
                   aria-hidden="true"
-                  className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-white/80 border border-[#DFD2F8] text-[#58149C] shadow-2xs dark:bg-[#160D29]/80 dark:border-[#4B386B] dark:text-[#DAB9FF]"
+                  className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-white/80 border border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] shadow-2xs dark:bg-[#160D29]/80 dark:border-[#4B386B] dark:text-[#DAB9FF]"
                 >
                   {isExpanded ? (
                     <ChevronUp className="w-4 h-4" />
@@ -200,14 +200,14 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                           </p>
                         )}
                         {(entry.hasRemarks || entry.hasPicDispatch) && (
-                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[#52647A] dark:text-[#C4B5D6] min-w-0">
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] min-w-0">
                             {entry.hasRemarks && (
                               <p className="min-w-0 flex-1 truncate italic" title={entry.remarksInstaller}>
                                 Installer: &ldquo;{entry.remarksInstaller}&rdquo;
                               </p>
                             )}
                             {entry.hasPicDispatch && (
-                              <span className="inline-flex items-center gap-1 shrink-0 font-semibold text-[#5145A6] dark:text-[#DAB9FF]">
+                              <span className="inline-flex items-center gap-1 shrink-0 font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                                 <UserCheck className="w-3 h-3 shrink-0" />
                                 <span>PIC: {entry.picDispatch}</span>
                               </span>
@@ -224,14 +224,14 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                       {/* 1. Report Installer */}
                       <div className="rounded-xl p-2.5 bg-[#FAF7FF]/90 dark:bg-[#1E1238] border border-[#EAE0FA] dark:border-[#35105E] space-y-1 min-w-0">
                         <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6E5C94] dark:text-[#A79BC0]">
-                          <ClipboardCheck className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+                          <ClipboardCheck className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
                           <span>Report Installer</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                           <StatusBadge status={entry.reportStatus} variant="report" size="xs" />
                           {entry.reasonReport &&
                             entry.reasonReport.toUpperCase() !== entry.reportStatus.toUpperCase() && (
-                              <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] break-words">
+                              <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] break-words">
                                 {entry.reasonReport}
                               </span>
                             )}
@@ -241,10 +241,10 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                       {/* 2. PIC Dispatch */}
                       <div className="rounded-xl p-2.5 bg-[#FAF7FF]/90 dark:bg-[#1E1238] border border-[#EAE0FA] dark:border-[#35105E] space-y-1 min-w-0">
                         <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6E5C94] dark:text-[#A79BC0]">
-                          <UserCheck className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+                          <UserCheck className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
                           <span>PIC Dispatch</span>
                         </div>
-                        <div className="font-semibold text-[#26364A] dark:text-[#f5eeff] break-words">
+                        <div className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] break-words">
                           {entry.hasPicDispatch ? entry.picDispatch : 'Menunggu review Dispatch'}
                         </div>
                         {entry.approvalTimestamp && (
@@ -257,7 +257,7 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                       {/* 3. Approval Dispatch */}
                       <div className="rounded-xl p-2.5 bg-[#FAF7FF]/90 dark:bg-[#1E1238] border border-[#EAE0FA] dark:border-[#35105E] space-y-1 min-w-0">
                         <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6E5C94] dark:text-[#A79BC0]">
-                          <ShieldCheck className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+                          <ShieldCheck className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
                           <span>Approval Dispatch</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -300,7 +300,7 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                               ? entry.remarksDispatchType === 'revision'
                                 ? 'font-medium text-[#881337] dark:text-rose-100'
                                 : 'font-medium text-[#065F46] dark:text-emerald-100'
-                              : 'text-[#8492A5] dark:text-[#A79BC0] italic'
+                              : 'text-[var(--theme-text-muted)] dark:text-[#A79BC0] italic'
                           }`}
                         >
                           {entry.hasRemarksDispatch ? entry.remarksDispatch : 'Tidak ada remarks Dispatch'}
@@ -311,17 +311,17 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                     {/* 5. Remarks Installer */}
                     <div
                       data-testid="history-remarks-installer"
-                      className="rounded-xl p-2.5 bg-[#F8F4FF]/85 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#35105E] space-y-1 min-w-0"
+                      className="rounded-xl p-2.5 bg-[#F8F4FF]/85 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#35105E] space-y-1 min-w-0"
                     >
                       <div className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider text-[#6E5C94] dark:text-[#A79BC0]">
-                        <MessageSquareText className="w-3.5 h-3.5 text-[#7135B5] dark:text-[#DAB9FF] shrink-0" />
+                        <MessageSquareText className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF] shrink-0" />
                         <span>Remarks Installer</span>
                       </div>
                       <p
                         className={`text-[11.5px] leading-relaxed break-words whitespace-pre-wrap ${
                           entry.hasRemarks
-                            ? 'text-[#26364A] dark:text-[#E8DDFF]'
-                            : 'text-[#8492A5] dark:text-[#A79BC0] italic'
+                            ? 'text-[var(--theme-text-primary)] dark:text-[#E8DDFF]'
+                            : 'text-[var(--theme-text-muted)] dark:text-[#A79BC0] italic'
                         }`}
                       >
                         {entry.hasRemarks ? entry.remarksInstaller : 'Tidak ada remarks tambahan.'}

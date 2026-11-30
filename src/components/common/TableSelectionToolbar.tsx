@@ -27,10 +27,10 @@ export const TableSelectionToolbar: React.FC<TableSelectionToolbarProps> = ({
   return (
     <div
       data-testid={testId || 'table-selection-toolbar'}
-      className={`flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[#EAE8F8]/95 border border-[#C5BEEF] text-[#26394E] shadow-xs dark:bg-[#231144]/95 dark:border-[#5B289B] dark:text-[#EEE5FF] animate-in fade-in duration-150 ${className}`}
+      className={`flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl bg-[var(--theme-primary-soft)]/95 border border-[var(--theme-primary-border)] text-[var(--theme-text-primary)] shadow-xs dark:bg-[#231144]/95 dark:border-[#5B289B] dark:text-[#EEE5FF] animate-in fade-in duration-150 ${className}`}
     >
       <div className="flex items-center gap-2.5 min-w-0">
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/90 dark:bg-[#351768] border border-[#D4CCF2] dark:border-[#6F3BBF] text-xs font-extrabold text-[#5145A6] dark:text-white tabular-nums shrink-0">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/90 dark:bg-[#351768] border border-[var(--theme-primary-border)] dark:border-[#6F3BBF] text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-white tabular-nums shrink-0">
           <CheckSquare className="w-3.5 h-3.5 shrink-0" />
           <span>{selectedCount}</span>
         </span>
@@ -38,7 +38,7 @@ export const TableSelectionToolbar: React.FC<TableSelectionToolbarProps> = ({
         <button
           type="button"
           onClick={onClearSelection}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-[#52647A] hover:text-[#26394E] hover:bg-white/70 dark:text-[#C4B5FD] dark:hover:text-white dark:hover:bg-white/10 cursor-pointer transition-colors"
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] hover:bg-white/70 dark:text-[#C4B5FD] dark:hover:text-white dark:hover:bg-white/10 cursor-pointer transition-colors"
         >
           <X className="w-3 h-3" />
           <span>Batal Pilih</span>

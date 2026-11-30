@@ -81,8 +81,8 @@ const DURATION_BUCKET_CARDS: Array<{
     label: 'Total Overdue WO',
     hint: 'Semua WO melewati jadwal',
     countKey: 'totalOverdue',
-    toneClass: 'text-[#5145A6] dark:text-[#DAB9FF]',
-    activeRing: 'border-[#6657C8] ring-2 ring-[#6657C8]/20 bg-[#EAE8FF] dark:border-[#58149C] dark:ring-[#58149C]/20 dark:bg-[#261942]'
+    toneClass: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]',
+    activeRing: 'border-[var(--theme-primary)] ring-2 ring-[var(--theme-primary)]/20 bg-[var(--theme-primary-soft)] dark:border-[#58149C] dark:ring-[#58149C]/20 dark:bg-[#261942]'
   },
   {
     key: '1_day',
@@ -777,19 +777,19 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   return (
     <div className="space-y-5 pb-10">
       {/* Page Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl p-4 sm:p-5 shadow-xs dark:shadow-none">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl p-4 sm:p-5 shadow-xs dark:shadow-none">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-9 h-9 rounded-xl bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[#9B2C37] dark:text-rose-300 flex items-center justify-center shrink-0">
               <AlertTriangle className="w-4 h-4" />
             </div>
             <div>
-              <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#26364A] dark:text-white leading-tight">
+              <h1 className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-tight">
                 OVERDUE WO
               </h1>
-              <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
+              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 Work Order belum selesai yang melewati Appointment Date · Acuan tanggal{' '}
-                <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
+                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
                   {formatAppointmentDateDisplay(todayWIB) || todayWIB} (WIB)
                 </span>
               </p>
@@ -802,7 +802,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             <div
               role="tablist"
               aria-label="Mode Klasifikasi WO"
-              className="inline-flex items-center p-1 rounded-xl bg-[#EDF3F8] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E]"
+              className="inline-flex items-center p-1 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E]"
             >
               <button
                 type="button"
@@ -811,8 +811,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 onClick={() => setViewMode('overdue')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === 'overdue'
-                    ? 'bg-[#6657C8] dark:bg-[#58149C] text-white'
-                    : 'text-[#52647A] dark:text-[#CEC0E8] hover:text-[#26364A] dark:hover:text-white'
+                    ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
                 }`}
               >
                 Overdue WO ({overdueSummary.totalOverdue})
@@ -824,8 +824,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 onClick={() => setViewMode('exception')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === 'exception'
-                    ? 'bg-[#6657C8] dark:bg-[#58149C] text-white'
-                    : 'text-[#52647A] dark:text-[#CEC0E8] hover:text-[#26364A] dark:hover:text-white'
+                    ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
                 }`}
               >
                 Exception Tanggal ({exceptionTickets.length})
@@ -890,11 +890,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                   isSelected
                     ? card.activeRing
-                    : 'bg-white/95 dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E] hover:border-[#6657C8]/50 dark:hover:border-[#A78BFA]'
+                    : 'bg-white/95 dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-primary)]/50 dark:hover:border-[#A78BFA]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] truncate">
+                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
                     {card.label}
                   </span>
                   <Clock className={`w-3.5 h-3.5 shrink-0 ${card.toneClass}`} />
@@ -902,7 +902,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 <div className={`font-display text-2xl font-extrabold tabular-nums leading-none ${card.toneClass}`}>
                   {count}
                 </div>
-                <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] truncate">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
                   {card.hint}
                 </span>
               </button>
@@ -937,18 +937,18 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
       {/* Results Area */}
       {filteredTickets.length === 0 ? (
-        <div className="bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl p-10 text-center space-y-3">
+        <div className="bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl p-10 text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-emerald-800 text-[#218A63] dark:text-emerald-300 flex items-center justify-center mx-auto">
             {hasActiveFilters ? <Filter className="w-5 h-5" /> : <CheckCircle2 className="w-6 h-6" />}
           </div>
-          <h3 className="font-display text-base font-bold text-[#26364A] dark:text-white">
+          <h3 className="font-display text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
             {hasActiveFilters
               ? 'Tidak Ada Work Order Sesuai Filter'
               : viewMode === 'exception'
               ? 'Tidak Ada Exception Tanggal Appointment'
               : 'Tidak Ada Work Order Overdue'}
           </h3>
-          <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] max-w-md mx-auto">
+          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-md mx-auto">
             {hasActiveFilters
               ? 'Coba ubah kata kunci atau reset filter untuk melihat seluruh Work Order dalam cakupan Anda.'
               : viewMode === 'exception'
@@ -970,7 +970,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         <div className="space-y-3">
           {/* Compact Mobile Header Filter & Sort Strip */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-bold text-[#52647A] dark:text-[#CEC0E8]">
+            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
               <HeaderSearchPopover
                 label="WO"
                 value={woSearch}
@@ -981,7 +981,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 onCycleSort={() => handleCycleSort('woNumber')}
               />
             </div>
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-bold text-[#52647A] dark:text-[#CEC0E8]">
+            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
               <HeaderDateSortFilterPopover
                 label="Appointment"
                 sortActive={sortColumn === 'appointmentDate'}
@@ -997,7 +997,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 }}
               />
             </div>
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-bold text-[#52647A] dark:text-[#CEC0E8]">
+            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
               <HeaderCategoryDropdown
                 label="Contractor"
                 value={contractorFilter}
@@ -1010,7 +1010,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 onChange={setContractorFilter}
               />
             </div>
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-bold text-[#52647A] dark:text-[#CEC0E8]">
+            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
               <HeaderCategoryDropdown
                 label="Area"
                 value={areaFilter}
@@ -1023,7 +1023,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 onChange={setAreaFilter}
               />
             </div>
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-bold text-[#52647A] dark:text-[#CEC0E8]">
+            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
               <HeaderCategoryDropdown
                 label="Status"
                 value={statusFilter}
@@ -1048,23 +1048,23 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             return (
               <article
                 key={ticket.id}
-                className="@container rounded-2xl p-4 space-y-3 border transition-colors bg-white/95 dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E]"
+                className="@container rounded-2xl p-4 space-y-3 border transition-colors bg-white/95 dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E]"
               >
-                <div className="grid grid-cols-1 @[420px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                <div className="grid grid-cols-1 @[420px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                   <div className="min-w-0 flex items-center gap-2 flex-wrap @[420px]:col-start-1 @[420px]:row-start-1">
                     <button
                       type="button"
                       onClick={() => onSelectTicket(ticket, 'overview')}
-                      className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer break-words"
+                      className="font-mono text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline cursor-pointer break-words"
                     >
                       {ticket.woNumber}
                     </button>
-                    <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">
+                    <span className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                       ID: {ticket.idCustomer || ticket.customerId || '-'}
                     </span>
                   </div>
 
-                  <h3 className="min-w-0 @[420px]:col-span-2 @[420px]:row-start-2 font-bold text-sm text-[#26364A] dark:text-white leading-snug whitespace-normal break-words">
+                  <h3 className="min-w-0 @[420px]:col-span-2 @[420px]:row-start-2 font-bold text-sm text-[var(--theme-text-primary)] dark:text-white leading-snug whitespace-normal break-words">
                     {ticket.customerName}
                   </h3>
 
@@ -1087,16 +1087,16 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
                   <div>
-                    <span className="text-[#8492A5] dark:text-[#A79BC0] block">Contractor &amp; Area</span>
-                    <strong className="text-[#26364A] dark:text-white block truncate">{contractor}</strong>
-                    <span className="text-[#52647A] dark:text-[#CEC0E8] truncate block">{ticket.area || '-'}</span>
+                    <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Contractor &amp; Area</span>
+                    <strong className="text-[var(--theme-text-primary)] dark:text-white block truncate">{contractor}</strong>
+                    <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate block">{ticket.area || '-'}</span>
                   </div>
                   <div>
-                    <span className="text-[#8492A5] dark:text-[#A79BC0] block">Appointment &amp; Teknisi</span>
-                    <strong className="font-mono text-[#26364A] dark:text-white block tabular-nums">
+                    <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Appointment &amp; Teknisi</span>
+                    <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white block tabular-nums">
                       {ticket.appointmentDate || 'Tidak Valid'}
                     </strong>
-                    <span className="text-[#52647A] dark:text-[#CEC0E8] truncate block">
+                    <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate block">
                       {ticket.installerName || 'Unassigned'}
                     </span>
                   </div>
@@ -1115,8 +1115,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
-                  <span className="text-[10.5px] font-mono text-[#8492A5] dark:text-[#A79BC0] tabular-nums">
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                  <span className="text-[10.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0] tabular-nums">
                     Update: {formatLastUpdatedJakarta(ticket.updatedAt || ticket.createdAt)}
                   </span>
                   {renderRowActionMenu(ticket, canReassign)}
@@ -1126,11 +1126,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           })}
         </div>
       ) : (
-        <div className="bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
+        <div className="bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
           <div className="overflow-x-auto">
             <table className="mj-zebra-table w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[#EDF3F8] dark:bg-[#22123F] border-b border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-bold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
+                <tr className="bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] border-b border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                   <th className="px-3.5 py-3 whitespace-nowrap">
                     <HeaderSearchPopover
                       label="WO Number"
@@ -1288,7 +1288,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   <th className="px-3.5 py-3 text-right whitespace-nowrap">ACTION</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#DDE6F0] dark:divide-[#35105E]">
+              <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#35105E]">
                 {paginatedTickets.map(ticket => {
                   const contractor = ticket.contactorName || ticket.contractorName || '-';
                   const leaderLabel = ticket.leaderName || ticket.corlapName;
@@ -1301,54 +1301,54 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   return (
                     <tr
                       key={ticket.id}
-                      className="transition-colors hover:bg-[#F0EDFF]/65 dark:hover:bg-[#1E1238]/70"
+                      className="transition-colors hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#1E1238]/70"
                     >
                       <td className="px-3.5 py-3 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => onSelectTicket(ticket, 'overview')}
-                          className="font-mono font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+                          className="font-mono font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline cursor-pointer"
                         >
                           {ticket.woNumber}
                         </button>
                       </td>
-                      <td className="px-3.5 py-3 font-mono text-[#52647A] dark:text-[#CEC0E8] whitespace-nowrap tabular-nums">
+                      <td className="px-3.5 py-3 font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] whitespace-nowrap tabular-nums">
                         {ticket.idCustomer || ticket.customerId || '-'}
                       </td>
                       <td className="px-3.5 py-3 max-w-[200px]">
-                        <div className="font-bold text-[#26364A] dark:text-white truncate">
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                           {ticket.customerName}
                         </div>
                         {ticket.clusterName && (
-                          <div className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] truncate">
+                          <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
                             {ticket.clusterName}
                           </div>
                         )}
                       </td>
-                      <td className="px-3.5 py-3 max-w-[170px] truncate font-medium text-[#26364A] dark:text-slate-200">
+                      <td className="px-3.5 py-3 max-w-[170px] truncate font-medium text-[var(--theme-text-primary)] dark:text-slate-200">
                         {contractor}
                       </td>
-                      <td className="px-3.5 py-3 whitespace-nowrap text-[#52647A] dark:text-[#CEC0E8]">
+                      <td className="px-3.5 py-3 whitespace-nowrap text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                         {ticket.area || '-'}
                       </td>
                       <td className="px-3.5 py-3 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#26364A] dark:text-white tabular-nums">
-                          <Calendar className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#DAB9FF]" />
+                        <div className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                          <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
                           <span>{ticket.appointmentDate || 'Kosong / Invalid'}</span>
                         </div>
                         {ticket.slotTime && (
-                          <div className="text-[10px] text-[#8492A5] dark:text-[#A79BC0] font-mono">
+                          <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] font-mono">
                             {ticket.slotTime}
                           </div>
                         )}
                       </td>
                       <td className="px-3.5 py-3 max-w-[180px]">
-                        <div className="font-semibold text-[#26364A] dark:text-white truncate flex items-center gap-1">
+                        <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate flex items-center gap-1">
                           <Wrench className="w-3 h-3 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0" />
                           <span className="truncate">{ticket.installerName || 'Unassigned'}</span>
                         </div>
                         {leaderLabel && (
-                          <div className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] truncate">
+                          <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
                             Leader: {leaderLabel}
                           </div>
                         )}
@@ -1381,13 +1381,13 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                             >
                               {getOverdueDurationLabel(ticket.overdueDays || 0)}
                             </span>
-                            <div className="text-[10px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">
+                            <div className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                               {getOverdueBucketLabel(ticket.overdueDurationBucket)}
                             </div>
                           </div>
                         )}
                       </td>
-                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8] tabular-nums">
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
                         {formatLastUpdatedJakarta(ticket.updatedAt || ticket.createdAt)}
                       </td>
                       <td className="px-3.5 py-3 whitespace-nowrap text-right">
@@ -1484,34 +1484,34 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         {rescheduleTarget && (
           <form id="overdue-reschedule-form" onSubmit={handleSubmitReschedule} className="space-y-4">
             {/* Section 1: Old WO Historical Summary */}
-            <div className="rounded-xl p-3.5 border border-[#DDE6F0] dark:border-[#35105E] bg-[#F4F7FB] dark:bg-[#22123F]/75 space-y-2.5 text-xs">
+            <div className="rounded-xl p-3.5 border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg)] dark:bg-[#22123F]/75 space-y-2.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="px-2 py-0.5 rounded-md bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[10px] font-bold uppercase tracking-wider text-[#9B2C37] dark:text-rose-200">
                     WO Lama (Histori)
                   </span>
-                  <span className="font-mono font-extrabold text-sm text-[#5145A6] dark:text-[#DAB9FF]">
+                  <span className="font-mono font-extrabold text-sm text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                     {rescheduleTarget.woNumber}
                   </span>
                 </div>
-                <span className="font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+                <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                   Customer ID: {rescheduleTarget.idCustomer || rescheduleTarget.customerId || '-'}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
                 <div>
-                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Pelanggan · Contractor · Area</span>
-                  <strong className="text-[#26364A] dark:text-white block truncate">
+                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Pelanggan · Contractor · Area</span>
+                  <strong className="text-[var(--theme-text-primary)] dark:text-white block truncate">
                     {rescheduleTarget.customerName}
                   </strong>
-                  <span className="text-[#52647A] dark:text-[#CEC0E8] truncate block">
+                  <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate block">
                     {rescheduleTarget.contactorName || rescheduleTarget.contractorName || '-'} · {rescheduleTarget.area || '-'}
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Installer Lama</span>
-                  <strong className="text-[#26364A] dark:text-white block truncate">
+                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Installer Lama</span>
+                  <strong className="text-[var(--theme-text-primary)] dark:text-white block truncate">
                     {rescheduleTarget.installerName || 'Unassigned'}
                   </strong>
                   <span className="inline-block mt-0.5 text-[10.5px] font-semibold text-[#9B2C37] dark:text-rose-300">
@@ -1520,15 +1520,15 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
+              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
                 <div>
-                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Appointment Date Lama</span>
+                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Appointment Date Lama</span>
                   <span className="font-mono font-bold text-[#9B2C37] dark:text-rose-300 tabular-nums">
                     {rescheduleTarget.appointmentDate || 'Kosong / Invalid'}
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Durasi Overdue</span>
+                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Durasi Overdue</span>
                   <span className="font-mono font-bold text-[#9D661F] dark:text-amber-300 tabular-nums">
                     {getOverdueDurationLabel(rescheduleTarget.overdueDays || 0)}
                   </span>
@@ -1537,31 +1537,31 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             </div>
 
             {/* Section 2: New WO Preview & Target Appointment Date */}
-            <div className="rounded-xl p-3.5 border border-[#C5BEEF] dark:border-[#8648F5]/45 bg-[#EAE8FF]/55 dark:bg-[#2C1A4E]/75 space-y-3">
+            <div className="rounded-xl p-3.5 border border-[var(--theme-primary-border)] dark:border-[#8648F5]/45 bg-[var(--theme-primary-soft)]/55 dark:bg-[#2C1A4E]/75 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                   WO Baru Hasil Reschedule
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-white/90 dark:bg-[#160D29] border border-[#C5BEEF] dark:border-[#5424A8] text-[10.5px] font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                <span className="px-2 py-0.5 rounded-full bg-white/90 dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8] text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                   Tanpa Installer (Unassigned)
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
-                  <span className="block text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">WO Number Baru</span>
-                  <strong className="font-mono text-xs text-[#5145A6] dark:text-[#DAB9FF] block mt-0.5">
+                <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
+                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">WO Number Baru</span>
+                  <strong className="font-mono text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] block mt-0.5">
                     Otomatis ({String(rescheduleTarget.woNumber || '').replace(/-RS\d+$/i, '')}-RS...)
                   </strong>
-                  <span className="block text-[10px] text-[#52647A] dark:text-[#CEC0E8] mt-0.5">
+                  <span className="block text-[10px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
                     Masuk antrean Unassigned Leader sesuai Contractor &amp; Area
                   </span>
                 </div>
 
-                <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[#C5BEEF] dark:border-[#5424A8]">
+                <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8]">
                   <label
                     htmlFor="overdue-reschedule-date-input"
-                    className="block text-[10.5px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]"
+                    className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]"
                   >
                     Appointment Date Baru (WIB)
                   </label>
@@ -1576,14 +1576,14 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                       if (rescheduleError) setRescheduleError(null);
                     }}
                     disabled={isRescheduleSubmitting}
-                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[#CFDCE8] dark:border-[#5424A8] bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#A78BFA]"
+                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[var(--theme-border-strong)] dark:border-[#5424A8] bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A78BFA]"
                   />
                 </div>
               </div>
 
               {/* Quick Date Shortcuts */}
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="font-semibold text-[#52647A] dark:text-[#CEC0E8]">Pilih cepat:</span>
+                <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Pilih cepat:</span>
                 <button
                   type="button"
                   disabled={isRescheduleSubmitting}
@@ -1593,8 +1593,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   }}
                   className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
                     rescheduleNewDate === todayWIB
-                      ? 'bg-[#6657C8] dark:bg-[#58149C] text-white border-[#6657C8] dark:border-[#8648F5]'
-                      : 'bg-white dark:bg-[#22123F] text-[#26364A] dark:text-[#CEC0E8] border-[#DDE6F0] dark:border-[#35105E]'
+                      ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white border-[var(--theme-primary)] dark:border-[#8648F5]'
+                      : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-primary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
                   }`}
                 >
                   Hari Ini ({todayWIB})
@@ -1608,8 +1608,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   }}
                   className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
                     rescheduleNewDate === tomorrowWIB
-                      ? 'bg-[#6657C8] dark:bg-[#58149C] text-white border-[#6657C8] dark:border-[#8648F5]'
-                      : 'bg-white dark:bg-[#22123F] text-[#26364A] dark:text-[#CEC0E8] border-[#DDE6F0] dark:border-[#35105E]'
+                      ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white border-[var(--theme-primary)] dark:border-[#8648F5]'
+                      : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-primary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
                   }`}
                 >
                   Besok ({tomorrowWIB})
@@ -1618,7 +1618,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             </div>
 
             {/* Confirmation Notice */}
-            <div className="rounded-xl px-3.5 py-2.5 border border-[#BDE4E8] dark:border-[#4B386B] bg-[#E4F0F6]/80 dark:bg-[#261942] text-xs text-[#26394E] dark:text-[#E9D5FF] font-semibold">
+            <div className="rounded-xl px-3.5 py-2.5 border border-[var(--theme-primary-border)] dark:border-[#4B386B] bg-[var(--theme-bg-secondary)]/80 dark:bg-[#261942] text-xs text-[var(--theme-text-primary)] dark:text-[#E9D5FF] font-semibold">
               Reschedule akan membuat Work Order baru tanpa assignment Installer. WO lama tetap disimpan sebagai histori dan tidak dihapus.
             </div>
 
@@ -1626,7 +1626,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             <div>
               <label
                 htmlFor="overdue-reschedule-reason"
-                className="block text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] mb-1"
+                className="block text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1"
               >
                 Alasan Reschedule (Opsional)
               </label>
@@ -1638,7 +1638,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 onChange={e => setRescheduleReason(e.target.value)}
                 disabled={isRescheduleSubmitting}
                 placeholder="Contoh: Pelanggan minta kunjungan ulang pada tanggal baru"
-                className="w-full px-3 py-2 rounded-xl border border-[#DDE6F0] dark:border-[#35105E] bg-white dark:bg-[#160D29] text-xs text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#A78BFA]"
+                className="w-full px-3 py-2 rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white dark:bg-[#160D29] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A78BFA]"
               />
             </div>
 

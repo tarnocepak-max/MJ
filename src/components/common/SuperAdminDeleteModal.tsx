@@ -112,7 +112,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
         zIndex: layerZ,
         ...(vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : {})
       }}
-      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[#26364A]/40 dark:bg-slate-950/70 p-0 sm:p-4 backdrop-blur-sm"
+      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[var(--theme-text-primary)]/40 dark:bg-slate-950/70 p-0 sm:p-4 backdrop-blur-sm"
       onClick={() => {
         if (!isSubmitting) onClose();
       }}
@@ -140,7 +140,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
                   Protokol Keamanan Ketat
                 </span>
               </div>
-              <h3 className="font-bold text-[#26364A] dark:text-white text-sm sm:text-base mt-0.5 truncate">
+              <h3 className="font-bold text-[var(--theme-text-primary)] dark:text-white text-sm sm:text-base mt-0.5 truncate">
                 Konfirmasi Penghapusan {getTargetTitle()}
               </h3>
             </div>
@@ -150,7 +150,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[#8492A5] hover:text-[#26364A] dark:text-slate-400 dark:hover:text-slate-200 rounded-lg cursor-pointer shrink-0"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-slate-400 dark:hover:text-slate-200 rounded-lg cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -171,19 +171,19 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
           ) : (
             <>
               {/* Target Details Card */}
-              <div className="p-3 bg-[#F8FAFD] dark:bg-slate-800/80 rounded-xl border border-[#DDE6F0] dark:border-slate-700 space-y-1.5">
-                <div className="text-[11px] font-semibold text-[#8492A5] dark:text-slate-500 uppercase tracking-wider">
+              <div className="p-3 bg-[var(--theme-surface-soft)] dark:bg-slate-800/80 rounded-xl border border-[var(--theme-border)] dark:border-slate-700 space-y-1.5">
+                <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-slate-500 uppercase tracking-wider">
                   Target yang akan dihapus:
                 </div>
-                <div className="font-bold font-mono text-sm text-[#26364A] dark:text-white">
+                <div className="font-bold font-mono text-sm text-[var(--theme-text-primary)] dark:text-white">
                   {targetLabel}
                 </div>
                 {targetDetails.length > 0 && (
-                  <div className="pt-2 border-t border-[#DDE6F0] dark:border-slate-700/80 grid grid-cols-2 gap-2 text-[11px]">
+                  <div className="pt-2 border-t border-[var(--theme-border)] dark:border-slate-700/80 grid grid-cols-2 gap-2 text-[11px]">
                     {targetDetails.map((d, i) => (
                       <div key={i}>
-                        <span className="text-[#8492A5] dark:text-slate-400">{d.label}:</span>{' '}
-                        <span className="font-semibold text-[#26364A] dark:text-slate-300">{d.value}</span>
+                        <span className="text-[var(--theme-text-muted)] dark:text-slate-400">{d.label}:</span>{' '}
+                        <span className="font-semibold text-[var(--theme-text-primary)] dark:text-slate-300">{d.value}</span>
                       </div>
                     ))}
                   </div>
@@ -192,7 +192,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
 
               {/* Mode Selection: Soft Delete vs Permanent */}
               <div>
-                <label className="block font-semibold text-[#26364A] dark:text-slate-200 mb-1.5">
+                <label className="block font-semibold text-[var(--theme-text-primary)] dark:text-slate-200 mb-1.5">
                   Metode Penghapusan:
                 </label>
                 <div className="grid grid-cols-2 gap-2">
@@ -201,14 +201,14 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
                     onClick={() => setDeleteMode('soft')}
                     className={`p-2.5 rounded-xl border text-left flex items-start gap-2 transition-all cursor-pointer ${
                       deleteMode === 'soft'
-                        ? 'border-[#6657C8] dark:border-indigo-600 bg-[#F0EDFF] dark:bg-indigo-950/50 text-[#5145A6] dark:text-indigo-200 ring-2 ring-[#6657C8]/25 dark:ring-indigo-500/30'
-                        : 'border-[#DDE6F0] dark:border-slate-700 hover:bg-[#F8FAFD] dark:hover:bg-slate-800 text-[#52647A] dark:text-slate-300'
+                        ? 'border-[var(--theme-primary)] dark:border-indigo-600 bg-[var(--theme-primary-softer)] dark:bg-indigo-950/50 text-[var(--theme-primary-deep)] dark:text-indigo-200 ring-2 ring-[var(--theme-primary)]/25 dark:ring-indigo-500/30'
+                        : 'border-[var(--theme-border)] dark:border-slate-700 hover:bg-[var(--theme-surface-soft)] dark:hover:bg-slate-800 text-[var(--theme-text-secondary)] dark:text-slate-300'
                     }`}
                   >
-                    <Archive className="w-4 h-4 text-[#6657C8] dark:text-indigo-600 mt-0.5 shrink-0" />
+                    <Archive className="w-4 h-4 text-[var(--theme-primary)] dark:text-indigo-600 mt-0.5 shrink-0" />
                     <div>
                       <div className="font-bold">Soft Delete (Direkomendasikan)</div>
-                      <div className="text-[10.5px] text-[#52647A] dark:text-slate-400">
+                      <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-slate-400">
                         Data diarsipkan & disembunyikan. Riwayat dan jejak audit tetap utuh untuk audit berkala.
                       </div>
                     </div>
@@ -220,13 +220,13 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
                     className={`p-2.5 rounded-xl border text-left flex items-start gap-2 transition-all cursor-pointer ${
                       deleteMode === 'permanent'
                         ? 'border-[#D45B66] dark:border-rose-600 bg-[#FCE9EB] dark:bg-rose-950/50 text-[#9B2C37] dark:text-rose-200 ring-2 ring-[#D45B66]/25 dark:ring-rose-500/30'
-                        : 'border-[#DDE6F0] dark:border-slate-700 hover:bg-[#F8FAFD] dark:hover:bg-slate-800 text-[#52647A] dark:text-slate-300'
+                        : 'border-[var(--theme-border)] dark:border-slate-700 hover:bg-[var(--theme-surface-soft)] dark:hover:bg-slate-800 text-[var(--theme-text-secondary)] dark:text-slate-300'
                     }`}
                   >
                     <Trash2 className="w-4 h-4 text-[#D45B66] dark:text-rose-600 mt-0.5 shrink-0" />
                     <div>
                       <div className="font-bold">Permanent Delete</div>
-                      <div className="text-[10.5px] text-[#52647A] dark:text-slate-400">
+                      <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-slate-400">
                         Data dihapus dari database. Wajib menyertakan alasan formal & jejak audit tetap dicatat.
                       </div>
                     </div>
@@ -236,7 +236,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
 
               {/* Mandatory Reason */}
               <div>
-                <label className="block font-semibold text-[#26364A] dark:text-slate-200 mb-1">
+                <label className="block font-semibold text-[var(--theme-text-primary)] dark:text-slate-200 mb-1">
                   Alasan Penghapusan (Wajib diisi untuk Audit Log) <span className="text-[#D45B66] dark:text-rose-500">*</span>:
                 </label>
                 <textarea
@@ -245,13 +245,13 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
                   placeholder="Jelaskan alasan penghapusan (misal: Duplikasi WO terkonfirmasi saat import, pembatalan pelanggan resmi)..."
                   value={reason}
                   onChange={e => setReason(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE6F0] dark:border-slate-700 bg-[#F8FAFD] dark:bg-slate-800 text-[#26364A] dark:text-white placeholder:text-[#8492A5] dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D45B66]/35 dark:focus:ring-rose-500 text-xs"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--theme-border)] dark:border-slate-700 bg-[var(--theme-surface-soft)] dark:bg-slate-800 text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#D45B66]/35 dark:focus:ring-rose-500 text-xs"
                 />
               </div>
 
               {/* Explicit Confirmation Input */}
               <div>
-                <label className="block font-semibold text-[#26364A] dark:text-slate-200 mb-1">
+                <label className="block font-semibold text-[var(--theme-text-primary)] dark:text-slate-200 mb-1">
                   Ketik <strong className="font-mono text-[#D45B66] dark:text-rose-400">{REQUIRED_PHRASE}</strong> untuk konfirmasi:
                 </label>
                 <input
@@ -259,7 +259,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
                   placeholder={`Ketik "${REQUIRED_PHRASE}" di sini...`}
                   value={confirmPhrase}
                   onChange={e => setConfirmPhrase(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#DDE6F0] dark:border-slate-700 bg-[#F8FAFD] dark:bg-slate-800 text-[#26364A] dark:text-white font-mono uppercase text-xs focus:outline-none focus:ring-2 focus:ring-[#D45B66]/35 dark:focus:ring-rose-500"
+                  className="w-full px-3 py-2 rounded-xl border border-[var(--theme-border)] dark:border-slate-700 bg-[var(--theme-surface-soft)] dark:bg-slate-800 text-[var(--theme-text-primary)] dark:text-white font-mono uppercase text-xs focus:outline-none focus:ring-2 focus:ring-[#D45B66]/35 dark:focus:ring-rose-500"
                 />
               </div>
 
@@ -274,9 +274,9 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-[#EDF3F8]/85 dark:bg-slate-800/60 border-t border-[#DDE6F0] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
-          <div className="text-[11px] text-[#8492A5] dark:text-slate-400 font-medium">
-            Operator: <span className="font-semibold text-[#26364A] dark:text-slate-300">{currentUser.name}</span>
+        <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-[var(--theme-bg-secondary)]/85 dark:bg-slate-800/60 border-t border-[var(--theme-border)] dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
+          <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-slate-400 font-medium">
+            Operator: <span className="font-semibold text-[var(--theme-text-primary)] dark:text-slate-300">{currentUser.name}</span>
           </div>
 
           <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 sm:ml-auto w-full sm:w-auto">

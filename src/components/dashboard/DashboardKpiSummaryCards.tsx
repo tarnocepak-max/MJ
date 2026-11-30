@@ -225,9 +225,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         sublabel: `Appointment ${todayWIB} (WIB)`,
         value: c.totalToday,
         icon: Layers,
-        accentBg: 'bg-[#EAE8FF] dark:bg-[#2E1459]',
-        accentText: 'text-[#5145A6] dark:text-[#DAB9FF]',
-        borderHover: 'hover:border-[#65B8C4] dark:hover:border-[#7135B5]/60'
+        accentBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459]',
+        accentText: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]',
+        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#7135B5]/60'
       },
       {
         key: 'unassigned',
@@ -235,9 +235,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         sublabel: 'Menunggu Leader pilih teknisi',
         value: c.unassigned,
         icon: UserX,
-        accentBg: 'bg-[#F4F7FB] dark:bg-[#241145]',
-        accentText: 'text-[#52647A] dark:text-[#C5B3DF]',
-        borderHover: 'hover:border-[#65B8C4] dark:hover:border-[#A380FE]/60'
+        accentBg: 'bg-[var(--theme-bg)] dark:bg-[#241145]',
+        accentText: 'text-[var(--theme-text-secondary)] dark:text-[#C5B3DF]',
+        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#A380FE]/60'
       },
       {
         key: 'assigned',
@@ -245,9 +245,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         sublabel: 'Teknisi sudah ditugaskan',
         value: c.assigned,
         icon: UserCheck,
-        accentBg: 'bg-[#EAE8FF] dark:bg-[#2E1459]',
-        accentText: 'text-[#5145A6] dark:text-[#D8B4FE]',
-        borderHover: 'hover:border-[#65B8C4] dark:hover:border-[#7135B5]/60'
+        accentBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459]',
+        accentText: 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]',
+        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#7135B5]/60'
       },
       {
         key: 'not_checked_in',
@@ -255,9 +255,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         sublabel: 'Belum kirim chat PROGRESS',
         value: c.notCheckedIn,
         icon: Clock,
-        accentBg: 'bg-[#F4F7FB] dark:bg-[#241145]',
-        accentText: 'text-[#52647A] dark:text-[#C5B3DF]',
-        borderHover: 'hover:border-[#65B8C4] dark:hover:border-[#A380FE]/60'
+        accentBg: 'bg-[var(--theme-bg)] dark:bg-[#241145]',
+        accentText: 'text-[var(--theme-text-secondary)] dark:text-[#C5B3DF]',
+        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#A380FE]/60'
       },
       {
         key: 'checked_in_progress',
@@ -265,9 +265,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         sublabel: 'Sedang dikerjakan di lapangan',
         value: c.checkedInProgress,
         icon: Activity,
-        accentBg: 'bg-[#DDF4F4] dark:bg-[#35105E]',
+        accentBg: 'bg-[var(--theme-secondary-soft)] dark:bg-[#35105E]',
         accentText: 'text-[#2E7D8B] dark:text-[#D8B4FE]',
-        borderHover: 'hover:border-[#65B8C4] dark:hover:border-[#7135B5]/60'
+        borderHover: 'hover:border-[var(--theme-secondary)] dark:hover:border-[#7135B5]/60'
       },
       {
         key: 'report_pending',
@@ -385,9 +385,9 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         sublabel: 'Finalisasi verifikasi Dispatch',
         value: c.closed,
         icon: Lock,
-        accentBg: 'bg-[#EAE8FF] dark:bg-[#35105E]',
-        accentText: 'text-[#5145A6] dark:text-white',
-        borderHover: 'hover:border-[#6657C8] dark:hover:border-[#58149C]'
+        accentBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E]',
+        accentText: 'text-[var(--theme-primary-deep)] dark:text-white',
+        borderHover: 'hover:border-[var(--theme-primary)] dark:hover:border-[#58149C]'
       }
     ],
     [c, isInstaller, todayWIB]
@@ -465,10 +465,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         key={card.key}
         type="button"
         onClick={() => handleCardClick(card.key)}
-        className={`card-3d-lavender group text-left rounded-xl p-3.5 transition-all hover:-translate-y-0.5 active:translate-y-0.5 cursor-pointer ${card.borderHover} focus:outline-none focus:ring-2 focus:ring-[#6657C8] min-h-[96px] flex flex-col justify-between`}
+        className={`card-3d-lavender group text-left rounded-xl p-3.5 transition-all hover:-translate-y-0.5 active:translate-y-0.5 cursor-pointer ${card.borderHover} focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[96px] flex flex-col justify-between`}
       >
         <div className="flex items-start justify-between gap-2">
-          <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] leading-snug">
+          <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-snug">
             {card.label}
           </span>
           <span
@@ -478,14 +478,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           </span>
         </div>
         <div className="mt-2 flex items-baseline justify-between gap-2">
-          <span className="text-2xl font-extrabold tracking-tight text-[#26364A] dark:text-white font-mono tabular-nums">
+          <span className="text-2xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums">
             <AnimatedCount value={card.value} isLoading={showLoadingPlaceholder} />
           </span>
-          <span className="text-[10px] font-bold text-[#5145A6] dark:text-[#D8B4FE] opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center">
+          <span className="text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] opacity-0 group-hover:opacity-100 transition-opacity inline-flex items-center">
             Detail <ChevronRight className="w-3 h-3" />
           </span>
         </div>
-        <p className="mt-1 text-[10px] text-[#8492A5] dark:text-[#A79BC0] truncate">
+        <p className="mt-1 text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
           {card.sublabel}
         </p>
       </button>
@@ -501,14 +501,14 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         type="button"
         title={`${card.label} — ${card.sublabel}`}
         onClick={() => handleCardClick(card.key)}
-        className={`group text-left rounded-xl p-2.5 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#7135B5] min-h-[70px] flex flex-col justify-between border ${
+        className={`group text-left rounded-xl p-2.5 transition-all hover:-translate-y-0.5 active:translate-y-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] min-h-[70px] flex flex-col justify-between border ${
           isUrgentApproval
             ? 'bg-[#FFF9ED] dark:bg-orange-950/30 border-[#F2CF95] dark:border-orange-700/70 hover:border-[#C88735]'
-            : 'bg-white/95 dark:bg-[#241145]/85 border-[#E8DDF7] dark:border-[#4A258D]/70 hover:border-[#7135B5]/60 dark:hover:border-[#A380FE]/70'
-        } shadow-[0_2px_8px_-3px_rgba(38,20,66,0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
+            : 'bg-white/95 dark:bg-[#241145]/85 border-[var(--theme-primary-border)] dark:border-[#4A258D]/70 hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A380FE]/70'
+        } shadow-[0_2px_8px_-3px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_12px_-4px_rgba(0,0,0,0.35)]`}
       >
         <div className="flex items-start justify-between gap-1.5">
-          <span className="text-[10.5px] font-bold text-[#52647A] dark:text-[#CEC0E8] leading-tight line-clamp-2">
+          <span className="text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-tight line-clamp-2">
             {card.label}
           </span>
           <span
@@ -518,10 +518,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           </span>
         </div>
         <div className="mt-1.5 flex items-baseline justify-between gap-1">
-          <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[#261442] dark:text-white font-mono tabular-nums leading-none">
+          <span className="text-lg sm:text-xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums leading-none">
             <AnimatedCount value={card.value} isLoading={showLoadingPlaceholder} />
           </span>
-          <ChevronRight className="w-3 h-3 text-[#7135B5] dark:text-[#D8B4FE] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
+          <ChevronRight className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#D8B4FE] opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
         </div>
       </button>
     );
@@ -529,22 +529,22 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
   const renderApprovalPreviewPanel = () => (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] uppercase tracking-wider">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] uppercase tracking-wider">
         <span>
           Antrean Terbaru Butuh Approval (<AnimatedCount value={approvalPreviewQueue.length} isLoading={showLoadingPlaceholder} /> dari <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} />)
         </span>
-        <span className="font-mono text-[#7135B5] dark:text-[#D8B4FE]">WIB {todayWIB}</span>
+        <span className="font-mono text-[var(--theme-primary)] dark:text-[#D8B4FE]">WIB {todayWIB}</span>
       </div>
       {approvalPreviewQueue.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
           {approvalPreviewQueue.map(ticket => (
             <div
               key={ticket.id}
-              className="p-3 rounded-xl bg-white dark:bg-[#160D29] border border-[#E8DDF7] dark:border-[#35105E] flex items-center justify-between gap-2.5"
+              className="p-3 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] flex items-center justify-between gap-2.5"
             >
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="font-mono text-xs font-bold text-[#7135B5] dark:text-[#D8B4FE]">
+                  <span className="font-mono text-xs font-bold text-[var(--theme-primary)] dark:text-[#D8B4FE]">
                     {ticket.woNumber}
                   </span>
                   <StatusApprovalBadge
@@ -554,10 +554,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     reportStatus={ticket.reportStatusLabel}
                   />
                 </div>
-                <div className="text-xs font-bold text-[#261442] dark:text-white truncate">
+                <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                   {ticket.customerName}
                 </div>
-                <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate">
+                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
                   {ticket.installerName || '-'} · {ticket.contactorName || ticket.contractorName || '-'}
                 </div>
               </div>
@@ -576,7 +576,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           ))}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-[#E8DDF7] dark:border-[#4A258D] px-4 py-5 text-center text-xs text-[#52647A] dark:text-[#CEC0E8]">
+        <div className="rounded-xl border border-dashed border-[var(--theme-primary-border)] dark:border-[#4A258D] px-4 py-5 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
           Tidak ada WO dengan status Butuh Approval pada tanggal operasional {todayWIB}.
         </div>
       )}
@@ -608,20 +608,20 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         <div className="space-y-2.5">
           {sectionMode === 'unified_compact' ? (
             <div className="px-0.5 flex flex-wrap items-center justify-between gap-2">
-              <h4 className="font-display text-xs sm:text-sm font-bold text-[#261442] dark:text-white">
+              <h4 className="font-display text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Ringkasan Operasional Per Vendor / Kontraktor
               </h4>
-              <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+              <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 Klik nama Vendor atau angka untuk drill-down daftar WO.
               </p>
             </div>
           ) : (
             <div className="card-3d-lavender rounded-xl px-4 py-3 flex items-center justify-between">
               <div>
-                <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+                <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                   Ringkasan Operasional Per Vendor / Kontraktor
                 </h3>
-                <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+                <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                   Klik nama Vendor atau angka untuk filter &amp; drill-down daftar WO Vendor tersebut.
                 </p>
               </div>
@@ -695,12 +695,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     onChange: setVendorSearch,
                     placeholder: 'Cari nama vendor...'
                   },
-                  tdClassName: 'font-semibold text-[#26364A] dark:text-white',
+                  tdClassName: 'font-semibold text-[var(--theme-text-primary)] dark:text-white',
                   render: row => (
                     <button
                       type="button"
                       onClick={() => onDrillDown('total_today', { contractor: row.contractorName })}
-                      className="text-left hover:text-[#5145A6] dark:hover:text-[#D8B4FE] hover:underline flex items-center gap-2 cursor-pointer"
+                      className="text-left hover:text-[var(--theme-primary-deep)] dark:hover:text-[#D8B4FE] hover:underline flex items-center gap-2 cursor-pointer"
                     >
                       <span>{row.contractorName}</span>
                       {row.unmapped > 0 && (
@@ -756,7 +756,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('checked_in_progress', { contractor: row.contractorName })}
-                      className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={row.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -909,13 +909,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         <div className="space-y-2.5">
           {sectionMode === 'unified_compact' ? (
             <div className="px-0.5">
-              <h4 className="font-display text-xs sm:text-sm font-bold text-[#261442] dark:text-white">
+              <h4 className="font-display text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Ringkasan Per Area / Wilayah
               </h4>
             </div>
           ) : (
             <div className="card-3d-lavender rounded-xl px-4 py-3">
-              <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+              <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Ringkasan Per Area / Wilayah
               </h3>
             </div>
@@ -960,7 +960,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     <button
                       type="button"
                       onClick={() => onDrillDown('total_today', { area: a.area })}
-                      className="font-semibold text-[#26364A] dark:text-white hover:text-[#5145A6] dark:hover:text-[#D8B4FE] hover:underline cursor-pointer"
+                      className="font-semibold text-[var(--theme-text-primary)] dark:text-white hover:text-[var(--theme-primary-deep)] dark:hover:text-[#D8B4FE] hover:underline cursor-pointer"
                     >
                       {a.area}
                     </button>
@@ -1020,7 +1020,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         e.stopPropagation();
                         onDrillDown('checked_in_progress', { area: a.area });
                       }}
-                      className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={a.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1097,13 +1097,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         <div className="space-y-2.5">
           {sectionMode === 'unified_compact' ? (
             <div className="px-0.5">
-              <h4 className="font-display text-xs sm:text-sm font-bold text-[#261442] dark:text-white">
+              <h4 className="font-display text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Distribusi &amp; Beban Kerja Leader
               </h4>
             </div>
           ) : (
             <div className="card-3d-lavender rounded-xl px-4 py-3">
-              <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+              <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Distribusi &amp; Beban Kerja Leader
               </h3>
             </div>
@@ -1150,7 +1150,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     onChange: setLeaderSearch,
                     placeholder: 'Cari nama leader...'
                   },
-                  tdClassName: 'font-semibold text-[#26364A] dark:text-white',
+                  tdClassName: 'font-semibold text-[var(--theme-text-primary)] dark:text-white',
                   render: l => (
                     <button
                       type="button"
@@ -1161,7 +1161,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           l.contractorName && l.contractorName !== 'Tanpa Vendor' ? { contractor: l.contractorName } : undefined
                         );
                       }}
-                      className="font-semibold text-[#26364A] dark:text-white hover:text-[#5145A6] dark:hover:text-[#D8B4FE] hover:underline cursor-pointer"
+                      className="font-semibold text-[var(--theme-text-primary)] dark:text-white hover:text-[var(--theme-primary-deep)] dark:hover:text-[#D8B4FE] hover:underline cursor-pointer"
                     >
                       {l.leaderName}
                     </button>
@@ -1180,7 +1180,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     options: leaderVendorOptions,
                     onChange: setLeaderVendorFilter
                   },
-                  tdClassName: 'text-[#52647A] dark:text-[#CEC0E8]',
+                  tdClassName: 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]',
                   render: l => l.contractorName
                 },
                 {
@@ -1246,7 +1246,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           l.contractorName && l.contractorName !== 'Tanpa Vendor' ? { contractor: l.contractorName } : undefined
                         );
                       }}
-                      className="text-[#5145A6] dark:text-[#D8B4FE] hover:underline cursor-pointer"
+                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={l.assigned} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1269,7 +1269,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           l.contractorName && l.contractorName !== 'Tanpa Vendor' ? { contractor: l.contractorName } : undefined
                         );
                       }}
-                      className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={l.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1332,13 +1332,13 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
         <div className="space-y-2.5">
           {sectionMode === 'unified_compact' ? (
             <div className="px-0.5">
-              <h4 className="font-display text-xs sm:text-sm font-bold text-[#261442] dark:text-white">
+              <h4 className="font-display text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Produktivitas &amp; Status Pekerjaan Teknisi
               </h4>
             </div>
           ) : (
             <div className="card-3d-lavender rounded-xl px-4 py-3">
-              <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+              <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Produktivitas &amp; Status Pekerjaan Teknisi
               </h3>
             </div>
@@ -1393,7 +1393,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     onChange: setInstallerSearch,
                     placeholder: 'Cari nama teknisi...'
                   },
-                  tdClassName: 'font-semibold text-[#26364A] dark:text-white',
+                  tdClassName: 'font-semibold text-[var(--theme-text-primary)] dark:text-white',
                   render: inst => (
                     <button
                       type="button"
@@ -1405,7 +1405,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           installerName: inst.installerName
                         });
                       }}
-                      className="font-semibold text-[#26364A] dark:text-white hover:text-[#5145A6] dark:hover:text-[#D8B4FE] hover:underline cursor-pointer"
+                      className="font-semibold text-[var(--theme-text-primary)] dark:text-white hover:text-[var(--theme-primary-deep)] dark:hover:text-[#D8B4FE] hover:underline cursor-pointer"
                     >
                       {inst.installerName}
                     </button>
@@ -1424,7 +1424,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     options: installerVendorOptions,
                     onChange: setInstallerVendorFilter
                   },
-                  tdClassName: 'text-[#52647A] dark:text-[#CEC0E8]',
+                  tdClassName: 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]',
                   render: inst => inst.contractorName
                 },
                 {
@@ -1440,7 +1440,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     options: installerAreaOptions,
                     onChange: setInstallerAreaFilter
                   },
-                  tdClassName: 'text-[#52647A] dark:text-[#CEC0E8]',
+                  tdClassName: 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]',
                   render: inst => inst.area
                 },
                 {
@@ -1485,7 +1485,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           installerName: inst.installerName
                         });
                       }}
-                      className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
+                      className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold hover:underline cursor-pointer"
                     >
                       <AnimatedCount value={inst.checkedInProgress} isLoading={showLoadingPlaceholder} />
                     </button>
@@ -1605,12 +1605,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
             {sectionMode === 'unified_compact' ? (
               <div className="card-3d-lavender rounded-2xl px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
-                  <div className="w-8 h-8 rounded-lg bg-[#EAE8FF] dark:bg-[#2E1459] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                     <Activity className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[#26364A] dark:text-white">
+                      <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
                         Ringkasan KPI Operasional
                       </h2>
                       <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
@@ -1618,7 +1618,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       </span>
                     </div>
                     {lastKpiWibLabel && (
-                      <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] font-mono tabular-nums">
+                      <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono tabular-nums">
                         Update KPI: {lastKpiWibLabel} WIB · Klik kartu untuk drill-down
                       </p>
                     )}
@@ -1629,12 +1629,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   {isGlobalRole ? (
                     <>
                       <div className="relative w-full sm:w-auto">
-                        <Building2 className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Vendor Kontraktor"
                           value={kpiContractorFilter}
                           onChange={(e) => setKpiContractorFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
                         >
                           <option value="ALL">Semua Vendor / Kontraktor</option>
                           {contractorsList.map(vendor => (
@@ -1651,7 +1651,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           aria-label="Filter Area"
                           value={kpiAreaFilter}
                           onChange={(e) => setKpiAreaFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[40px] sm:min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
                         >
                           <option value="ALL">Semua Area</option>
                           {areasList.map(area => (
@@ -1663,11 +1663,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       </div>
                     </>
                   ) : (
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs text-[#52647A] dark:text-[#E9D5FF]">
-                      <Filter className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE]" />
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[36px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs text-[var(--theme-text-secondary)] dark:text-[#E9D5FF]">
+                      <Filter className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
                       <span>
                         Scope:{' '}
-                        <strong className="text-[#26364A] dark:text-white">
+                        <strong className="text-[var(--theme-text-primary)] dark:text-white">
                           {currentUser.contractor || 'Semua Vendor'} {currentUser.area ? `· ${currentUser.area}` : ''}
                         </strong>
                       </span>
@@ -1699,12 +1699,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               </div>
             ) : (
             <div
-              className="rounded-2xl bg-gradient-to-br from-white/95 via-[#F4F7FB]/92 to-[#EAE8FF]/88 text-[#26364A] p-4 sm:p-5 border-[#CFDCE8] dark:from-[#240C45] dark:via-[#35105E] dark:to-[#1A0933] dark:text-white border dark:border-[#7135B5]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_4px_0_#DDE6F0,0_14px_28px_-10px_rgba(38,54,74,0.10)] dark:shadow-[0_6px_0_#130626,0_14px_28px_-8px_rgba(36,12,69,0.45)]"
+              className="rounded-2xl bg-gradient-to-br from-white/95 via-[var(--theme-bg)]/92 to-[var(--theme-primary-soft)]/88 text-[var(--theme-text-primary)] p-4 sm:p-5 border-[var(--theme-border-strong)] dark:from-[#240C45] dark:via-[#35105E] dark:to-[#1A0933] dark:text-white border dark:border-[#7135B5]/40 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_4px_0_var(--theme-border),0_14px_28px_-10px_rgba(var(--theme-text-rgb),0.10)] dark:shadow-[0_6px_0_#130626,0_14px_28px_-8px_rgba(36,12,69,0.45)]"
             >
               <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[#EAE8FF] dark:bg-[#7135B5] text-[#5145A6] dark:text-white border border-[#DCE3F2] dark:border-white/15">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10.5px] font-bold bg-[var(--theme-primary-soft)] dark:bg-[#7135B5] text-[var(--theme-primary-deep)] dark:text-white border border-[var(--theme-border)] dark:border-white/15">
                       <Activity className="w-3.5 h-3.5" />
                       <span>WO Lifecycle Live KPI</span>
                     </span>
@@ -1739,10 +1739,10 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       </span>
                     </span>
                   </div>
-                  <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#26364A] dark:text-white">
+                  <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
                     Monitoring Status Operasional
                   </h2>
-                  <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
+                  <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                     Ringkasan progres operasional hari ini. Klik kartu untuk drill-down ke daftar Work Order.
                   </p>
                 </div>
@@ -1752,12 +1752,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   {isGlobalRole ? (
                     <>
                       <div className="relative w-full sm:w-auto">
-                        <Building2 className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <select
                           aria-label="Filter Vendor Kontraktor"
                           value={kpiContractorFilter}
                           onChange={(e) => setKpiContractorFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
                         >
                           <option value="ALL">Semua Vendor / Kontraktor</option>
                           {contractorsList.map(vendor => (
@@ -1774,7 +1774,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           aria-label="Filter Area"
                           value={kpiAreaFilter}
                           onChange={(e) => setKpiAreaFilter(e.target.value)}
-                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#65B8C4]/40 dark:focus:ring-[#D8B4FE]/50"
+                          className="w-full sm:w-auto pl-8 pr-7 py-2 min-h-[42px] sm:min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-secondary)]/40 dark:focus:ring-[#D8B4FE]/50"
                         >
                           <option value="ALL">Semua Area</option>
                           {areasList.map(area => (
@@ -1786,11 +1786,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                       </div>
                     </>
                   ) : (
-                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#160D29]/90 border border-[#DDE6F0] dark:border-[#5B35B1] text-xs text-[#52647A] dark:text-[#E9D5FF]">
-                      <Filter className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE]" />
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 min-h-[38px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29]/90 border border-[var(--theme-border)] dark:border-[#5B35B1] text-xs text-[var(--theme-text-secondary)] dark:text-[#E9D5FF]">
+                      <Filter className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
                       <span>
                         Scope:{' '}
-                        <strong className="text-[#26364A] dark:text-white">
+                        <strong className="text-[var(--theme-text-primary)] dark:text-white">
                           {currentUser.contractor || 'Semua Vendor'} {currentUser.area ? `· ${currentUser.area}` : ''}
                         </strong>
                       </span>
@@ -1822,7 +1822,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
 
               {/* Perspective Tabs (only shown inline in full mode) */}
               {sectionMode === 'full' && !isInstaller && !compact && (
-                <div className="mt-4 pt-3 border-t border-[#DDE6F0] dark:border-white/10 flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                <div className="mt-4 pt-3 border-t border-[var(--theme-border)] dark:border-white/10 flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {perspectiveTabs.map(tab => {
                     const Icon = tab.icon;
                     const active = perspective === tab.id;
@@ -1834,7 +1834,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                           active
                             ? 'btn-3d-primary text-white'
-                            : 'bg-white/85 dark:bg-white/10 text-[#52647A] dark:text-[#E9D5FF] hover:bg-[#F0EDFF] dark:hover:bg-white/18 hover:text-[#5145A6] dark:hover:text-white border border-[#DDE6F0] dark:border-white/10'
+                            : 'bg-white/85 dark:bg-white/10 text-[var(--theme-text-secondary)] dark:text-[#E9D5FF] hover:bg-[var(--theme-primary-softer)] dark:hover:bg-white/18 hover:text-[var(--theme-primary-deep)] dark:hover:text-white border border-[var(--theme-border)] dark:border-white/10'
                         }`}
                       >
                         <Icon className="w-3.5 h-3.5" />
@@ -1902,18 +1902,18 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {sectionMode === 'unified_compact' && (
             <div
               data-testid="dashboard-unified-kpi-group"
-              className="rounded-2xl border border-[#E8DDF7] dark:border-[#5B35B1] bg-[#FDFBFF] dark:bg-[#190B2E]/95 shadow-[0_4px_18px_-6px_rgba(38,20,66,0.08)] dark:shadow-[0_10px_28px_-8px_rgba(0,0,0,0.45)] p-3.5 sm:p-4 space-y-3.5"
+              className="rounded-2xl border border-[var(--theme-primary-border)] dark:border-[#5B35B1] bg-[var(--theme-surface)] dark:bg-[#190B2E]/95 shadow-[0_4px_18px_-6px_rgba(var(--theme-text-rgb),0.08)] dark:shadow-[0_10px_28px_-8px_rgba(0,0,0,0.45)] p-3.5 sm:p-4 space-y-3.5"
             >
               {/* Cluster 1: Operational Execution Lifecycle (9 KPIs) */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-4 rounded-full bg-[#7135B5] dark:bg-[#A380FE]" />
-                    <h3 className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#261442] dark:text-white">
+                    <span className="w-1.5 h-4 rounded-full bg-[var(--theme-primary)] dark:bg-[#A380FE]" />
+                    <h3 className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-white">
                       Ringkasan Eksekusi Operasional
                     </h3>
                   </div>
-                  <span className="px-2 py-0.5 rounded-md bg-[#F0EAFE] dark:bg-[#2E1459] border border-[#E8DDF7] dark:border-[#5B35B1]/70 text-[10.5px] font-mono font-bold text-[#7135B5] dark:text-[#D8B4FE] tabular-nums">
+                  <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] border border-[var(--theme-primary-border)] dark:border-[#5B35B1]/70 text-[10.5px] font-mono font-bold text-[var(--theme-primary)] dark:text-[#D8B4FE] tabular-nums">
                     Total Hari Ini: <AnimatedCount value={c.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
                   </span>
                 </div>
@@ -1925,12 +1925,12 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               {/* Cluster 2: Approval & Verification QC (8 KPIs) */}
               <div
                 data-testid="dashboard-approval-work-order"
-                className="pt-3 border-t border-[#E8DDF7] dark:border-[#35105E] space-y-2"
+                className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] space-y-2"
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="w-1.5 h-4 rounded-full bg-[#A380FE] dark:bg-[#D8B4FE]" />
-                    <h3 className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#261442] dark:text-white">
+                    <h3 className="font-display text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-white">
                       Verifikasi, Approval &amp; Penutupan
                     </h3>
                     <span
@@ -1971,7 +1971,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               </div>
 
               {/* Integrated Segmented Control for Vendor / Area / Leader / Teknisi / Antrean Approval */}
-              <div className="pt-3 border-t border-[#E8DDF7] dark:border-[#35105E] space-y-3">
+              <div className="pt-3 border-t border-[var(--theme-primary-border)] dark:border-[#35105E] space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                     {unifiedSegmentedTabs.map(tab => {
@@ -1991,8 +1991,8 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                           }}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                             active
-                              ? 'bg-[#7135B5] text-white shadow-[0_2px_0_#4c1d95] dark:bg-[#7135B5] dark:text-white'
-                              : 'bg-[#F0EAFE]/80 dark:bg-white/10 text-[#261442] dark:text-[#E9D5FF] hover:bg-[#F0EAFE] dark:hover:bg-white/18 border border-[#E8DDF7] dark:border-white/10'
+                              ? 'bg-[var(--theme-primary)] text-white shadow-[0_2px_0_#4c1d95] dark:bg-[#7135B5] dark:text-white'
+                              : 'bg-[var(--theme-primary-soft)]/80 dark:bg-white/10 text-[var(--theme-text-primary)] dark:text-[#E9D5FF] hover:bg-[var(--theme-primary-soft)] dark:hover:bg-white/18 border border-[var(--theme-primary-border)] dark:border-white/10'
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -2005,7 +2005,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   <button
                     type="button"
                     onClick={() => setUnifiedDetailExpanded(prev => !prev)}
-                    className="self-start sm:self-auto text-[11px] font-bold text-[#7135B5] dark:text-[#D8B4FE] hover:underline cursor-pointer whitespace-nowrap px-1"
+                    className="self-start sm:self-auto text-[11px] font-bold text-[var(--theme-primary)] dark:text-[#D8B4FE] hover:underline cursor-pointer whitespace-nowrap px-1"
                   >
                     {unifiedDetailExpanded ? 'Ringkas Tabel' : 'Tampilkan Detail'}
                   </button>
@@ -2024,16 +2024,16 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
           {sectionMode === 'operational_and_approval' && (
             <div
               data-testid="dashboard-approval-work-order"
-              className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4 border border-[#DCE3F2] dark:border-[#5B35B1]"
+              className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4 border border-[var(--theme-border)] dark:border-[#5B35B1]"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                 <div className="flex items-start gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-[#FFF2D9] dark:bg-orange-950/60 border border-[#F2CF95] dark:border-orange-800 text-[#C88735] dark:text-orange-300 flex items-center justify-center shrink-0">
                     <ClipboardCheck className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[#26364A] dark:text-white">
+                      <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
                         Approval Work Order
                       </h2>
                       <span
@@ -2046,7 +2046,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         <AnimatedCount value={c.butuhApproval} isLoading={showLoadingPlaceholder} /> Menunggu Approval
                       </span>
                     </div>
-                    <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] mt-0.5">
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
                       Verifikasi laporan teknisi, approval Dispatch, revisi, dan penutupan Work Order.
                     </p>
                   </div>
@@ -2079,7 +2079,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
               </div>
 
               {approvalPreviewQueue.length > 0 && (
-                <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-2">
+                <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
                   {renderApprovalPreviewPanel()}
                 </div>
               )}
@@ -2091,7 +2091,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
       {/* Perspective Switcher Bar (perspectives_only mode) */}
       {sectionMode === 'perspectives_only' && !isInstaller && !compact && (
         <div className="card-3d-lavender rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs font-bold text-[#26364A] dark:text-white">
+          <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
             Breakdown Operasional Berdasarkan Dimensi
           </div>
           <div className="flex flex-nowrap sm:flex-wrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -2106,7 +2106,7 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                   className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     active
                       ? 'btn-3d-primary text-white'
-                      : 'bg-white/85 dark:bg-white/10 text-[#52647A] dark:text-[#E9D5FF] hover:bg-[#F0EDFF] dark:hover:bg-white/18 hover:text-[#5145A6] dark:hover:text-white border border-[#DDE6F0] dark:border-white/10'
+                      : 'bg-white/85 dark:bg-white/10 text-[var(--theme-text-secondary)] dark:text-[#E9D5FF] hover:bg-[var(--theme-primary-softer)] dark:hover:bg-white/18 hover:text-[var(--theme-primary-deep)] dark:hover:text-white border border-[var(--theme-border)] dark:border-white/10'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />

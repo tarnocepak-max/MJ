@@ -124,10 +124,10 @@ export function deriveGlobalSyncStatus(input: DeriveGlobalSyncStatusInput): Glob
       isLiveSse: realtimeConnectionState === 'connected' && !isDeltaPolling,
       isPollingFallback: isDeltaPolling,
       lastUpdatedWib,
-      dotClass: 'bg-[#6657C8] dark:bg-[#a855f7] animate-pulse',
-      textClass: 'text-[#5145A6] dark:text-[#DAB9FF]',
+      dotClass: 'bg-[var(--theme-primary)] dark:bg-[#a855f7] animate-pulse',
+      textClass: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]',
       pillClass:
-        'bg-[#F0EDFF] text-[#5145A6] dark:bg-[#7135b5]/15 dark:text-[#DAB9FF] border border-[#6657C8]/25 dark:border-[#7135b5]/30'
+        'bg-[var(--theme-primary-softer)] text-[var(--theme-primary-deep)] dark:bg-[#7135b5]/15 dark:text-[#DAB9FF] border border-[var(--theme-primary)]/25 dark:border-[#7135b5]/30'
     };
   }
 

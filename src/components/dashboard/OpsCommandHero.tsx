@@ -399,10 +399,10 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeView === 'overview'
                 ? 'mj-tactile-tab-active'
-                : 'text-[#52647A] dark:text-[#cabde8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5'
+                : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5'
             }`}
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#dab9ff]" />
+            <LayoutGrid className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
             <span>Operations Overview</span>
           </button>
 
@@ -415,10 +415,10 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 activeView === 'verification'
                   ? 'mj-tactile-tab-active'
-                  : 'text-[#52647A] dark:text-[#cabde8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5'
+                  : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5'
               }`}
             >
-              <ClipboardCheck className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#dab9ff]" />
+              <ClipboardCheck className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
               <span>Antrean Verifikasi QC</span>
               {counts.butuhApproval > 0 && (
                 <span className="px-1.5 py-0.5 rounded bg-[#D45B66] dark:bg-[#DC4C5A] text-white font-mono text-[10px] tabular-nums">
@@ -436,12 +436,12 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
             className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               activeView === 'queue'
                 ? 'mj-tactile-tab-active'
-                : 'text-[#52647A] dark:text-[#cabde8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5'
+                : 'text-[var(--theme-text-secondary)] dark:text-[#cabde8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/5'
             }`}
           >
-            <Layers className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#dab9ff]" />
+            <Layers className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#dab9ff]" />
             <span>Live Queue &amp; Dispatch</span>
-            <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105e] text-[#5145A6] dark:text-[#dab9ff] font-mono text-[10px] tabular-nums">
+            <span className="px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105e] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-mono text-[10px] tabular-nums">
               <AnimatedCount value={counts.totalToday} isLoading={showLoadingPlaceholder} />
             </span>
           </button>
@@ -494,14 +494,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   onDrillDown?.('total_today');
                 }
               }}
-              className="mj-tactile-card p-5 border border-[#DDE6F0] dark:border-[#3b1d78] space-y-3 hover:border-[#6657C8]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
+              className="mj-tactile-card p-5 border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-3 hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#dab9ff]">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                     TODAY OPERATIONAL VOLUME
                   </span>
-                  <h2 className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white font-mono tabular-nums mt-0.5">
+                  <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
                     <AnimatedCount value={counts.totalToday} suffix=" WO" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
@@ -513,25 +513,25 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               <svg viewBox="0 0 200 42" className="w-full h-11 overflow-visible" aria-label="Pipeline WO Sparkline">
                 <defs>
                   <linearGradient id="mj-ops-spark" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="#6657C8" stopOpacity="0.24" />
-                    <stop offset="100%" stopColor="#65B8C4" stopOpacity="0.02" />
+                    <stop offset="0%" stopColor="var(--theme-primary)" stopOpacity="0.24" />
+                    <stop offset="100%" stopColor="var(--theme-secondary)" stopOpacity="0.02" />
                   </linearGradient>
                 </defs>
                 <path d={sparklineData.areaPath} fill="url(#mj-ops-spark)" />
-                <path d={sparklineData.linePath} fill="none" stroke="#6657C8" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                <path d={sparklineData.linePath} fill="none" stroke="var(--theme-primary)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
                 {sparklineData.pts.map((pt, idx) => (
-                  <circle key={idx} cx={pt.x} cy={pt.y} r="2.5" className="fill-[#5145A6] dark:fill-[#dab9ff]" />
+                  <circle key={idx} cx={pt.x} cy={pt.y} r="2.5" className="fill-[var(--theme-primary-deep)] dark:fill-[#dab9ff]" />
                 ))}
               </svg>
 
-              <div className="flex items-center justify-between text-[11px] font-mono text-[#52647A] dark:text-[#cabde8] tabular-nums pt-1 border-t border-[#DDE6F0] dark:border-[#35105e]">
+              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums pt-1 border-t border-[var(--theme-border)] dark:border-[#35105e]">
                 <button
                   type="button"
                   onClick={e => {
                     e.stopPropagation();
                     onDrillDown?.('assigned');
                   }}
-                  className="hover:underline hover:text-[#5145A6] dark:hover:text-[#DAB9FF] cursor-pointer"
+                  className="hover:underline hover:text-[var(--theme-primary-deep)] dark:hover:text-[#DAB9FF] cursor-pointer"
                 >
                   Assigned: <AnimatedCount value={counts.assigned} isLoading={showLoadingPlaceholder} />
                 </button>
@@ -541,7 +541,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     e.stopPropagation();
                     onDrillDown?.('unassigned');
                   }}
-                  className="hover:underline hover:text-[#5145A6] dark:hover:text-[#DAB9FF] cursor-pointer"
+                  className="hover:underline hover:text-[var(--theme-primary-deep)] dark:hover:text-[#DAB9FF] cursor-pointer"
                 >
                   Belum Assign: <AnimatedCount value={counts.unassigned} isLoading={showLoadingPlaceholder} />
                 </button>
@@ -559,38 +559,38 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   onDrillDown?.('butuh_approval');
                 }
               }}
-              className="mj-tactile-card p-5 border border-[#DDE6F0] dark:border-[#3b1d78] space-y-3 hover:border-[#6657C8]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
+              className="mj-tactile-card p-5 border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-3 hover:border-[var(--theme-primary)]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#6657C8] dark:text-[#dab9ff]">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary)] dark:text-[#dab9ff]">
                     DISPATCH APPROVAL FUNNEL
                   </span>
-                  <h2 className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white font-mono tabular-nums mt-0.5">
+                  <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
                     <AnimatedCount value={counts.butuhApproval} suffix=" Antrean" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
-                <span className="p-2 rounded-xl bg-[#EAE8FF] dark:bg-[#2e1459] text-[#5145A6] dark:text-[#dab9ff]">
+                <span className="p-2 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                   <ClipboardCheck className="w-4 h-4" />
                 </span>
               </div>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] font-semibold">
-                  <span className="text-[#52647A] dark:text-[#cabde8]">Done / Closed Dispatch</span>
-                  <span className="font-mono font-bold text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
+                  <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Done / Closed Dispatch</span>
+                  <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
                     <AnimatedCount value={completedCount} suffix=" Done" isLoading={showLoadingPlaceholder} /> · <AnimatedCount value={counts.closed} suffix=" Closed" isLoading={showLoadingPlaceholder} /> / <AnimatedCount value={counts.totalToday} isLoading={showLoadingPlaceholder} />
                   </span>
                 </div>
                 <div className="mj-tactile-well h-2.5 w-full overflow-hidden p-0.5">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#6657C8] to-[#218A63] dark:from-[#7135b5] dark:to-[#16a36a] transition-all duration-500"
+                    className="h-full rounded-full bg-gradient-to-r from-[var(--theme-primary)] to-[#218A63] dark:from-[#7135b5] dark:to-[#16a36a] transition-all duration-500"
                     style={{ width: `${completionPct}%` }}
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between text-[11px] font-mono text-[#52647A] dark:text-[#cabde8] tabular-nums pt-1 border-t border-[#DDE6F0] dark:border-[#35105e]">
+              <div className="flex items-center justify-between text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums pt-1 border-t border-[var(--theme-border)] dark:border-[#35105e]">
                 <button
                   type="button"
                   onClick={e => {
@@ -625,14 +625,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   onDrillDown?.('checked_in_progress');
                 }
               }}
-              className="mj-tactile-card p-5 border border-[#DDE6F0] dark:border-[#3b1d78] space-y-3 flex flex-col justify-between hover:border-[#2E7D8B]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
+              className="mj-tactile-card p-5 border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-3 flex flex-col justify-between hover:border-[#2E7D8B]/60 dark:hover:border-[#A78BFA]/60 hover:-translate-y-0.5 transition-all cursor-pointer text-left"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-teal-300">
                     FIELD EXECUTION &amp; SYNC
                   </span>
-                  <h2 className="font-display text-2xl font-extrabold text-[#26364A] dark:text-white font-mono tabular-nums mt-0.5">
+                  <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
                     <AnimatedCount value={counts.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
@@ -640,7 +640,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                   title={globalSyncStatus.detailLabel}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] font-bold ${
                     globalSyncStatus.state === 'connected'
-                      ? 'bg-[#DDF4F4] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff]'
+                      ? 'bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff]'
                       : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
                       ? 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300'
                       : 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300'
@@ -659,7 +659,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                 }}
                 className="mj-tactile-well w-full p-2.5 flex items-center justify-between text-[11px] font-mono tabular-nums hover:ring-1 hover:ring-[#C88735]/40 cursor-pointer text-left"
               >
-                <span className="text-[#52647A] dark:text-[#cabde8]">Belum Check-in:</span>
+                <span className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Belum Check-in:</span>
                 <span className="font-bold text-[#9D661F] dark:text-amber-300">
                   <AnimatedCount value={counts.notCheckedIn} suffix=" WO" isLoading={showLoadingPlaceholder} />
                 </span>
@@ -689,12 +689,12 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
 
           {/* Live Work Order Queue Table / Mobile Priority Cards */}
           <div className="space-y-3">
-            <div className="mj-tactile-card border border-[#DDE6F0] dark:border-[#3b1d78] px-4 sm:px-5 py-3.5 bg-[#F8FAFD] dark:bg-[#1a0f30] flex flex-wrap items-center justify-between gap-3">
+            <div className="mj-tactile-card border border-[var(--theme-border)] dark:border-[#3b1d78] px-4 sm:px-5 py-3.5 bg-[var(--theme-surface-soft)] dark:bg-[#1a0f30] flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-white">
+                <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
                   Antrean Prioritas Work Order Aktif ({priorityQueueTickets.length} Teratas)
                 </h3>
-                <p className="text-[11px] text-[#52647A] dark:text-[#cabde8]">
+                <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                   Menampilkan tiket aktif sesuai scope peran {currentUser.role.replace('_', ' ')}.
                 </p>
               </div>
@@ -712,7 +712,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               data={priorityQueueTickets}
               getRowKey={t => t.id}
               stickyHeader={false}
-              mobileTitle={t => <span className="font-mono text-[#5145A6] dark:text-[#DAB9FF]">{t.woNumber}</span>}
+              mobileTitle={t => <span className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{t.woNumber}</span>}
               mobileSubtitle={t => `${t.customerName} • ${t.slotTime || t.appointmentDate || todayWIB}`}
               mobileStatus={t => (
                 <>
@@ -756,7 +756,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     key: 'woNumber',
                     label: 'WO Number',
                     priority: 'hidden_mobile',
-                    tdClassName: 'font-mono font-bold text-[#5145A6] dark:text-[#dab9ff] whitespace-nowrap',
+                    tdClassName: 'font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] whitespace-nowrap',
                     render: t => t.woNumber
                   },
                   {
@@ -765,10 +765,10 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     priority: 'hidden_mobile',
                     render: t => (
                       <div>
-                        <div className="font-semibold text-[#26364A] dark:text-white truncate max-w-[180px]">
+                        <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate max-w-[180px]">
                           {t.customerName}
                         </div>
-                        <div className="text-[10.5px] font-mono text-[#8492A5] dark:text-[#cabde8]">
+                        <div className="text-[10.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">
                           {t.slotTime || t.appointmentDate || todayWIB}
                         </div>
                       </div>
@@ -779,9 +779,9 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     label: 'Vendor & Area',
                     priority: 'primary',
                     render: t => (
-                      <div className="text-[#52647A] dark:text-[#cabde8]">
+                      <div className="text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                         <div className="font-medium truncate max-w-[170px]">{t.contactorName || '-'}</div>
-                        <div className="text-[10.5px] text-[#8492A5] dark:text-[#cabde8]/80">{t.area || '-'}</div>
+                        <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8]/80">{t.area || '-'}</div>
                       </div>
                     )
                   },
@@ -791,7 +791,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
                     priority: 'primary',
                     render: t =>
                       t.installerName ? (
-                        <span className="font-semibold text-[#26364A] dark:text-white">{t.installerName}</span>
+                        <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white">{t.installerName}</span>
                       ) : (
                         <span className="italic text-[#C88735] dark:text-amber-300 font-semibold">Belum Assign</span>
                       )

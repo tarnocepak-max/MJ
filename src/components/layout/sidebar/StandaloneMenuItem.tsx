@@ -31,8 +31,8 @@ const BADGE_CLASSES = {
     idle: 'bg-[#E4F5EC] text-[#15803D] dark:bg-[#16A36A]/25 dark:text-emerald-300'
   },
   purple: {
-    active: 'bg-[#7135B5] text-white dark:bg-white/20 dark:text-white',
-    idle: 'bg-[#F0EAFE] text-[#7135B5] border border-[#E8DDF7] dark:border-transparent dark:bg-[#35105E] dark:text-[#D8B4FE]'
+    active: 'bg-[var(--theme-sb-primary)] text-white dark:bg-white/20 dark:text-white',
+    idle: 'bg-[var(--theme-sb-soft)] text-[var(--theme-sb-primary)] border border-[var(--theme-sb-border)] dark:border-transparent dark:bg-[#35105E] dark:text-[#D8B4FE]'
   }
 } as const;
 
@@ -69,12 +69,12 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
             ? `transition-colors duration-150 ${
                 isActive
                   ? palette.activeRowClass
-                  : `border border-transparent text-[#261442] dark:text-[#CEC0E8] dark:hover:text-white ${palette.hoverRowClass}`
+                  : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white ${palette.hoverRowClass}`
               }`
             : `transition-all duration-200 ${
                 isActive
                   ? `backdrop-blur-md ${palette.activeRowClass}`
-                  : `border border-transparent text-[#261442] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(38,20,66,0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
+                  : `border border-transparent text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
               }`
         }`}
       >
@@ -87,14 +87,14 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
         />
         {badgeInfo && (
           <span
-            className={`absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full text-[9px] font-mono font-bold flex items-center justify-center tabular-nums ring-2 ring-[#FDFBFF] dark:ring-[#160D29] ${
+            className={`absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full text-[9px] font-mono font-bold flex items-center justify-center tabular-nums ring-2 ring-[var(--theme-sb-bg)] dark:ring-[#160D29] ${
               badgeInfo.color === 'rose'
                 ? 'bg-[#D45B66] dark:bg-[#DC4C5A] text-white'
                 : badgeInfo.color === 'amber'
                 ? 'bg-[#C88735] dark:bg-[#D97706] text-white'
                 : badgeInfo.color === 'emerald'
                 ? 'bg-[#218A63] dark:bg-[#16A36A] text-white'
-                : 'bg-[#7135B5] dark:bg-[#7b1eca] text-white'
+                : 'bg-[var(--theme-sb-primary)] dark:bg-[#7b1eca] text-white'
             }`}
           >
             {typeof badgeInfo.text === 'number' && badgeInfo.text > 99 ? '99+' : badgeInfo.text}
@@ -117,7 +117,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
       } rounded-[14px] text-[13px] cursor-pointer transition-all duration-200 ${
         isActive
           ? `backdrop-blur-md font-bold ${palette.activeRowClass}`
-          : `border border-transparent font-semibold text-[#261442] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(38,20,66,0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
+          : `border border-transparent font-semibold text-[var(--theme-sb-text-primary)] dark:text-[#CEC0E8] dark:hover:text-white hover:-translate-y-[1px] active:translate-y-[1px] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.82),0_4px_10px_-4px_rgba(var(--theme-sb-deep-rgb),0.12)] dark:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_4px_12px_-4px_rgba(0,0,0,0.35)] ${palette.hoverRowClass}`
       }`}
     >
       <ColoredNavIcon

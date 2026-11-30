@@ -20,7 +20,7 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
     <div
       role="status"
       aria-live="polite"
-      className={`relative z-10 flex flex-col items-center justify-center text-center p-6 sm:p-8 rounded-2xl bg-white/94 dark:bg-[#120C2F]/92 backdrop-blur-2xl border border-[#D8CCF3] dark:border-purple-400/35 shadow-[0_24px_60px_-14px_rgba(79,70,229,0.22)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.55)] max-w-sm sm:max-w-md w-full mx-4 overflow-hidden select-none animate-in fade-in zoom-in-95 duration-200 ${className}`}
+      className={`relative z-10 flex flex-col items-center justify-center text-center p-6 sm:p-8 rounded-2xl bg-white/94 dark:bg-[#120C2F]/92 backdrop-blur-2xl border border-[var(--theme-primary-border)] dark:border-purple-400/35 shadow-[0_24px_60px_-14px_rgba(79,70,229,0.22)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.55)] max-w-sm sm:max-w-md w-full mx-4 overflow-hidden select-none animate-in fade-in zoom-in-95 duration-200 ${className}`}
     >
       {/* Top Neon Fiber Accent Border */}
       <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#22D3EE] via-[#8B5CF6] to-[#EC4899]" />
@@ -111,17 +111,17 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
             Jaws
           </span>
         </div>
-        <h4 className="text-xs sm:text-sm font-bold tracking-wider text-[#5145A6] dark:text-purple-200 uppercase">
+        <h4 className="text-xs sm:text-sm font-bold tracking-wider text-[var(--theme-primary-deep)] dark:text-purple-200 uppercase">
           {title}
         </h4>
-        <p className="text-[11px] text-[#52647A] dark:text-purple-200/80 font-medium tracking-wide">
+        <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-purple-200/80 font-medium tracking-wide">
           {subtitle}
         </p>
       </div>
 
       {/* Neon Fiber Optic Rocket Trajectory Progress Bar */}
       <div className="relative z-10 w-full mt-5">
-        <div className="h-2 w-full bg-[#EDF3F8] dark:bg-black/50 rounded-full overflow-hidden border border-[#DDE6F0] dark:border-purple-500/30 relative">
+        <div className="h-2 w-full bg-[var(--theme-bg-secondary)] dark:bg-black/50 rounded-full overflow-hidden border border-[var(--theme-border)] dark:border-purple-500/30 relative">
           {progressPercent !== undefined ? (
             <div
               className="h-full bg-gradient-to-r from-[#22D3EE] via-[#8B5CF6] to-[#EC4899] transition-all duration-300 rounded-full"
@@ -133,16 +133,16 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
         </div>
 
         {progressPercent !== undefined && (
-          <span className="text-[10px] font-mono text-[#5145A6] dark:text-purple-300/90 mt-1 block font-semibold">
+          <span className="text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-purple-300/90 mt-1 block font-semibold">
             {Math.round(progressPercent)}%
           </span>
         )}
       </div>
 
       {/* Subtle MoraRepublic Ecosystem Footer */}
-      <div className="relative z-10 mt-4 pt-3 border-t border-[#DDE6F0]/80 dark:border-white/10 w-full flex items-center justify-center gap-2">
+      <div className="relative z-10 mt-4 pt-3 border-t border-[var(--theme-border)]/80 dark:border-white/10 w-full flex items-center justify-center gap-2">
         <span className="w-1.5 h-1.5 rounded-full bg-[#8B5CF6] animate-pulse" />
-        <span className="text-[9.5px] font-bold tracking-wider uppercase text-[#6657C8] dark:text-purple-300/80">
+        <span className="text-[9.5px] font-bold tracking-wider uppercase text-[var(--theme-primary)] dark:text-purple-300/80">
           Powered by MoraRepublic Rocket Engine
         </span>
       </div>
@@ -152,7 +152,7 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
   if (fullScreen) {
     return (
       <div
-        className="fixed inset-0 z-[9998] flex items-center justify-center bg-[#F4F7FB]/80 dark:bg-[#070B24]/85 backdrop-blur-md animate-in fade-in duration-200"
+        className="fixed inset-0 z-[9998] flex items-center justify-center bg-[var(--theme-bg)]/80 dark:bg-[#070B24]/85 backdrop-blur-md animate-in fade-in duration-200"
         aria-busy="true"
       >
         {content}

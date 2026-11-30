@@ -314,17 +314,17 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
             height: viewportStyle.dialogHeight,
             maxHeight: viewportStyle.dialogMaxHeight || 'calc(100dvh - 2rem)'
           }}
-          className="w-full max-w-4xl rounded-[24px] overflow-hidden flex flex-col bg-[#FDFBFF]/95 dark:bg-[#1E1238] border border-[#E8DDF7] dark:border-[#3B1D78] shadow-[0_24px_60px_-15px_rgba(38,20,66,0.28)] dark:shadow-2xl"
+          className="w-full max-w-4xl rounded-[24px] overflow-hidden flex flex-col bg-[var(--theme-surface)]/95 dark:bg-[#1E1238] border border-[var(--theme-primary-border)] dark:border-[#3B1D78] shadow-[0_24px_60px_-15px_rgba(var(--theme-text-rgb),0.28)] dark:shadow-2xl"
         >
           {/* 1. Header */}
-          <div className="shrink-0 px-5 sm:px-6 py-4 bg-gradient-to-r from-[#F6F1FE] via-[#FDFBFF] to-[#F0EAFE] dark:from-[#160D29] dark:via-[#1E1238] dark:to-[#241349] border-b border-[#E8DDF7] dark:border-[#35105E] flex items-start justify-between gap-3">
+          <div className="shrink-0 px-5 sm:px-6 py-4 bg-gradient-to-r from-[#F6F1FE] via-[var(--theme-surface)] to-[var(--theme-primary-soft)] dark:from-[#160D29] dark:via-[#1E1238] dark:to-[#241349] border-b border-[var(--theme-primary-border)] dark:border-[#35105E] flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[#F0EAFE] text-[#7135B5] border border-[#E8DDF7] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/50">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/50">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   Read-Only Review
                 </span>
-                <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[#261442] text-white dark:bg-[#35105E] dark:text-[#EEDBFF]">
+                <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[var(--theme-text-primary)] text-white dark:bg-[#35105E] dark:text-[#EEDBFF]">
                   {ticket.woNumber}
                 </span>
                 {evaluation.isCurrentlyReopened ? (
@@ -344,7 +344,7 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
 
               <h2
                 id="dispatch-review-modal-title"
-                className="font-display text-lg sm:text-xl font-extrabold text-[#261442] dark:text-white tracking-tight truncate"
+                className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight truncate"
               >
                 Dispatch Approval Review — {ticket.customerName}
               </h2>
@@ -354,7 +354,7 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
               type="button"
               onClick={onClose}
               aria-label="Tutup Dispatch Approval Review"
-              className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center bg-white/80 hover:bg-[#F0EAFE] text-[#5B4B73] border border-[#E8DDF7] dark:bg-[#22123F] dark:hover:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#3B1D78] transition-colors cursor-pointer"
+              className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center bg-white/80 hover:bg-[var(--theme-primary-soft)] text-[var(--theme-text-secondary)] border border-[var(--theme-primary-border)] dark:bg-[#22123F] dark:hover:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#3B1D78] transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -363,74 +363,74 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
           {/* Scrollable Body */}
           <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
             {/* 2. WO Information */}
-            <section className="rounded-2xl bg-white/85 dark:bg-[#160D29]/80 border border-[#E8DDF7] dark:border-[#35105E] p-4 space-y-3 shadow-sm">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#7135B5] dark:text-[#DAB9FF]">
+            <section className="rounded-2xl bg-white/85 dark:bg-[#160D29]/80 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-4 space-y-3 shadow-sm">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--theme-primary)] dark:text-[#DAB9FF]">
                 <FileText className="w-4 h-4" />
                 <span>WO Information</span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] p-3">
-                  <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">WO Number</div>
-                  <div className="font-mono font-bold text-[#261442] dark:text-white mt-0.5 break-all">
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] p-3">
+                  <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">WO Number</div>
+                  <div className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5 break-all">
                     {ticket.woNumber}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] p-3">
-                  <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">Customer &amp; ID</div>
-                  <div className="font-bold text-[#261442] dark:text-white mt-0.5 truncate" title={ticket.customerName}>
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] p-3">
+                  <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Customer &amp; ID</div>
+                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5 truncate" title={ticket.customerName}>
                     {ticket.customerName}
                   </div>
-                  <div className="font-mono text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] mt-0.5">
+                  <div className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
                     ID: {ticket.idCustomer || '-'}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] p-3">
-                  <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA] flex items-center gap-1">
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] p-3">
+                  <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] flex items-center gap-1">
                     <Calendar className="w-3 h-3" />
                     <span>Appointment Date</span>
                   </div>
-                  <div className="font-bold text-[#261442] dark:text-white mt-0.5">
+                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
                     {appointmentDate ? formatIndonesianWODate(appointmentDate) : '-'}
                   </div>
                   {cleanText(ticket.slotTime) && (
-                    <div className="text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] mt-0.5">
+                    <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
                       {ticket.slotTime}
                     </div>
                   )}
                 </div>
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] p-3">
-                  <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">Contractor &amp; Area</div>
-                  <div className="font-bold text-[#261442] dark:text-white mt-0.5 truncate" title={contractor}>
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] p-3">
+                  <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Contractor &amp; Area</div>
+                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5 truncate" title={contractor}>
                     {contractor}
                   </div>
-                  <div className="text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] mt-0.5 truncate" title={area}>
+                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5 truncate" title={area}>
                     Area: {area}
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="sm:col-span-2 rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                  <span className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA] shrink-0">Alamat Pelanggan</span>
-                  <span className="font-semibold text-[#261442] dark:text-white sm:text-right break-words">
+                <div className="sm:col-span-2 rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] shrink-0">Alamat Pelanggan</span>
+                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white sm:text-right break-words">
                     {cleanText(ticket.streetName || ticket.address || ticket.streetAlternatif) || '-'}
                   </span>
                 </div>
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] px-3 py-2.5 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">Leader / Korlap</span>
-                  <span className="font-bold text-[#261442] dark:text-white text-right">{leader}</span>
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] px-3 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Leader / Korlap</span>
+                  <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-right">{leader}</span>
                 </div>
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] px-3 py-2.5 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">Installer Bertugas</span>
-                  <span className="font-bold text-[#261442] dark:text-white text-right">{installer}</span>
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] px-3 py-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Installer Bertugas</span>
+                  <span className="font-bold text-[var(--theme-text-primary)] dark:text-white text-right">{installer}</span>
                 </div>
               </div>
             </section>
 
             {/* 3. Dispatch Approval Result */}
-            <section className="rounded-2xl bg-gradient-to-br from-[#F0EAFE]/85 via-white/95 to-[#E8F8F2]/80 dark:from-[#22123F] dark:via-[#1B1033] dark:to-[#132A28]/60 border border-[#DFD0FA] dark:border-[#4B2C8A] p-4 space-y-3 shadow-sm">
+            <section className="rounded-2xl bg-gradient-to-br from-[var(--theme-primary-soft)]/85 via-white/95 to-[#E8F8F2]/80 dark:from-[#22123F] dark:via-[#1B1033] dark:to-[#132A28]/60 border border-[#DFD0FA] dark:border-[#4B2C8A] p-4 space-y-3 shadow-sm">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#58149C] dark:text-[#DAB9FF]">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                   <CheckCircle2 className="w-4 h-4 text-[#16A36A] dark:text-emerald-400" />
                   <span>Dispatch Approval Result</span>
                 </div>
@@ -446,114 +446,114 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
 
               {latestApproval ? (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                  <div className="rounded-xl bg-white/85 dark:bg-[#160D29]/80 border border-[#E8DDF7] dark:border-[#35105E] p-3">
-                    <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">
+                  <div className="rounded-xl bg-white/85 dark:bg-[#160D29]/80 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-3">
+                    <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
                       Status Approval Dispatch
                     </div>
-                    <div className="font-extrabold text-[#261442] dark:text-white mt-0.5">
+                    <div className="font-extrabold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
                       {latestApproval.dispatchApprovalStatus || latestApproval.approvalStatus}
                     </div>
                     {latestApproval.woAgentStatus && (
-                      <div className="text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] mt-0.5">
+                      <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
                         Status WO Agent: {latestApproval.woAgentStatus}
                       </div>
                     )}
                   </div>
 
-                  <div className="rounded-xl bg-white/85 dark:bg-[#160D29]/80 border border-[#E8DDF7] dark:border-[#35105E] p-3">
-                    <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA] flex items-center gap-1">
+                  <div className="rounded-xl bg-white/85 dark:bg-[#160D29]/80 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-3">
+                    <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] flex items-center gap-1">
                       <UserCheck className="w-3.5 h-3.5" />
                       <span>Dispatch Approver</span>
                     </div>
-                    <div className="font-bold text-[#261442] dark:text-white mt-0.5">
+                    <div className="font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
                       {latestApproval.approvedBy || 'Dispatch'}
                     </div>
                     {latestApproval.approvedById && (
-                      <div className="font-mono text-[10.5px] text-[#7A6A93] dark:text-[#A78BFA] mt-0.5 truncate">
+                      <div className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] mt-0.5 truncate">
                         ID: {latestApproval.approvedById}
                       </div>
                     )}
                   </div>
 
-                  <div className="rounded-xl bg-white/85 dark:bg-[#160D29]/80 border border-[#E8DDF7] dark:border-[#35105E] p-3">
-                    <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA] flex items-center gap-1">
+                  <div className="rounded-xl bg-white/85 dark:bg-[#160D29]/80 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-3">
+                    <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] flex items-center gap-1">
                       <Clock className="w-3.5 h-3.5" />
                       <span>Waktu Approval</span>
                     </div>
-                    <div className="font-bold text-[#261442] dark:text-white mt-0.5 tabular-nums">
+                    <div className="font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5 tabular-nums">
                       {formatJakartaTimestamp(latestApproval.timestamp)}
                     </div>
                   </div>
 
-                  <div className="sm:col-span-3 rounded-xl bg-white/85 dark:bg-[#160D29]/80 border border-[#E8DDF7] dark:border-[#35105E] p-3">
-                    <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">
+                  <div className="sm:col-span-3 rounded-xl bg-white/85 dark:bg-[#160D29]/80 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-3">
+                    <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
                       Catatan Approval Dispatch
                     </div>
-                    <p className="text-xs text-[#261442] dark:text-[#F5EEFF] mt-1 whitespace-pre-wrap leading-relaxed">
+                    <p className="text-xs text-[var(--theme-text-primary)] dark:text-[#F5EEFF] mt-1 whitespace-pre-wrap leading-relaxed">
                       {cleanText(latestApproval.approvalNotes) || 'Tidak ada catatan approval tambahan.'}
                     </p>
                   </div>
                 </div>
               ) : (
-                <div className="rounded-xl bg-white/80 dark:bg-[#160D29]/80 border border-dashed border-[#D9C7F5] dark:border-[#4B386B] p-4 text-xs text-[#5B4B73] dark:text-[#CEC0E8] flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-[#7135B5] shrink-0" />
+                <div className="rounded-xl bg-white/80 dark:bg-[#160D29]/80 border border-dashed border-[var(--theme-primary-border)] dark:border-[#4B386B] p-4 text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-[var(--theme-primary)] shrink-0" />
                   <span>Data approval Dispatch historis tidak ditemukan pada record ticket ini.</span>
                 </div>
               )}
             </section>
 
             {/* 4. Installer Evidence & Work Result */}
-            <section className="rounded-2xl bg-white/85 dark:bg-[#160D29]/80 border border-[#E8DDF7] dark:border-[#35105E] p-4 space-y-3 shadow-sm">
+            <section className="rounded-2xl bg-white/85 dark:bg-[#160D29]/80 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-4 space-y-3 shadow-sm">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#7135B5] dark:text-[#DAB9FF]">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--theme-primary)] dark:text-[#DAB9FF]">
                   <Wrench className="w-4 h-4" />
                   <span>Installer Evidence &amp; Work Result</span>
                 </div>
-                <span className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA] tabular-nums">
+                <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] tabular-nums">
                   {evidencePhotos.length} Foto Evidence
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] p-3">
-                  <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">Hasil Pekerjaan</div>
-                  <div className="font-bold text-[#261442] dark:text-white mt-0.5">{workResult}</div>
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] p-3">
+                  <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Hasil Pekerjaan</div>
+                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5">{workResult}</div>
                   {reasonReport !== '-' && (
-                    <div className="text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] mt-0.5">
+                    <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
                       Alasan/Kategori: {reasonReport}
                     </div>
                   )}
                 </div>
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] p-3">
-                  <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">Redaman OPM</div>
-                  <div className="font-mono font-bold text-[#261442] dark:text-white mt-0.5">
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] p-3">
+                  <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">Redaman OPM</div>
+                  <div className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
                     {opmDbm ? `${opmDbm} dBm` : '-'}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] p-3">
-                  <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">FAT / Dropcore</div>
-                  <div className="font-mono font-bold text-[#261442] dark:text-white mt-0.5">
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] p-3">
+                  <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">FAT / Dropcore</div>
+                  <div className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5">
                     {fatLabel || '-'}
                   </div>
                   {dropcoreLength && (
-                    <div className="text-[11px] text-[#5B4B73] dark:text-[#CEC0E8] mt-0.5">
+                    <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
                       Dropcore: {dropcoreLength} m
                     </div>
                   )}
                 </div>
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] p-3">
-                  <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">SN ONT / Router</div>
-                  <div className="font-mono font-bold text-[#261442] dark:text-white mt-0.5 break-all">
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] p-3">
+                  <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">SN ONT / Router</div>
+                  <div className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white mt-0.5 break-all">
                     {ontSerial || '-'}
                   </div>
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-[#EFE6FA] dark:border-[#35105E] p-3">
-                <div className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA]">
+              <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-[var(--theme-primary-softer)] dark:border-[#35105E] p-3">
+                <div className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
                   Catatan Pekerjaan Installer
                 </div>
-                <p className="text-xs text-[#261442] dark:text-[#F5EEFF] mt-1 whitespace-pre-wrap leading-relaxed">
+                <p className="text-xs text-[var(--theme-text-primary)] dark:text-[#F5EEFF] mt-1 whitespace-pre-wrap leading-relaxed">
                   {installerNotes}
                 </p>
               </div>
@@ -568,9 +568,9 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                         type="button"
                         onClick={() => !isFailed && setZoomPhoto(item)}
                         disabled={isFailed}
-                        className="group text-left rounded-xl overflow-hidden border border-[#E8DDF7] dark:border-[#35105E] bg-[#FDFBFF] dark:bg-[#1E1238] hover:border-[#7135B5] dark:hover:border-[#A380FE] transition-all cursor-pointer disabled:cursor-default"
+                        className="group text-left rounded-xl overflow-hidden border border-[var(--theme-primary-border)] dark:border-[#35105E] bg-[var(--theme-surface)] dark:bg-[#1E1238] hover:border-[var(--theme-primary)] dark:hover:border-[#A380FE] transition-all cursor-pointer disabled:cursor-default"
                       >
-                        <div className="relative aspect-[4/3] bg-[#F3EAFF] dark:bg-[#120924] flex items-center justify-center overflow-hidden">
+                        <div className="relative aspect-[4/3] bg-[var(--theme-primary-softer)] dark:bg-[#120924] flex items-center justify-center overflow-hidden">
                           {isFailed ? (
                             <div className="flex flex-col items-center gap-1 text-[#8A7BA0] dark:text-[#A78BFA] p-2 text-center">
                               <ImageOff className="w-5 h-5" />
@@ -591,10 +591,10 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                           )}
                         </div>
                         <div className="p-2 space-y-0.5">
-                          <div className="text-[11px] font-bold text-[#261442] dark:text-white truncate">
+                          <div className="text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                             {item.title}
                           </div>
-                          <div className="text-[10px] text-[#7A6A93] dark:text-[#CEC0E8] truncate">
+                          <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8] truncate">
                             {item.subtitle}
                           </div>
                         </div>
@@ -603,7 +603,7 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                   })}
                 </div>
               ) : (
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-dashed border-[#D9C7F5] dark:border-[#4B386B] p-4 text-xs text-[#7A6A93] dark:text-[#CEC0E8] flex items-center gap-2">
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-dashed border-[var(--theme-primary-border)] dark:border-[#4B386B] p-4 text-xs text-[var(--theme-text-muted)] dark:text-[#CEC0E8] flex items-center gap-2">
                   <Camera className="w-4 h-4 shrink-0" />
                   <span>Tidak ada foto evidence yang terlampir pada WO ini.</span>
                 </div>
@@ -611,13 +611,13 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
             </section>
 
             {/* 5. Approval & Re-open History */}
-            <section className="rounded-2xl bg-white/85 dark:bg-[#160D29]/80 border border-[#E8DDF7] dark:border-[#35105E] p-4 space-y-3 shadow-sm">
+            <section className="rounded-2xl bg-white/85 dark:bg-[#160D29]/80 border border-[var(--theme-primary-border)] dark:border-[#35105E] p-4 space-y-3 shadow-sm">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#7135B5] dark:text-[#DAB9FF]">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--theme-primary)] dark:text-[#DAB9FF]">
                   <History className="w-4 h-4" />
                   <span>Approval &amp; Re-open History</span>
                 </div>
-                <span className="text-[11px] font-semibold text-[#7A6A93] dark:text-[#A78BFA] tabular-nums">
+                <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A78BFA] tabular-nums">
                   {approvalHistory.length} Approval • {reopenHistory.length} Re-open
                 </span>
               </div>
@@ -635,16 +635,16 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                             <CheckCircle2 className="w-4 h-4 shrink-0" />
                             <span>Dispatch Approval — {ev.statusLabel}</span>
                           </div>
-                          <span className="font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8] tabular-nums">
+                          <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
                             {formatJakartaTimestamp(ev.timestamp)}
                           </span>
                         </div>
-                        <div className="text-[11px] text-[#26364A] dark:text-[#F5EEFF]">
+                        <div className="text-[11px] text-[var(--theme-text-primary)] dark:text-[#F5EEFF]">
                           Approver: <strong>{ev.actor}</strong>
                           {ev.woAgentStatus ? ` • Status WO: ${ev.woAgentStatus}` : ''}
                         </div>
                         {cleanText(ev.notes) && (
-                          <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] italic">
+                          <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] italic">
                             Catatan: “{ev.notes}”
                           </div>
                         )}
@@ -659,16 +659,16 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                             <RotateCcw className="w-4 h-4 shrink-0" />
                             <span>Ticket Re-opened</span>
                           </div>
-                          <span className="font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8] tabular-nums">
+                          <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
                             {formatJakartaTimestamp(ev.timestamp)}
                           </span>
                         </div>
-                        <div className="text-[11px] text-[#26364A] dark:text-[#F5EEFF]">
+                        <div className="text-[11px] text-[var(--theme-text-primary)] dark:text-[#F5EEFF]">
                           Dilakukan oleh: <strong>{ev.actor}</strong>
                           {ev.actorRole ? ` (${ev.actorRole})` : ''}
                           {ev.previousStatus ? ` • Dari: ${ev.previousStatus}` : ''}
                         </div>
-                        <div className="text-[11px] text-[#5B4B73] dark:text-[#FDE68A] bg-white/70 dark:bg-black/20 rounded-lg px-2.5 py-1.5 border border-[#F5D69B]/60 dark:border-amber-800/40">
+                        <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#FDE68A] bg-white/70 dark:bg-black/20 rounded-lg px-2.5 py-1.5 border border-[#F5D69B]/60 dark:border-amber-800/40">
                           Alasan: {ev.reason}
                         </div>
                       </div>
@@ -676,7 +676,7 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                   )}
                 </div>
               ) : (
-                <div className="rounded-xl bg-[#FDFBFF] dark:bg-[#1E1238] border border-dashed border-[#D9C7F5] dark:border-[#4B386B] p-4 text-xs text-[#7A6A93] dark:text-[#CEC0E8]">
+                <div className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1E1238] border border-dashed border-[var(--theme-primary-border)] dark:border-[#4B386B] p-4 text-xs text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
                   Belum ada riwayat approval atau re-open tercatat.
                 </div>
               )}
@@ -684,8 +684,8 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
           </div>
 
           {/* Read-Only Footer: Strictly Close button ONLY */}
-          <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-[#F6F1FE] dark:bg-[#160D29] border-t border-[#E8DDF7] dark:border-[#35105E] flex items-center justify-between gap-3">
-            <span className="text-[11px] text-[#7A6A93] dark:text-[#A78BFA]">
+          <div className="shrink-0 px-5 sm:px-6 py-3.5 bg-[#F6F1FE] dark:bg-[#160D29] border-t border-[var(--theme-primary-border)] dark:border-[#35105E] flex items-center justify-between gap-3">
+            <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
               Tampilan peninjauan hanya-baca (Read-Only).
             </span>
             <button
@@ -729,7 +729,7 @@ export const DispatchApprovalReviewModal: React.FC<DispatchApprovalReviewModalPr
                 type="button"
                 onClick={() => setZoomPhoto(null)}
                 aria-label="Tutup pratinjau foto"
-                className="w-8 h-8 rounded-lg bg-[#35105E] hover:bg-[#58149C] text-white flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-[#35105E] hover:bg-[var(--theme-primary-deep)] text-white flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

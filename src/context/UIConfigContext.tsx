@@ -27,6 +27,11 @@ import {
   DEFAULT_NAVIGATION_DOC
 } from '../constants/defaultConfig';
 import {
+  LightThemeAccentId,
+  normalizeLightThemeAccent,
+  applyLightThemeToDocument
+} from '../constants/lightThemePalettes';
+import {
   loadUIConfigurationFromSupabase,
   loadNavigationDocFromSupabase
 } from '../services/supabaseConfigService';
@@ -111,7 +116,10 @@ interface UIConfigContextType {
   cancelDraft: () => void;
   resetToDefaults: () => Promise<{ success: boolean; error?: string }>;
   
-  // Quick Direct Actions (Database-First for Super Admin)
+  // Quick Direct Actions & Ephemeral Live Theme Preview (Database-First for Super Admin)
+  previewPrimaryColor: LightThemeAccentId | null;
+  effectivePrimaryColor: LightThemeAccentId;
+  setPreviewPrimaryColor: (accent: string | null) => void;
   setGlobalTheme: (updates: Partial<UIConfiguration['global']>) => Promise<{ success: boolean; error?: string }>;
   setColumnVisibility: (columnKey: string, visible: boolean) => Promise<{ success: boolean; error?: string }>;
   setColumnOrder: (sourceIndex: number, destinationIndex: number) => Promise<{ success: boolean; error?: string }>;
@@ -511,6 +519,20 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const [draftConfig, setDraftConfig] = useState<UIConfiguration | null>(null);
+  const [previewPrimaryColor, setPreviewPrimaryColorState] = useState<LightThemeAccentId | null>(null);
+
+  const setPreviewPrimaryColor = (accent: string | null) => {
+    if (accent === null) {
+      setPreviewPrimaryColorState(null);
+      return;
+    }
+    setPreviewPrimaryColorState(normalizeLightThemeAccent(accent));
+  };
+
+  const effectivePrimaryColor: LightThemeAccentId = normalizeLightThemeAccent(
+    previewPrimaryColor ?? draftConfig?.global?.primaryColor ?? config.global.primaryColor
+  );
+  const activeThemeMode = draftConfig?.global?.themeMode ?? config.global.themeMode;
 
   const uiVersionRef = useRef<number>(1);
   const [uiConfigVersion, setUiConfigVersion] = useState<number>(1);
@@ -523,19 +545,28 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     | null
   >(null);
 
-  // Sync confirmed UI config to local cache & dark theme class (never triggers background DB writes)
+  // Sync confirmed UI config to local cache (never caches unconfirmed live preview)
   useEffect(() => {
     const res = safeLocalStorageSet(STORAGE_KEY, JSON.stringify(config));
     if (!res.ok && res.error) {
       console.warn('Failed to save UI configuration to localStorage:', res.error);
     }
-
-    if (config.global.themeMode === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
   }, [config]);
+
+  // Apply Dark/Light Mode + Light Accent Palette to <html> (Live Preview + Confirmed)
+  useEffect(() => {
+    applyLightThemeToDocument(activeThemeMode, effectivePrimaryColor);
+
+    if (activeThemeMode !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleMediaChange = () => {
+      applyLightThemeToDocument('system', effectivePrimaryColor, undefined, mq.matches);
+    };
+    mq.addEventListener('change', handleMediaChange);
+    return () => mq.removeEventListener('change', handleMediaChange);
+  }, [activeThemeMode, effectivePrimaryColor]);
 
   // =========================================================================
   // CANONICAL NAVIGATION SYSTEM: 3 ACCORDION CATEGORIES & 7 STANDALONE MENUS
@@ -1376,6 +1407,7 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const confirmedCfg = res.value?.config || stampedConfig;
       setConfig(confirmedCfg);
       setDraftConfig(null);
+      setPreviewPrimaryColorState(null);
       setLastCloudSyncTime(res.updatedAt);
       setLastCloudSyncError(null);
       setCloudSyncStatus('synced');
@@ -1469,20 +1501,28 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const cancelDraft = () => {
     setDraftConfig(null);
+    setPreviewPrimaryColorState(null);
   };
 
   const resetToDefaults = async (): Promise<{ success: boolean; error?: string }> => {
     const res = await persistUiConfigurationGlobal(DEFAULT_UI_CONFIG);
     if (res.success) {
       setDraftConfig(null);
+      setPreviewPrimaryColorState(null);
     }
     return res;
   };
 
   const setGlobalTheme = async (updates: Partial<UIConfiguration['global']>) => {
+    const normalizedUpdates: Partial<UIConfiguration['global']> = {
+      ...updates,
+      ...(updates.primaryColor !== undefined
+        ? { primaryColor: normalizeLightThemeAccent(updates.primaryColor) }
+        : {})
+    };
     const nextConfig: UIConfiguration = {
       ...config,
-      global: { ...config.global, ...updates },
+      global: { ...config.global, ...normalizedUpdates },
       updatedAt: new Date().toISOString()
     };
     return persistUiConfigurationGlobal(nextConfig);
@@ -1689,7 +1729,9 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const identity = isLoggedIn ? `${currentUser?.id || currentUser?.username || 'anon'}:${currentUser?.role || ''}` : 'logged_out';
     if (prevIdentityRef.current !== identity) {
       prevIdentityRef.current = identity;
-      if (isLoggedIn) {
+      if (!isLoggedIn) {
+        setPreviewPrimaryColorState(null);
+      } else {
         const nextSidebarState = resolved === 'mobile' || windowWidth < 1024 ? 'closed' : 'expanded';
         setConfig(prev => ({
           ...prev,
@@ -1998,6 +2040,9 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveDraft,
         cancelDraft,
         resetToDefaults,
+        previewPrimaryColor,
+        effectivePrimaryColor,
+        setPreviewPrimaryColor,
         setGlobalTheme,
         setSidebarState,
         setDeviceMode,

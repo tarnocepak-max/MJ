@@ -24,7 +24,7 @@ interface NotificationSnackbarProps {
 
 const SNACKBAR_ICON_BOX: Record<SnackbarVariant, string> = {
   violet:
-    'bg-[#EAE8FF] text-[#5145A6] border-[#DCE3F2] dark:bg-[#341668] dark:text-[#DEC8FF] dark:border-[#8648F5]/50',
+    'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-border)] dark:bg-[#341668] dark:text-[#DEC8FF] dark:border-[#8648F5]/50',
   warning:
     'bg-[#FFF2D9] text-[#C88735] border-[#F2CF95] dark:bg-amber-950/75 dark:text-amber-300 dark:border-amber-700/60',
   success:
@@ -60,11 +60,11 @@ export const NotificationSnackbar: React.FC<NotificationSnackbarProps> = ({
             {icon}
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-extrabold text-[#26364A] dark:text-white truncate">
+            <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
               {title}
             </div>
             {description && (
-              <div className="text-[11px] text-[#52647A] dark:text-[#BFB2DC] truncate mt-0.5">
+              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#BFB2DC] truncate mt-0.5">
                 {description}
               </div>
             )}
@@ -96,7 +96,7 @@ export const NotificationSnackbar: React.FC<NotificationSnackbarProps> = ({
               type="button"
               onClick={onDismiss}
               aria-label="Tutup snackbar"
-              className="w-7 h-7 rounded-[10px] bg-[#F8FAFD] dark:bg-white/10 hover:bg-[#EAE8FF] dark:hover:bg-white/20 text-[#8492A5] hover:text-[#26364A] dark:text-[#CFC3EC] dark:hover:text-white flex items-center justify-center cursor-pointer"
+              className="w-7 h-7 rounded-[10px] bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-[var(--theme-primary-soft)] dark:hover:bg-white/20 text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-[#CFC3EC] dark:hover:text-white flex items-center justify-center cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
             </button>

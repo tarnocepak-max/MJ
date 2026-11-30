@@ -27,22 +27,22 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   return (
     <div
-      className={`flex flex-col items-center justify-center text-center bg-white/88 backdrop-blur-md dark:backdrop-blur-none dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl ${
+      className={`flex flex-col items-center justify-center text-center bg-white/88 backdrop-blur-md dark:backdrop-blur-none dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl ${
         compact ? 'px-4 py-8' : 'px-6 py-12'
       } ${className}`}
     >
       {illustration === 'rocket' && !icon ? (
-        <div className="mb-3 flex items-center justify-center p-2 rounded-2xl bg-gradient-to-br from-[#F0EDFF] via-[#E4F0F8] to-[#EAE8FF] dark:from-[#1B1242] dark:to-[#271554] border border-[#CFDCE8] dark:border-purple-400/25 shadow-xs">
+        <div className="mb-3 flex items-center justify-center p-2 rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[#E4F0F8] to-[var(--theme-primary-soft)] dark:from-[#1B1242] dark:to-[#271554] border border-[var(--theme-border-strong)] dark:border-purple-400/25 shadow-xs">
           <MoraRepublicRocket size="sm" withTrail={true} />
         </div>
       ) : (
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#DDF4F4] to-[#EAE8FF] dark:from-[#261942] dark:to-[#261942] border border-[#CFDCE8] dark:border-[#4B386B] text-[#6657C8] dark:text-[#DAB9FF] flex items-center justify-center mb-3 shadow-xs">
+        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--theme-secondary-soft)] to-[var(--theme-primary-soft)] dark:from-[#261942] dark:to-[#261942] border border-[var(--theme-border-strong)] dark:border-[#4B386B] text-[var(--theme-primary)] dark:text-[#DAB9FF] flex items-center justify-center mb-3 shadow-xs">
           {icon || <Inbox className="w-6 h-6" />}
         </div>
       )}
-      <h3 className="text-sm font-bold text-[#26364A] dark:text-white">{title}</h3>
+      <h3 className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">{title}</h3>
       {description && (
-        <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] max-w-md mt-1 leading-relaxed">
+        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-md mt-1 leading-relaxed">
           {description}
         </p>
       )}

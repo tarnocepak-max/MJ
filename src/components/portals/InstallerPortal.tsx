@@ -596,16 +596,16 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
 
       {/* Compact Offline / Sync Recovery Bar (No giant modal) */}
       {(!isOnline || pendingCount > 0) && (
-        <div className="rounded-xl bg-[#EAE8FF] dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+        <div className="rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-white dark:bg-[#160D29] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0 border border-[#DDE6F0] dark:border-[#35105E]">
+            <div className="w-7 h-7 rounded-lg bg-white dark:bg-[#160D29] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0 border border-[var(--theme-border)] dark:border-[#35105E]">
               {!isOnline ? (
                 <WifiOff className="w-4 h-4 text-[#C88735] dark:text-amber-300" />
               ) : (
                 <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
               )}
             </div>
-            <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] truncate">
+            <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
               {!isOnline
                 ? `Mode Offline (${pendingCount} perubahan tersimpan lokal)`
                 : failedCount > 0
@@ -633,11 +633,11 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       {/* ============================================================ */}
       <section className="card-3d-lavender mj-banner-glossy-3d rounded-2xl p-3.5 sm:p-4 space-y-3 relative overflow-hidden">
         {/* Top Area / Shift Banner */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#DDE6F0] dark:border-[#35105E]">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#DDF4F4] dark:bg-gradient-to-r dark:from-[#160D29] dark:to-[#35105E] text-[#2E7D8B] dark:text-[#EEDBFF] font-mono text-[10px] font-bold border border-[#BDE4E8] dark:border-[#58149C]/40"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-gradient-to-r dark:from-[#160D29] dark:to-[#35105E] text-[#2E7D8B] dark:text-[#EEDBFF] font-mono text-[10px] font-bold border border-[var(--theme-primary-border)] dark:border-[#58149C]/40"
                 title={globalSyncStatus.detailLabel}
               >
                 <span
@@ -653,10 +653,10 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
               </span>
             </div>
             <div className="flex items-center gap-2 flex-wrap mt-1.5">
-              <h2 className="font-display text-base sm:text-lg font-extrabold text-[#26364A] dark:text-[#f5eeff]">
+              <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
                 Work Order Lapangan
               </h2>
-              <span className="px-2 py-0.5 rounded-md bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DCE3F2] dark:border-[#4B386B] font-mono text-[10.5px] font-bold">
+              <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#4B386B] font-mono text-[10.5px] font-bold">
                 {effectiveInstallerName}
               </span>
             </div>
@@ -668,7 +668,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                 aria-label="Pilih Teknisi"
                 value={selectedInstallerName}
                 onChange={e => setSelectedInstallerName(e.target.value)}
-                className="px-2.5 py-1.5 text-xs bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl font-semibold text-[#26364A] dark:text-[#f5eeff] border border-[#DDE6F0] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5]"
+                className="px-2.5 py-1.5 text-xs bg-[var(--theme-surface-soft)] dark:bg-[#160D29] rounded-xl font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] border border-[var(--theme-border)] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5]"
               >
                 {myInstallers.map(inst => (
                   <option key={inst.id} value={inst.name}>
@@ -678,9 +678,9 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
               </select>
             )}
 
-            <div className="inline-flex items-center gap-1.5 rounded-xl bg-[#EDF3F8] dark:bg-[#160D29] px-2.5 py-1 border border-[#DDE6F0] dark:border-[#35105E] text-[11px] font-bold">
-              <Calendar className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
-              <span className="text-[#5145A6] dark:text-[#f5eeff]">
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] px-2.5 py-1 border border-[var(--theme-border)] dark:border-[#35105E] text-[11px] font-bold">
+              <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+              <span className="text-[var(--theme-primary-deep)] dark:text-[#f5eeff]">
                 Hari Ini · {formatAppointmentDateDisplay(todayWIB) || todayWIB}
               </span>
             </div>
@@ -740,7 +740,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
         <div
           role="tablist"
           aria-label="Kategori Status Work Order"
-          className="mj-tactile-tab-bar grid grid-cols-3 gap-1 p-1 border border-[#DDE6F0] dark:border-[#35105E]"
+          className="mj-tactile-tab-bar grid grid-cols-3 gap-1 p-1 border border-[var(--theme-border)] dark:border-[#35105E]"
         >
           {(
             [
@@ -748,7 +748,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                 key: 'tugas_baru' as InstallerWoBucket,
                 label: 'Tugas Baru',
                 count: bucketCounts.tugas_baru,
-                badgeCls: 'bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border-[#DCE3F2] dark:border-[#5B35B1]'
+                badgeCls: 'bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#5B35B1]'
               },
               {
                 key: 'dalam_proses' as InstallerWoBucket,
@@ -777,8 +777,8 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                 }}
                 className={`min-h-[42px] px-2 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   isSelected
-                    ? 'mj-tactile-tab-active text-[#5145A6] dark:text-[#f5eeff]'
-                    : 'text-[#52647A] dark:text-[#A79BC0] hover:text-[#26364A] dark:hover:text-white'
+                    ? 'mj-tactile-tab-active text-[var(--theme-primary-deep)] dark:text-[#f5eeff]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#A79BC0] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
                 }`}
               >
                 <span className="truncate">{tab.label}</span>
@@ -828,7 +828,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                 <span>{chip.label}</span>
                 <span
                   className={`font-mono text-[10px] tabular-nums ${
-                    isChipActive ? 'text-[#DDF4F4] dark:text-[#DAB9FF]' : 'text-[#5145A6] dark:text-[#DAB9FF]'
+                    isChipActive ? 'text-[var(--theme-secondary-soft)] dark:text-[#DAB9FF]' : 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
                   }`}
                 >
                   <AnimatedCount value={chip.count} isLoading={showLoadingPlaceholder} />
@@ -841,33 +841,33 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
         {/* Debossed Search & Sort Bar */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               placeholder="Cari No. WO, Pelanggan, FAT/ODP, Alamat..."
-              className="tactile-debossed-input w-full min-h-[42px] pl-9 pr-8 py-1.5 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5]"
+              className="tactile-debossed-input w-full min-h-[42px] pl-9 pr-8 py-1.5 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
                 aria-label="Hapus pencarian"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8492A5] dark:text-[#7d7484] hover:text-[#26364A] dark:hover:text-white cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--theme-text-muted)] dark:text-[#7d7484] hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
 
-          <div className="flex items-center gap-1 bg-[#F8FAFD] dark:bg-[#160D29] px-2.5 min-h-[42px] rounded-xl border border-[#DDE6F0] dark:border-[#35105E] shrink-0">
-            <ArrowUpDown className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+          <div className="flex items-center gap-1 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] px-2.5 min-h-[42px] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] shrink-0">
+            <ArrowUpDown className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
             <select
               aria-label="Urutkan Work Order"
               value={sortBy}
               onChange={e => setSortBy(e.target.value as 'slot' | 'status' | 'wo')}
-              className="bg-transparent text-xs font-bold text-[#26364A] dark:text-[#f5eeff] focus:outline-none cursor-pointer"
+              className="bg-transparent text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] focus:outline-none cursor-pointer"
             >
               <option value="slot">Slot</option>
               <option value="status">Status</option>
@@ -879,10 +879,10 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
 
       {/* Active KPI Drilldown Notice */}
       {activeKpiDrilldown && (
-        <div className="bg-[#EAE8FF] dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
-          <span className="font-semibold text-[#26364A] dark:text-[#f5eeff]">
+        <div className="bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
             Filter KPI:{' '}
-            <strong className="text-[#5145A6] dark:text-[#DAB9FF]">
+            <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
               {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
             </strong>{' '}
             ({displayedTickets.length} WO)
@@ -905,10 +905,10 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       {/* ============================================================ */}
       {displayedTickets.length === 0 ? (
         <div className="card-3d-lavender rounded-2xl p-8 text-center space-y-2.5">
-          <div className="w-12 h-12 mx-auto rounded-xl bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center border border-[#DCE3F2] dark:border-[#4B386B]">
+          <div className="w-12 h-12 mx-auto rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center border border-[var(--theme-border)] dark:border-[#4B386B]">
             <Wrench className="w-6 h-6" />
           </div>
-          <h3 className="font-display text-sm font-bold text-[#26364A] dark:text-[#f5eeff]">
+          <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
             {activeKpiDrilldown
               ? `Tidak Ada WO: ${KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}`
               : activeBucket === 'tugas_baru'
@@ -917,7 +917,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
               ? 'Tidak Ada WO Dalam Proses'
               : 'Belum Ada WO Selesai'}
           </h3>
-          <p className="text-xs text-[#52647A] dark:text-[#C4B5D6] max-w-sm mx-auto">
+          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] max-w-sm mx-auto">
             {searchQuery
               ? 'Tidak ada Work Order yang cocok dengan kata kunci pencarian Anda.'
               : activeKpiDrilldown
@@ -987,17 +987,17 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                 <article
                   key={ticket.id}
                   onClick={() => handleOpenFullview(ticket)}
-                  className="card-3d-lavender rounded-2xl overflow-hidden hover:border-[#65B8C4] dark:hover:border-[#A380FE] transition-colors cursor-pointer"
+                  className="card-3d-lavender rounded-2xl overflow-hidden hover:border-[var(--theme-secondary)] dark:hover:border-[#A380FE] transition-colors cursor-pointer"
                 >
                   <div className="h-1.5 w-full bg-gradient-to-r from-[#218A63] via-[#3FB588] to-[#2E7D8B] dark:from-[#16A36A] dark:via-emerald-400 dark:to-[#059669]" />
                   <div className="@container p-4 space-y-3">
-                    <div className="grid grid-cols-1 @[385px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                    <div className="grid grid-cols-1 @[385px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                       <div className="min-w-0 @[385px]:col-start-1 @[385px]:row-start-1">
-                        <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tracking-tight block break-words">
+                        <span className="font-mono text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tracking-tight block break-words">
                           {ticket.woNumber}
                         </span>
                       </div>
-                      <h3 className="min-w-0 @[385px]:col-span-2 @[385px]:row-start-2 font-display text-[15px] font-bold text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
+                      <h3 className="min-w-0 @[385px]:col-span-2 @[385px]:row-start-2 font-display text-[15px] font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
                         {ticket.customerName}
                       </h3>
                       <div className="min-w-0 flex flex-wrap items-center gap-1.5 @[385px]:col-start-2 @[385px]:row-start-1 @[385px]:justify-end">
@@ -1018,7 +1018,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                       </div>
                     </div>
 
-                    <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-2.5 py-2">
+                    <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-2">
                       <WorkOrderAddressBlock
                         ticket={ticket}
                         variant="card"
@@ -1026,7 +1026,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl p-2.5 text-[11px]">
+                    <div className="grid grid-cols-2 gap-2 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl p-2.5 text-[11px]">
                       <div
                         className={`min-w-0 flex items-center ${
                           !visibleWorkType && !hasValidOpm ? 'col-span-2' : ''
@@ -1036,14 +1036,14 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                       </div>
                       {(visibleWorkType || hasValidOpm) && (
                         <div className="min-w-0">
-                          <span className="text-[#8492A5] dark:text-[#A79BC0] block">
+                          <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">
                             {visibleWorkType && hasValidOpm
                               ? 'Work Type & OPM'
                               : visibleWorkType
                               ? 'Work Type'
                               : 'OPM'}
                           </span>
-                          <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate">
+                          <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block truncate">
                             {visibleWorkType
                               ? `${visibleWorkType}${hasValidOpm ? ` · ${opmNum} dBm` : ''}`
                               : `${opmNum} dBm`}
@@ -1051,14 +1051,14 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                         </div>
                       )}
                       <div className="min-w-0">
-                        <span className="text-[#8492A5] dark:text-[#A79BC0] block">Selesai</span>
-                        <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate">
+                        <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Selesai</span>
+                        <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block truncate">
                           {formatCompletedDateLabel(ticket.checkOutAt || ticket.updatedAt)}
                         </span>
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[#8492A5] dark:text-[#A79BC0] block">Check-In / Check-Out</span>
-                        <span className="font-mono font-bold text-[#26364A] dark:text-[#f5eeff] tabular-nums block truncate">
+                        <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Check-In / Check-Out</span>
+                        <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] tabular-nums block truncate">
                           {ticket.checkInAt ? formatJakartaTimeOnly(ticket.checkInAt) : '-'} →{' '}
                           {ticket.checkOutAt ? formatJakartaTimeOnly(ticket.checkOutAt) : '-'}
                         </span>
@@ -1066,7 +1066,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                     </div>
 
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[11px] text-[#52647A] dark:text-[#C4B5D6] truncate font-mono">
+                      <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] truncate font-mono">
                         {photoCount}/{PHOTO_SLOT_DEFINITIONS.length} Foto · {ticket.fatCode || 'FAT -'}
                       </span>
                       <button
@@ -1104,7 +1104,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                   key={ticket.id}
                   onClick={() => handleOpenFullview(ticket, guidance.section)}
                   className={`card-3d-lavender rounded-2xl overflow-hidden transition-colors cursor-pointer ${
-                    canonicalApproval === 'REVISION' ? 'border-[#F3C5CA] dark:border-rose-700' : 'hover:border-[#65B8C4] dark:hover:border-[#A380FE]'
+                    canonicalApproval === 'REVISION' ? 'border-[#F3C5CA] dark:border-rose-700' : 'hover:border-[var(--theme-secondary)] dark:hover:border-[#A380FE]'
                   }`}
                 >
                   {/* Top Status Accent Bar */}
@@ -1112,20 +1112,20 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                     className={`h-1.5 w-full ${
                       canonicalApproval === 'REVISION'
                         ? 'bg-gradient-to-r from-[#D45B66] to-[#9B2C37] dark:from-[#BA1A1A] dark:to-[#480123]'
-                        : 'bg-gradient-to-r from-[#65B8C4] via-[#6657C8] to-[#5145A6] dark:from-[#58149C] dark:via-[#A380FE] dark:to-[#7135B5]'
+                        : 'bg-gradient-to-r from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#58149C] dark:via-[#A380FE] dark:to-[#7135B5]'
                     }`}
                   />
 
                   <div className="@container p-4 space-y-3">
                     {/* 1-2: Responsive WO Number, Full-width Customer Name & Status Badges */}
-                    <div className="grid grid-cols-1 @[385px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                    <div className="grid grid-cols-1 @[385px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                       <div className="min-w-0 flex items-center gap-2 flex-wrap @[385px]:col-start-1 @[385px]:row-start-1">
-                        <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tracking-tight break-words">
+                        <span className="font-mono text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tracking-tight break-words">
                           {ticket.woNumber}
                         </span>
                         <InstallerSlotTimeBadge slotTime={ticket.slotTime} />
                       </div>
-                      <h3 className="min-w-0 @[385px]:col-span-2 @[385px]:row-start-2 font-display text-[15px] font-extrabold text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
+                      <h3 className="min-w-0 @[385px]:col-span-2 @[385px]:row-start-2 font-display text-[15px] font-extrabold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
                         {ticket.customerName}
                       </h3>
                       <div className="min-w-0 flex flex-wrap items-center gap-1.5 @[385px]:col-start-2 @[385px]:row-start-1 @[385px]:justify-end">
@@ -1145,18 +1145,18 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                     )}
 
                     {/* Customer Info Inset Well */}
-                    <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-2.5 space-y-1.5 text-xs text-[#52647A] dark:text-[#C4B5D6]">
+                    <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-2.5 space-y-1.5 text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
                       <WorkOrderAddressBlock
                         ticket={ticket}
                         variant="card"
                         fallbackText="Alamat belum tersedia"
                       />
-                      <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-[#DDE6F0] dark:border-[#35105E]">
-                        <span className="inline-flex items-center gap-1 font-semibold text-[#26364A] dark:text-[#f5eeff]">
-                          <Clock className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                      <div className="flex items-center justify-between gap-2 text-[11px] pt-1 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
+                          <Clock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                           <span>Check-In: {checkInLabel}</span>
                         </span>
-                        <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                        <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                           {guidance.stageLabel}
                         </span>
                       </div>
@@ -1164,21 +1164,21 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
 
                     {/* 2-Col Telemetry Strip: ODP/FAT Distribution + Crystal Aqua-Violet / Dark Inset OPM LIVE LCD */}
                     <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-2.5 flex flex-col justify-between">
-                        <span className="text-[9.5px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0]">
+                      <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-2.5 flex flex-col justify-between">
+                        <span className="text-[9.5px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
                           ODP / FAT Distribution
                         </span>
-                        <span className="font-mono font-extrabold text-xs text-[#26364A] dark:text-[#f5eeff] truncate mt-1">
+                        <span className="font-mono font-extrabold text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate mt-1">
                           {ticket.fatCode || ticket.fdtCode || 'FAT -'}
                         </span>
                         {(ticket.fatPort || visibleWorkType) && (
-                          <span className="font-mono text-[10.5px] font-semibold text-[#5145A6] dark:text-[#DAB9FF] mt-0.5 truncate">
+                          <span className="font-mono text-[10.5px] font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] mt-0.5 truncate">
                             {ticket.fatPort ? `Port ${ticket.fatPort}` : visibleWorkType}
                           </span>
                         )}
                       </div>
 
-                      <div className="rounded-xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-none dark:bg-[#160D29] border border-[#BDE4E8] dark:border-[#35105E] p-2.5 text-[#26364A] dark:text-white flex flex-col justify-between shadow-inner">
+                      <div className="rounded-xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] p-2.5 text-[var(--theme-text-primary)] dark:text-white flex flex-col justify-between shadow-inner">
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center gap-1">
                             <Gauge className="w-3 h-3" />
@@ -1187,7 +1187,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                           <span
                             className={`px-1.5 py-0.2 rounded text-[9px] font-mono font-extrabold ${
                               !hasValidOpm
-                                ? 'bg-[#EAE8FF] text-[#5145A6] dark:bg-white/15 dark:text-[#EEDBFF]'
+                                ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-white/15 dark:text-[#EEDBFF]'
                                 : isOpmPass
                                 ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-500/25 dark:text-emerald-300'
                                 : 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-500/30 dark:text-rose-200'
@@ -1196,10 +1196,10 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                             {!hasValidOpm ? 'WAIT' : isOpmPass ? 'PASS' : 'ALERT'}
                           </span>
                         </div>
-                        <div className="font-mono font-extrabold text-base text-[#26364A] dark:text-white tabular-nums mt-0.5">
+                        <div className="font-mono font-extrabold text-base text-[var(--theme-text-primary)] dark:text-white tabular-nums mt-0.5">
                           {hasValidOpm ? `${opmNum.toFixed(1)} dBm` : '— dBm'}
                         </div>
-                        <span className="font-mono text-[9.5px] text-[#52647A] dark:text-white/60">
+                        <span className="font-mono text-[9.5px] text-[var(--theme-text-secondary)] dark:text-white/60">
                           SOP: -15 s/d -24 dBm
                         </span>
                       </div>
@@ -1273,7 +1273,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                           }}
                           className="relative mj-btn-installer-neutral mj-btn-compact px-2 text-[11px] font-bold gap-1 cursor-pointer"
                         >
-                          <MessageSquare className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                          <MessageSquare className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                           <span>LiveChat</span>
                           {unread > 0 && (
                             <span className="ml-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#D45B66] dark:bg-[#ba1a1a] text-white text-[9px] font-bold flex items-center justify-center">
@@ -1307,13 +1307,13 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
               <article
                 key={ticket.id}
                 onClick={() => handleOpenFullview(ticket)}
-                className="card-3d-lavender rounded-2xl overflow-hidden hover:border-[#65B8C4] dark:hover:border-[#A380FE] transition-colors cursor-pointer"
+                className="card-3d-lavender rounded-2xl overflow-hidden hover:border-[var(--theme-secondary)] dark:hover:border-[#A380FE] transition-colors cursor-pointer"
               >
                 <div className="h-1.5 w-full bg-gradient-to-r from-[#D4933E] to-[#E9B568] dark:from-[#D97706] dark:to-[#F59E0B]" />
                 <div className="@container p-4 space-y-2.5">
                   {/* 1. Responsive WO Number + Status WO */}
-                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                    <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tracking-tight break-words min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+                    <span className="font-mono text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tracking-tight break-words min-w-0">
                       {ticket.woNumber}
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -1322,13 +1322,13 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                   </div>
 
                   {/* 3. Customer Info Inset Well */}
-                  <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-2.5 space-y-1.5">
+                  <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-2.5 space-y-1.5">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                      <h3 className="font-display text-[15px] font-extrabold text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words min-w-0">
+                      <h3 className="font-display text-[15px] font-extrabold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug whitespace-normal break-words min-w-0">
                         {ticket.customerName}
                       </h3>
                       {ticket.customerPhone && (
-                        <span className="font-mono text-[10.5px] font-bold text-[#5145A6] dark:text-[#DAB9FF] shrink-0">
+                        <span className="font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0">
                           {ticket.customerPhone}
                         </span>
                       )}
@@ -1344,15 +1344,15 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                     <InstallerSlotTimeBadge slotTime={ticket.slotTime} />
                     {visibleWorkType && (
-                      <span className="inline-flex items-center gap-1 min-w-0 text-[11px] font-semibold text-[#52647A] dark:text-[#C4B5D6] truncate">
-                        <Wrench className="w-3 h-3 shrink-0 text-[#5145A6] dark:text-[#A380FE]" />
+                      <span className="inline-flex items-center gap-1 min-w-0 text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] truncate">
+                        <Wrench className="w-3 h-3 shrink-0 text-[var(--theme-primary-deep)] dark:text-[#A380FE]" />
                         <span className="truncate">{visibleWorkType}</span>
                       </span>
                     )}
                   </div>
 
                   {/* 7. Informasi Teknis Relevan */}
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#52647A] dark:text-[#C4B5D6] flex-wrap">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] flex-wrap">
                     <span>
                       {ticket.fdtCode || 'FDT -'} · FAT {ticket.fatCode || '-'}
                       {ticket.fatPort ? ` / P${ticket.fatPort}` : ''}
@@ -1361,7 +1361,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                   </div>
 
                   {/* 8. Action Footer: Quick Maps/WA/Detail + Primary CHECK-IN */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -1421,15 +1421,15 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       {/* ============================================================ */}
       {/* SOP KESELAMATAN KERJA (K3) REMINDER BANNER                   */}
       {/* ============================================================ */}
-      <section className="rounded-2xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DCE3F2] dark:border-[#35105E] px-4 py-3 flex items-start gap-3">
-        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#65B8C4] to-[#6657C8] dark:bg-none dark:bg-[#2D115B] text-white dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+      <section className="rounded-2xl bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] px-4 py-3 flex items-start gap-3">
+        <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[var(--theme-secondary)] to-[var(--theme-primary)] dark:bg-none dark:bg-[#2D115B] text-white dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
           <ShieldCheck className="w-4 h-4" />
         </div>
         <div className="min-w-0">
-          <h4 className="font-display text-xs font-extrabold uppercase tracking-wider text-[#26364A] dark:text-[#f5eeff]">
+          <h4 className="font-display text-xs font-extrabold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
             SOP Keselamatan Kerja (K3)
           </h4>
-          <p className="text-[11.5px] text-[#52647A] dark:text-[#C4B5D6] leading-snug mt-0.5">
+          <p className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] leading-snug mt-0.5">
             Gunakan helm pelindung, safety belt saat memanjat tiang, serta sarung tangan isolasi sebelum terminasi kabel optik FAT/ODP.
           </p>
         </div>
@@ -1457,7 +1457,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
             : undefined
         }
         footer={
-          <div className="w-full flex items-center justify-between gap-3 text-xs text-[#8492A5] dark:text-[#A79BC0]">
+          <div className="w-full flex items-center justify-between gap-3 text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
             <span>Koordinasi cepat dengan Dispatch &amp; Leader</span>
             <button
               type="button"

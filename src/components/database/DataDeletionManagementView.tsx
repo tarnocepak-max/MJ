@@ -1101,10 +1101,10 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
         <div className="w-12 h-12 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
           <ShieldAlert className="w-6 h-6" />
         </div>
-        <h2 className="text-base font-extrabold text-[#26364A] dark:text-white">
+        <h2 className="text-base font-extrabold text-[var(--theme-text-primary)] dark:text-white">
           Akses Ditolak: Database Deletion Management
         </h2>
-        <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] leading-relaxed">
+        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] leading-relaxed">
           Pusat penghapusan dan pemulihan data dibatasi khusus untuk <strong>Superadmin</strong> (atau Dispatch dengan izin eksplisit).
           Role Anda saat ini (<strong>{currentUser?.role}</strong>) tidak memiliki otoritas penghapusan database.
         </p>
@@ -1156,13 +1156,13 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
   return (
     <div className="space-y-4" data-testid="data-deletion-management-view">
       {/* Compact Header Banner */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[#F3F8FC] via-[#EAE8FF] to-[#D8F0F0] border border-[#C5BEEF] text-[#26394E] shadow-md dark:from-[#160D29] dark:via-[#27104A] dark:to-[#1A0D36] dark:border-[#4A2580] dark:text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-[var(--theme-bg)] via-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[var(--theme-text-primary)] shadow-md dark:from-[#160D29] dark:via-[#27104A] dark:to-[#1A0D36] dark:border-[#4A2580] dark:text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 border border-[#C5BEEF] text-[#5145A6] dark:bg-[#35105E] dark:border-[#7135B5]/60 dark:text-[#E8DDFF] text-[10.5px] font-extrabold uppercase tracking-wider mb-1.5">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/85 border border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:border-[#7135B5]/60 dark:text-[#E8DDFF] text-[10.5px] font-extrabold uppercase tracking-wider mb-1.5">
             <Trash2 className="w-3.5 h-3.5" />
             <span>Database Application · Data Deletion</span>
           </div>
-          <h2 className="text-lg sm:text-xl font-display font-black tracking-tight text-[#26394E] dark:text-white">
+          <h2 className="text-lg sm:text-xl font-display font-black tracking-tight text-[var(--theme-text-primary)] dark:text-white">
             Database Deletion Management
           </h2>
         </div>
@@ -1182,7 +1182,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading || isLoadingHistory ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
           </button>
-          <span className="px-3 py-1.5 rounded-xl bg-white/90 border border-[#C5BEEF] text-[#5145A6] dark:bg-[#35105E] dark:border-[#7135B5]/60 dark:text-[#E8DDFF] text-xs font-bold flex items-center gap-1.5">
+          <span className="px-3 py-1.5 rounded-xl bg-white/90 border border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:border-[#7135B5]/60 dark:text-[#E8DDFF] text-xs font-bold flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4" />
             <span>{isSuperAdmin ? 'Superadmin' : 'Dispatch (WO Soft Delete)'}</span>
           </span>
@@ -1216,7 +1216,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                       : tab.id === 'restore'
                       ? 'btn-3d-emerald text-white'
                       : 'btn-3d-primary text-white'
-                    : 'text-[#52647A] dark:text-[#CEC0E8] hover:text-[#26364A] dark:hover:text-white hover:bg-[#EDF3F8] dark:hover:bg-[#2A174B]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2A174B]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -1269,17 +1269,17 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                 }}
                 className={`p-2.5 rounded-2xl text-left transition-all cursor-pointer border flex flex-col justify-between gap-1.5 ${
                   isSelected
-                    ? 'bg-gradient-to-br from-[#6657C8] to-[#5145A6] dark:from-[#5B289B] dark:to-[#35105E] text-white border-[#5145A6] dark:border-[#9353D3] shadow-md'
-                    : 'card-3d-lavender text-[#26394E] dark:text-white border-[#DDE6F0] dark:border-[#35105E] hover:border-[#6657C8]/60'
+                    ? 'bg-gradient-to-br from-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#5B289B] dark:to-[#35105E] text-white border-[var(--theme-primary-deep)] dark:border-[#9353D3] shadow-md'
+                    : 'card-3d-lavender text-[var(--theme-text-primary)] dark:text-white border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-primary)]/60'
                 } ${isDisabledForTab ? 'opacity-75' : ''}`}
               >
                 <div className="flex items-center justify-between gap-1">
-                  <Icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-[#5145A6] dark:text-[#D8B4FE]'}`} />
+                  <Icon className={`w-4 h-4 shrink-0 ${isSelected ? 'text-white' : 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]'}`} />
                   <span
                     className={`text-[10px] font-mono font-extrabold px-1.5 py-0.5 rounded-full tabular-nums ${
                       isSelected
                         ? 'bg-white/20 text-white'
-                        : 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#E8DDFF]'
+                        : 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#E8DDFF]'
                     }`}
                   >
                     {counts.total}
@@ -1287,7 +1287,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                 </div>
                 <div>
                   <div className="text-[11px] font-bold leading-tight truncate">{cat.shortLabel}</div>
-                  <div className={`text-[9.5px] mt-0.5 font-mono tabular-nums ${isSelected ? 'text-white/80' : 'text-[#52647A] dark:text-[#A78BFA]'}`}>
+                  <div className={`text-[9.5px] mt-0.5 font-mono tabular-nums ${isSelected ? 'text-white/80' : 'text-[var(--theme-text-secondary)] dark:text-[#A78BFA]'}`}>
                     Aktif: {counts.active} · Hapus: {counts.deleted}
                   </div>
                 </div>
@@ -1327,11 +1327,11 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
               {recentAuditOpen && isSuperAdmin && (
                 <div
                   data-testid="recent-permanent-audit-panel"
-                  className="card-3d-lavender rounded-2xl p-3.5 border border-[#C5BEEF] dark:border-[#4A2580] text-xs space-y-2.5"
+                  className="card-3d-lavender rounded-2xl p-3.5 border border-[var(--theme-primary-border)] dark:border-[#4A2580] text-xs space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="font-extrabold text-[#26394E] dark:text-white flex items-center gap-1.5">
-                      <FileSearch className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />
+                    <div className="font-extrabold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1.5">
+                      <FileSearch className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
                       <span>Audit Read-Only Transaksi Hapus Permanen Terbaru</span>
                     </div>
                     <button
@@ -1345,21 +1345,21 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                     </button>
                   </div>
                   {isLoadingRecentAudit ? (
-                    <div className="text-[#52647A] dark:text-[#CEC0E8]">Memeriksa log hapus permanen & keberadaan WO di database...</div>
+                    <div className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Memeriksa log hapus permanen & keberadaan WO di database...</div>
                   ) : !recentAuditData || recentAuditData.recentLogs.length === 0 ? (
-                    <div className="text-[#52647A] dark:text-[#CEC0E8]">Belum ada log transaksi hapus permanen yang tercatat.</div>
+                    <div className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Belum ada log transaksi hapus permanen yang tercatat.</div>
                   ) : (
-                    <div className="overflow-x-auto max-h-56 overflow-y-auto rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
+                    <div className="overflow-x-auto max-h-56 overflow-y-auto rounded-xl border border-[var(--theme-border)] dark:border-[#35105E]">
                       <table className="w-full text-left border-collapse text-[11px]">
                         <thead>
-                          <tr className="bg-[#EDF3F8] dark:bg-[#22123F] text-[#52647A] dark:text-[#D8B4FE] font-extrabold">
+                          <tr className="bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] text-[var(--theme-text-secondary)] dark:text-[#D8B4FE] font-extrabold">
                             <th className="py-2 px-2.5">Waktu</th>
                             <th className="py-2 px-2.5">WO / Record ID</th>
                             <th className="py-2 px-2.5">Status Log</th>
                             <th className="py-2 px-2.5">Status Aktual di DB</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#2D1852]">
+                        <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#2D1852]">
                           {recentAuditData.recentLogs.map(log => {
                             const dbCheck = recentAuditData.woExistenceMap[log.recordId];
                             return (
@@ -1368,12 +1368,12 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                                   {new Date(log.createdAt).toLocaleString('id-ID')}
                                 </td>
                                 <td className="py-1.5 px-2.5 font-mono">
-                                  <span className="font-bold text-[#5145A6] dark:text-[#D8B4FE]">{log.woNumber || log.recordId}</span>
+                                  <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{log.woNumber || log.recordId}</span>
                                 </td>
                                 <td className="py-1.5 px-2.5 uppercase font-bold">{log.status}</td>
                                 <td className="py-1.5 px-2.5">
                                   {log.category !== 'work_orders' ? (
-                                    <span className="text-[#52647A] dark:text-[#CEC0E8]">{log.category}</span>
+                                    <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">{log.category}</span>
                                   ) : dbCheck?.exists ? (
                                     <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
                                       Masih Ada ({dbCheck.isDeleted ? 'Soft Deleted' : 'Aktif'})
@@ -1438,14 +1438,14 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
           )}
 
           {/* Data Table Card — Zero Separate Filter Card; Header Controls Embedded in <thead> */}
-          <div className="card-3d-lavender rounded-2xl overflow-hidden border border-[#DDE6F0] dark:border-[#35105E]">
+          <div className="card-3d-lavender rounded-2xl overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E]">
             {/* Compact Table Header Strip: Contextual Selection Actions + Reset Search */}
-            <div className="px-3.5 py-2.5 bg-[#F3F8FC]/95 dark:bg-[#1E1038] border-b border-[#DDE6F0] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="px-3.5 py-2.5 bg-[var(--theme-bg)]/95 dark:bg-[#1E1038] border-b border-[var(--theme-border)] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-extrabold text-[#26394E] dark:text-white">
+                <span className="font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                   {activeCategoryMeta.label}
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#2D1852] border border-[#DDE6F0] dark:border-[#4A2580] text-[10.5px] font-mono font-bold text-[#52647A] dark:text-[#D8B4FE]">
+                <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#2D1852] border border-[var(--theme-border)] dark:border-[#4A2580] text-[10.5px] font-mono font-bold text-[var(--theme-text-secondary)] dark:text-[#D8B4FE]">
                   {totalItems} record
                 </span>
 
@@ -1453,9 +1453,9 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                 {selectedRows.length > 0 && (
                   <div
                     data-testid="contextual-selection-toolbar"
-                    className="flex flex-wrap items-center gap-1.5 pl-2 ml-1 border-l border-[#C5BEEF] dark:border-[#4A2580]"
+                    className="flex flex-wrap items-center gap-1.5 pl-2 ml-1 border-l border-[var(--theme-primary-border)] dark:border-[#4A2580]"
                   >
-                    <span className="px-2.5 py-1 rounded-lg bg-[#EAE8FF] dark:bg-[#4A2580] text-[#5145A6] dark:text-white font-extrabold text-[11px]">
+                    <span className="px-2.5 py-1 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#4A2580] text-[var(--theme-primary-deep)] dark:text-white font-extrabold text-[11px]">
                       {selectedRows.length} dipilih
                     </span>
 
@@ -1521,14 +1521,14 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                 title="Reset seluruh pencarian, filter kolom, dan sorting"
                 className={`px-2.5 py-1.5 min-h-[32px] rounded-xl font-bold text-[11px] inline-flex items-center gap-1.5 transition-all cursor-pointer border ${
                   activeFilterCount > 0
-                    ? 'bg-white border-[#C5BEEF] text-[#5145A6] hover:bg-[#EAE8FF] dark:bg-[#35105E] dark:border-[#7135B5] dark:text-white shadow-xs'
-                    : 'bg-white/50 border-[#E2E8F0] text-[#94A3B8] dark:bg-[#160D29]/50 dark:border-[#2D1852] dark:text-[#6D5A99] opacity-70 cursor-default'
+                    ? 'bg-white border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] hover:bg-[var(--theme-primary-soft)] dark:bg-[#35105E] dark:border-[#7135B5] dark:text-white shadow-xs'
+                    : 'bg-white/50 border-[var(--theme-border)] text-[#94A3B8] dark:bg-[#160D29]/50 dark:border-[#2D1852] dark:text-[#6D5A99] opacity-70 cursor-default'
                 }`}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Search</span>
                 {activeFilterCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-[#6657C8] text-white dark:bg-[#38BDF8] dark:text-[#0F172A] text-[10px] font-mono">
+                  <span className="px-1.5 py-0.2 rounded-full bg-[var(--theme-primary)] text-white dark:bg-[#38BDF8] dark:text-[#0F172A] text-[10px] font-mono">
                     {activeFilterCount}
                   </span>
                 )}
@@ -1538,7 +1538,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-[11.5px]" data-testid="deletion-items-table">
                 <thead>
-                  <tr className="bg-[#EDF3F8]/95 dark:bg-[#22123F] border-b border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#D8B4FE] text-[10.5px] uppercase tracking-tight font-extrabold">
+                  <tr className="bg-[var(--theme-bg-secondary)]/95 dark:bg-[#22123F] border-b border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#D8B4FE] text-[10.5px] uppercase tracking-tight font-extrabold">
                     <th className="py-2.5 pl-2.5 pr-1.5 w-8">
                       <input
                         type="checkbox"
@@ -1547,7 +1547,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                         onChange={toggleSelectAll}
                         disabled={selectableItems.length === 0}
                         aria-label="Pilih semua baris di halaman ini"
-                        className="rounded border-[#C5BEEF] text-[#6657C8] cursor-pointer disabled:opacity-40"
+                        className="rounded border-[var(--theme-primary-border)] text-[var(--theme-primary)] cursor-pointer disabled:opacity-40"
                       />
                     </th>
                     {selectedCategory === 'work_orders' ? (
@@ -1738,10 +1738,10 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#2D1852]">
+                <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#2D1852]">
                   {isLoading ? (
                     <tr>
-                      <td colSpan={10} className="py-10 text-center text-[#52647A] dark:text-[#CEC0E8]">
+                      <td colSpan={10} className="py-10 text-center text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                         <div className="inline-flex items-center gap-2">
                           <RefreshCw className="w-4 h-4 animate-spin" />
                           <span>Memuat data dari server...</span>
@@ -1750,7 +1750,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                     </tr>
                   ) : items.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-10 text-center text-[#52647A] dark:text-[#CEC0E8]">
+                      <td colSpan={10} className="py-10 text-center text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                         Tidak ada record untuk filter dan kategori ini.
                       </td>
                     </tr>
@@ -1764,8 +1764,8 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                           key={`${row.category}-${row.subEntity || 'main'}-${row.id}`}
                           className={`transition-colors ${
                             isChecked
-                              ? 'bg-[#EAE8FF]/70 dark:bg-[#2F1859]/80'
-                              : 'bg-white/80 dark:bg-[#160D29]/60 hover:bg-[#F3F8FC] dark:hover:bg-[#27104A]/70'
+                              ? 'bg-[var(--theme-primary-soft)]/70 dark:bg-[#2F1859]/80'
+                              : 'bg-white/80 dark:bg-[#160D29]/60 hover:bg-[var(--theme-bg)] dark:hover:bg-[#27104A]/70'
                           }`}
                         >
                           <td className="py-2.5 pl-2.5 pr-1.5">
@@ -1775,50 +1775,50 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                               disabled={!canSelect}
                               onChange={() => toggleSelectId(row.id)}
                               aria-label={`Pilih ${row.woNumber || row.label || row.id}`}
-                              className="rounded border-[#C5BEEF] text-[#6657C8] cursor-pointer disabled:opacity-40"
+                              className="rounded border-[var(--theme-primary-border)] text-[var(--theme-primary)] cursor-pointer disabled:opacity-40"
                             />
                           </td>
 
                           {selectedCategory === 'work_orders' ? (
                             <>
-                              <td className="py-2.5 px-1.5 font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE] whitespace-nowrap">
+                              <td className="py-2.5 px-1.5 font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] whitespace-nowrap">
                                 {row.woNumber || row.id}
                               </td>
-                              <td className="py-2.5 px-1.5 font-mono text-[#26394E] dark:text-[#E8DDFF] whitespace-nowrap">
+                              <td className="py-2.5 px-1.5 font-mono text-[var(--theme-text-primary)] dark:text-[#E8DDFF] whitespace-nowrap">
                                 {row.customerId || '-'}
                               </td>
-                              <td className="py-2.5 px-1.5 font-semibold text-[#26394E] dark:text-white max-w-[130px] truncate" title={row.customerName || '-'}>
+                              <td className="py-2.5 px-1.5 font-semibold text-[var(--theme-text-primary)] dark:text-white max-w-[130px] truncate" title={row.customerName || '-'}>
                                 {row.customerName || '-'}
                               </td>
-                              <td className="py-2.5 px-1.5 font-mono whitespace-nowrap text-[#26394E] dark:text-[#D9CCF2]">
+                              <td className="py-2.5 px-1.5 font-mono whitespace-nowrap text-[var(--theme-text-primary)] dark:text-[#D9CCF2]">
                                 {row.appointmentDate || '-'}
                               </td>
-                              <td className="py-2.5 px-1.5 text-[#26394E] dark:text-[#D9CCF2] max-w-[115px] truncate" title={row.contractor || '-'}>
+                              <td className="py-2.5 px-1.5 text-[var(--theme-text-primary)] dark:text-[#D9CCF2] max-w-[115px] truncate" title={row.contractor || '-'}>
                                 {row.contractor || '-'}
                               </td>
-                              <td className="py-2.5 px-1.5 text-[#26394E] dark:text-[#D9CCF2] max-w-[95px] truncate" title={row.area || '-'}>
+                              <td className="py-2.5 px-1.5 text-[var(--theme-text-primary)] dark:text-[#D9CCF2] max-w-[95px] truncate" title={row.area || '-'}>
                                 {row.area || '-'}
                               </td>
-                              <td className="py-2.5 px-1.5 text-[#52647A] dark:text-[#CEC0E8] max-w-[100px] truncate" title={row.assignmentStatus || 'Unassigned'}>
+                              <td className="py-2.5 px-1.5 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-[100px] truncate" title={row.assignmentStatus || 'Unassigned'}>
                                 {row.assignmentStatus || 'Unassigned'}
                               </td>
                               <td className="py-2.5 px-1.5 whitespace-nowrap">{renderStatusBadge(row)}</td>
                             </>
                           ) : (
                             <>
-                              <td className="py-2.5 px-2 font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE] max-w-[150px] truncate">
+                              <td className="py-2.5 px-2 font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] max-w-[150px] truncate">
                                 {row.id}
                               </td>
                               <td className="py-2.5 px-2 whitespace-nowrap">
                                 {row.woNumber ? (
-                                  <span className="font-mono font-semibold text-[#26394E] dark:text-white">{row.woNumber}</span>
+                                  <span className="font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white">{row.woNumber}</span>
                                 ) : (
-                                  <span className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#E8DDFF] text-[10px] font-bold">
+                                  <span className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] text-[10px] font-bold">
                                     {row.subEntity || row.category}
                                   </span>
                                 )}
                               </td>
-                              <td className="py-2.5 px-2 max-w-[220px] truncate text-[#26394E] dark:text-[#E8DDFF]">
+                              <td className="py-2.5 px-2 max-w-[220px] truncate text-[var(--theme-text-primary)] dark:text-[#E8DDFF]">
                                 {row.label ||
                                   row.fileName ||
                                   row.importName ||
@@ -1828,10 +1828,10 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                                   row.installerName ||
                                   '-'}
                               </td>
-                              <td className="py-2.5 px-2 text-[#52647A] dark:text-[#CEC0E8] whitespace-nowrap">
+                              <td className="py-2.5 px-2 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] whitespace-nowrap">
                                 {row.senderName || row.importedBy || row.assignedBy || row.role || '-'}
                               </td>
-                              <td className="py-2.5 px-2 text-[#52647A] dark:text-[#A78BFA] whitespace-nowrap font-mono text-[11px]">
+                              <td className="py-2.5 px-2 text-[var(--theme-text-secondary)] dark:text-[#A78BFA] whitespace-nowrap font-mono text-[11px]">
                                 {row.createdAt ? new Date(row.createdAt).toLocaleString('id-ID') : '-'}
                               </td>
                               <td className="py-2.5 px-2 whitespace-nowrap">{renderStatusBadge(row)}</td>
@@ -1859,8 +1859,8 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
             </div>
 
             {/* Pagination Footer */}
-            <div className="px-4 py-3 bg-[#EDF3F8]/80 dark:bg-[#22123F] border-t border-[#DDE6F0] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="text-[#52647A] dark:text-[#CEC0E8] font-mono">
+            <div className="px-4 py-3 bg-[var(--theme-bg-secondary)]/80 dark:bg-[#22123F] border-t border-[var(--theme-border)] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono">
                 Menampilkan <strong>{items.length}</strong> dari <strong>{totalItems}</strong> record · Hal {page} / {totalPages}
               </div>
               <div className="flex items-center gap-2">
@@ -1871,7 +1871,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                     setPageSize(Number(e.target.value));
                     setPage(1);
                   }}
-                  className="tactile-debossed-input px-2.5 py-1 rounded-lg text-[#26394E] dark:text-white font-semibold"
+                  className="tactile-debossed-input px-2.5 py-1 rounded-lg text-[var(--theme-text-primary)] dark:text-white font-semibold"
                 >
                   <option value={25}>25 / hal</option>
                   <option value={50}>50 / hal</option>
@@ -1924,11 +1924,11 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
               </button>
             </div>
           )}
-          <div className="card-3d-lavender rounded-2xl overflow-hidden border border-[#DDE6F0] dark:border-[#35105E]">
-            <div className="px-3.5 py-2.5 bg-[#F3F8FC]/95 dark:bg-[#1E1038] border-b border-[#DDE6F0] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="card-3d-lavender rounded-2xl overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E]">
+            <div className="px-3.5 py-2.5 bg-[var(--theme-bg)]/95 dark:bg-[#1E1038] border-b border-[var(--theme-border)] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2">
-                <span className="font-extrabold text-[#26394E] dark:text-white">Audit Log Penghapusan</span>
-                <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#2D1852] border border-[#DDE6F0] dark:border-[#4A2580] text-[10.5px] font-mono font-bold text-[#52647A] dark:text-[#D8B4FE]">
+                <span className="font-extrabold text-[var(--theme-text-primary)] dark:text-white">Audit Log Penghapusan</span>
+                <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#2D1852] border border-[var(--theme-border)] dark:border-[#4A2580] text-[10.5px] font-mono font-bold text-[var(--theme-text-secondary)] dark:text-[#D8B4FE]">
                   {historyTotal} log
                 </span>
               </div>
@@ -1941,14 +1941,14 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                 aria-label="Reset Search Deletion History"
                 className={`px-2.5 py-1.5 min-h-[32px] rounded-xl font-bold text-[11px] inline-flex items-center gap-1.5 transition-all cursor-pointer border ${
                   activeHistoryFilterCount > 0
-                    ? 'bg-white border-[#C5BEEF] text-[#5145A6] hover:bg-[#EAE8FF] dark:bg-[#35105E] dark:border-[#7135B5] dark:text-white shadow-xs'
-                    : 'bg-white/50 border-[#E2E8F0] text-[#94A3B8] dark:bg-[#160D29]/50 dark:border-[#2D1852] dark:text-[#6D5A99] opacity-70 cursor-default'
+                    ? 'bg-white border-[var(--theme-primary-border)] text-[var(--theme-primary-deep)] hover:bg-[var(--theme-primary-soft)] dark:bg-[#35105E] dark:border-[#7135B5] dark:text-white shadow-xs'
+                    : 'bg-white/50 border-[var(--theme-border)] text-[#94A3B8] dark:bg-[#160D29]/50 dark:border-[#2D1852] dark:text-[#6D5A99] opacity-70 cursor-default'
                 }`}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Search</span>
                 {activeHistoryFilterCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full bg-[#6657C8] text-white dark:bg-[#38BDF8] dark:text-[#0F172A] text-[10px] font-mono">
+                  <span className="px-1.5 py-0.2 rounded-full bg-[var(--theme-primary)] text-white dark:bg-[#38BDF8] dark:text-[#0F172A] text-[10px] font-mono">
                     {activeHistoryFilterCount}
                   </span>
                 )}
@@ -1958,7 +1958,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-[11.5px]" data-testid="deletion-history-table">
                 <thead>
-                  <tr className="bg-[#EDF3F8]/95 dark:bg-[#22123F] border-b border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#D8B4FE] text-[10.5px] uppercase tracking-tight font-extrabold">
+                  <tr className="bg-[var(--theme-bg-secondary)]/95 dark:bg-[#22123F] border-b border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#D8B4FE] text-[10.5px] uppercase tracking-tight font-extrabold">
                     <th className="py-3 px-3 whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         <HeaderDateSortFilterPopover
@@ -2054,16 +2054,16 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#2D1852]">
+                <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#2D1852]">
                   {isLoadingHistory ? (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-[#52647A] dark:text-[#CEC0E8]">
+                      <td colSpan={7} className="py-10 text-center text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                         Memuat riwayat penghapusan...
                       </td>
                     </tr>
                   ) : historyLogs.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-[#52647A] dark:text-[#CEC0E8]">
+                      <td colSpan={7} className="py-10 text-center text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                         Belum ada riwayat penghapusan atau pemulihan yang tercatat.
                       </td>
                     </tr>
@@ -2071,10 +2071,10 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                     historyLogs.map(log => (
                       <tr key={log.id} className="bg-white/80 dark:bg-[#160D29]/60">
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <div className="font-mono text-[#26394E] dark:text-white">
+                          <div className="font-mono text-[var(--theme-text-primary)] dark:text-white">
                             {new Date(log.createdAt).toLocaleString('id-ID')}
                           </div>
-                          <div className="font-mono text-[10px] text-[#8492A5] dark:text-[#A78BFA]">{log.transactionId}</div>
+                          <div className="font-mono text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA]">{log.transactionId}</div>
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           <span
@@ -2090,23 +2090,23 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                           </span>
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <div className="font-bold text-[#26394E] dark:text-white">{log.category}</div>
-                          <div className="font-mono text-[10px] text-[#52647A] dark:text-[#A78BFA]">{log.sourceTable}</div>
+                          <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">{log.category}</div>
+                          <div className="font-mono text-[10px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">{log.sourceTable}</div>
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           {log.woNumber && (
-                            <div className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE]">{log.woNumber}</div>
+                            <div className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">{log.woNumber}</div>
                           )}
-                          <div className="font-mono text-[10.5px] text-[#52647A] dark:text-[#CEC0E8] max-w-[160px] truncate">
+                          <div className="font-mono text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-[160px] truncate">
                             {log.recordId}
                           </div>
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
-                          <div className="font-semibold text-[#26394E] dark:text-white">{log.actorName}</div>
-                          <div className="text-[10px] text-[#8492A5] dark:text-[#A78BFA] uppercase">{log.actorRole}</div>
+                          <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white">{log.actorName}</div>
+                          <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase">{log.actorRole}</div>
                         </td>
                         <td className="py-3 px-3 max-w-[260px]">
-                          <div className="text-[#26394E] dark:text-[#E8DDFF]">{log.reason || '-'}</div>
+                          <div className="text-[var(--theme-text-primary)] dark:text-[#E8DDFF]">{log.reason || '-'}</div>
                           {log.errorMessage && (
                             <div className="text-[10.5px] text-rose-600 dark:text-rose-400 mt-0.5">{log.errorMessage}</div>
                           )}
@@ -2129,8 +2129,8 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
               </table>
             </div>
 
-            <div className="px-4 py-3 bg-[#EDF3F8]/80 dark:bg-[#22123F] border-t border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between text-xs">
-              <span className="font-mono text-[#52647A] dark:text-[#CEC0E8]">
+            <div className="px-4 py-3 bg-[var(--theme-bg-secondary)]/80 dark:bg-[#22123F] border-t border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between text-xs">
+              <span className="font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 Total Log: <strong>{historyTotal}</strong> · Hal {historyPage} / {historyTotalPages}
               </span>
               <div className="flex items-center gap-2">
@@ -2179,37 +2179,37 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
       >
         {detailItem && (
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-[#F3F8FC] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
               <div>
-                <div className="text-[10.5px] text-[#52647A] dark:text-[#A78BFA]">Record ID</div>
-                <div className="font-mono font-bold text-[#26394E] dark:text-white break-all">{detailItem.id}</div>
+                <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">Record ID</div>
+                <div className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white break-all">{detailItem.id}</div>
               </div>
               <div>
-                <div className="text-[10.5px] text-[#52647A] dark:text-[#A78BFA]">Status Hapus</div>
+                <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">Status Hapus</div>
                 <div className="mt-0.5">{renderStatusBadge(detailItem)}</div>
               </div>
               {detailItem.isDeleted && (
                 <>
                   <div>
-                    <div className="text-[10.5px] text-[#52647A] dark:text-[#A78BFA]">Dihapus Oleh</div>
-                    <div className="font-semibold text-[#26394E] dark:text-white">{detailItem.deletedBy || '-'}</div>
+                    <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">Dihapus Oleh</div>
+                    <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white">{detailItem.deletedBy || '-'}</div>
                   </div>
                   <div>
-                    <div className="text-[10.5px] text-[#52647A] dark:text-[#A78BFA]">Alasan Penghapusan</div>
-                    <div className="text-[#26394E] dark:text-white">{detailItem.deletionReason || '-'}</div>
+                    <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">Alasan Penghapusan</div>
+                    <div className="text-[var(--theme-text-primary)] dark:text-white">{detailItem.deletionReason || '-'}</div>
                   </div>
                 </>
               )}
             </div>
 
             {detailItem.category === 'work_orders' && (
-              <div className="p-3.5 rounded-xl bg-[#EAE8FF]/50 dark:bg-[#22123F] border border-[#C5BEEF] dark:border-[#4A2580] space-y-2.5">
-                <div className="font-bold text-[#5145A6] dark:text-[#E8DDFF] flex items-center gap-1.5">
+              <div className="p-3.5 rounded-xl bg-[var(--theme-primary-soft)]/50 dark:bg-[#22123F] border border-[var(--theme-primary-border)] dark:border-[#4A2580] space-y-2.5">
+                <div className="font-bold text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] flex items-center gap-1.5">
                   <Database className="w-4 h-4" />
                   <span>Inspeksi Dependensi Work Order</span>
                 </div>
                 {isLoadingDetailDeps ? (
-                  <div className="text-[#52647A] dark:text-[#CEC0E8]">Memeriksa jumlah relasi di database...</div>
+                  <div className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Memeriksa jumlah relasi di database...</div>
                 ) : detailDepsError ? (
                   <div
                     data-testid="detail-deps-error-banner"
@@ -2230,21 +2230,21 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                   </div>
                 ) : detailDeps ? (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
-                      <div className="text-[10px] text-[#52647A] dark:text-[#A78BFA]">assignment_history</div>
-                      <div className="font-mono font-black text-base text-[#26394E] dark:text-white">{detailDeps.counts.assignment_history}</div>
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
+                      <div className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">assignment_history</div>
+                      <div className="font-mono font-black text-base text-[var(--theme-text-primary)] dark:text-white">{detailDeps.counts.assignment_history}</div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
-                      <div className="text-[10px] text-[#52647A] dark:text-[#A78BFA]">ticket_messages</div>
-                      <div className="font-mono font-black text-base text-[#26394E] dark:text-white">{detailDeps.counts.ticket_messages}</div>
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
+                      <div className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">ticket_messages</div>
+                      <div className="font-mono font-black text-base text-[var(--theme-text-primary)] dark:text-white">{detailDeps.counts.ticket_messages}</div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
-                      <div className="text-[10px] text-[#52647A] dark:text-[#A78BFA]">technical_reports</div>
-                      <div className="font-mono font-black text-base text-[#26394E] dark:text-white">{detailDeps.counts.technical_reports}</div>
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
+                      <div className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">technical_reports</div>
+                      <div className="font-mono font-black text-base text-[var(--theme-text-primary)] dark:text-white">{detailDeps.counts.technical_reports}</div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
-                      <div className="text-[10px] text-[#52647A] dark:text-[#A78BFA]">attachments</div>
-                      <div className="font-mono font-black text-base text-[#26394E] dark:text-white">{detailDeps.counts.attachments}</div>
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
+                      <div className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">attachments</div>
+                      <div className="font-mono font-black text-base text-[var(--theme-text-primary)] dark:text-white">{detailDeps.counts.attachments}</div>
                     </div>
                   </div>
                 ) : null}
@@ -2253,8 +2253,8 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
 
             {detailItem.rawDetail && (
               <div className="space-y-1">
-                <div className="font-bold text-[#52647A] dark:text-[#CEC0E8]">Metadata Tersanitasi</div>
-                <pre className="p-3 rounded-xl bg-[#F3F8FC] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[11px] font-mono overflow-x-auto max-h-64 text-[#26394E] dark:text-[#D9CCF2]">
+                <div className="font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Metadata Tersanitasi</div>
+                <pre className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[11px] font-mono overflow-x-auto max-h-64 text-[var(--theme-text-primary)] dark:text-[#D9CCF2]">
                   {JSON.stringify(detailItem.rawDetail, null, 2)}
                 </pre>
               </div>
@@ -2380,10 +2380,10 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
           {actionModal.mode === 'permanent_delete' && activePermOp && (
             <div
               data-testid="permanent-delete-operation-panel"
-              className="p-3.5 rounded-2xl bg-[#F3F8FC] dark:bg-[#160D29] border border-[#C5BEEF] dark:border-[#4A2580] space-y-3"
+              className="p-3.5 rounded-2xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#4A2580] space-y-3"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 font-extrabold text-[#26394E] dark:text-white">
+                <div className="flex items-center gap-2 font-extrabold text-[var(--theme-text-primary)] dark:text-white">
                   {activePermOp.status === 'completed' ? (
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                   ) : activePermOp.status === 'partial' ? (
@@ -2391,24 +2391,24 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                   ) : activePermOp.status === 'failed' ? (
                     <XCircle className="w-4 h-4 text-rose-600" />
                   ) : (
-                    <Clock className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />
+                    <Clock className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
                   )}
                   <span data-testid="perm-op-stage-label">{activePermOp.stageLabel}</span>
                 </div>
-                <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-white dark:bg-[#22123F] border border-[#DDE6F0] dark:border-[#4A2580] text-[#52647A] dark:text-[#D8B4FE]">
+                <span className="font-mono text-[10.5px] px-2 py-0.5 rounded-full bg-white dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#4A2580] text-[var(--theme-text-secondary)] dark:text-[#D8B4FE]">
                   {activePermOp.processedCount} / {activePermOp.totalCount} diproses
                 </span>
               </div>
 
               {/* Progress bar */}
-              <div className="w-full h-2.5 rounded-full bg-[#E2E8F0] dark:bg-[#2D1852] overflow-hidden">
+              <div className="w-full h-2.5 rounded-full bg-[var(--theme-border)] dark:bg-[#2D1852] overflow-hidden">
                 <div
                   className={`h-full transition-all duration-300 ${
                     activePermOp.status === 'failed'
                       ? 'bg-rose-500'
                       : activePermOp.status === 'partial'
                       ? 'bg-amber-500'
-                      : 'bg-gradient-to-r from-[#6657C8] to-emerald-500'
+                      : 'bg-gradient-to-r from-[var(--theme-primary)] to-emerald-500'
                   }`}
                   style={{
                     width: `${
@@ -2455,7 +2455,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
               </div>
 
               {/* Per-WO Breakdown List */}
-              <div className="max-h-56 overflow-y-auto rounded-xl border border-[#DDE6F0] dark:border-[#35105E] divide-y divide-[#E2E8F0] dark:divide-[#2D1852] bg-white dark:bg-[#1E1038]">
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#2D1852] bg-white dark:bg-[#1E1038]">
                 {activePermOp.results.map(item => (
                   <div
                     key={`${item.category}:${item.recordId}`}
@@ -2463,11 +2463,11 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                     data-testid={`perm-op-item-${item.recordId}`}
                   >
                     <div className="min-w-0">
-                      <div className="font-mono font-bold text-[#26394E] dark:text-white truncate">
+                      <div className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                         {item.woNumber || item.label || item.recordId}
                       </div>
                       {item.message && (
-                        <div className="text-[10.5px] text-[#52647A] dark:text-[#CEC0E8] break-words">
+                        <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] break-words">
                           {item.message}
                         </div>
                       )}
@@ -2501,7 +2501,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                 ))}
               </div>
 
-              <div className="text-[10px] font-mono text-[#8492A5] dark:text-[#A78BFA]">
+              <div className="text-[10px] font-mono text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
                 Operation ID: {activePermOp.operationId}
               </div>
             </div>
@@ -2518,17 +2518,17 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
             <>
               {/* Selected items preview (shown before operation starts) */}
               {!activePermOp && (
-                <div className="p-3 rounded-xl bg-[#F3F8FC] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] space-y-1 max-h-36 overflow-y-auto">
+                <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1 max-h-36 overflow-y-auto">
                   {actionModal.targets.map(t => {
                     const dep = actionBatchDeps?.items.find(d => d.id === t.id);
                     const isBlocked = actionModal.mode === 'permanent_delete' && dep && !dep.canPermanentDelete;
                     return (
                       <div key={t.id} className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-[#5145A6] dark:text-[#D8B4FE]">
+                        <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
                           {t.woNumber || t.label || t.id}
                         </span>
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-[11px] text-[#52647A] dark:text-[#A78BFA] truncate">
+                          <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#A78BFA] truncate">
                             {t.customerName || t.subEntity || t.category}
                           </span>
                           {dep && actionModal.mode === 'permanent_delete' && (
@@ -2551,13 +2551,13 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
 
               {/* WO Dependency Inspection Block (Single & Multi-Select) */}
               {!activePermOp && actionModal.targets.length > 0 && actionModal.targets[0].category === 'work_orders' && (
-                <div className="p-3.5 rounded-xl bg-[#EAE8FF]/60 dark:bg-[#22123F] border border-[#C5BEEF] dark:border-[#4A2580] space-y-2">
-                  <div className="font-bold text-[#5145A6] dark:text-[#E8DDFF] flex items-center gap-1.5">
+                <div className="p-3.5 rounded-xl bg-[var(--theme-primary-soft)]/60 dark:bg-[#22123F] border border-[var(--theme-primary-border)] dark:border-[#4A2580] space-y-2">
+                  <div className="font-bold text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] flex items-center gap-1.5">
                     <AlertTriangle className="w-4 h-4 text-amber-500" />
                     <span>Pemeriksaan Dependensi Relasi WO ({actionModal.targets.length} item)</span>
                   </div>
                   {isLoadingActionDeps ? (
-                    <div className="text-[#52647A] dark:text-[#CEC0E8]">
+                    <div className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                       Memeriksa assignment_history, ticket_messages, technical_reports, attachments...
                     </div>
                   ) : singleActionDeps ? (
@@ -2615,7 +2615,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                 <div>
                   <label
                     htmlFor="deletion-reason-textarea"
-                    className="block font-bold text-[#26394E] dark:text-[#E8DDFF] mb-1"
+                    className="block font-bold text-[var(--theme-text-primary)] dark:text-[#E8DDFF] mb-1"
                   >
                     Alasan {actionModal.mode === 'restore' ? 'Pemulihan (Opsional)' : 'Penghapusan (Wajib min. 5 karakter)'}
                   </label>
@@ -2627,7 +2627,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                     value={actionReason}
                     onChange={e => setActionReason(e.target.value)}
                     placeholder="Contoh: Duplikasi impor WO atau permintaan koreksi operasional..."
-                    className="tactile-debossed-input w-full px-3 py-2 rounded-xl text-[#26394E] dark:text-white"
+                    className="tactile-debossed-input w-full px-3 py-2 rounded-xl text-[var(--theme-text-primary)] dark:text-white"
                   />
                 </div>
               )}
@@ -2653,7 +2653,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
                     value={permanentConfirmText}
                     onChange={e => setPermanentConfirmText(e.target.value)}
                     placeholder={`Ketik "${expectedPermanentPhrase}"...`}
-                    className="tactile-debossed-input w-full px-3 py-2 rounded-xl text-[#26394E] dark:text-white font-mono"
+                    className="tactile-debossed-input w-full px-3 py-2 rounded-xl text-[var(--theme-text-primary)] dark:text-white font-mono"
                   />
                 </div>
               )}
@@ -2661,7 +2661,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
           )}
 
           {actionProgressText && (
-            <div className="p-2.5 rounded-xl bg-[#EAE8FF] dark:bg-[#2A174B] border border-[#C5BEEF] dark:border-[#5B289B] text-[#5145A6] dark:text-[#E8DDFF] text-[11px] font-semibold flex items-center gap-2">
+            <div className="p-2.5 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2A174B] border border-[var(--theme-primary-border)] dark:border-[#5B289B] text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] text-[11px] font-semibold flex items-center gap-2">
               <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
               <span>{actionProgressText}</span>
             </div>

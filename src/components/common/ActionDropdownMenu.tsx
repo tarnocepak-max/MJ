@@ -125,9 +125,9 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
       case 'warning':
         return 'text-[#C88735] dark:text-amber-300 hover:bg-[#FFF2D9] dark:hover:bg-amber-950/60';
       case 'primary':
-        return 'text-[#5145A6] dark:text-[#DAB9FF] hover:bg-[#F0EDFF] dark:hover:bg-[#35105E]';
+        return 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:bg-[var(--theme-primary-softer)] dark:hover:bg-[#35105E]';
       default:
-        return 'text-[#26364A] dark:text-[#F5EEFF] hover:bg-[#F8FAFD] dark:hover:bg-[#35105E]/70';
+        return 'text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:bg-[var(--theme-surface-soft)] dark:hover:bg-[#35105E]/70';
     }
   };
 
@@ -156,12 +156,12 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
             role="menu"
             style={{ top: coords.top, left: coords.left, maxHeight: coords.maxHeight, zIndex }}
             onClick={e => e.stopPropagation()}
-            className="fixed min-w-[208px] max-w-[calc(100vw-1rem)] overflow-y-auto bg-white/96 dark:bg-[#1E1238] backdrop-blur-xl border border-[#DDE6F0] dark:border-[#4B386B] rounded-xl shadow-xl py-1.5 text-xs"
+            className="fixed min-w-[208px] max-w-[calc(100vw-1rem)] overflow-y-auto bg-white/96 dark:bg-[#1E1238] backdrop-blur-xl border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl shadow-xl py-1.5 text-xs"
           >
             {visibleActions.map(action => (
               <React.Fragment key={action.id}>
                 {action.dividerBefore && (
-                  <div className="my-1 border-t border-[#DDE6F0] dark:border-[#35105E]" />
+                  <div className="my-1 border-t border-[var(--theme-border)] dark:border-[#35105E]" />
                 )}
                 <button
                   type="button"

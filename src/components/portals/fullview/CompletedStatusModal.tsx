@@ -210,7 +210,7 @@ export const CompletedStatusModal: React.FC<CompletedStatusModalProps> = ({
         {/* Level 1 Status Badge / Selector */}
         {hierarchy.availableStatuses.length > 1 ? (
           <div className="space-y-2">
-            <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[#52647A] dark:text-[#C4B5D6]">
+            <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
               Level 1: Status WO *
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -233,7 +233,7 @@ export const CompletedStatusModal: React.FC<CompletedStatusModalProps> = ({
                     className={`min-h-[44px] px-3 py-2.5 rounded-xl border text-left text-xs font-bold flex items-center justify-between gap-2 transition-all cursor-pointer ${
                       selected
                         ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 border-[#27A074] dark:border-emerald-500 text-[#1B6B4D] dark:text-emerald-200'
-                        : 'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF]'
+                        : 'bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#E8DDFF]'
                     }`}
                   >
                     <span>{st.name}</span>
@@ -266,7 +266,7 @@ export const CompletedStatusModal: React.FC<CompletedStatusModalProps> = ({
         {/* Level 2 Searchable Reason Dropdown */}
         {activeStatus && (
           <div className="space-y-2">
-            <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[#52647A] dark:text-[#C4B5D6]">
+            <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
               Pilih Hasil Penyelesaian (Level 2) *
             </label>
             {activeReasons.length === 0 ? (
@@ -299,7 +299,7 @@ export const CompletedStatusModal: React.FC<CompletedStatusModalProps> = ({
         {/* Quick Remarks Templates (when configured on selected Reason) */}
         {remarksTemplates.length > 0 && (
           <div className="space-y-1.5">
-            <span className="block text-[10px] font-mono uppercase tracking-wider font-bold text-[#8492A5] dark:text-[#A79BC0]">
+            <span className="block text-[10px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
               Template Catatan Cepat
             </span>
             <div className="flex flex-wrap gap-1.5">
@@ -325,11 +325,11 @@ export const CompletedStatusModal: React.FC<CompletedStatusModalProps> = ({
           <div className="flex items-center justify-between gap-2">
             <label
               htmlFor="completed-remarks-input"
-              className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[#52647A] dark:text-[#C4B5D6]"
+              className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]"
             >
               Remarks *
             </label>
-            <span className="font-mono text-[10px] text-[#8492A5] dark:text-[#A79BC0]">
+            <span className="font-mono text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
               {remarksReport.trim().length} karakter
             </span>
           </div>
@@ -343,7 +343,7 @@ export const CompletedStatusModal: React.FC<CompletedStatusModalProps> = ({
               if (formError) setFormError(null);
             }}
             placeholder="Masukkan keterangan tambahan hasil pekerjaan..."
-            className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[#27A074] dark:focus:ring-emerald-500 resize-none"
+            className="w-full px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[#27A074] dark:focus:ring-emerald-500 resize-none"
           />
         </div>
 

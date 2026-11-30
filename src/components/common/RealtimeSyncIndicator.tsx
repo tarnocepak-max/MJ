@@ -38,12 +38,12 @@ const STATE_STYLES: Record<
   connected: LIVE_STYLE,
   live: LIVE_STYLE,
   syncing: {
-    pill: 'bg-[#F0EDFF] text-[#5145A6] border-[#DCE3F2] dark:bg-[#35105E]/70 dark:text-[#DAB9FF] dark:border-[#7135B5]/50',
-    dot: 'bg-[#6657C8] dark:bg-[#DAB9FF] animate-pulse',
-    text: 'text-[#5145A6] dark:text-[#DAB9FF]'
+    pill: 'bg-[var(--theme-primary-softer)] text-[var(--theme-primary-deep)] border-[var(--theme-border)] dark:bg-[#35105E]/70 dark:text-[#DAB9FF] dark:border-[#7135B5]/50',
+    dot: 'bg-[var(--theme-primary)] dark:bg-[#DAB9FF] animate-pulse',
+    text: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
   },
   polling: {
-    pill: 'bg-[#E7F1FB] text-[#2E7D8B] border-[#BDE4E8] dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30',
+    pill: 'bg-[#E7F1FB] text-[#2E7D8B] border-[var(--theme-primary-border)] dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-500/30',
     dot: 'bg-[#2E7D8B] dark:bg-sky-400',
     text: 'text-[#2E7D8B] dark:text-sky-300'
   },
@@ -53,9 +53,9 @@ const STATE_STYLES: Record<
     text: 'text-[#9D661F] dark:text-amber-300'
   },
   offline: {
-    pill: 'bg-[#EDF3F8] text-[#52647A] border-[#CFDCE8] dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700',
-    dot: 'bg-[#8492A5] dark:bg-slate-400',
-    text: 'text-[#52647A] dark:text-slate-300'
+    pill: 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] border-[var(--theme-border-strong)] dark:bg-slate-800/70 dark:text-slate-300 dark:border-slate-700',
+    dot: 'bg-[var(--theme-text-muted)] dark:bg-slate-400',
+    text: 'text-[var(--theme-text-secondary)] dark:text-slate-300'
   },
   error: {
     pill: 'bg-[#FCE9EB] text-[#9B2C37] border-[#F3C5CA] dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30',

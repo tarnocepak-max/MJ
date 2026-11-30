@@ -72,13 +72,13 @@ const TONE_CLASSES: Record<
   },
   violet: {
     triggerSelected:
-      'border-[#6657C8] dark:border-[#8648F5] bg-[#F0EDFF]/80 dark:bg-[#2A194B] text-[#5145A6] dark:text-[#EEE5FF]',
-    focusRing: 'focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#8648F5]',
+      'border-[var(--theme-primary)] dark:border-[#8648F5] bg-[var(--theme-primary-softer)]/80 dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#EEE5FF]',
+    focusRing: 'focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#8648F5]',
     optionSelected:
-      'bg-[#F0EDFF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#EEE5FF] border-[#6657C8]/50 dark:border-[#8648F5]/60',
-    checkIcon: 'text-[#5145A6] dark:text-[#DAB9FF]',
+      'bg-[var(--theme-primary-softer)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#EEE5FF] border-[var(--theme-primary)]/50 dark:border-[#8648F5]/60',
+    checkIcon: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]',
     badge:
-      'bg-[#F0EDFF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border-[#D4CEFA] dark:border-[#4B386B]'
+      'bg-[var(--theme-primary-softer)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-primary-border)] dark:border-[#4B386B]'
   }
 };
 
@@ -275,7 +275,7 @@ export const SearchableReasonDropdown: React.FC<SearchableReasonDropdownProps> =
         className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border text-left text-xs flex items-center justify-between gap-2 transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${tone.focusRing} ${
           selectedReason || displayLabel
             ? tone.triggerSelected
-            : 'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#C4B5D6]'
+            : 'bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]'
         }`}
       >
         <div className="min-w-0 flex-1">
@@ -312,12 +312,12 @@ export const SearchableReasonDropdown: React.FC<SearchableReasonDropdownProps> =
             }}
             data-testid={`${dataTestId}-menu`}
             onClick={e => e.stopPropagation()}
-            className="rounded-2xl border border-[#DDE6F0] dark:border-[#4B386B] bg-white dark:bg-[#190C30] shadow-2xl overflow-hidden flex flex-col"
+            className="rounded-2xl border border-[var(--theme-border)] dark:border-[#4B386B] bg-white dark:bg-[#190C30] shadow-2xl overflow-hidden flex flex-col"
           >
             {/* Search Box */}
-            <div className="p-2.5 border-b border-[#DDE6F0] dark:border-[#35105E] bg-[#F8FAFD] dark:bg-[#160D29] shrink-0">
+            <div className="p-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] shrink-0">
               <div className="relative flex items-center">
-                <Search className="w-3.5 h-3.5 text-[#8492A5] dark:text-[#A79BC0] absolute left-3 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-[#A79BC0] absolute left-3 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -327,7 +327,7 @@ export const SearchableReasonDropdown: React.FC<SearchableReasonDropdownProps> =
                   data-testid={`${dataTestId}-search`}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
-                  className={`w-full pl-8 pr-8 py-2 rounded-xl bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none ${tone.focusRing}`}
+                  className={`w-full pl-8 pr-8 py-2 rounded-xl bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#A79BC0] focus:outline-none ${tone.focusRing}`}
                 />
                 {searchQuery && (
                   <button
@@ -338,7 +338,7 @@ export const SearchableReasonDropdown: React.FC<SearchableReasonDropdownProps> =
                     }}
                     data-testid={`${dataTestId}-clear`}
                     aria-label="Hapus kata kunci pencarian"
-                    className="absolute right-2 p-1 rounded-full text-[#8492A5] hover:text-[#26364A] dark:text-[#A79BC0] dark:hover:text-white cursor-pointer"
+                    className="absolute right-2 p-1 rounded-full text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-[#A79BC0] dark:hover:text-white cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -355,7 +355,7 @@ export const SearchableReasonDropdown: React.FC<SearchableReasonDropdownProps> =
               {filteredReasons.length === 0 ? (
                 <div
                   data-testid={`${dataTestId}-empty`}
-                  className="px-3 py-5 text-center text-xs text-[#8492A5] dark:text-[#A79BC0]"
+                  className="px-3 py-5 text-center text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0]"
                 >
                   {emptyFilterMessage}
                 </div>
@@ -385,8 +385,8 @@ export const SearchableReasonDropdown: React.FC<SearchableReasonDropdownProps> =
                         isSelected
                           ? tone.optionSelected
                           : isHighlighted
-                          ? 'bg-[#F3F7FB] dark:bg-[#241343] border-[#DCE6F2] dark:border-[#4B386B] text-[#26364A] dark:text-[#f5eeff]'
-                          : 'border-transparent text-[#26364A] dark:text-[#E8DDFF] hover:bg-[#F8FAFD] dark:hover:bg-[#241343]'
+                          ? 'bg-[#F3F7FB] dark:bg-[#241343] border-[#DCE6F2] dark:border-[#4B386B] text-[var(--theme-text-primary)] dark:text-[#f5eeff]'
+                          : 'border-transparent text-[var(--theme-text-primary)] dark:text-[#E8DDFF] hover:bg-[var(--theme-surface-soft)] dark:hover:bg-[#241343]'
                       }`}
                     >
                       <div className="min-w-0 flex-1">

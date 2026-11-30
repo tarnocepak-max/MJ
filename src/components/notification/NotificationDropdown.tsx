@@ -100,7 +100,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
       {/* Backdrop overlay */}
       <div
         style={isMobileViewport ? { zIndex: Math.max(40, mobileLayerZ - 2) } : undefined}
-        className="fixed inset-0 z-40 bg-[#26364A]/15 dark:bg-black/35 backdrop-blur-[1px]"
+        className="fixed inset-0 z-40 bg-[var(--theme-text-primary)]/15 dark:bg-black/35 backdrop-blur-[1px]"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -116,7 +116,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
         <div className="mj-notif-header-glass px-4 py-3.5 text-white flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-[12px] bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-              <Bell className="w-4 h-4 text-[#EAE8FF]" />
+              <Bell className="w-4 h-4 text-[var(--theme-primary-soft)]" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -146,7 +146,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
         </div>
 
         {/* Tabs + LiveChat Priority Quick Bar + Compact Filter */}
-        <div className="px-3.5 pt-3 pb-2.5 bg-white/70 dark:bg-[#190C30]/60 border-b border-[#DDE6F0] dark:border-[#3D1D72] space-y-2.5 shrink-0">
+        <div className="px-3.5 pt-3 pb-2.5 bg-white/70 dark:bg-[#190C30]/60 border-b border-[var(--theme-border)] dark:border-[#3D1D72] space-y-2.5 shrink-0">
           <NotificationTabs
             activeTab={filters.tab}
             onChange={tab => onChangeFilter({ tab })}
@@ -158,7 +158,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
             <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[12px] bg-[#E7F1FB]/90 dark:bg-blue-950/45 border border-[#C6DDF6] dark:border-blue-700/50">
               <div className="flex items-center gap-2 min-w-0">
                 <MessageSquare className="w-3.5 h-3.5 text-[#3E81C6] dark:text-blue-300 shrink-0" />
-                <span className="text-[11px] font-bold text-[#26364A] dark:text-blue-100 truncate">
+                <span className="text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-blue-100 truncate">
                   {liveChatUnreadCount > 0
                     ? `Prioritas Live Chat (${liveChatUnreadCount} baru)`
                     : 'Filter: Live Chat'}
@@ -174,7 +174,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
                 className={`px-2 py-1 rounded-[9px] text-[10px] font-extrabold cursor-pointer transition-colors shrink-0 ${
                   isLiveChatFilterActive
                     ? 'bg-[#3E81C6] dark:bg-blue-600 text-white hover:bg-[#316FAD] dark:hover:bg-blue-700'
-                    : 'bg-white dark:bg-[#231245] text-[#3E81C6] dark:text-blue-200 border border-[#C6DDF6] dark:border-blue-700/70 hover:bg-[#DDF4F4]/50'
+                    : 'bg-white dark:bg-[#231245] text-[#3E81C6] dark:text-blue-200 border border-[#C6DDF6] dark:border-blue-700/70 hover:bg-[var(--theme-secondary-soft)]/50'
                 }`}
               >
                 {isLiveChatFilterActive ? 'Semua Kategori' : 'Fokus Live Chat'}
@@ -192,7 +192,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
         </div>
 
         {/* Internal Scrolling List */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-2 bg-[#F4F7FB]/80 dark:bg-[#140929]/75">
+        <div className="flex-1 overflow-y-auto p-3 space-y-2 bg-[var(--theme-bg)]/80 dark:bg-[#140929]/75">
           {isLoading ? (
             <NotificationEmptyState mode="loading" compact />
           ) : error && visibleItems.length === 0 ? (
@@ -233,10 +233,10 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
               {visibleOtherItems.length > 0 && (
                 <>
                   <div className="flex items-center justify-between px-1 pt-2 pb-1">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#8492A5] dark:text-[#BFB2DC]">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#BFB2DC]">
                       Notifikasi Operasional Lainnya
                     </span>
-                    <span className="font-mono text-[10px] font-bold text-[#8492A5] dark:text-[#BFB2DC] tabular-nums">
+                    <span className="font-mono text-[10px] font-bold text-[var(--theme-text-muted)] dark:text-[#BFB2DC] tabular-nums">
                       {visibleOtherItems.length}
                     </span>
                   </div>
@@ -266,8 +266,8 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({
         </div>
 
         {/* Footer CTA */}
-        <div className="px-3.5 py-3 bg-white/85 dark:bg-[#1E0E3B]/90 border-t border-[#DDE6F0] dark:border-[#3D1D72] flex items-center justify-between gap-2 shrink-0">
-          <span className="text-[10.5px] font-mono font-semibold text-[#52647A] dark:text-[#BFB2DC] tabular-nums">
+        <div className="px-3.5 py-3 bg-white/85 dark:bg-[#1E0E3B]/90 border-t border-[var(--theme-border)] dark:border-[#3D1D72] flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[10.5px] font-mono font-semibold text-[var(--theme-text-secondary)] dark:text-[#BFB2DC] tabular-nums">
             {items.length > visibleItems.length
               ? `Menampilkan ${visibleItems.length} dari ${items.length}`
               : `${items.length} notifikasi`}

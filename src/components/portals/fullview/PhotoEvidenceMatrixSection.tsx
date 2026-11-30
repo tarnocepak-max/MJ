@@ -145,9 +145,9 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
   return (
     <div ref={sectionRef as React.RefObject<HTMLDivElement | null>} className="space-y-3">
       {/* Progress Summary Bar */}
-      <div className="bg-[#F8FAFD] dark:bg-[#f8f1ff] rounded-xl p-3 border border-[#DDE6F0] dark:border-[#e8ddff] space-y-2">
+      <div className="bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] rounded-xl p-3 border border-[var(--theme-border)] dark:border-[#e8ddff] space-y-2">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <span className="text-xs font-bold text-[#26364A] dark:text-[#1f1638]">
+          <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638]">
             Bukti Foto Fisik Pekerjaan (3 Wajib Completed · Min. 4 Valid Unsuccess)
           </span>
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -160,11 +160,11 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
             >
               Wajib: {mandatoryCount} / 3
             </span>
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[#EAE8FF] dark:bg-[#f3eaff] text-[#5145A6] dark:text-[#58149c] border-[#DCE3F2] dark:border-[#d8ccf3]">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[var(--theme-primary-soft)] dark:bg-[#f3eaff] text-[var(--theme-primary-deep)] dark:text-[#58149c] border-[var(--theme-border)] dark:border-[#d8ccf3]">
               Foto Valid: {verifiedCount} / {totalSlots} ({progressPct.toFixed(0)}%)
             </span>
             {evaluation.uploadingCount > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[#EAE8FF] dark:bg-violet-50 text-[#5145A6] dark:text-[#58149c] border-[#DCE3F2] dark:border-violet-200">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold tabular-nums border bg-[var(--theme-primary-soft)] dark:bg-violet-50 text-[var(--theme-primary-deep)] dark:text-[#58149c] border-[var(--theme-border)] dark:border-violet-200">
                 Upload: {evaluation.uploadingCount}
               </span>
             )}
@@ -176,14 +176,14 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
           </div>
         </div>
 
-        <div className="w-full h-2 rounded-full bg-[#EDF3F8] dark:bg-[#e8ddff] overflow-hidden">
+        <div className="w-full h-2 rounded-full bg-[var(--theme-bg-secondary)] dark:bg-[#e8ddff] overflow-hidden">
           <div
-            className="h-full rounded-full bg-gradient-to-r from-[#65B8C4] to-[#6657C8] dark:bg-none dark:bg-[#7135b5] transition-all duration-300"
+            className="h-full rounded-full bg-gradient-to-r from-[var(--theme-secondary)] to-[var(--theme-primary)] dark:bg-none dark:bg-[#7135b5] transition-all duration-300"
             style={{ width: `${Math.max(verifiedCount > 0 ? 5 : 0, Math.min(100, progressPct))}%` }}
           />
         </div>
 
-        <p className="text-[11px] text-[#52647A] dark:text-[#4b4452] leading-snug">
+        <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#4b4452] leading-snug">
           {mandatoryReady ? (
             <span className="font-semibold text-[#218A63] dark:text-emerald-700">
               Syarat 3/3 foto wajib terpenuhi (Foto Valid: {verifiedCount}/{totalSlots}).
@@ -193,7 +193,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
               Kurang {3 - mandatoryCount} foto wajib: {evaluation.missingMandatorySummary}.
             </span>
           )}{' '}
-          <span className="font-semibold text-[#5145A6] dark:text-[#58149c]">
+          <span className="font-semibold text-[var(--theme-primary-deep)] dark:text-[#58149c]">
             Unsuccess (Pending/Reschedule/Cancel) membutuhkan minimal 4 foto valid termasuk 3 foto wajib.
           </span>
         </p>
@@ -223,7 +223,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
             const statusSummary = isDeleting
               ? { cls: 'text-[#9B2C37] dark:text-[#ba1a1a]', text: 'Menghapus...', icon: 'busy' as const }
               : uploadMeta?.status === 'uploading' || slotData.uploadStatus === 'uploading'
-              ? { cls: 'text-[#5145A6] dark:text-[#58149c]', text: 'Mengunggah...', icon: 'busy' as const }
+              ? { cls: 'text-[var(--theme-primary-deep)] dark:text-[#58149c]', text: 'Mengunggah...', icon: 'busy' as const }
               : isFailed
               ? { cls: 'text-[#9B2C37] dark:text-[#ba1a1a]', text: 'Upload Gagal', icon: 'error' as const }
               : isPendingOffline
@@ -238,11 +238,11 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
               <div
                 key={slotDef.slotKey}
                 className={`bg-white/95 dark:bg-white rounded-xl overflow-hidden flex flex-col border transition-colors shadow-xs ${
-                  isFailed ? 'border-[#F3C5CA] dark:border-rose-300' : 'border-[#DDE6F0] dark:border-[#e8ddff]'
+                  isFailed ? 'border-[#F3C5CA] dark:border-rose-300' : 'border-[var(--theme-border)] dark:border-[#e8ddff]'
                 }`}
               >
                 {/* 4:3 Photo Thumbnail */}
-                <div className="relative w-full aspect-[4/3] bg-[#F8FAFD] dark:bg-[#f8f1ff] overflow-hidden">
+                <div className="relative w-full aspect-[4/3] bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] overflow-hidden">
                   {safeUrl && !imageBroken ? (
                     <img
                       src={safeUrl}
@@ -258,7 +258,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                       type="button"
                       onClick={() => onOpenCamera(slotDef)}
                       disabled={ticketClosed || isBusy}
-                      className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-2 text-[#8492A5] dark:text-[#7d7484] hover:text-[#5145A6] dark:hover:text-[#58149c] cursor-pointer"
+                      className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-2 text-[var(--theme-text-muted)] dark:text-[#7d7484] hover:text-[var(--theme-primary-deep)] dark:hover:text-[#58149c] cursor-pointer"
                     >
                       {slotDef.slotKey === 'barcode_sn' ? (
                         <QrCode className="w-6 h-6" />
@@ -274,13 +274,13 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                   )}
 
                   {/* Slot Order Tag Top Left */}
-                  <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-white/95 text-[#5145A6] dark:text-[#58149c] font-mono text-[9.5px] font-bold tracking-wide border border-[#DDE6F0] dark:border-[#e8ddff] shadow-2xs">
+                  <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-white/95 text-[var(--theme-primary-deep)] dark:text-[#58149c] font-mono text-[9.5px] font-bold tracking-wide border border-[var(--theme-border)] dark:border-[#e8ddff] shadow-2xs">
                     {slotDef.mandatoryLabel ? `Wajib #${slotDef.mandatoryOrder}` : `${slotDef.slotNumber}. ${slotDef.codeLabel}`}
                   </span>
 
                   {/* Telemetry Tag Bottom Left */}
                   <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between gap-1 pointer-events-none">
-                    <span className="px-1.5 py-0.5 rounded bg-white/95 text-[#26364A] dark:text-[#1f1638] border border-[#DDE6F0] dark:border-[#e8ddff] font-mono text-[9.5px] font-semibold truncate max-w-full inline-flex items-center gap-1 shadow-2xs">
+                    <span className="px-1.5 py-0.5 rounded bg-white/95 text-[var(--theme-text-primary)] dark:text-[#1f1638] border border-[var(--theme-border)] dark:border-[#e8ddff] font-mono text-[9.5px] font-semibold truncate max-w-full inline-flex items-center gap-1 shadow-2xs">
                       {slotDef.slotKey === 'customer_house' && (
                         <LocateFixed className="w-3 h-3 text-[#2E7D8B] dark:text-[#58149c] shrink-0" />
                       )}
@@ -292,7 +292,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                 {/* Metadata + Actions */}
                 <div className="p-2.5 flex flex-col justify-between flex-1 gap-2">
                   <div className="min-w-0 space-y-0.5">
-                    <h4 className="text-[11.5px] text-[#26364A] dark:text-[#1f1638] font-bold truncate">
+                    <h4 className="text-[11.5px] text-[var(--theme-text-primary)] dark:text-[#1f1638] font-bold truncate">
                       {slotDef.mandatoryLabel ? `${slotDef.mandatoryLabel} · ${slotDef.title}` : slotDef.title}
                     </h4>
                     <div className="flex items-center justify-between gap-1">
@@ -327,7 +327,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
 
                     {isMapExpanded && hasValidCoords && (
                       <div className="pt-1.5 space-y-1">
-                        <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono text-[#26364A] dark:text-[#1f1638] bg-[#F8FAFD] dark:bg-[#f8f1ff] border border-[#DDE6F0] dark:border-[#e8ddff] px-2 py-1 rounded">
+                        <div className="flex items-center justify-between gap-1 text-[9.5px] font-mono text-[var(--theme-text-primary)] dark:text-[#1f1638] bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] border border-[var(--theme-border)] dark:border-[#e8ddff] px-2 py-1 rounded">
                           <span className="truncate">
                             {formatCoordinates(slotData.latitude!, slotData.longitude!)}
                           </span>
@@ -335,7 +335,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                             href={buildGoogleMapsCoordinateUrl(slotData.latitude!, slotData.longitude!)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[#5145A6] dark:text-[#58149c] font-bold hover:underline shrink-0"
+                            className="inline-flex items-center gap-0.5 text-[var(--theme-primary-deep)] dark:text-[#58149c] font-bold hover:underline shrink-0"
                           >
                             <span>Maps</span>
                             <ExternalLink className="w-2.5 h-2.5" />
@@ -381,7 +381,7 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                         onClick={() => onViewPhoto(slotData.url, slotDef)}
                         className="mj-btn-installer-neutral mj-btn-compact flex-1 py-1.5 px-2 text-[11px] gap-1 cursor-pointer"
                       >
-                        <Eye className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                        <Eye className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
                         <span>Lihat</span>
                       </button>
                     )}
@@ -436,10 +436,10 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
           return (
             <div
               key={slotDef.slotKey}
-              className="bg-white/95 dark:bg-white rounded-xl p-2.5 flex flex-col justify-between border border-[#DDE6F0] dark:border-[#e8ddff] shadow-xs"
+              className="bg-white/95 dark:bg-white rounded-xl p-2.5 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#e8ddff] shadow-xs"
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#f3eaff] text-[#5145A6] dark:text-[#58149c] font-mono text-[9.5px] font-bold tracking-wide truncate">
+                <span className="px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#f3eaff] text-[var(--theme-primary-deep)] dark:text-[#58149c] font-mono text-[9.5px] font-bold tracking-wide truncate">
                   {slotDef.mandatoryLabel ? `Wajib #${slotDef.mandatoryOrder}` : `${slotDef.slotNumber}. ${slotDef.codeLabel}`}
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-[#FCE9EB] dark:bg-rose-50 text-[#9B2C37] dark:text-[#ba1a1a] border border-[#F3C5CA] dark:border-rose-200 font-mono text-[9.5px] font-bold shrink-0">
@@ -447,14 +447,14 @@ export const PhotoEvidenceMatrixSection: React.FC<PhotoEvidenceMatrixSectionProp
                 </span>
               </div>
 
-              <div className="my-2 py-2.5 px-2 rounded-lg bg-[#F8FAFD] dark:bg-[#f8f1ff] border border-[#DDE6F0] dark:border-[#e8ddff]/80 flex flex-col items-center justify-center text-center min-h-[96px]">
-                <div className="w-9 h-9 rounded-full bg-[#DDF4F4] dark:bg-[#eedbff] text-[#2E7D8B] dark:text-[#58149c] flex items-center justify-center mb-1.5">
+              <div className="my-2 py-2.5 px-2 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] border border-[var(--theme-border)] dark:border-[#e8ddff]/80 flex flex-col items-center justify-center text-center min-h-[96px]">
+                <div className="w-9 h-9 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#eedbff] text-[#2E7D8B] dark:text-[#58149c] flex items-center justify-center mb-1.5">
                   {getEmptySlotIcon(slotDef.slotKey)}
                 </div>
-                <div className="text-[11px] font-bold text-[#26364A] dark:text-[#1f1638] leading-tight mb-0.5 line-clamp-2">
+                <div className="text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-[#1f1638] leading-tight mb-0.5 line-clamp-2">
                   {slotDef.mandatoryLabel ? `${slotDef.mandatoryLabel} · ${slotDef.title}` : slotDef.title}
                 </div>
-                <p className="text-[10px] text-[#52647A] dark:text-[#4b4452] leading-tight line-clamp-2">
+                <p className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#4b4452] leading-tight line-clamp-2">
                   {isBusy ? 'Mengunggah foto...' : slotDef.emptyHint}
                 </p>
               </div>

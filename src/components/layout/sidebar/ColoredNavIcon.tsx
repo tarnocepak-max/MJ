@@ -123,7 +123,7 @@ export const ColoredNavIcon: React.FC<ColoredNavIconProps> = ({
       >
         <Icon
           aria-hidden="true"
-          stroke="#7135B5"
+          stroke="var(--theme-sb-primary)"
           strokeWidth={isActive ? dims.activeStrokeWidth : dims.strokeWidth}
           className={`${dims.icon} relative z-10 dark:hidden`}
         />

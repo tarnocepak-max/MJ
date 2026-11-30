@@ -78,7 +78,7 @@ export const ColumnMapperModal: React.FC<ColumnMapperModalProps> = ({
           <button
             type="button"
             onClick={handleResetToAuto}
-            className="text-xs text-[#5145A6] dark:text-indigo-400 hover:underline font-semibold cursor-pointer text-left sm:text-center"
+            className="text-xs text-[var(--theme-primary-deep)] dark:text-indigo-400 hover:underline font-semibold cursor-pointer text-left sm:text-center"
           >
             Reset ke Pemetaan Otomatis
           </button>
@@ -104,8 +104,8 @@ export const ColumnMapperModal: React.FC<ColumnMapperModalProps> = ({
     >
       <div className="space-y-4">
         {/* Informational Guidance Banner */}
-        <div className="px-4 py-2.5 rounded-xl bg-[#EAE8FF]/70 dark:bg-indigo-950/40 border border-[#DCE3F2] dark:border-indigo-900/60 flex items-start sm:items-center gap-2 text-xs text-[#5145A6] dark:text-indigo-200">
-          <Info className="w-4 h-4 text-[#6657C8] dark:text-indigo-600 shrink-0 mt-0.5 sm:mt-0" />
+        <div className="px-4 py-2.5 rounded-xl bg-[var(--theme-primary-soft)]/70 dark:bg-indigo-950/40 border border-[var(--theme-border)] dark:border-indigo-900/60 flex items-start sm:items-center gap-2 text-xs text-[var(--theme-primary-deep)] dark:text-indigo-200">
+          <Info className="w-4 h-4 text-[var(--theme-primary)] dark:text-indigo-600 shrink-0 mt-0.5 sm:mt-0" />
           <span>
             Satu kolom hanya dapat dipetakan ke 1 field kanonis. Kolom yang diabaikan tetap disimpan aman dalam{' '}
             <em>additionalFields</em> tanpa membuat data palsu.
@@ -113,7 +113,7 @@ export const ColumnMapperModal: React.FC<ColumnMapperModalProps> = ({
         </div>
 
         {/* Desktop Column Headers */}
-        <div className="hidden sm:grid grid-cols-12 gap-3 pb-2 border-b border-[#DDE6F0] dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-[#52647A] dark:text-slate-400 px-2">
+        <div className="hidden sm:grid grid-cols-12 gap-3 pb-2 border-b border-[var(--theme-border)] dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-slate-400 px-2">
           <div className="col-span-4">Kolom Header File</div>
           <div className="col-span-4">Contoh Nilai (Baris 1)</div>
           <div className="col-span-4">Target Field MoraJaws</div>
@@ -128,14 +128,14 @@ export const ColumnMapperModal: React.FC<ColumnMapperModalProps> = ({
             return (
               <div
                 key={`${rawH}-${idx}`}
-                className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-3 items-start sm:items-center p-3 sm:p-2.5 rounded-xl bg-[#F8FAFD] sm:bg-transparent dark:bg-slate-800/30 sm:dark:bg-transparent hover:bg-[#F0EDFF]/55 dark:hover:bg-slate-800/50 transition-colors border border-[#DDE6F0] sm:border-transparent hover:border-[#DDE6F0] dark:border-slate-700/60 sm:dark:border-transparent dark:hover:border-slate-700/60 text-xs"
+                className="grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-3 items-start sm:items-center p-3 sm:p-2.5 rounded-xl bg-[var(--theme-surface-soft)] sm:bg-transparent dark:bg-slate-800/30 sm:dark:bg-transparent hover:bg-[var(--theme-primary-softer)]/55 dark:hover:bg-slate-800/50 transition-colors border border-[var(--theme-border)] sm:border-transparent hover:border-[var(--theme-border)] dark:border-slate-700/60 sm:dark:border-transparent dark:hover:border-slate-700/60 text-xs"
               >
                 {/* Raw Header Name */}
                 <div className="sm:col-span-4 min-w-0">
-                  <span className="sm:hidden text-[10px] font-bold uppercase tracking-wider text-[#8492A5] block mb-0.5">
+                  <span className="sm:hidden text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] block mb-0.5">
                     Header File
                   </span>
-                  <span className="font-mono font-bold text-[#26364A] dark:text-slate-200 truncate block" title={rawH}>
+                  <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-slate-200 truncate block" title={rawH}>
                     {rawH}
                   </span>
                   {matchedDef?.requiredForWO && (
@@ -145,11 +145,11 @@ export const ColumnMapperModal: React.FC<ColumnMapperModalProps> = ({
 
                 {/* Sample Value */}
                 <div className="sm:col-span-4 min-w-0">
-                  <span className="sm:hidden text-[10px] font-bold uppercase tracking-wider text-[#8492A5] block mb-0.5">
+                  <span className="sm:hidden text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] block mb-0.5">
                     Contoh Nilai
                   </span>
                   <span
-                    className="font-mono text-[#52647A] dark:text-slate-400 truncate block bg-[#EDF3F8] dark:bg-slate-900 px-2 py-1 rounded-md text-[11px]"
+                    className="font-mono text-[var(--theme-text-secondary)] dark:text-slate-400 truncate block bg-[var(--theme-bg-secondary)] dark:bg-slate-900 px-2 py-1 rounded-md text-[11px]"
                     title={sampleVal}
                   >
                     {sampleVal}
@@ -158,16 +158,16 @@ export const ColumnMapperModal: React.FC<ColumnMapperModalProps> = ({
 
                 {/* Field Selector */}
                 <div className="sm:col-span-4 w-full">
-                  <span className="sm:hidden text-[10px] font-bold uppercase tracking-wider text-[#8492A5] block mb-0.5">
+                  <span className="sm:hidden text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] block mb-0.5">
                     Target Field MoraJaws
                   </span>
                   <select
                     value={currentCanonical || '__IGNORE__'}
                     onChange={e => handleSelectField(rawH, e.target.value)}
-                    className={`w-full py-2 sm:py-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-indigo-500 outline-none cursor-pointer ${
+                    className={`w-full py-2 sm:py-1.5 px-2.5 rounded-lg border text-xs font-medium transition-colors focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-indigo-500 outline-none cursor-pointer ${
                       currentCanonical
-                        ? 'border-[#DCE3F2] dark:border-indigo-700 bg-[#EAE8FF]/70 dark:bg-indigo-950/40 text-[#5145A6] dark:text-indigo-200'
-                        : 'border-[#DDE6F0] dark:border-slate-700 bg-white dark:bg-slate-800 text-[#8492A5] dark:text-slate-500'
+                        ? 'border-[var(--theme-border)] dark:border-indigo-700 bg-[var(--theme-primary-soft)]/70 dark:bg-indigo-950/40 text-[var(--theme-primary-deep)] dark:text-indigo-200'
+                        : 'border-[var(--theme-border)] dark:border-slate-700 bg-white dark:bg-slate-800 text-[var(--theme-text-muted)] dark:text-slate-500'
                     }`}
                   >
                     <option value="__IGNORE__">-- Abaikan Kolom Ini --</option>
