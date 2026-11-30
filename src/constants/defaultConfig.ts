@@ -658,12 +658,12 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
   },
   {
     id: 'offline_sync',
-    label: 'Sinkronisasi Offline',
+    label: 'Offline Sync Engine',
     icon: 'RefreshCw',
     categoryId: 'database_integrity',
     order: 3,
     visible: true,
-    roles: ['super_admin', 'dispatch']
+    roles: ['super_admin']
   },
   {
     id: 'sheets_sync',

@@ -300,7 +300,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
   const { toast } = useToast();
-  const { isOnline, pendingCount, syncNow, isSyncing, setIsOfflineModalOpen } = useOfflineSync();
+  const { isOnline, pendingCount, failedCount, syncNow, retryFailed, isSyncing } = useOfflineSync();
 
   const myInstallers = users.filter(u => u.role === 'installer');
   const [selectedInstallerName, setSelectedInstallerName] = useState<string>(
@@ -592,7 +592,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
         />
       )}
 
-      {/* Offline / Pending Sync Bar */}
+      {/* Compact Offline / Sync Recovery Bar (No giant modal) */}
       {(!isOnline || pendingCount > 0) && (
         <div className="rounded-xl bg-[#EAE8FF] dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -605,31 +605,24 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
             </div>
             <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] truncate">
               {!isOnline
-                ? `Mode Offline Aktif (${pendingCount} log tersimpan lokal)`
-                : `${pendingCount} antrean data siap disinkronkan`}
+                ? `Mode Offline (${pendingCount} perubahan tersimpan lokal)`
+                : failedCount > 0
+                ? `${failedCount} perubahan gagal disinkronkan`
+                : `${pendingCount} antrean siap disinkronkan`}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            {isOnline && pendingCount > 0 && (
-              <button
-                type="button"
-                onClick={() => syncNow()}
-                disabled={isSyncing}
-                className={`mj-btn-installer-secondary mj-btn-xs px-3 py-1 text-xs cursor-pointer ${
-                  isSyncing ? 'mj-btn-loading' : ''
-                }`}
-              >
-                {isSyncing ? 'Sync...' : 'Sync'}
-              </button>
-            )}
+          {isOnline && (failedCount > 0 || pendingCount > 0) && (
             <button
               type="button"
-              onClick={() => setIsOfflineModalOpen(true)}
-              className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-xs font-bold cursor-pointer"
+              onClick={() => void (failedCount > 0 ? retryFailed() : syncNow('manual'))}
+              disabled={isSyncing}
+              className={`mj-btn-installer-secondary mj-btn-xs px-3 py-1 text-xs cursor-pointer shrink-0 ${
+                isSyncing ? 'mj-btn-loading' : ''
+              }`}
             >
-              Detail
+              {isSyncing ? 'Sync...' : failedCount > 0 ? 'Retry' : 'Sync'}
             </button>
-          </div>
+          )}
         </div>
       )}
 

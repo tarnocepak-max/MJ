@@ -45,6 +45,7 @@ import { AuditLogViewer } from '../audit/AuditLogViewer';
 import { LoginLogView } from '../audit/LoginLogView';
 import { NavigationConfigView } from './NavigationConfigView';
 import { EmailNotificationCenterView } from '../settings/EmailNotificationCenterView';
+import { OfflineSyncCenterView } from '../offline/OfflineSyncCenterView';
 import { buildAppSettingCategories } from '../../utils/uiLayoutHelpers';
 
 export type SetupTabKey =
@@ -105,11 +106,13 @@ const SETUP_CATEGORIES: SetupCategoryDef[] = [
 
 interface SetupHubViewProps {
   initialTab?: SetupTabKey;
+  initialDbSubTab?: 'management' | 'monitoring' | 'sheets' | 'offline_sync';
   onNavigateTab?: (tab: string) => void;
 }
 
 export const SetupHubView: React.FC<SetupHubViewProps> = ({
   initialTab = 'app_config',
+  initialDbSubTab = 'management',
   onNavigateTab
 }) => {
   const {
@@ -134,7 +137,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
   const normalizedInitialTab: SetupTabKey =
     initialTab === 'master_data' || initialTab === 'general' ? 'app_config' : initialTab;
   const [activeTab, setActiveTab] = useState<SetupTabKey>(normalizedInitialTab);
-  const [dbSubTab, setDbSubTab] = useState<'management' | 'monitoring' | 'sheets'>('management');
+  const [dbSubTab, setDbSubTab] = useState<'management' | 'monitoring' | 'sheets' | 'offline_sync'>(initialDbSubTab);
   const [logSubTab, setLogSubTab] = useState<'health' | 'audit' | 'login'>('health');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [isRefreshingCloud, setIsRefreshingCloud] = useState(false);
@@ -142,6 +145,12 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
   useEffect(() => {
     setActiveTab(normalizedInitialTab);
   }, [normalizedInitialTab]);
+
+  useEffect(() => {
+    if (initialDbSubTab) {
+      setDbSubTab(initialDbSubTab);
+    }
+  }, [initialDbSubTab]);
 
   const userRole = currentUser?.role || 'installer';
 
@@ -831,11 +840,24 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
                   <FileSpreadsheet className={`w-3.5 h-3.5 ${dbSubTab === 'sheets' ? 'text-white/95 dark:text-[#EEDBFF]' : 'text-emerald-600 dark:text-emerald-400'}`} />
                   <span>Google Sheets Live Sync</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setDbSubTab('offline_sync')}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[34px] rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    dbSubTab === 'offline_sync'
+                      ? 'btn-3d-primary font-bold'
+                      : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-[#261942]'
+                  }`}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Offline Sync Engine</span>
+                </button>
               </div>
 
               {dbSubTab === 'management' && <DatabaseManagementView />}
               {dbSubTab === 'monitoring' && <DatabaseSyncMonitoringView />}
               {dbSubTab === 'sheets' && <GoogleSheetsSyncView />}
+              {dbSubTab === 'offline_sync' && <OfflineSyncCenterView />}
             </div>
           )}
 

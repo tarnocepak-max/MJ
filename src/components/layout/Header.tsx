@@ -9,7 +9,6 @@ import {
   Wrench,
   Shield,
   WifiOff,
-  Database,
   RefreshCw,
   LogOut,
   Calendar,
@@ -36,6 +35,8 @@ import { formatIndonesianWODate } from '../../services/woDateFilterEngine';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { getAuthHeaders } from '../../services/authService';
 import { deriveGlobalSyncStatus } from '../../services/globalRealtimeSyncService';
+import { canAccessOfflineSyncCenter } from '../../services/offlineSyncEngineHelpers';
+import { CompactSyncIndicator } from '../offline/CompactSyncIndicator';
 import { AnimatedCount } from '../common/AnimatedCount';
 
 interface HeaderProps {
@@ -77,7 +78,7 @@ const TAB_TITLES: Record<string, string> = {
   data_deletion: 'Data Deletion',
   database_sync: 'Monitoring Sinkronisasi',
   sheets_sync: 'Google Sheets Sync',
-  offline_sync: 'Sinkronisasi Offline',
+  offline_sync: 'Offline Sync Engine',
   installer_dashboard: 'Dashboard Teknisi',
   installer_portal: 'Tugas Saya',
   installer_tasks: 'Tugas Saya',
@@ -109,7 +110,15 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
     lastKpiUpdatedAt
   } = useApp();
   const { config, setSidebarState, displayMode, canSwitchDisplayMode, setDisplayMode, isMobileView } = useUIConfig();
-  const { isOnline, isSyncing, pendingCount, setIsOfflineModalOpen, isSimulatedOffline } = useOfflineSync();
+  const {
+    isOnline,
+    isSimulatedOffline,
+    isSyncing,
+    activePendingCount,
+    failedCount,
+    retryFailed,
+    syncNow
+  } = useOfflineSync();
   const { triggerRefresh } = useAnimation();
   const { toast } = useToast();
   const { playSyncSound } = useMoraJawsSound();
@@ -557,26 +566,21 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             </div>
           </div>
 
-          {/* Right: Telemetry / Offline Queue Button, Quick Sync, & Circular User Avatar */}
+          {/* Right: Compact 5-state Background Sync Indicator, Quick Sync, & Circular User Avatar */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsOfflineModalOpen(true)}
-              aria-label="Status Sinkronisasi & Telemetri Jaringan"
-              title={`Antrean Offline: ${pendingCount} · Status: ${liveBadge.label}`}
-              className={`relative w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full transition-all cursor-pointer active:scale-95 ${
-                pendingCount > 0 || !isOnline
-                  ? 'bg-[#FFF2D9] text-[#C88735] border border-[#C88735]/35 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/40'
-                  : 'mj-floating-nav-pill-idle'
-              }`}
-            >
-              {isOnline ? <Radio className="w-[17px] h-[17px]" /> : <WifiOff className="w-[17px] h-[17px]" />}
-              {pendingCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-[#C88735] dark:bg-amber-500 text-white text-[9.5px] font-extrabold flex items-center justify-center ring-2 ring-white dark:ring-[#160D29] tabular-nums">
-                  {pendingCount > 99 ? '99+' : pendingCount}
-                </span>
-              )}
-            </button>
+            <CompactSyncIndicator
+              compact
+              hideOnSyncedMobile
+              testId="installer-compact-sync-indicator"
+              onClick={
+                failedCount > 0 || (activePendingCount > 0 && isOnline)
+                  ? () => {
+                      if (failedCount > 0) void retryFailed();
+                      else void syncNow('manual');
+                    }
+                  : undefined
+              }
+            />
 
             <button
               type="button"
@@ -642,21 +646,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                     </div>
 
                     <div className="p-2 flex flex-col gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setUserMenuOpen(false);
-                          setIsOfflineModalOpen(true);
-                        }}
-                        className="w-full text-left py-2.5 px-3 rounded-xl text-xs font-semibold text-[#26364A] dark:text-[#E9D5FF] hover:bg-[#F0EDFF] dark:hover:bg-[#35105E] flex items-center justify-between cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Cloud className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#D8B4FE]" />
-                          <span>Pusat Sinkronisasi Offline</span>
-                        </span>
-                        <span className="font-mono text-[11px] text-[#5145A6] dark:text-[#D8B4FE] tabular-nums">{pendingCount} Pending</span>
-                      </button>
-
                       <button
                         type="button"
                         onClick={() => {
@@ -1176,43 +1165,20 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             )}
           </div>
 
-          {/* Offline Queue & Online Status Chip */}
-          <button
-            type="button"
-            onClick={() => setIsOfflineModalOpen(true)}
-            className={`flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-full border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-              !isOnline
-                ? 'bg-[#FFF2D9] border-[#C88735]/35 text-[#C88735] dark:bg-amber-500/20 dark:border-amber-400/35 dark:text-amber-200'
-                : pendingCount > 0
-                ? 'bg-[#FFF2D9] border-[#C88735]/35 text-[#C88735] dark:bg-amber-500/20 dark:border-amber-400/35 dark:text-amber-200'
-                : 'bg-[#E4F5EC] border-[#218A63]/25 text-[#218A63] dark:bg-emerald-500/15 dark:border-emerald-400/30 dark:text-emerald-300'
-            }`}
-            title="Pusat Sinkronisasi Database Offline"
-          >
-            {!isOnline ? (
-              <>
-                <WifiOff className="w-3.5 h-3.5 shrink-0" />
-                <span className={isMobileView ? 'hidden' : 'hidden sm:inline'}>
-                  {isSimulatedOffline ? 'Simulasi Offline' : 'Offline'}
-                </span>
-              </>
-            ) : isSyncing ? (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0 text-[#6657C8] dark:text-[#7135B5]" />
-                <span className={isMobileView ? 'hidden' : 'hidden sm:inline'}>Syncing</span>
-              </>
-            ) : (
-              <>
-                <span className="w-1.5 h-1.5 rounded-full bg-[#218A63] dark:bg-[#16A36A] mj-glow-dot shrink-0" />
-                <span className={isMobileView ? 'hidden sm:inline' : 'hidden md:inline'}>Online</span>
-              </>
-            )}
-            {!isMobileView && (
-              <span className="hidden lg:inline font-medium text-[#52647A] dark:text-[#CEC0E8] tabular-nums">
-                {pendingCount} Pending
-              </span>
-            )}
-          </button>
+          {/* Compact Background Sync Indicator (No intrusive modal; Superadmin routes to Sync Center) */}
+          <CompactSyncIndicator
+            compact
+            testId="header-compact-sync-indicator"
+            onClick={() => {
+              if (canAccessOfflineSyncCenter(currentUser.role)) {
+                onNavigate('offline_sync');
+              } else if (failedCount > 0) {
+                void retryFailed();
+              } else if (activePendingCount > 0 && isOnline) {
+                void syncNow('manual');
+              }
+            }}
+          />
         </div>
       </header>
     </div>

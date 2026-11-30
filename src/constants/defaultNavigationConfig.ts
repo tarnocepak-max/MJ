@@ -211,12 +211,12 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
     },
     {
       id: 'offline_sync',
-      name: 'Sinkronisasi Offline',
+      name: 'Offline Sync Engine',
       icon: 'Database',
       categoryId: 'database_integrity',
       order: 3,
       visible: true,
-      roles: ['super_admin', 'dispatch', 'installer']
+      roles: ['super_admin']
     },
     {
       id: 'sheets_sync',

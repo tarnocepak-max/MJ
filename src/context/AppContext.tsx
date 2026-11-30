@@ -122,7 +122,11 @@ import {
   formatJakartaTimestamp
 } from '../services/workSessionService';
 import { useToast } from './ToastContext';
-import { saveTicketsOffline, cacheMasterData, getOfflineTickets, removeSyncQueueItem } from '../services/offlineDb';
+import { saveTicketsOffline, cacheMasterData, getOfflineTickets } from '../services/offlineDb';
+import {
+  evaluateServerConflictForOfflineMutation,
+  ensureMutationIdempotencyKey
+} from '../services/offlineSyncEngineHelpers';
 import {
   safeLocalStorageGet,
   safeLocalStorageSet,
@@ -133,7 +137,7 @@ import {
   inspectAndMigrateLegacyTicketsStorage,
   cleanupRedundantV4Caches
 } from '../services/localStorageMigration';
-import { useOfflineSync } from './OfflineSyncContext';
+import { useOfflineSync, AppSyncItemOutcome } from './OfflineSyncContext';
 import {
   saveGlobalAppSettingsToSupabase,
   loadGlobalAppSettingsFromSupabase,
@@ -2759,31 +2763,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Register two-way authoritative backend sync processor with OfflineSyncContext
   useEffect(() => {
-    registerAppSyncHandler(async (items) => {
+    registerAppSyncHandler(async (items, options) => {
       let successCount = 0;
       let failedCount = 0;
+      let serverUnreachable = false;
       const errors: string[] = [];
+      const outcomes: AppSyncItemOutcome[] = [];
+      const strategy = options?.conflictStrategy || 'server_wins';
 
       for (const item of items) {
         try {
           const targetId = String(item.payload?.ticketId || item.entityId || '').trim();
           if (!targetId) {
-            await removeSyncQueueItem(item.id);
+            outcomes.push({ id: item.id, success: true });
+            successCount++;
             continue;
           }
 
+          // Authoritative server state check before mutating to prevent stale cache overwrites
+          if (item.action === 'STATUS_CHANGE' || item.action === 'REPORT' || item.action === 'UPDATE' || item.action === 'ASSIGN') {
+            const serverLookup = await supabaseDb.getWorkOrderById(targetId);
+            if (!serverLookup.success && serverLookup.error?.code === 'NETWORK_ERROR') {
+              serverUnreachable = true;
+              const errMsg = serverLookup.error.message || 'Server tidak terjangkau';
+              failedCount++;
+              errors.push(errMsg);
+              outcomes.push({ id: item.id, success: false, error: errMsg });
+              continue;
+            }
+            if (serverLookup.success && serverLookup.data) {
+              const conflict = evaluateServerConflictForOfflineMutation(
+                serverLookup.data,
+                item as any,
+                strategy
+              );
+              if (conflict.hasConflict) {
+                const reason = conflict.reason || 'Konflik data dengan pembaruan server terbaru oleh Dispatch/Leader.';
+                failedCount++;
+                errors.push(reason);
+                outcomes.push({
+                  id: item.id,
+                  success: false,
+                  conflict: true,
+                  conflictReason: reason,
+                  error: reason,
+                  permanent: true
+                });
+                continue;
+              }
+            }
+          }
+
           if (item.action === 'STATUS_CHANGE') {
-            const updates = item.payload?.updates || {
-              ...(item.payload?.statusAgent ? { statusWOAgent: item.payload.statusAgent } : {}),
-              ...(item.payload?.statusInstaller ? { statusWOInstaller: item.payload.statusInstaller } : {}),
-              ...(item.payload?.remarks !== undefined ? { remarksWOInstaller: item.payload.remarks } : {}),
-              ...(item.payload?.workStartedAt ? { workStartedAt: item.payload.workStartedAt } : {}),
-              ...(item.payload?.workStartedBy ? { workStartedBy: item.payload.workStartedBy } : {}),
-              ...(item.payload?.workStartedById ? { workStartedById: item.payload.workStartedById } : {})
+            const rawPayload = item.payload?.updates || item.payload || {};
+            const updates: Record<string, any> = {
+              ...(rawPayload.statusAgent ? { statusWOAgent: rawPayload.statusAgent } : {}),
+              ...(rawPayload.statusWOAgent ? { statusWOAgent: rawPayload.statusWOAgent } : {}),
+              ...(rawPayload.statusInstaller ? { statusWOInstaller: rawPayload.statusInstaller } : {}),
+              ...(rawPayload.statusWOInstaller ? { statusWOInstaller: rawPayload.statusWOInstaller } : {}),
+              ...(rawPayload.remarks !== undefined ? { remarksWOInstaller: rawPayload.remarks } : {}),
+              ...(rawPayload.remarksWOInstaller !== undefined ? { remarksWOInstaller: rawPayload.remarksWOInstaller } : {}),
+              ...(rawPayload.workStartedAt ? { workStartedAt: rawPayload.workStartedAt } : {}),
+              ...(rawPayload.workStartedBy ? { workStartedBy: rawPayload.workStartedBy } : {}),
+              ...(rawPayload.workStartedById ? { workStartedById: rawPayload.workStartedById } : {}),
+              ...(rawPayload.updatedAt ? { updatedAt: rawPayload.updatedAt } : {}),
+              ...(rawPayload.updatedBy ? { updatedBy: rawPayload.updatedBy } : {})
             };
             const res = await supabaseDb.updateWorkOrder(targetId, updates);
             if (!res.success) {
-              throw new Error(res.error?.message || `Gagal sinkronisasi status WO ${targetId}`);
+              const errMsg = res.error?.message || `Gagal sinkronisasi status WO ${targetId}`;
+              if (res.error?.code === 'NETWORK_ERROR') serverUnreachable = true;
+              failedCount++;
+              errors.push(errMsg);
+              outcomes.push({
+                id: item.id,
+                success: false,
+                error: errMsg,
+                permanent: Boolean(res.error?.httpStatus && res.error.httpStatus >= 400 && res.error.httpStatus < 500 && res.error.httpStatus !== 408 && res.error.httpStatus !== 429)
+              });
+              continue;
             }
             setTickets(prev =>
               prev.map(t =>
@@ -2795,23 +2853,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else if (item.action === 'REPORT') {
             if (item.payload?.entry) {
               const entry = item.payload.entry;
+              const idempotencyKey =
+                item.idempotencyKey ||
+                item.payload?.idempotencyKey ||
+                entry.idempotencyKey ||
+                ensureMutationIdempotencyKey({
+                  action: 'REPORT',
+                  entityId: targetId,
+                  actorId: item.user?.id,
+                  createdAt: item.createdAt
+                });
               const resp = await fetch(`/api/tickets/${encodeURIComponent(targetId)}/progress-report`, {
                 method: 'POST',
                 credentials: 'include',
                 headers: getAuthHeaders(),
                 body: JSON.stringify({
-                  entry,
+                  entry: { ...entry, idempotencyKey },
                   status: entry.reportStatus || 'Completed',
                   remarks: entry.remarksReport || '',
                   reportStatusId: entry.reportStatusId,
                   reportStatusLabel: entry.reportStatusLabel,
                   reasonReportId: entry.reasonReportId,
-                  reasonReportLabel: entry.reasonReportLabel
+                  reasonReportLabel: entry.reasonReportLabel,
+                  idempotencyKey,
+                  technicalTelemetry: item.payload?.technicalTelemetry
                 })
               });
               const json = await resp.json().catch(() => null);
               if (!resp.ok || !json?.success) {
-                throw new Error(json?.error || `Gagal sinkronisasi progress report WO ${targetId} (${resp.status})`);
+                const errMsg = json?.error || `Gagal sinkronisasi progress report WO ${targetId} (${resp.status})`;
+                failedCount++;
+                errors.push(errMsg);
+                outcomes.push({
+                  id: item.id,
+                  success: false,
+                  error: errMsg,
+                  permanent: resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429
+                });
+                continue;
               }
               if (json.ticket) {
                 setTickets(prev => prev.map(t => (t.id === targetId ? { ...t, ...json.ticket, _offlineSyncStatus: 'synced' } : t)));
@@ -2822,7 +2901,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 updatedAt: new Date().toISOString()
               });
               if (!res.success) {
-                throw new Error(res.error?.message || `Gagal sinkronisasi laporan teknis WO ${targetId}`);
+                const errMsg = res.error?.message || `Gagal sinkronisasi laporan teknis WO ${targetId}`;
+                if (res.error?.code === 'NETWORK_ERROR') serverUnreachable = true;
+                failedCount++;
+                errors.push(errMsg);
+                outcomes.push({ id: item.id, success: false, error: errMsg });
+                continue;
               }
               setTickets(prev =>
                 prev.map(t =>
@@ -2840,18 +2924,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               body: JSON.stringify({
                 ticketId: targetId,
                 installerName: item.payload?.installerName,
-                installerId: item.payload?.installerId
+                installerId: item.payload?.installerId,
+                idempotencyKey: item.idempotencyKey
               })
             });
             const json = await resp.json().catch(() => null);
             if (!resp.ok || !json?.success) {
-              throw new Error(json?.error || `Gagal sinkronisasi assignment WO ${targetId}`);
+              const errMsg = json?.error || `Gagal sinkronisasi assignment WO ${targetId}`;
+              failedCount++;
+              errors.push(errMsg);
+              outcomes.push({
+                id: item.id,
+                success: false,
+                error: errMsg,
+                permanent: resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429
+              });
+              continue;
             }
           } else if (item.action === 'UPDATE') {
             const updates = item.payload?.updates || {};
             const res = await supabaseDb.updateWorkOrder(targetId, updates);
             if (!res.success) {
-              throw new Error(res.error?.message || `Gagal sinkronisasi pembaruan WO ${targetId}`);
+              const errMsg = res.error?.message || `Gagal sinkronisasi pembaruan WO ${targetId}`;
+              if (res.error?.code === 'NETWORK_ERROR') serverUnreachable = true;
+              failedCount++;
+              errors.push(errMsg);
+              outcomes.push({ id: item.id, success: false, error: errMsg });
+              continue;
             }
             setTickets(prev =>
               prev.map(t =>
@@ -2862,14 +2961,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             );
           }
 
-          await removeSyncQueueItem(item.id);
+          outcomes.push({ id: item.id, success: true });
           successCount++;
         } catch (err: any) {
+          const errMsg = err?.message || 'Error processing item ' + item.id;
+          serverUnreachable = true;
           failedCount++;
-          errors.push(err?.message || 'Error processing item ' + item.id);
+          errors.push(errMsg);
+          outcomes.push({ id: item.id, success: false, error: errMsg });
         }
       }
-      return { successCount, failedCount, errors };
+      return { successCount, failedCount, errors, outcomes, serverUnreachable };
     });
   }, [registerAppSyncHandler]);
 
@@ -4679,9 +4781,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         action: 'REPORT',
         summary: `Laporan Teknis WO ${ticket.woNumber} (${report.workResult})`,
         payload: { ticketId, report },
+        baseUpdatedAt: ticket.updatedAt,
         user: { id: currentUser.id, name: currentUser.name, role: currentUser.role }
       }).catch(e => console.warn('Offline report enqueue error', e));
-      toast.warning(`Laporan teknis WO ${ticket.woNumber} tersimpan offline di IndexedDB lokal.`, 'Laporan Offline');
+      toast.warning(`Laporan teknis WO ${ticket.woNumber} tersimpan offline di antrean lokal.`, 'Laporan Offline');
       return { success: true };
     }
 
@@ -4809,7 +4912,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         entityId: ticketId,
         action: 'STATUS_CHANGE',
         summary: `Mulai Kerjakan WO ${ticket.woNumber}`,
-        payload: workStartUpdates,
+        payload: { ticketId, updates: workStartUpdates },
+        baseUpdatedAt: ticket.updatedAt,
         user: { id: currentUser.id, name: currentUser.name, role: currentUser.role }
       }).catch(e => console.warn('Offline startWork enqueue error', e));
       await saveTicketsOffline([updatedTicket]).catch(() => {});
@@ -5140,12 +5244,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     if (!isOnline) {
+      const offlineIdempotencyKey = ensureMutationIdempotencyKey({
+        explicitKey: data.idempotencyKey,
+        action: 'REPORT',
+        entityId: ticketId,
+        actorId: currentUser.id,
+        createdAt: now
+      });
       enqueueChange({
         entity: 'technical_report',
         entityId: ticketId,
         action: 'REPORT',
         summary: `Progress Report WO ${ticket.woNumber} (${finalStatusName})`,
-        payload: { ticketId, entry },
+        payload: {
+          ticketId,
+          entry: { ...entry, idempotencyKey: offlineIdempotencyKey },
+          idempotencyKey: offlineIdempotencyKey,
+          technicalTelemetry: data.technicalTelemetry
+        },
+        idempotencyKey: offlineIdempotencyKey,
+        baseUpdatedAt: ticket.updatedAt,
         user: { id: currentUser.id, name: currentUser.name, role: currentUser.role }
       }).catch(e => console.warn('Offline progress report enqueue error', e));
     }
@@ -9340,7 +9458,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         areasList,
         toast,
         showToast,
-        openOfflineSyncCenter: () => setIsOfflineModalOpen(true),
+        openOfflineSyncCenter: () => {
+          if (currentUserRef.current?.role === 'super_admin') {
+            setIsOfflineModalOpen(true);
+          }
+        },
         isDataLoading,
         dataLoadError,
         loadCentralData,

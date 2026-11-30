@@ -12,6 +12,7 @@ import {
   NotificationPriority
 } from './notificationTypes';
 import { safeLocalStorageGet, safeLocalStorageSet } from '../../utils/safeStorage';
+import { canAccessOfflineSyncCenter } from '../../services/offlineSyncEngineHelpers';
 
 interface StoredNotificationPrefs {
   /** Map of notificationId -> signature at the time it was read */
@@ -157,7 +158,7 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
     auditLogs
   } = useApp();
 
-  const { isOnline, pendingCount, isSimulatedOffline, setIsOfflineModalOpen } = useOfflineSync();
+  const { isOnline, pendingCount, failedCount, isSimulatedOffline, retryFailed, syncNow } = useOfflineSync();
   const { activeError } = useAnimation();
 
   const role = currentUser.role;
@@ -558,11 +559,11 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
             : 'Perubahan lokal akan ditampung aman sampai koneksi pulih.',
         timestamp: new Date().toISOString(),
         dateWIB: todayWIB,
-        metaLabel: `${pendingCount} antrean`,
+        metaLabel: failedCount > 0 ? `${failedCount} gagal` : `${pendingCount} antrean`,
         isRead: false,
-        target: {
-          type: 'offline_sync'
-        }
+        target: canAccessOfflineSyncCenter(role)
+          ? { type: 'tab', tab: 'offline_sync' }
+          : { type: 'offline_sync' }
       });
     }
 
@@ -858,7 +859,13 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
       }
 
       if (target.type === 'offline_sync') {
-        setIsOfflineModalOpen(true);
+        if (canAccessOfflineSyncCenter(role)) {
+          onNavigate('offline_sync');
+        } else if (failedCount > 0 && isOnline) {
+          void retryFailed();
+        } else if (isOnline && pendingCount > 0) {
+          void syncNow('manual');
+        }
         afterNavigate?.();
         return;
       }
@@ -884,7 +891,7 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
       }
       afterNavigate?.();
     },
-    [markAsRead, onNavigate, onSelectTicket, refreshDatabaseData, role, setIsOfflineModalOpen]
+    [failedCount, isOnline, markAsRead, onNavigate, onSelectTicket, pendingCount, refreshDatabaseData, retryFailed, role, syncNow]
   );
 
   return {

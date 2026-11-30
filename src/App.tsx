@@ -37,13 +37,12 @@ import { StaffLoginPortal } from './components/auth/StaffLoginPortal';
 import { ForcePasswordChangeModal } from './components/auth/ForcePasswordChangeModal';
 import { ChangePasswordModal } from './components/auth/ChangePasswordModal';
 import { SessionManagementModal } from './components/settings/SessionManagementModal';
-import { OfflineSyncModal } from './components/offline/OfflineSyncModal';
 import { OfflineBanner } from './components/offline/OfflineBanner';
 import { TicketDetailModal } from './components/tickets/TicketDetailModal';
 import { WhatsAppSendModal } from './components/whatsapp/WhatsAppSendModal';
 
 import { Ticket } from './types';
-import { Menu, Database } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { MoraJawsErrorBoundary } from './components/common/MoraJawsErrorBoundary';
 import { LazyModuleErrorBoundary } from './components/common/LazyModuleErrorBoundary';
 import { lazyWithChunkRetry } from './utils/lazyChunkRecovery';
@@ -181,7 +180,6 @@ const MainLayout: React.FC = () => {
     tickets,
     users,
     todayWIB,
-    openOfflineSyncCenter,
     totalLiveChatUnreadCount,
     rolePermissions,
     hasPermission,
@@ -1289,28 +1287,33 @@ const MainLayout: React.FC = () => {
       }
       case 'workflows':
         return <SetupHubView initialTab="workflows" onNavigateTab={tab => setActiveTab(tab)} />;
-      case 'offline_sync':
+      case 'offline_sync': {
+        if (currentUser.role !== 'super_admin') {
+          const redirectTarget = isInstaller
+            ? 'installer_dashboard'
+            : currentUser.role === 'leader'
+            ? 'leader_portal'
+            : currentUser.role === 'dispatch'
+            ? 'tickets'
+            : 'dashboard';
+          return (
+            <AccessDeniedRedirectView
+              title="Akses Ditolak: Khusus Superadmin"
+              description={`Offline Sync Engine & Recovery hanya dapat diakses oleh Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin. Mengalihkan...`}
+              redirectTarget={redirectTarget}
+              onRedirect={setActiveTab}
+              delayMs={1500}
+            />
+          );
+        }
         return (
-          <div className="p-8 bg-white/88 dark:bg-[#1a0f30] backdrop-blur-xl rounded-2xl shadow-sm border border-[#DDE6F0] dark:border-[#3B1D78] text-center space-y-4 max-w-2xl mx-auto">
-            <div className="w-16 h-16 mx-auto rounded-2xl bg-[#DDF4F4] dark:bg-indigo-950/60 text-[#5145A6] dark:text-indigo-400 flex items-center justify-center shadow-inner">
-              <Database className="w-8 h-8" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-[#26364A] dark:text-[#F5F1FF]">Pusat Sinkronisasi Database Offline</h2>
-              <p className="text-xs text-[#52647A] dark:text-[#D8CCF3] mt-1">
-                Sistem penyimpanan lokal IndexedDB dan antrean mutasi data saat berada di area tanpa sinyal internet.
-              </p>
-            </div>
-            <div className="pt-2">
-              <button
-                onClick={openOfflineSyncCenter}
-                className="px-6 py-2.5 mj-tactile-btn-primary text-white font-bold text-xs rounded-xl cursor-pointer"
-              >
-                Buka Panel Kontrol Sinkronisasi
-              </button>
-            </div>
-          </div>
+          <SetupHubView
+            initialTab="database"
+            initialDbSubTab="offline_sync"
+            onNavigateTab={tab => setActiveTab(tab)}
+          />
         );
+      }
 
       case 'setup':
         return <SetupHubView initialTab="app_config" onNavigateTab={tab => setActiveTab(tab)} />;
@@ -1484,8 +1487,9 @@ const MainLayout: React.FC = () => {
         onClose={() => setIsChangePasswordModalOpen(false)}
         onPasswordChanged={applyRotatedPasswordSession}
       />
-      <OfflineSyncModal />
-      <OfflineBanner />
+      <OfflineBanner
+        onOpenSyncCenter={currentUser.role === 'super_admin' ? () => navigateTo('offline_sync') : undefined}
+      />
       <ConfigConflictModal
         conflict={globalConflict || uiConflict || soundConflict}
         onReloadLatest={async () => {

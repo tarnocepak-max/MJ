@@ -26,6 +26,7 @@ import {
   getMasterCacheValue,
   deleteMasterCacheValue
 } from '../../services/offlineDb';
+import { CompactSyncIndicator } from '../offline/CompactSyncIndicator';
 import {
   safeLocalStorageGet,
   safeLocalStorageSet,
@@ -170,7 +171,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     markTicketEditing,
     loadTicketDetailOnDemand
   } = useApp();
-  const { isOnline, isSyncing, pendingCount, setIsOfflineModalOpen } = useOfflineSync();
+  const { isOnline, pendingCount, failedCount, retryFailed, syncNow } = useOfflineSync();
   const { toast } = useToast();
   const { showGlobalError, startFloatingLoading, stopFloatingLoading } = useAnimation();
   const { playReportSavedSound, playErrorSound } = useMoraJawsSound();
@@ -1841,24 +1842,15 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsOfflineModalOpen(true)}
-              aria-label="Status Koneksi & Sinkronisasi"
-              className={`relative mj-btn-xs px-2.5 gap-1.5 text-[11px] font-bold cursor-pointer ${
-                !isOnline || pendingCount > 0
-                  ? 'mj-btn-installer-warning'
-                  : 'mj-btn-installer-neutral'
-              }`}
-            >
-              {isOnline ? <Radio className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{!isOnline ? 'Offline' : isSyncing ? 'Sync' : 'Online'}</span>
-              {pendingCount > 0 && (
-                <span className="min-w-[16px] h-4 px-1 rounded-full bg-[#D4933E] dark:bg-amber-600 text-white font-mono text-[9.5px] font-bold flex items-center justify-center tabular-nums">
-                  {pendingCount > 9 ? '9+' : pendingCount}
-                </span>
-              )}
-            </button>
+            <CompactSyncIndicator
+              compact
+              testId="fullview-compact-sync-indicator"
+              onClick={
+                failedCount > 0 || (pendingCount > 0 && isOnline)
+                  ? () => void (failedCount > 0 ? retryFailed() : syncNow('manual'))
+                  : undefined
+              }
+            />
 
             <div className="relative">
               <button
@@ -1898,17 +1890,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                         Area: <strong className="text-[#26364A] dark:text-[#f5eeff]">{activeTicket.area || currentUser.area || '-'}</strong>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowProfilePopover(false);
-                        setIsOfflineModalOpen(true);
-                      }}
-                      className="mj-btn-installer-neutral mj-btn-xs w-full py-2 px-2.5 text-[11px] justify-between cursor-pointer"
-                    >
-                      <span>Sinkronisasi Offline</span>
-                      <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF]">{pendingCount} antre</span>
-                    </button>
                   </div>
                 </>
               )}

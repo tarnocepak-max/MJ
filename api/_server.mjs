@@ -9,7 +9,7 @@ import http from "http";
 import cookieParser from "cookie-parser";
 import path3 from "path";
 import fs3 from "fs";
-import crypto12 from "crypto";
+import crypto13 from "crypto";
 import { fileURLToPath } from "url";
 
 // server/supabaseClient.ts
@@ -1319,6 +1319,531 @@ function isTicketVisibleToInstallerToday(ticket, todayWIB = getJakartaDateString
   return isInstallerActiveCheckedInUnfinished(ticket);
 }
 
+// src/services/importWhitelistCore.ts
+var ALLOWED_IMPORT_WHITELIST = [
+  {
+    order: 1,
+    header: "Date",
+    canonicalKey: "date",
+    ticketKeys: ["date", "appointmentDate"],
+    dbColumns: ["date", "appointment_date"],
+    aliases: ["date", "appointment date", "appointment_date", "tanggal", "tgl appointment", "visit date", "schedule date"],
+    section: "wo",
+    mono: true
+  },
+  {
+    order: 2,
+    header: "ID Customer",
+    canonicalKey: "idCustomer",
+    ticketKeys: ["idCustomer", "customerId"],
+    dbColumns: ["id_customer", "customer_id"],
+    aliases: ["id customer", "customer id", "id_customer", "customer_id", "customerid", "idcustomer", "cust id", "no pelanggan", "id pelanggan"],
+    section: "pelanggan",
+    mono: true,
+    preserveLeadingZeros: true
+  },
+  {
+    order: 3,
+    header: "WO Number",
+    canonicalKey: "woNumber",
+    ticketKeys: ["woNumber", "workOrderNumber"],
+    dbColumns: ["wo_number", "work_order_number"],
+    aliases: ["wo number", "work order number", "wo_number", "work_order_number", "wonumber", "no wo", "nomor wo", "no. wo", "wo id"],
+    section: "wo",
+    mono: true,
+    preserveLeadingZeros: true
+  },
+  {
+    order: 4,
+    header: "Customer Name",
+    canonicalKey: "customerName",
+    ticketKeys: ["customerName", "endUserName"],
+    dbColumns: ["customer_name", "end_user_name"],
+    aliases: ["customer name", "end user name", "customer_name", "end_user_name", "customername", "nama customer", "nama pelanggan", "nama"],
+    section: "pelanggan"
+  },
+  {
+    order: 5,
+    header: "Customer Phone",
+    canonicalKey: "customerPhone",
+    ticketKeys: ["customerPhone", "customerContact1"],
+    dbColumns: ["customer_phone", "customer_contact1"],
+    aliases: ["customer phone", "customer phone 1", "customer phone1", "customer contact 1", "customer_phone", "customer_contact1", "customerphone", "no hp", "no telp", "nomor telepon", "telepon", "phone", "mobile"],
+    section: "pelanggan",
+    mono: true,
+    preserveLeadingZeros: true
+  },
+  {
+    order: 6,
+    header: "Customer Phone2",
+    canonicalKey: "customerContact2",
+    ticketKeys: ["customerContact2"],
+    dbColumns: ["customer_contact2"],
+    aliases: ["customer phone2", "customer phone 2", "customer contact 2", "customer_phone2", "customer_phone_2", "customer_contact2", "customerphone2", "no hp 2", "no telp 2", "phone 2", "phone2"],
+    section: "pelanggan",
+    mono: true,
+    preserveLeadingZeros: true
+  },
+  {
+    order: 7,
+    header: "Customer Phone3",
+    canonicalKey: "customerContact3",
+    ticketKeys: ["customerContact3"],
+    dbColumns: ["customer_contact3"],
+    aliases: ["customer phone3", "customer phone 3", "customer contact 3", "customer_phone3", "customer_phone_3", "customer_contact3", "customerphone3", "no hp 3", "no telp 3", "phone 3", "phone3"],
+    section: "pelanggan",
+    mono: true,
+    preserveLeadingZeros: true
+  },
+  {
+    order: 8,
+    header: "Contactor Name",
+    canonicalKey: "contactorName",
+    ticketKeys: ["contactorName", "contractorName"],
+    dbColumns: ["contactor_name", "contractor_name"],
+    aliases: ["contactor name", "contractor name", "contactor_name", "contractor_name", "contactorname", "contractorname", "contractor", "contactor", "nama kontraktor", "kategori kontraktor", "kategori vendor", "kategori mitra", "vendor", "mitra", "kontraktor"],
+    section: "wo"
+  },
+  {
+    order: 9,
+    header: "Area",
+    canonicalKey: "area",
+    ticketKeys: ["area"],
+    dbColumns: ["area"],
+    aliases: ["area", "wilayah", "regional", "region", "kota", "city", "zone"],
+    section: "lokasi"
+  },
+  {
+    order: 10,
+    header: "Slot Time",
+    canonicalKey: "slotTime",
+    ticketKeys: ["slotTime"],
+    dbColumns: ["slot_time"],
+    aliases: ["slot time", "slot_time", "slottime", "slot", "waktu kunjungan", "jadwal", "appointment time", "jam kunjungan", "time slot"],
+    section: "wo",
+    mono: true,
+    preserveLeadingZeros: true
+  },
+  {
+    order: 11,
+    header: "Street Name",
+    canonicalKey: "streetName",
+    ticketKeys: ["streetName"],
+    dbColumns: ["street_name"],
+    aliases: ["street name", "street_name", "streetname", "street", "alamat", "alamat pelanggan", "jalan", "nama jalan"],
+    section: "lokasi"
+  },
+  {
+    order: 12,
+    header: "Street Alternatif",
+    canonicalKey: "streetAlternatif",
+    ticketKeys: ["streetAlternatif"],
+    dbColumns: ["street_alternatif"],
+    aliases: ["street alternatif", "street_alternatif", "streetalternatif", "street alternative", "alamat alternatif", "patokan", "landmark", "alamat cadangan"],
+    section: "lokasi"
+  },
+  {
+    order: 13,
+    header: "Cluster Name",
+    canonicalKey: "clusterName",
+    ticketKeys: ["clusterName"],
+    dbColumns: ["cluster_name"],
+    aliases: ["cluster name", "cluster_name", "clustername", "cluster", "nama cluster", "perumahan", "komplek"],
+    section: "lokasi"
+  },
+  {
+    order: 14,
+    header: "FDT Code",
+    canonicalKey: "fdtCode",
+    ticketKeys: ["fdtCode"],
+    dbColumns: ["fdt_code"],
+    aliases: ["fdt code", "fdt_code", "fdtcode", "fdt", "kode fdt", "id fdt"],
+    section: "jaringan",
+    mono: true,
+    preserveLeadingZeros: true
+  },
+  {
+    order: 15,
+    header: "FAT Code",
+    canonicalKey: "fatCode",
+    ticketKeys: ["fatCode"],
+    dbColumns: ["fat_code"],
+    aliases: ["fat code", "fat_code", "fatcode", "fat", "kode fat", "id fat", "odp code", "odp"],
+    section: "jaringan",
+    mono: true,
+    preserveLeadingZeros: true
+  },
+  {
+    order: 16,
+    header: "Ticket Category",
+    canonicalKey: "ticketCategory",
+    ticketKeys: ["ticketCategory", "initialTicketCategory"],
+    dbColumns: ["ticket_category", "initial_ticket_category"],
+    aliases: ["ticket category", "ticket_category", "initial_ticket_category", "ticketcategory", "kategori tiket", "category", "jenis tiket", "jenis wo", "tipe wo", "tipe tiket"],
+    section: "wo"
+  },
+  {
+    order: 17,
+    header: "Date Report Agent",
+    canonicalKey: "ticketDate",
+    ticketKeys: ["ticketDate"],
+    dbColumns: ["ticket_date"],
+    aliases: ["date report agent", "date_report_agent", "datereportagent", "report date agent", "tgl lapor agent", "ticket date", "ticket_date"],
+    section: "wo",
+    mono: true
+  },
+  {
+    order: 18,
+    header: "Status WO Agent",
+    canonicalKey: "statusWOAgent",
+    ticketKeys: ["statusWOAgent"],
+    dbColumns: ["status_wo_agent"],
+    aliases: ["status wo agent", "status_wo_agent", "statuswoagent", "status agent", "wo agent status", "agent status"],
+    section: "wo"
+  },
+  {
+    order: 19,
+    header: "Instalation Type",
+    canonicalKey: "installationType",
+    ticketKeys: ["installationType"],
+    dbColumns: ["installation_type"],
+    aliases: ["instalation type", "installation type", "instalation_type", "installation_type", "instalationtype", "installationtype", "tipe instalasi"],
+    section: "jaringan"
+  },
+  {
+    order: 20,
+    header: "Homepass Type",
+    canonicalKey: "homepassType",
+    ticketKeys: ["homepassType"],
+    dbColumns: ["homepass_type"],
+    aliases: ["homepass type", "homepass_type", "homepasstype", "tipe homepass"],
+    section: "lokasi"
+  },
+  {
+    order: 21,
+    header: "Homepass ID",
+    canonicalKey: "homepassDetailId",
+    ticketKeys: ["homepassDetailId"],
+    dbColumns: ["homepass_detail_id"],
+    aliases: ["homepass id", "homepass_id", "homepassid", "homepass detail id", "homepass_detail_id", "id homepass"],
+    section: "lokasi",
+    mono: true,
+    preserveLeadingZeros: true
+  },
+  {
+    order: 22,
+    header: "OLT Code",
+    canonicalKey: "oltCode",
+    ticketKeys: ["oltCode"],
+    dbColumns: ["olt_code"],
+    aliases: ["olt code", "olt_code", "oltcode", "olt", "kode olt"],
+    section: "jaringan",
+    mono: true,
+    preserveLeadingZeros: true
+  }
+];
+var ALLOWED_IMPORT_HEADER_NAMES = ALLOWED_IMPORT_WHITELIST.map((s) => s.header);
+var WHITELIST_CANONICAL_SET = new Set(
+  ALLOWED_IMPORT_WHITELIST.flatMap((s) => [...s.ticketKeys, s.canonicalKey, ...s.dbColumns])
+);
+var ALIAS_TO_SPEC = /* @__PURE__ */ new Map();
+function normalizeImportHeaderName(rawHeader) {
+  return String(rawHeader || "").trim().toLowerCase().replace(/[._-]+/g, " ").replace(/\s+/g, " ");
+}
+for (const spec of ALLOWED_IMPORT_WHITELIST) {
+  ALIAS_TO_SPEC.set(normalizeImportHeaderName(spec.header), spec);
+  ALIAS_TO_SPEC.set(normalizeImportHeaderName(spec.canonicalKey), spec);
+  for (const tk of spec.ticketKeys) {
+    ALIAS_TO_SPEC.set(normalizeImportHeaderName(tk), spec);
+  }
+  for (const col of spec.dbColumns) {
+    ALIAS_TO_SPEC.set(normalizeImportHeaderName(col), spec);
+  }
+  for (const alias of spec.aliases) {
+    const norm2 = normalizeImportHeaderName(alias);
+    if (!ALIAS_TO_SPEC.has(norm2)) {
+      ALIAS_TO_SPEC.set(norm2, spec);
+    }
+  }
+}
+function matchWhitelistHeader(rawHeader) {
+  if (!rawHeader) return null;
+  const trimmed = String(rawHeader).trim();
+  if (!trimmed || trimmed.startsWith("__EMPTY") || /^unnamed_column_\d+$/i.test(trimmed)) {
+    return null;
+  }
+  const normalized = normalizeImportHeaderName(trimmed);
+  if (!normalized) return null;
+  return ALIAS_TO_SPEC.get(normalized) || null;
+}
+function isEmptyImportValue(val) {
+  if (val === void 0 || val === null) return true;
+  if (typeof val === "number") return !Number.isFinite(val);
+  if (typeof val === "boolean") return false;
+  if (typeof val === "object") return true;
+  const s = String(val).trim();
+  if (!s) return true;
+  const lower = s.toLowerCase();
+  return s === "-" || lower === "null" || lower === "undefined" || lower === "nan";
+}
+function normalizeStringPreserveZeros(val) {
+  if (val === void 0 || val === null) return "";
+  if (typeof val === "number") {
+    return Number.isFinite(val) ? String(val) : "";
+  }
+  if (typeof val === "boolean") return String(val);
+  if (typeof val === "object") return "";
+  return String(val).trim();
+}
+function extractWhitelistPayloadFromObject(input, options) {
+  const out = {
+    additionalFields: {},
+    unmappedHeaders: []
+  };
+  if (!input || typeof input !== "object") return out;
+  for (const [rawKey, rawVal] of Object.entries(input)) {
+    if (rawKey === "additionalFields" || rawKey === "unmappedHeaders" || rawKey === "raw" || rawKey === "payload") {
+      continue;
+    }
+    const spec = matchWhitelistHeader(rawKey);
+    if (!spec) continue;
+    const strVal = normalizeStringPreserveZeros(rawVal);
+    if (isEmptyImportValue(strVal)) continue;
+    for (const tk of spec.ticketKeys) {
+      if (isEmptyImportValue(out[tk])) {
+        out[tk] = strVal;
+      }
+    }
+  }
+  if (out.woNumber && !out.workOrderNumber) out.workOrderNumber = out.woNumber;
+  if (out.workOrderNumber && !out.woNumber) out.woNumber = out.workOrderNumber;
+  if (out.idCustomer && !out.customerId) out.customerId = out.idCustomer;
+  if (out.customerId && !out.idCustomer) out.idCustomer = out.customerId;
+  if (out.customerName && !out.endUserName) out.endUserName = out.customerName;
+  if (out.endUserName && !out.customerName) out.customerName = out.endUserName;
+  if (out.customerPhone && !out.customerContact1) out.customerContact1 = out.customerPhone;
+  if (out.customerContact1 && !out.customerPhone) out.customerPhone = out.customerContact1;
+  if (out.contactorName && !out.contractorName) out.contractorName = out.contactorName;
+  if (out.contractorName && !out.contactorName) out.contactorName = out.contractorName;
+  if (out.ticketCategory && !out.initialTicketCategory) out.initialTicketCategory = out.ticketCategory;
+  if (out.initialTicketCategory && !out.ticketCategory) out.ticketCategory = out.initialTicketCategory;
+  if (out.date && !out.appointmentDate && /^\d{4}-\d{2}-\d{2}$/.test(String(out.date).trim())) {
+    out.appointmentDate = String(out.date).trim();
+  }
+  if (out.appointmentDate && !out.date) {
+    out.date = out.appointmentDate;
+  }
+  const safeInternalKeys = [
+    "id",
+    "fileName",
+    "importBatchId",
+    "importedAt",
+    "importDate",
+    "dateUpload",
+    "updatedBy",
+    "customerPhoneNormalized"
+  ];
+  for (const k of safeInternalKeys) {
+    if (input[k] !== void 0 && input[k] !== null && typeof input[k] !== "object") {
+      out[k] = input[k];
+    }
+  }
+  if (options?.preserveInternalDistributionFields) {
+    const distKeys = [
+      "contractorId",
+      "leaderId",
+      "leaderName",
+      "leaderContact",
+      "corlapName",
+      "distributionStatus",
+      "distributionNotes",
+      "distributedAt",
+      "distributedBy"
+    ];
+    for (const k of distKeys) {
+      if (input[k] !== void 0 && input[k] !== null && typeof input[k] !== "object") {
+        out[k] = input[k];
+      }
+    }
+  }
+  if (options?.preserveExplicitTestOperationalFields) {
+    const opKeys = [
+      "installerId",
+      "installerUid",
+      "installerUserId",
+      "assignedTo",
+      "assignedToUid",
+      "installerName",
+      "statusWOInstaller",
+      "statusWhatsApp"
+    ];
+    for (const k of opKeys) {
+      if (input[k] !== void 0 && input[k] !== null && typeof input[k] !== "object") {
+        out[k] = input[k];
+      }
+    }
+  }
+  return out;
+}
+function getValueFromRecordKeys(record, keys) {
+  for (const k of keys) {
+    const val = record?.[k];
+    if (!isEmptyImportValue(val)) {
+      return normalizeStringPreserveZeros(val);
+    }
+  }
+  return void 0;
+}
+function computeNonDestructiveCustomerMerge(existingRecord, incomingRecord) {
+  const camelPatch = {};
+  const postgresPatch = {};
+  const fieldsFilled = [];
+  let fieldsUnchangedPopulated = 0;
+  if (Boolean(existingRecord?.isDeleted || existingRecord?.is_deleted) || Boolean(existingRecord?.isArchived || existingRecord?.is_archived)) {
+    return { camelPatch, postgresPatch, fieldsFilled, fieldsUnchangedPopulated };
+  }
+  for (const spec of ALLOWED_IMPORT_WHITELIST) {
+    if (spec.canonicalKey === "woNumber") {
+      const hasExisting = getValueFromRecordKeys(existingRecord, [...spec.ticketKeys, ...spec.dbColumns]) !== void 0;
+      if (hasExisting) fieldsUnchangedPopulated++;
+      continue;
+    }
+    const existingVal = getValueFromRecordKeys(existingRecord, [...spec.ticketKeys, ...spec.dbColumns]);
+    const incomingVal = getValueFromRecordKeys(incomingRecord, [...spec.ticketKeys, ...spec.dbColumns]);
+    if (existingVal !== void 0) {
+      fieldsUnchangedPopulated++;
+      continue;
+    }
+    if (incomingVal !== void 0) {
+      if (spec.canonicalKey === "date") {
+        const strDate = String(incomingVal).trim();
+        camelPatch.date = strDate;
+        postgresPatch.date = strDate;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(strDate)) {
+          camelPatch.appointmentDate = strDate;
+          postgresPatch.appointment_date = strDate;
+        }
+      } else {
+        for (const tk of spec.ticketKeys) {
+          camelPatch[tk] = incomingVal;
+        }
+        for (const col of spec.dbColumns) {
+          postgresPatch[col] = incomingVal;
+        }
+      }
+      fieldsFilled.push(spec.header);
+    }
+  }
+  if (postgresPatch.customer_phone && isEmptyImportValue(existingRecord?.customer_phone_normalized ?? existingRecord?.customerPhoneNormalized)) {
+    const norm2 = incomingRecord?.customerPhoneNormalized ?? incomingRecord?.customer_phone_normalized;
+    if (!isEmptyImportValue(norm2)) {
+      camelPatch.customerPhoneNormalized = String(norm2).trim();
+      postgresPatch.customer_phone_normalized = String(norm2).trim();
+    }
+  }
+  return {
+    camelPatch,
+    postgresPatch,
+    fieldsFilled,
+    fieldsUnchangedPopulated
+  };
+}
+function canonicalCustomerKey(rawId) {
+  if (isEmptyImportValue(rawId)) return "";
+  return String(rawId).trim();
+}
+function normalizeWoKeyForCompare(rawWo) {
+  if (rawWo === void 0 || rawWo === null) return "";
+  return String(rawWo).trim().toUpperCase().replace(/\s+/g, "");
+}
+function buildCustomerMergePreviewStats(params) {
+  const { rows, existingRecords, ignoredHeaders = [] } = params;
+  const activeRecords = existingRecords.filter(
+    (r) => r && !r.isDeleted && !r.is_deleted && !r.isArchived && !r.is_archived
+  );
+  const woSet = /* @__PURE__ */ new Set();
+  const byCustomer = /* @__PURE__ */ new Map();
+  for (const rec of activeRecords) {
+    const woKey = normalizeWoKeyForCompare(rec.woNumber ?? rec.wo_number ?? rec.workOrderNumber ?? rec.work_order_number);
+    if (woKey) woSet.add(woKey);
+    const cid = canonicalCustomerKey(rec.idCustomer ?? rec.id_customer ?? rec.customerId ?? rec.customer_id);
+    if (cid) {
+      if (!byCustomer.has(cid)) byCustomer.set(cid, []);
+      byCustomer.get(cid).push(rec);
+    }
+  }
+  let validRows = 0;
+  let invalidRows = 0;
+  let matchedCustomerIdCount = 0;
+  let matchedWoCount = 0;
+  let fieldsToFillCount = 0;
+  let unchangedPopulatedFieldsCount = 0;
+  let duplicateWoCount = 0;
+  let missingCustomerIdCount = 0;
+  let missingWoNumberCount = 0;
+  const seenBatchWo = /* @__PURE__ */ new Set();
+  const rowDetails = [];
+  rows.forEach((row, idx) => {
+    const mapped = row.mapped && typeof row.mapped === "object" ? row.mapped : row;
+    const sanitizedIncoming = extractWhitelistPayloadFromObject({
+      ...row.raw || {},
+      ...mapped
+    });
+    const woNorm = normalizeWoKeyForCompare(row.woNumber ?? sanitizedIncoming.woNumber ?? sanitizedIncoming.workOrderNumber);
+    const cidNorm = canonicalCustomerKey(row.idCustomer ?? row.customerId ?? sanitizedIncoming.idCustomer ?? sanitizedIncoming.customerId);
+    if (!woNorm) missingWoNumberCount++;
+    if (!cidNorm) missingCustomerIdCount++;
+    const inBatchDup = Boolean(woNorm && seenBatchWo.has(woNorm));
+    if (woNorm) seenBatchWo.add(woNorm);
+    const inDbWoMatch = Boolean(woNorm && woSet.has(woNorm));
+    if (inDbWoMatch) matchedWoCount++;
+    if (inBatchDup || inDbWoMatch || row.isDuplicate) duplicateWoCount++;
+    const isRowValid = row.isValid !== void 0 ? Boolean(row.isValid) : Boolean(woNorm && !inBatchDup && !inDbWoMatch);
+    if (isRowValid) validRows++;
+    else invalidRows++;
+    const custMatches = cidNorm ? byCustomer.get(cidNorm) || [] : [];
+    if (custMatches.length > 0) {
+      matchedCustomerIdCount++;
+    }
+    const rowFilledSet = /* @__PURE__ */ new Set();
+    let rowUnchanged = 0;
+    for (const existing of custMatches) {
+      const mergeRes = computeNonDestructiveCustomerMerge(existing, sanitizedIncoming);
+      for (const f of mergeRes.fieldsFilled) {
+        rowFilledSet.add(f);
+      }
+      fieldsToFillCount += mergeRes.fieldsFilled.length;
+      rowUnchanged += mergeRes.fieldsUnchangedPopulated;
+      unchangedPopulatedFieldsCount += mergeRes.fieldsUnchangedPopulated;
+    }
+    rowDetails.push({
+      rowNumber: row.rowNumber ?? idx + 1,
+      woNumber: woNorm,
+      idCustomer: cidNorm,
+      matchedExistingWo: inDbWoMatch,
+      matchedExistingCustomerCount: custMatches.length,
+      fieldsToFill: Array.from(rowFilledSet),
+      unchangedFieldsCount: rowUnchanged
+    });
+  });
+  const cleanIgnored = Array.from(new Set(ignoredHeaders.map((h) => String(h || "").trim()).filter(Boolean)));
+  return {
+    totalSourceRows: rows.length,
+    validRows,
+    invalidRows,
+    matchedCustomerIdCount,
+    matchedWoCount,
+    fieldsToFillCount,
+    unchangedPopulatedFieldsCount,
+    ignoredHeadersCount: cleanIgnored.length,
+    ignoredHeaders: cleanIgnored,
+    duplicateWoCount,
+    missingCustomerIdCount,
+    missingWoNumberCount,
+    rowDetails
+  };
+}
+
 // server/supabaseAdapter.ts
 var PROTECTED_PRODUCTION_WO_IDS = /* @__PURE__ */ new Set([
   "wo_1793825457141_u4bnht",
@@ -1760,9 +2285,9 @@ function ticketToPostgresRow(ticket) {
     deleted_at: ticket.deletedAt || null,
     deleted_by: ticket.deletedBy || null,
     deletion_reason: ticket.deletionReason || null,
-    // Dynamic unmapped headers & batch
-    unmapped_headers: Array.isArray(ticket.unmappedHeaders) ? ticket.unmappedHeaders : [],
-    additional_fields: ticket.additionalFields && typeof ticket.additionalFields === "object" ? ticket.additionalFields : {},
+    // Dynamic unmapped headers & batch (strict whitelist mode ignores extra columns)
+    unmapped_headers: [],
+    additional_fields: {},
     imported_at: ticket.importedAt || null,
     import_date: toDateOnlyString(ticket.importDate),
     import_batch_id: ticket.importBatchId || null,
@@ -4403,14 +4928,19 @@ async function bulkImportWorkOrdersToSupabase(tickets, batchId, importedBy) {
           return;
         }
       }
+      const sanitizedTicket = extractWhitelistPayloadFromObject(t, {
+        preserveInternalDistributionFields: true,
+        preserveExplicitTestOperationalFields: true
+      });
+      if (t.createdAt && typeof t.createdAt === "string") sanitizedTicket.createdAt = t.createdAt;
       if (validBatchMap.has(canonicalKey)) {
         result.skippedDuplicates++;
         result.duplicateInFileWoNumbers.push(normWo);
         return;
       }
       validBatchMap.set(canonicalKey, {
-        ...t,
-        appointmentDate: normalizedAppDate ?? void 0,
+        ...sanitizedTicket,
+        appointmentDate: normalizedAppDate ?? (sanitizedTicket.appointmentDate || void 0),
         canonicalKey,
         normWo,
         rawTrimmed
@@ -4431,6 +4961,58 @@ async function bulkImportWorkOrdersToSupabase(tickets, batchId, importedBy) {
           }
         } : {}
       };
+    }
+    const incomingCustomerIds = Array.from(
+      new Set(
+        uniqueCandidates.map((c) => canonicalCustomerKey(c.idCustomer ?? c.customerId)).filter(Boolean)
+      )
+    );
+    if (incomingCustomerIds.length > 0) {
+      const activeByCustomer = /* @__PURE__ */ new Map();
+      for (let i = 0; i < incomingCustomerIds.length; i += 100) {
+        const cidSlice = incomingCustomerIds.slice(i, i + 100);
+        const [byIdCustRes, byCustIdRes] = await Promise.all([
+          client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("id_customer", cidSlice),
+          client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("customer_id", cidSlice)
+        ]);
+        const seenRowIds = /* @__PURE__ */ new Set();
+        const combinedRows = [...byIdCustRes.data || [], ...byCustIdRes.data || []];
+        for (const row of combinedRows) {
+          if (!row?.id || seenRowIds.has(row.id)) continue;
+          seenRowIds.add(row.id);
+          const cid = canonicalCustomerKey(row.id_customer ?? row.customer_id);
+          if (!cid) continue;
+          if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
+          activeByCustomer.get(cid).push(row);
+        }
+      }
+      for (const candidate of uniqueCandidates) {
+        const cid = canonicalCustomerKey(candidate.idCustomer ?? candidate.customerId);
+        if (!cid) continue;
+        const matchedExistingRows = activeByCustomer.get(cid) || [];
+        for (const existingRow of matchedExistingRows) {
+          const mergeRes = computeNonDestructiveCustomerMerge(existingRow, candidate);
+          const patchKeys = Object.keys(mergeRes.postgresPatch);
+          if (patchKeys.length === 0) continue;
+          let safePatch = stripMissingWorkOrderOptionalColumns({
+            ...mergeRes.postgresPatch,
+            updated_at: (/* @__PURE__ */ new Date()).toISOString(),
+            updated_by: importedBy || "ImportMerge"
+          });
+          for (let attempt = 0; attempt <= WORK_ORDER_OPTIONAL_COMPAT_COLS.length; attempt++) {
+            const { error: patchErr } = await client.from("work_orders").update(safePatch).eq("id", existingRow.id).eq("is_deleted", false).eq("is_archived", false);
+            if (!patchErr || !isMissingSchemaObjectError(patchErr)) {
+              if (!patchErr) {
+                Object.assign(existingRow, mergeRes.postgresPatch);
+              }
+              break;
+            }
+            const missingCol = recordMissingWorkOrderColumn(patchErr);
+            if (!missingCol || missingCol === "payload") break;
+            safePatch = stripMissingWorkOrderOptionalColumns(safePatch, [missingCol]);
+          }
+        }
+      }
     }
     const existingInDbCanonicalSet = /* @__PURE__ */ new Set();
     const checkChunkSize = 150;
@@ -4463,6 +5045,8 @@ async function bulkImportWorkOrdersToSupabase(tickets, batchId, importedBy) {
             ...candidate,
             woNumber: candidate.normWo,
             workOrderNumber: candidate.normWo,
+            additionalFields: {},
+            unmappedHeaders: [],
             importBatchId: batchId || `batch_${Date.now()}`,
             importedAt: (/* @__PURE__ */ new Date()).toISOString(),
             updatedBy: importedBy || "Import"
@@ -6760,6 +7344,457 @@ async function updateRolePermissionsInSupabase(roleCode, permissions, updatedBy)
     return { success: false, error: classifySupabaseError(err, { table: "roles", operation: "UPDATE" }) };
   }
 }
+var ACTIVE_IMPORT_JOB_STATUSES = /* @__PURE__ */ new Set(["staging", "queued", "processing", "pending", "staged"]);
+var PROTECTED_WO_NUMBERS_UPPER = /* @__PURE__ */ new Set([
+  "WO-EXPRESS-TEST-1793825456810",
+  "WO-DUP-TEST-1793825458804",
+  "WO-DUP-TEST-1793825458804-UNIQUE"
+]);
+async function softDeleteWorkOrdersBatchInSupabase(keys, reason, deletedBy) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return {
+      success: false,
+      updatedTickets: [],
+      outcomes: [],
+      succeededIds: [],
+      alreadyDeletedIds: [],
+      protectedIds: [],
+      lockedIds: [],
+      notFoundIds: [],
+      failed: [],
+      error: {
+        code: "NOT_CONFIGURED",
+        message: "Supabase client belum dikonfigurasi.",
+        httpStatus: 503,
+        isUnavailable: true
+      }
+    };
+  }
+  const cleanKeys = Array.from(new Set((keys || []).map((k) => String(k || "").trim()).filter(Boolean)));
+  const actor = String(deletedBy || "").trim() || "Superadmin";
+  const cleanReason = String(reason || "").trim() || "Soft deleted via Superadmin";
+  const outcomes = [];
+  const protectedIds = [];
+  const alreadyDeletedIds = [];
+  const lockedIds = [];
+  const notFoundIds = [];
+  const failed = [];
+  const succeededIds = [];
+  const updatedTickets = [];
+  if (cleanKeys.length === 0) {
+    return {
+      success: true,
+      updatedTickets,
+      outcomes,
+      succeededIds,
+      alreadyDeletedIds,
+      protectedIds,
+      lockedIds,
+      notFoundIds,
+      failed
+    };
+  }
+  const lookupKeys = [];
+  for (const k of cleanKeys) {
+    if (PROTECTED_PRODUCTION_WO_IDS.has(k) || PROTECTED_WO_NUMBERS_UPPER.has(k.toUpperCase())) {
+      protectedIds.push(k);
+      outcomes.push({
+        key: k,
+        id: k,
+        status: "protected",
+        code: "PROTECTED_RECORD",
+        message: "WO produksi historis dilindungi secara mutlak dan tidak boleh dihapus."
+      });
+    } else {
+      lookupKeys.push(k);
+    }
+  }
+  if (lookupKeys.length === 0) {
+    return {
+      success: false,
+      updatedTickets,
+      outcomes,
+      succeededIds,
+      alreadyDeletedIds,
+      protectedIds,
+      lockedIds,
+      notFoundIds,
+      failed
+    };
+  }
+  try {
+    const matchedRowsByKey = /* @__PURE__ */ new Map();
+    const LOOKUP_CHUNK = 120;
+    let includeImportBatchCol = !missingWorkOrderColumnsCache.has("import_batch_id");
+    const runSelectIn = async (column, values) => {
+      let res = includeImportBatchCol ? await client.from("work_orders").select("id, wo_number, is_deleted, import_batch_id").in(column, values) : await client.from("work_orders").select("id, wo_number, is_deleted").in(column, values);
+      if (res.error && includeImportBatchCol && isMissingSchemaObjectError(res.error)) {
+        missingWorkOrderColumnsCache.add("import_batch_id");
+        includeImportBatchCol = false;
+        res = await client.from("work_orders").select("id, wo_number, is_deleted").in(column, values);
+      }
+      return res;
+    };
+    for (let i = 0; i < lookupKeys.length; i += LOOKUP_CHUNK) {
+      const slice = lookupKeys.slice(i, i + LOOKUP_CHUNK);
+      const idRes = await runSelectIn("id", slice);
+      if (idRes.error) {
+        const classified = classifySupabaseError(idRes.error, { table: "work_orders", operation: "SELECT" });
+        return {
+          success: false,
+          updatedTickets: [],
+          outcomes,
+          succeededIds,
+          alreadyDeletedIds,
+          protectedIds,
+          lockedIds,
+          notFoundIds,
+          failed: slice.map((id) => ({ id, code: classified.code, message: classified.message, isUnavailable: classified.isUnavailable })),
+          error: classified
+        };
+      }
+      const foundIdsSet = /* @__PURE__ */ new Set();
+      for (const row of idRes.data || []) {
+        if (row?.id) {
+          foundIdsSet.add(String(row.id));
+          matchedRowsByKey.set(String(row.id), row);
+        }
+      }
+      const unresolved = slice.filter((k) => !foundIdsSet.has(k));
+      if (unresolved.length > 0) {
+        const normalizedLookup = unresolved.map((u) => normalizeWoNumber(u) || u).filter(Boolean);
+        const woRes = await runSelectIn("wo_number", Array.from(/* @__PURE__ */ new Set([...unresolved, ...normalizedLookup])));
+        if (!woRes.error && Array.isArray(woRes.data)) {
+          for (const row of woRes.data) {
+            if (!row?.id) continue;
+            const rowWoUpper = String(row.wo_number || "").trim().toUpperCase();
+            for (const u of unresolved) {
+              if (matchedRowsByKey.has(u)) continue;
+              const uNorm = (normalizeWoNumber(u) || u).toUpperCase();
+              if (rowWoUpper === uNorm || rowWoUpper === u.toUpperCase()) {
+                matchedRowsByKey.set(u, row);
+              }
+            }
+          }
+        }
+      }
+    }
+    const batchIdsToCheck = Array.from(
+      new Set(
+        Array.from(matchedRowsByKey.values()).map((r) => String(r?.import_batch_id || "").trim()).filter(Boolean)
+      )
+    );
+    const activeImportBatchIds = /* @__PURE__ */ new Set();
+    if (batchIdsToCheck.length > 0) {
+      for (let i = 0; i < batchIdsToCheck.length; i += 120) {
+        const { data: jobRows, error: jobErr } = await client.from("import_jobs").select("id, status").in("id", batchIdsToCheck.slice(i, i + 120));
+        if (!jobErr && Array.isArray(jobRows)) {
+          for (const jr of jobRows) {
+            if (ACTIVE_IMPORT_JOB_STATUSES.has(String(jr?.status || "").toLowerCase())) {
+              activeImportBatchIds.add(String(jr.id));
+            }
+          }
+        }
+      }
+    }
+    const toUpdateRows = [];
+    const seenRowIds = /* @__PURE__ */ new Set();
+    for (const key of lookupKeys) {
+      const row = matchedRowsByKey.get(key);
+      if (!row) {
+        notFoundIds.push(key);
+        outcomes.push({
+          key,
+          id: key,
+          status: "not_found",
+          code: "NOT_FOUND",
+          message: `Work Order "${key}" tidak ditemukan.`
+        });
+        continue;
+      }
+      const rowId = String(row.id);
+      const rowWo = String(row.wo_number || "");
+      if (PROTECTED_PRODUCTION_WO_IDS.has(rowId) || PROTECTED_PRODUCTION_WO_IDS.has(rowWo) || PROTECTED_WO_NUMBERS_UPPER.has(rowWo.toUpperCase())) {
+        protectedIds.push(key);
+        outcomes.push({
+          key,
+          id: rowId,
+          woNumber: rowWo,
+          status: "protected",
+          code: "PROTECTED_RECORD",
+          message: "WO produksi historis dilindungi secara mutlak dan tidak boleh dihapus."
+        });
+        continue;
+      }
+      if (row.is_deleted) {
+        alreadyDeletedIds.push(rowId);
+        outcomes.push({
+          key,
+          id: rowId,
+          woNumber: rowWo,
+          status: "already_deleted",
+          code: "ALREADY_SOFT_DELETED",
+          message: "Work Order sudah ditandai terhapus sebelumnya."
+        });
+        continue;
+      }
+      const batchId = String(row.import_batch_id || "").trim();
+      if (batchId && activeImportBatchIds.has(batchId)) {
+        lockedIds.push(rowId);
+        outcomes.push({
+          key,
+          id: rowId,
+          woNumber: rowWo,
+          status: "locked",
+          code: "ACTIVE_IMPORT_IN_PROGRESS",
+          message: "Work Order terkait job import yang masih aktif."
+        });
+        continue;
+      }
+      if (!seenRowIds.has(rowId)) {
+        seenRowIds.add(rowId);
+        toUpdateRows.push({ key, row });
+      }
+    }
+    if (toUpdateRows.length > 0) {
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const targetIds = toUpdateRows.map((x) => String(x.row.id));
+      const basePatch = {
+        is_deleted: true,
+        deleted_at: nowIso,
+        deleted_by: actor,
+        deletion_reason: cleanReason,
+        updated_at: nowIso,
+        updated_by: actor
+      };
+      const UPDATE_CHUNK = 100;
+      for (let i = 0; i < targetIds.length; i += UPDATE_CHUNK) {
+        const chunkIds = targetIds.slice(i, i + UPDATE_CHUNK);
+        let patch = { ...basePatch };
+        let upData = null;
+        let upErr = null;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const res = await client.from("work_orders").update(patch).in("id", chunkIds).eq("is_deleted", false).select("*");
+          upData = res.data;
+          upErr = res.error;
+          if (!upErr || !isMissingSchemaObjectError(upErr)) {
+            break;
+          }
+          const missingCol = extractMissingWorkOrderColumnFromError(upErr);
+          if (missingCol && missingCol in patch && !["is_deleted", "deleted_at"].includes(missingCol)) {
+            delete patch[missingCol];
+          } else {
+            break;
+          }
+        }
+        if (upErr) {
+          const classified = classifySupabaseError(upErr, { table: "work_orders", operation: "UPDATE" });
+          for (const chunkId of chunkIds) {
+            failed.push({
+              id: chunkId,
+              code: classified.code,
+              message: classified.message,
+              isUnavailable: classified.isUnavailable
+            });
+            outcomes.push({
+              key: chunkId,
+              id: chunkId,
+              status: "failed",
+              code: classified.code,
+              message: classified.message
+            });
+          }
+          return {
+            success: false,
+            updatedTickets,
+            outcomes,
+            succeededIds,
+            alreadyDeletedIds,
+            protectedIds,
+            lockedIds,
+            notFoundIds,
+            failed,
+            error: classified
+          };
+        }
+        const updatedById = /* @__PURE__ */ new Map();
+        for (const r of upData || []) {
+          if (r?.id) {
+            const ticket = postgresRowToTicket(r);
+            updatedTickets.push(ticket);
+            updatedById.set(String(r.id), ticket);
+          }
+        }
+        for (const chunkId of chunkIds) {
+          const ticket = updatedById.get(chunkId);
+          if (ticket) {
+            succeededIds.push(chunkId);
+            outcomes.push({
+              key: chunkId,
+              id: chunkId,
+              woNumber: ticket.woNumber,
+              status: "deleted"
+            });
+          } else {
+            alreadyDeletedIds.push(chunkId);
+            outcomes.push({
+              key: chunkId,
+              id: chunkId,
+              status: "already_deleted",
+              code: "ALREADY_SOFT_DELETED",
+              message: "Work Order sudah ditandai terhapus oleh transaksi lain."
+            });
+          }
+        }
+      }
+    }
+    return {
+      success: failed.length === 0,
+      updatedTickets,
+      outcomes,
+      succeededIds,
+      alreadyDeletedIds,
+      protectedIds,
+      lockedIds,
+      notFoundIds,
+      failed
+    };
+  } catch (err) {
+    const classified = classifySupabaseError(err, { table: "work_orders", operation: "UPDATE" });
+    return {
+      success: false,
+      updatedTickets,
+      outcomes,
+      succeededIds,
+      alreadyDeletedIds,
+      protectedIds,
+      lockedIds,
+      notFoundIds,
+      failed: [{ id: cleanKeys[0] || "", code: classified.code, message: classified.message, isUnavailable: classified.isUnavailable }],
+      error: classified
+    };
+  }
+}
+async function findImportWorkOrdersByDateInSupabase(importDate) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return {
+      success: false,
+      error: {
+        code: "NOT_CONFIGURED",
+        message: "Supabase client belum dikonfigurasi.",
+        httpStatus: 503,
+        isUnavailable: true
+      }
+    };
+  }
+  const cleanDate = String(importDate || "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return {
+      success: false,
+      error: {
+        code: "INVALID_IMPORT_DATE",
+        message: "Format tanggal import wajib YYYY-MM-DD.",
+        httpStatus: 400,
+        isValidationError: true
+      }
+    };
+  }
+  const baseMs = Date.parse(`${cleanDate}T00:00:00.000Z`);
+  const windowStartIso = new Date(baseMs - 24 * 60 * 60 * 1e3).toISOString();
+  const windowEndIso = new Date(baseMs + 48 * 60 * 60 * 1e3).toISOString();
+  const matchesImportDate = (row) => {
+    if (!row || row.is_deleted || row.is_archived) return false;
+    const id = String(row.id || "");
+    const wo = String(row.wo_number || "");
+    if (PROTECTED_PRODUCTION_WO_IDS.has(id) || PROTECTED_PRODUCTION_WO_IDS.has(wo) || PROTECTED_WO_NUMBERS_UPPER.has(wo.toUpperCase())) {
+      return false;
+    }
+    const impDate = row.import_date ? String(row.import_date).slice(0, 10) : "";
+    const impAt = row.imported_at ? String(row.imported_at).includes("T") ? String(row.imported_at).split("T")[0] : String(row.imported_at).slice(0, 10) : "";
+    const crtAt = row.created_at ? String(row.created_at).includes("T") ? String(row.created_at).split("T")[0] : String(row.created_at).slice(0, 10) : "";
+    const dt = row.date ? String(row.date).includes("T") ? String(row.date).split("T")[0] : String(row.date).slice(0, 10) : "";
+    const resolved = impDate || impAt || crtAt || dt;
+    return resolved === cleanDate || dt === cleanDate;
+  };
+  try {
+    const CHUNK = 1e3;
+    const MAX_CHUNKS = 20;
+    const matched = [];
+    const seenIds = /* @__PURE__ */ new Set();
+    let includeImportDateCol = !missingWorkOrderColumnsCache.has("import_date");
+    let includeImportBatchCol = !missingWorkOrderColumnsCache.has("import_batch_id");
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK;
+      const end = start + CHUNK - 1;
+      let data = null;
+      let error = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const cols = [
+          "id",
+          "wo_number",
+          ...includeImportDateCol ? ["import_date"] : [],
+          "date",
+          "imported_at",
+          "created_at",
+          ...includeImportBatchCol ? ["import_batch_id"] : [],
+          "is_deleted",
+          "is_archived"
+        ].join(", ");
+        const orClauses = [
+          ...includeImportDateCol ? [`import_date.eq.${cleanDate}`] : [],
+          `date.eq.${cleanDate}`,
+          `and(imported_at.gte.${windowStartIso},imported_at.lte.${windowEndIso})`,
+          `and(created_at.gte.${windowStartIso},created_at.lte.${windowEndIso})`
+        ];
+        const res = await client.from("work_orders").select(cols).eq("is_deleted", false).eq("is_archived", false).or(orClauses.join(",")).order("created_at", { ascending: false }).order("id", { ascending: true }).range(start, end);
+        data = res.data;
+        error = res.error;
+        if (!error || !isMissingSchemaObjectError(error)) {
+          break;
+        }
+        const missingCol = extractMissingWorkOrderColumnFromError(error);
+        if (missingCol === "import_date") {
+          missingWorkOrderColumnsCache.add("import_date");
+          includeImportDateCol = false;
+        } else if (missingCol === "import_batch_id") {
+          missingWorkOrderColumnsCache.add("import_batch_id");
+          includeImportBatchCol = false;
+        } else {
+          break;
+        }
+      }
+      if (error) {
+        const classified = classifySupabaseError(error, { table: "work_orders", operation: "SELECT" });
+        return { success: false, error: classified };
+      }
+      const rows = Array.isArray(data) ? data : [];
+      for (const row of rows) {
+        if (!matchesImportDate(row)) continue;
+        const rowId = String(row.id || "");
+        if (!rowId || seenIds.has(rowId)) continue;
+        seenIds.add(rowId);
+        matched.push({
+          id: rowId,
+          woNumber: String(row.wo_number || ""),
+          importDate: row.import_date || null,
+          date: row.date || null,
+          importedAt: row.imported_at || null,
+          createdAt: row.created_at || null,
+          importBatchId: row.import_batch_id || null
+        });
+      }
+      if (rows.length < CHUNK) break;
+    }
+    return { success: true, data: matched };
+  } catch (err) {
+    return {
+      success: false,
+      error: classifySupabaseError(err, { table: "work_orders", operation: "SELECT" })
+    };
+  }
+}
 
 // server/customAuthService.ts
 var LOCAL_AUTH_SESSIONS = [];
@@ -8588,7 +9623,26 @@ function isVerifiedPersistedPhotoSlot(slot, runtimeUploadState) {
   const hasUploadedAt = typeof s.uploadedAt === "string" && s.uploadedAt.trim().length > 0;
   return hasStoragePath || hasUploadedAt;
 }
+function resolveSlotStateBucket(slot, runtimeState) {
+  const rt = runtimeState?.status;
+  if (rt === "uploading") return "uploading";
+  if (rt === "failed") return "failed";
+  if (rt === "pending_offline") return "pending_offline";
+  if (!slot) return "empty";
+  const uploadStatus = slot.uploadStatus;
+  if (uploadStatus === "uploading") return "uploading";
+  if (uploadStatus === "failed") return "failed";
+  if (uploadStatus === "pending_offline") return "pending_offline";
+  if (isVerifiedPersistedPhotoSlot(slot, runtimeState)) {
+    return "verified";
+  }
+  if (typeof slot.url === "string" && slot.url.trim().length > 0) {
+    return "unpersisted_preview";
+  }
+  return "empty";
+}
 function evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState) {
+  const rawByKey = /* @__PURE__ */ new Map();
   const verifiedMap = /* @__PURE__ */ new Map();
   const considerSlot = (candidate, fallbackKey) => {
     if (!candidate || typeof candidate !== "object") return;
@@ -8596,6 +9650,18 @@ function evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState) {
     const key = typeof raw.slotKey === "string" && raw.slotKey.trim() ? raw.slotKey.trim() : fallbackKey || "";
     if (!key || !ALLOWED_SLOT_KEY_SET.has(key)) return;
     const normalizedSlot = raw.slotKey === key ? raw : { ...raw, slotKey: key };
+    const prevRaw = rawByKey.get(key);
+    if (!prevRaw) {
+      rawByKey.set(key, normalizedSlot);
+    } else {
+      const prevTs = prevRaw.uploadedAt ? Date.parse(prevRaw.uploadedAt) : prevRaw.capturedAtIso ? Date.parse(prevRaw.capturedAtIso) : 0;
+      const nextTs2 = normalizedSlot.uploadedAt ? Date.parse(normalizedSlot.uploadedAt) : normalizedSlot.capturedAtIso ? Date.parse(normalizedSlot.capturedAtIso) : 0;
+      if (Number.isFinite(nextTs2) && (!Number.isFinite(prevTs) || nextTs2 >= prevTs)) {
+        rawByKey.set(key, normalizedSlot);
+      } else if (!prevRaw.uploadedAt && !normalizedSlot.uploadedAt) {
+        rawByKey.set(key, normalizedSlot);
+      }
+    }
     const runtimeState = runtimeUploadState ? runtimeUploadState[key] : void 0;
     if (!isVerifiedPersistedPhotoSlot(normalizedSlot, runtimeState)) {
       return;
@@ -8619,6 +9685,19 @@ function evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState) {
     for (const [k, v] of Object.entries(slotsInput)) {
       considerSlot(v, k);
     }
+  }
+  const uploadingSlotKeys = [];
+  const failedSlotKeys = [];
+  const pendingOfflineSlotKeys = [];
+  const unpersistedPreviewSlotKeys = [];
+  for (const key of ALL_PHOTO_SLOT_KEYS) {
+    const slot = verifiedMap.get(key) || rawByKey.get(key);
+    const runtimeState = runtimeUploadState ? runtimeUploadState[key] : void 0;
+    const bucket = resolveSlotStateBucket(slot, runtimeState);
+    if (bucket === "uploading") uploadingSlotKeys.push(key);
+    else if (bucket === "failed") failedSlotKeys.push(key);
+    else if (bucket === "pending_offline") pendingOfflineSlotKeys.push(key);
+    else if (bucket === "unpersisted_preview") unpersistedPreviewSlotKeys.push(key);
   }
   const mandatorySlots = [];
   const missingMandatorySlots = [];
@@ -8657,7 +9736,15 @@ function evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState) {
     verifiedSlots,
     missingMandatorySlots,
     missingMandatorySummary,
-    verifiedByKey
+    verifiedByKey,
+    uploadingCount: uploadingSlotKeys.length,
+    uploadingSlotKeys,
+    failedCount: failedSlotKeys.length,
+    failedSlotKeys,
+    pendingOfflineCount: pendingOfflineSlotKeys.length,
+    pendingOfflineSlotKeys,
+    unpersistedPreviewCount: unpersistedPreviewSlotKeys.length,
+    unpersistedPreviewSlotKeys
   };
 }
 var MIN_COMPLETED_PHOTO_EVIDENCE = 3;
@@ -8684,20 +9771,65 @@ function buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation) {
     const missingText = evaluation.missingMandatorySummary || "Foto Wajib #1, #2, dan #3";
     return `${baseMessage} Kurang foto wajib: ${missingText} (Wajib ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7).`;
   }
-  return `${baseMessage} Lengkapi minimal 1 foto tambahan pada slot #4-#7 (Foto Valid: ${evaluation.verifiedTotalCount}/7).`;
+  const previewOrOfflineNote = evaluation.pendingOfflineCount + evaluation.unpersistedPreviewCount > 0 ? ` ${evaluation.pendingOfflineCount + evaluation.unpersistedPreviewCount} foto pratinjau/offline belum terunggah ke server.` : "";
+  return `${baseMessage} Foto wajib sudah 3/3, lengkapi minimal 1 foto tambahan pada slot #4-#7 hingga minimal 4 foto valid terunggah (Foto Valid: ${evaluation.verifiedTotalCount}/7).${previewOrOfflineNote}`;
 }
 function evaluateReportPhotoEvidenceRequirement(slotsInput, reportStatus, runtimeUploadState) {
   const evaluation = evaluatePhotoEvidenceCompleteness(slotsInput, runtimeUploadState);
   const isUnsuccess = isUnsuccessCanonicalStatus(reportStatus);
   const requiredTotalCount = isUnsuccess ? MIN_UNSUCCESS_PHOTO_EVIDENCE : MIN_COMPLETED_PHOTO_EVIDENCE;
-  const isReady = isUnsuccess ? evaluation.isMandatoryComplete && evaluation.verifiedTotalCount >= MIN_UNSUCCESS_PHOTO_EVIDENCE : evaluation.isMandatoryComplete;
-  const errorMessage = isReady ? "" : isUnsuccess ? buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation) : buildPhotoEvidenceIncompleteErrorMessage(evaluation);
+  if (evaluation.uploadingCount > 0) {
+    return {
+      isReady: false,
+      isUnsuccess,
+      requiredTotalCount,
+      evaluation,
+      failureReason: "UPLOAD_IN_PROGRESS",
+      errorTitle: "Foto Masih Upload",
+      errorMessage: `Masih ada ${evaluation.uploadingCount} foto yang sedang diunggah ke server (Foto Wajib: ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7). Tunggu hingga proses upload selesai sebelum menyimpan laporan.`
+    };
+  }
+  if (!evaluation.isMandatoryComplete) {
+    return {
+      isReady: false,
+      isUnsuccess,
+      requiredTotalCount,
+      evaluation,
+      failureReason: "MANDATORY_MISSING",
+      errorTitle: "Foto Wajib Belum Lengkap",
+      errorMessage: isUnsuccess ? buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation) : buildPhotoEvidenceIncompleteErrorMessage(evaluation)
+    };
+  }
+  if (evaluation.failedCount > 0) {
+    return {
+      isReady: false,
+      isUnsuccess,
+      requiredTotalCount,
+      evaluation,
+      failureReason: "UPLOAD_FAILED",
+      errorTitle: "Upload Foto Gagal",
+      errorMessage: `Terdapat ${evaluation.failedCount} foto yang gagal diunggah dan belum tersimpan di server (Foto Wajib: ${evaluation.mandatoryCount}/3, Foto Valid: ${evaluation.verifiedTotalCount}/7). Tekan Retry untuk mengunggah ulang atau hapus draft foto gagal.`
+    };
+  }
+  if (isUnsuccess && evaluation.verifiedTotalCount < MIN_UNSUCCESS_PHOTO_EVIDENCE) {
+    return {
+      isReady: false,
+      isUnsuccess,
+      requiredTotalCount,
+      evaluation,
+      failureReason: "UNSUCCESS_MIN_NOT_MET",
+      errorTitle: "Foto Evidence Minimum Belum Terpenuhi",
+      errorMessage: buildUnsuccessPhotoEvidenceIncompleteErrorMessage(evaluation)
+    };
+  }
   return {
-    isReady,
+    isReady: true,
     isUnsuccess,
     requiredTotalCount,
     evaluation,
-    errorMessage
+    failureReason: "NONE",
+    errorTitle: "",
+    errorMessage: ""
   };
 }
 
@@ -19083,6 +20215,57 @@ var ProductionImportStore = class {
     }
     return existingSet;
   }
+  async findActiveWorkOrdersForMerge(woNumbers, customerIds) {
+    const client = this.getRequiredClient();
+    const seen = /* @__PURE__ */ new Map();
+    const cleanWos = Array.from(new Set(woNumbers.map((w) => String(w || "").trim()).filter(Boolean)));
+    const cleanCids = Array.from(new Set(customerIds.map((c) => canonicalCustomerKey(c)).filter(Boolean)));
+    for (let i = 0; i < cleanWos.length; i += 100) {
+      const slice = cleanWos.slice(i, i + 100);
+      const { data, error } = await client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("wo_number", slice);
+      if (error) {
+        throw this.wrapDbError(error, "work_orders", "findActiveWorkOrdersForMerge_wo");
+      }
+      for (const r of data || []) {
+        if (r?.id && !seen.has(r.id)) seen.set(r.id, r);
+      }
+    }
+    for (let i = 0; i < cleanCids.length; i += 100) {
+      const slice = cleanCids.slice(i, i + 100);
+      const [byIdCust, byCustId] = await Promise.all([
+        client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("id_customer", slice),
+        client.from("work_orders").select("*").eq("is_deleted", false).eq("is_archived", false).in("customer_id", slice)
+      ]);
+      if (byIdCust.error) {
+        throw this.wrapDbError(byIdCust.error, "work_orders", "findActiveWorkOrdersForMerge_cid");
+      }
+      if (byCustId.error) {
+        throw this.wrapDbError(byCustId.error, "work_orders", "findActiveWorkOrdersForMerge_cid2");
+      }
+      for (const r of [...byIdCust.data || [], ...byCustId.data || []]) {
+        if (r?.id && !seen.has(r.id)) seen.set(r.id, r);
+      }
+    }
+    return Array.from(seen.values());
+  }
+  async applyCustomerMergeUpdates(patches) {
+    if (!patches || patches.length === 0) return 0;
+    const client = this.getRequiredClient();
+    let updatedCount = 0;
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    for (const p of patches) {
+      if (!p.id || !p.postgresPatch || Object.keys(p.postgresPatch).length === 0) continue;
+      const { error } = await client.from("work_orders").update({
+        ...p.postgresPatch,
+        updated_at: nowIso,
+        updated_by: p.updatedBy || "ImportMerge"
+      }).eq("id", p.id).eq("is_deleted", false).eq("is_archived", false);
+      if (!error) {
+        updatedCount++;
+      }
+    }
+    return updatedCount;
+  }
   async getAuthUsersAndContractors() {
     const client = this.getRequiredClient();
     const [uRes, cRes] = await Promise.all([
@@ -19566,15 +20749,12 @@ var EnterpriseImportEngine = class {
           }
         }
       }
-      const resolvedUnmappedHeaders = Array.isArray(mappedSrc.unmappedHeaders) ? mappedSrc.unmappedHeaders.map((h) => String(h)).filter(Boolean) : Array.isArray(input.unmappedHeaders) ? input.unmappedHeaders.map((h) => String(h)).filter(Boolean) : [];
-      const baseAdditionalFields = mappedSrc.additionalFields && typeof mappedSrc.additionalFields === "object" ? { ...mappedSrc.additionalFields } : input.additionalFields && typeof input.additionalFields === "object" ? { ...input.additionalFields } : {};
-      for (const uh of resolvedUnmappedHeaders) {
-        if (!(uh in baseAdditionalFields) && Object.prototype.hasOwnProperty.call(rawPayload, uh)) {
-          baseAdditionalFields[uh] = rawPayload[uh];
-        }
-      }
+      const sanitizedWhitelist = extractWhitelistPayloadFromObject({
+        ...rawPayload,
+        ...mappedSrc
+      });
       const normalizedPayload = {
-        ...mappedSrc,
+        ...sanitizedWhitelist,
         woNumber: normWo || woStr,
         workOrderNumber: normWo || woStr,
         idCustomer: isInvalidScalarType(rawCustId) ? void 0 : String(rawCustId ?? "").trim() || void 0,
@@ -19583,10 +20763,11 @@ var EnterpriseImportEngine = class {
         contactorName: contractorVal || void 0,
         area: areaVal || void 0,
         appointmentDate: normalizedDate || void 0,
+        date: normalizedDate || sanitizedWhitelist.date || void 0,
         fileName: mappedSrc.fileName || job.sourceFile,
         importDate: mappedSrc.importDate || (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
-        additionalFields: baseAdditionalFields,
-        unmappedHeaders: resolvedUnmappedHeaders
+        additionalFields: {},
+        unmappedHeaders: []
       };
       if (validationStatus === "valid") validCount++;
       else if (validationStatus === "duplicate") {
@@ -19733,14 +20914,54 @@ var EnterpriseImportEngine = class {
       });
       const batchTag = `${jobId}_b${targetBatch.batchNumber}`;
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const woNumbersInBatch = enrichedTickets.map((t) => String(t.woNumber || "").trim()).filter(Boolean);
+      const customerIdsInBatch = enrichedTickets.map((t) => canonicalCustomerKey(t.idCustomer ?? t.customerId)).filter(Boolean);
+      const activeMatches = this.store.findActiveWorkOrdersForMerge ? await this.store.findActiveWorkOrdersForMerge(woNumbersInBatch, customerIdsInBatch) : [];
+      const activeByCustomer = /* @__PURE__ */ new Map();
+      for (const rec of activeMatches) {
+        const cid = canonicalCustomerKey(rec.idCustomer ?? rec.id_customer ?? rec.customerId ?? rec.customer_id);
+        if (!cid) continue;
+        if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
+        activeByCustomer.get(cid).push(rec);
+      }
       const woRows = enrichedTickets.map(
         (ticket) => ticketToPostgresRow({
           ...ticket,
+          additionalFields: {},
+          unmappedHeaders: [],
           importBatchId: batchTag,
           importedAt: ticket.importedAt || nowIso,
           updatedBy: user.name || "Import"
         })
       );
+      if (this.store.applyCustomerMergeUpdates && activeByCustomer.size > 0) {
+        const customerMergePatches = [];
+        for (const ticket of enrichedTickets) {
+          const cid = canonicalCustomerKey(ticket.idCustomer ?? ticket.customerId);
+          if (!cid) continue;
+          const incomingWoKey = canonicalWoKey(ticket.woNumber);
+          const matchingRows = activeByCustomer.get(cid) || [];
+          for (const existingRow of matchingRows) {
+            const existingWoKey = canonicalWoKey(existingRow.wo_number ?? existingRow.woNumber);
+            if (existingWoKey && existingWoKey === incomingWoKey && job.duplicatePolicy === "update_allowed") {
+              continue;
+            }
+            const mergeRes = computeNonDestructiveCustomerMerge(existingRow, ticket);
+            if (Object.keys(mergeRes.postgresPatch).length > 0 && existingRow.id) {
+              Object.assign(existingRow, mergeRes.postgresPatch);
+              customerMergePatches.push({
+                id: existingRow.id,
+                postgresPatch: mergeRes.postgresPatch,
+                camelPatch: mergeRes.camelPatch,
+                updatedBy: user.name || "ImportMerge"
+              });
+            }
+          }
+        }
+        if (customerMergePatches.length > 0) {
+          await this.store.applyCustomerMergeUpdates(customerMergePatches);
+        }
+      }
       let commitRes = null;
       let lastErr = null;
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -19877,6 +21098,26 @@ var EnterpriseImportEngine = class {
   }
   async listImportHistory(limit = 50) {
     return this.store.listHistory(limit);
+  }
+  /**
+   * Read-only non-destructive import & customer-merge preview (ZERO database writes).
+   */
+  async previewImportMerge(rows, ignoredHeaders = []) {
+    const woNumbers = [];
+    const customerIds = [];
+    for (const r of rows || []) {
+      const m = r?.mapped && typeof r.mapped === "object" ? r.mapped : r;
+      const wo = String(r?.woNumber ?? m?.woNumber ?? m?.workOrderNumber ?? "").trim();
+      const cid = canonicalCustomerKey(r?.idCustomer ?? r?.customerId ?? m?.idCustomer ?? m?.customerId);
+      if (wo) woNumbers.push(wo);
+      if (cid) customerIds.push(cid);
+    }
+    const existingRecords = this.store.findActiveWorkOrdersForMerge ? await this.store.findActiveWorkOrdersForMerge(woNumbers, customerIds) : [];
+    return buildCustomerMergePreviewStats({
+      rows: rows || [],
+      existingRecords,
+      ignoredHeaders
+    });
   }
 };
 
@@ -21734,7 +22975,125 @@ async function executeSoftDeleteBatch(bridge, actor, targets, reason) {
   const txId = makeTxId("tx_sd");
   const succeeded = [];
   const failed = [];
-  for (const target of targets) {
+  const woTargets = [];
+  const otherTargets = [];
+  for (const t of targets) {
+    if (t.category === "work_orders" && targets.length > 1 && bridge.isSupabaseMode()) {
+      woTargets.push(t);
+    } else {
+      otherTargets.push(t);
+    }
+  }
+  if (woTargets.length > 0) {
+    const unlockedWoTargets = [];
+    const acquiredLocks = [];
+    for (const target of woTargets) {
+      if (!isCategoryAllowedForRole(actor.role, target.category, target.subEntity)) {
+        failed.push({
+          recordId: target.recordId,
+          category: target.category,
+          code: "FORBIDDEN_ROLE",
+          error: `Role ${actor.role} tidak memiliki izin soft delete pada kategori ${target.category}.`
+        });
+        continue;
+      }
+      const lockKey = `${target.category}:${target.recordId}`;
+      if (!acquireRecordLock(lockKey, txId, actor.name)) {
+        await recordDeletionLog(bridge, {
+          transactionId: txId,
+          deletionType: "soft_delete",
+          category: target.category,
+          sourceTable: "work_orders",
+          recordId: target.recordId,
+          actorUserId: actor.id,
+          actorName: actor.name,
+          actorRole: actor.role,
+          reason: cleanReason,
+          relatedCounts: {},
+          status: "rejected",
+          errorMessage: "CONCURRENT_DELETION_LOCKED: Record sedang diproses transaksi penghapusan lain."
+        });
+        failed.push({
+          recordId: target.recordId,
+          category: target.category,
+          code: "CONCURRENT_DELETION_LOCKED",
+          error: "Record sedang diproses penghapusan secara bersamaan oleh transaksi lain."
+        });
+        continue;
+      }
+      acquiredLocks.push(lockKey);
+      unlockedWoTargets.push(target);
+    }
+    try {
+      if (unlockedWoTargets.length > 0) {
+        const batchRes = await softDeleteWorkOrdersBatchInSupabase(
+          unlockedWoTargets.map((t) => t.recordId),
+          cleanReason,
+          actor.name
+        );
+        const ticketById = /* @__PURE__ */ new Map();
+        for (const t of batchRes.updatedTickets) {
+          if (t?.id) ticketById.set(String(t.id), t);
+          succeeded.push(t);
+          bridge.broadcastSupabaseChange("work_orders", "DELETE", t);
+        }
+        for (const outcome of batchRes.outcomes) {
+          if (outcome.status === "already_deleted") {
+            succeeded.push({ id: outcome.id || outcome.key, woNumber: outcome.woNumber, alreadyDeleted: true });
+          } else if (outcome.status === "protected" || outcome.status === "locked" || outcome.status === "not_found" || outcome.status === "failed") {
+            failed.push({
+              recordId: outcome.id || outcome.key,
+              category: "work_orders",
+              code: outcome.code || "SOFT_DELETE_FAILED",
+              error: outcome.message || "Gagal melakukan soft delete."
+            });
+          }
+        }
+        if (batchRes.error && unlockedWoTargets.length > 0 && batchRes.outcomes.length === 0) {
+          for (const t of unlockedWoTargets) {
+            failed.push({
+              recordId: t.recordId,
+              category: "work_orders",
+              code: batchRes.error.code || "SOFT_DELETE_FAILED",
+              error: batchRes.error.message || "Gagal melakukan soft delete."
+            });
+          }
+        }
+        await recordDeletionLog(bridge, {
+          transactionId: txId,
+          deletionType: "soft_delete",
+          category: "work_orders",
+          sourceTable: "work_orders",
+          recordId: Array.from(ticketById.keys()).slice(0, 10).join(",") || unlockedWoTargets[0].recordId,
+          actorUserId: actor.id,
+          actorName: actor.name,
+          actorRole: actor.role,
+          reason: cleanReason,
+          relatedCounts: {
+            total: unlockedWoTargets.length,
+            succeeded: batchRes.succeededIds.length + batchRes.alreadyDeletedIds.length,
+            failed: failed.length
+          },
+          status: failed.length > 0 && succeeded.length === 0 ? "failed" : "success",
+          metadata: { batchMode: true }
+        });
+        if (succeeded.length > 0) {
+          await bridge.logServerAuditAsync(
+            "WO Soft Deleted Batch (Centralized)",
+            "work_order",
+            `${succeeded.length} WOs`,
+            `${succeeded.length} WO di-soft-delete oleh ${actor.name}. Alasan: ${cleanReason}`,
+            actor
+          );
+        }
+      }
+    } finally {
+      for (const lockKey of acquiredLocks) {
+        releaseRecordLock(lockKey, txId);
+      }
+    }
+  }
+  for (const target of otherTargets) {
     if (!isCategoryAllowedForRole(actor.role, target.category, target.subEntity)) {
       failed.push({
         recordId: target.recordId,
@@ -23713,6 +25072,636 @@ async function executeSingleRestore(bridge, actor, target, cleanReason, txId) {
     bridge.broadcastSupabaseChange("work_orders", "UPDATE", restored);
   }
   return { success: true, data: sanitizeDeletionPayload(restored) };
+}
+
+// server/softDeleteJobService.ts
+import crypto12 from "crypto";
+var DEFAULT_SOFT_DELETE_CHUNK_SIZE = 80;
+var SOFT_DELETE_OP_PREFIX = "soft_delete_op:";
+var SOFT_DELETE_OP_MUTEX = /* @__PURE__ */ new Map();
+var SOFT_DELETE_OP_HOT_CACHE = /* @__PURE__ */ new Map();
+var SOFT_DELETE_STEP_LOCK_TTL_MS = 6e4;
+function makeSoftDeleteOperationId(clientProvided) {
+  const clean = String(clientProvided || "").trim();
+  if (/^[A-Za-z0-9_-]{8,80}$/.test(clean)) {
+    return clean;
+  }
+  return `op_sd_${Date.now()}_${crypto12.randomBytes(6).toString("hex")}`;
+}
+function buildSoftDeleteFingerprint(actorId, mode, targetIds, reason, importDate) {
+  const canonicalIds = Array.from(new Set(targetIds.map((id) => String(id).trim()).filter(Boolean))).sort().join("|");
+  return crypto12.createHash("sha256").update(`${actorId}::${mode}::${importDate || ""}::${canonicalIds}::${reason.trim()}`).digest("hex").slice(0, 32);
+}
+function ensureLocalSoftDeleteCollection(db2) {
+  if (!db2 || typeof db2 !== "object") return;
+  if (!Array.isArray(db2.softDeleteOperations)) {
+    db2.softDeleteOperations = [];
+  }
+}
+function acquireSoftDeleteStepMutex(operationId, actorId) {
+  const cur = SOFT_DELETE_OP_MUTEX.get(operationId);
+  if (cur && Date.now() - cur.startedAt < SOFT_DELETE_STEP_LOCK_TTL_MS) {
+    return false;
+  }
+  SOFT_DELETE_OP_MUTEX.set(operationId, { startedAt: Date.now(), actorId });
+  return true;
+}
+function releaseSoftDeleteStepMutex(operationId) {
+  SOFT_DELETE_OP_MUTEX.delete(operationId);
+}
+function validateImportDateRetentionWIB(importDate) {
+  const cleanDate = String(importDate || "").trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+    return {
+      valid: false,
+      cleanDate,
+      diffDays: 0,
+      code: "INVALID_IMPORT_DATE",
+      error: "Format tanggal import tidak valid (gunakan YYYY-MM-DD)."
+    };
+  }
+  const todayWIB = getJakartaDateStringServer();
+  const todayMs = Date.parse(`${todayWIB}T00:00:00.000Z`);
+  const targetMs = Date.parse(`${cleanDate}T00:00:00.000Z`);
+  if (!Number.isFinite(todayMs) || !Number.isFinite(targetMs)) {
+    return {
+      valid: false,
+      cleanDate,
+      diffDays: 0,
+      code: "INVALID_IMPORT_DATE",
+      error: "Tanggal import tidak dapat diproses."
+    };
+  }
+  const diffDays = Math.round((todayMs - targetMs) / (1e3 * 60 * 60 * 24));
+  if (diffDays > 7) {
+    return {
+      valid: false,
+      cleanDate,
+      diffDays,
+      code: "RETENTION_WINDOW_EXCEEDED",
+      error: `Batas Retensi: Data import tanggal ${cleanDate} berjarak ${diffDays} hari lalu (melebihi batas maksimal 7 hari kalender WIB) sehingga terkunci untuk audit.`
+    };
+  }
+  return {
+    valid: true,
+    cleanDate,
+    diffDays
+  };
+}
+function matchesTicketImportDate(ticket, cleanDate) {
+  if (!ticket || ticket.isDeleted || ticket.isArchived) return false;
+  const id = String(ticket.id || "").trim();
+  const wo = String(ticket.woNumber || "").trim();
+  if (PROTECTED_PRODUCTION_WO_IDS.has(id) || PROTECTED_PRODUCTION_WO_IDS.has(wo) || PROTECTED_WO_NUMBERS.has(wo.toUpperCase())) {
+    return false;
+  }
+  const d = ticket.importDate || (ticket.importedAt ? String(ticket.importedAt).includes("T") ? String(ticket.importedAt).split("T")[0] : String(ticket.importedAt).slice(0, 10) : "") || (ticket.createdAt ? String(ticket.createdAt).includes("T") ? String(ticket.createdAt).split("T")[0] : String(ticket.createdAt).slice(0, 10) : "") || (ticket.date ? String(ticket.date).includes("T") ? String(ticket.date).split("T")[0] : String(ticket.date).slice(0, 10) : "");
+  return d === cleanDate || ticket.date === cleanDate;
+}
+async function saveSoftDeleteOperation(bridge, op) {
+  const snapshot = JSON.parse(JSON.stringify(op));
+  SOFT_DELETE_OP_HOT_CACHE.set(op.operationId, snapshot);
+  if (bridge.isLocalJsonModeAllowed()) {
+    ensureLocalSoftDeleteCollection(bridge.db);
+    const list = bridge.db.softDeleteOperations;
+    const idx = list.findIndex((x) => x.operationId === op.operationId);
+    if (idx >= 0) list[idx] = snapshot;
+    else {
+      list.unshift(snapshot);
+      if (list.length > 100) list.length = 100;
+    }
+    bridge.saveDatabaseToDisk();
+  }
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        await client.from("app_settings").upsert(
+          {
+            setting_key: `${SOFT_DELETE_OP_PREFIX}${op.operationId}`,
+            setting_value: sanitizeDeletionPayload(snapshot),
+            description: `Soft Delete Operation (${op.mode}, ${op.totalCount} records) by ${op.actorName}`,
+            updated_by: op.actorName,
+            updated_at: op.updatedAt
+          },
+          { onConflict: "setting_key" }
+        );
+      } catch {
+      }
+    }
+  }
+}
+async function loadSoftDeleteOperation(bridge, operationId) {
+  const cleanId = String(operationId || "").trim();
+  if (!cleanId) return null;
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        const { data } = await client.from("app_settings").select("setting_value").eq("setting_key", `${SOFT_DELETE_OP_PREFIX}${cleanId}`).maybeSingle();
+        if (data?.setting_value && typeof data.setting_value === "object") {
+          const loaded = data.setting_value;
+          SOFT_DELETE_OP_HOT_CACHE.set(cleanId, loaded);
+          return JSON.parse(JSON.stringify(loaded));
+        }
+      } catch {
+      }
+    }
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    ensureLocalSoftDeleteCollection(bridge.db);
+    const found = (bridge.db.softDeleteOperations || []).find(
+      (x) => x.operationId === cleanId
+    );
+    if (found) return JSON.parse(JSON.stringify(found));
+  }
+  const cached = SOFT_DELETE_OP_HOT_CACHE.get(cleanId);
+  return cached ? JSON.parse(JSON.stringify(cached)) : null;
+}
+async function findInFlightSoftDeleteByFingerprint(bridge, fingerprint) {
+  const now = Date.now();
+  const MAX_ACTIVE_AGE_MS = 10 * 6e4;
+  for (const op of SOFT_DELETE_OP_HOT_CACHE.values()) {
+    if (op.fingerprint === fingerprint && (op.status === "preparing" || op.status === "processing") && now - (Date.parse(op.updatedAt) || 0) < MAX_ACTIVE_AGE_MS) {
+      return JSON.parse(JSON.stringify(op));
+    }
+  }
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        const { data } = await client.from("app_settings").select("setting_value").like("setting_key", `${SOFT_DELETE_OP_PREFIX}%`).order("updated_at", { ascending: false }).limit(20);
+        for (const row of data || []) {
+          const op = row?.setting_value;
+          if (op && op.fingerprint === fingerprint && (op.status === "preparing" || op.status === "processing") && now - (Date.parse(op.updatedAt) || 0) < MAX_ACTIVE_AGE_MS) {
+            return op;
+          }
+        }
+      } catch {
+      }
+    }
+  }
+  if (bridge.isLocalJsonModeAllowed()) {
+    ensureLocalSoftDeleteCollection(bridge.db);
+    const found = (bridge.db.softDeleteOperations || []).find(
+      (op) => op.fingerprint === fingerprint && (op.status === "preparing" || op.status === "processing") && now - (Date.parse(op.updatedAt) || 0) < MAX_ACTIVE_AGE_MS
+    );
+    if (found) return JSON.parse(JSON.stringify(found));
+  }
+  return null;
+}
+async function getActiveOrRecentSoftDeleteOperations(bridge, actor) {
+  if (actor.role !== "super_admin") return [];
+  const map = /* @__PURE__ */ new Map();
+  for (const op of SOFT_DELETE_OP_HOT_CACHE.values()) {
+    map.set(op.operationId, JSON.parse(JSON.stringify(op)));
+  }
+  if (bridge.isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        const { data } = await client.from("app_settings").select("setting_value").like("setting_key", `${SOFT_DELETE_OP_PREFIX}%`).order("updated_at", { ascending: false }).limit(15);
+        for (const row of data || []) {
+          const op = row?.setting_value;
+          if (op?.operationId) map.set(op.operationId, op);
+        }
+      } catch {
+      }
+    }
+  } else if (bridge.isLocalJsonModeAllowed()) {
+    ensureLocalSoftDeleteCollection(bridge.db);
+    for (const op of (bridge.db.softDeleteOperations || []).slice(0, 15)) {
+      if (op?.operationId) map.set(op.operationId, JSON.parse(JSON.stringify(op)));
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0)).slice(0, 10);
+}
+async function startImportPurgeOperation(bridge, actor, importDate, reason, options) {
+  if (actor.role !== "super_admin") {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Akses Ditolak: Hanya Superadmin yang berwenang menghapus data import Work Order."
+    };
+  }
+  const cleanReason = String(reason || "").trim();
+  if (cleanReason.length < 5) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "INVALID_REASON",
+      error: "Alasan penghapusan batch wajib diisi minimal 5 karakter."
+    };
+  }
+  const retention = validateImportDateRetentionWIB(importDate);
+  if (!retention.valid) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: retention.code,
+      error: retention.error
+    };
+  }
+  if (options?.operationId) {
+    const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
+    if (existingById) {
+      return { success: true, reused: true, operation: existingById };
+    }
+  }
+  if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
+    return {
+      success: false,
+      statusCode: 503,
+      code: "DATABASE_UNAVAILABLE",
+      error: "Database authoritative Supabase belum dikonfigurasi pada server."
+    };
+  }
+  let targetIds = [];
+  if (bridge.isSupabaseMode()) {
+    const lookupRes = await findImportWorkOrdersByDateInSupabase(retention.cleanDate);
+    if (!lookupRes.success || !lookupRes.data) {
+      return {
+        success: false,
+        statusCode: lookupRes.error?.isUnavailable ? 503 : 500,
+        code: lookupRes.error?.code || "QUERY_FAILED",
+        error: lookupRes.error?.message || `Gagal mengambil daftar Work Order tanggal import ${retention.cleanDate} dari Supabase.`
+      };
+    }
+    targetIds = lookupRes.data.map((r) => r.id);
+  } else if (bridge.isLocalJsonModeAllowed()) {
+    targetIds = (bridge.db?.tickets || []).filter((t) => matchesTicketImportDate(t, retention.cleanDate)).map((t) => String(t.id));
+  }
+  const cleanTargetIds = Array.from(new Set(targetIds.map((id) => String(id).trim()).filter(Boolean)));
+  if (cleanTargetIds.length === 0) {
+    return {
+      success: false,
+      statusCode: 404,
+      code: "NO_MATCHING_WORK_ORDERS",
+      error: `Tidak ditemukan Work Order aktif yang diimpor pada tanggal ${retention.cleanDate}.`
+    };
+  }
+  const fingerprint = buildSoftDeleteFingerprint(
+    actor.id,
+    "import_purge",
+    cleanTargetIds,
+    cleanReason,
+    retention.cleanDate
+  );
+  const inFlight = await findInFlightSoftDeleteByFingerprint(bridge, fingerprint);
+  if (inFlight) {
+    return { success: true, reused: true, operation: inFlight };
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
+  const op = {
+    operationId: makeSoftDeleteOperationId(options?.operationId),
+    fingerprint,
+    mode: "import_purge",
+    importDate: retention.cleanDate,
+    status: "preparing",
+    stageLabel: `Menyiapkan penghapusan ${cleanTargetIds.length} WO tanggal ${retention.cleanDate}...`,
+    actorUserId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    reason: cleanReason,
+    totalCount: cleanTargetIds.length,
+    processedCount: 0,
+    succeededCount: 0,
+    alreadyDeletedCount: 0,
+    protectedCount: 0,
+    notFoundCount: 0,
+    failedCount: 0,
+    chunkSize,
+    nextIndex: 0,
+    targetIds: cleanTargetIds,
+    deletedIds: [],
+    alreadyDeletedIds: [],
+    failedItems: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    completedAt: null,
+    lastError: null,
+    auditLogged: false
+  };
+  await saveSoftDeleteOperation(bridge, op);
+  return { success: true, reused: false, operation: op };
+}
+async function startBulkSoftDeleteOperation(bridge, actor, ticketIds, reason, options) {
+  if (actor.role !== "super_admin") {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Akses Ditolak: Hanya Superadmin yang berwenang menghapus data Work Order."
+    };
+  }
+  const cleanReason = String(reason || "").trim();
+  if (cleanReason.length < 5) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "INVALID_REASON",
+      error: "Alasan penghapusan massal wajib diisi minimal 5 karakter."
+    };
+  }
+  const cleanTargetIds = Array.from(
+    new Set((ticketIds || []).map((id) => String(id || "").trim()).filter(Boolean))
+  );
+  if (cleanTargetIds.length === 0) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "INVALID_TARGETS",
+      error: "Daftar ID Work Order yang akan dihapus wajib disertakan."
+    };
+  }
+  if (options?.operationId) {
+    const existingById = await loadSoftDeleteOperation(bridge, options.operationId);
+    if (existingById) {
+      return { success: true, reused: true, operation: existingById };
+    }
+  }
+  if (!bridge.isSupabaseMode() && !bridge.isLocalJsonModeAllowed()) {
+    return {
+      success: false,
+      statusCode: 503,
+      code: "DATABASE_UNAVAILABLE",
+      error: "Database authoritative Supabase belum dikonfigurasi pada server."
+    };
+  }
+  const fingerprint = buildSoftDeleteFingerprint(
+    actor.id,
+    "bulk_soft_delete",
+    cleanTargetIds,
+    cleanReason
+  );
+  const inFlight = await findInFlightSoftDeleteByFingerprint(bridge, fingerprint);
+  if (inFlight) {
+    return { success: true, reused: true, operation: inFlight };
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const chunkSize = Math.max(20, Math.min(100, Number(options?.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE));
+  const op = {
+    operationId: makeSoftDeleteOperationId(options?.operationId),
+    fingerprint,
+    mode: "bulk_soft_delete",
+    status: "preparing",
+    stageLabel: `Menyiapkan soft delete ${cleanTargetIds.length} Work Order...`,
+    actorUserId: actor.id,
+    actorName: actor.name,
+    actorRole: actor.role,
+    reason: cleanReason,
+    totalCount: cleanTargetIds.length,
+    processedCount: 0,
+    succeededCount: 0,
+    alreadyDeletedCount: 0,
+    protectedCount: 0,
+    notFoundCount: 0,
+    failedCount: 0,
+    chunkSize,
+    nextIndex: 0,
+    targetIds: cleanTargetIds,
+    deletedIds: [],
+    alreadyDeletedIds: [],
+    failedItems: [],
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    completedAt: null,
+    lastError: null,
+    auditLogged: false
+  };
+  await saveSoftDeleteOperation(bridge, op);
+  return { success: true, reused: false, operation: op };
+}
+async function stepSoftDeleteOperation(bridge, actor, operationId, requestedChunkSize) {
+  if (actor.role !== "super_admin") {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "FORBIDDEN_ROLE",
+      error: "Hanya Superadmin yang dapat mengeksekusi operasi soft delete."
+    };
+  }
+  const op = await loadSoftDeleteOperation(bridge, operationId);
+  if (!op) {
+    return {
+      success: false,
+      statusCode: 404,
+      code: "OPERATION_NOT_FOUND",
+      error: "Operasi penghapusan tidak ditemukan."
+    };
+  }
+  if (op.status === "completed" || op.nextIndex >= op.totalCount) {
+    return { success: true, operation: op };
+  }
+  if (!acquireSoftDeleteStepMutex(op.operationId, actor.id)) {
+    return { success: true, inProgress: true, operation: op };
+  }
+  try {
+    const chunkSize = Math.max(
+      10,
+      Math.min(100, Number(requestedChunkSize || op.chunkSize) || DEFAULT_SOFT_DELETE_CHUNK_SIZE)
+    );
+    const totalBatches = Math.max(1, Math.ceil(op.totalCount / chunkSize));
+    const currentBatchNum = Math.min(totalBatches, Math.floor(op.nextIndex / chunkSize) + 1);
+    const chunkEnd = Math.min(op.totalCount, op.nextIndex + chunkSize);
+    const rawSlice = op.targetIds.slice(op.nextIndex, chunkEnd);
+    op.status = "processing";
+    op.stageLabel = `Menghapus batch ${currentBatchNum}/${totalBatches} (${chunkEnd} dari ${op.totalCount} WO)...`;
+    op.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    await saveSoftDeleteOperation(bridge, op);
+    const alreadyProcessedSet = /* @__PURE__ */ new Set([
+      ...op.deletedIds,
+      ...op.alreadyDeletedIds
+    ]);
+    const pendingSlice = rawSlice.filter((id) => !alreadyProcessedSet.has(id));
+    const deletedSet = new Set(op.deletedIds);
+    const alreadyDeletedSet = new Set(op.alreadyDeletedIds);
+    const failedById = /* @__PURE__ */ new Map();
+    for (const f of op.failedItems) {
+      failedById.set(f.id, f);
+    }
+    if (pendingSlice.length > 0 && bridge.isSupabaseMode()) {
+      const batchRes = await softDeleteWorkOrdersBatchInSupabase(
+        pendingSlice,
+        op.reason,
+        op.actorName
+      );
+      if (batchRes.error && batchRes.succeededIds.length === 0 && batchRes.alreadyDeletedIds.length === 0) {
+        op.lastError = batchRes.error.message || "Gagal menghubungi database Supabase saat memproses batch.";
+        op.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        if (!batchRes.error.isUnavailable) {
+          op.status = "failed";
+          op.stageLabel = `Gagal pada batch ${currentBatchNum}/${totalBatches}`;
+        } else {
+          op.stageLabel = `Menunggu retry batch ${currentBatchNum}/${totalBatches} (koneksi terputus)`;
+        }
+        await saveSoftDeleteOperation(bridge, op);
+        return {
+          success: false,
+          statusCode: batchRes.error.isUnavailable ? 503 : 500,
+          code: batchRes.error.code || "SOFT_DELETE_STEP_FAILED",
+          error: op.lastError,
+          operation: op
+        };
+      }
+      for (const id of batchRes.succeededIds) {
+        deletedSet.add(id);
+        failedById.delete(id);
+      }
+      for (const id of batchRes.alreadyDeletedIds) {
+        alreadyDeletedSet.add(id);
+        failedById.delete(id);
+      }
+      for (const id of batchRes.protectedIds) {
+        op.protectedCount += 1;
+        failedById.set(id, {
+          id,
+          code: "PROTECTED_RECORD",
+          error: "Record WO produksi dilindungi secara mutlak."
+        });
+      }
+      for (const id of batchRes.lockedIds) {
+        failedById.set(id, {
+          id,
+          code: "ACTIVE_IMPORT_IN_PROGRESS",
+          error: "Work Order terkait job import yang masih aktif."
+        });
+      }
+      for (const id of batchRes.notFoundIds) {
+        op.notFoundCount += 1;
+        alreadyDeletedSet.add(id);
+      }
+      for (const f of batchRes.failed) {
+        failedById.set(f.id, {
+          id: f.id,
+          code: f.code,
+          error: f.message
+        });
+      }
+      for (const updatedTicket of batchRes.updatedTickets) {
+        if (updatedTicket) {
+          bridge.broadcastSupabaseChange("work_orders", "DELETE", updatedTicket);
+        }
+      }
+    }
+    if (pendingSlice.length > 0 && bridge.isLocalJsonModeAllowed()) {
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const targetSet = new Set(pendingSlice);
+      const ticketsList = bridge.db?.tickets || [];
+      const foundLocal = /* @__PURE__ */ new Set();
+      for (const t of ticketsList) {
+        if (!t || !targetSet.has(String(t.id)) && !targetSet.has(String(t.woNumber || ""))) {
+          continue;
+        }
+        const tId = String(t.id);
+        foundLocal.add(tId);
+        if (t.woNumber) foundLocal.add(String(t.woNumber));
+        if (!bridge.isSupabaseMode()) {
+          if (PROTECTED_PRODUCTION_WO_IDS.has(tId) || PROTECTED_PRODUCTION_WO_IDS.has(String(t.woNumber || "")) || PROTECTED_WO_NUMBERS.has(String(t.woNumber || "").toUpperCase())) {
+            op.protectedCount += 1;
+            failedById.set(tId, {
+              id: tId,
+              woNumber: t.woNumber,
+              code: "PROTECTED_RECORD",
+              error: "Record WO produksi dilindungi secara mutlak."
+            });
+            continue;
+          }
+          if (t.isDeleted) {
+            alreadyDeletedSet.add(tId);
+            continue;
+          }
+        }
+        if (!bridge.isSupabaseMode() || deletedSet.has(tId)) {
+          t.isDeleted = true;
+          t.deletedAt = nowIso;
+          t.deletedBy = op.actorName;
+          t.deletionReason = op.reason;
+          t.updatedAt = nowIso;
+          t.updatedBy = op.actorName;
+          if (!bridge.isSupabaseMode()) {
+            deletedSet.add(tId);
+          }
+        }
+      }
+      if (!bridge.isSupabaseMode()) {
+        for (const id of pendingSlice) {
+          if (!foundLocal.has(id) && !deletedSet.has(id) && !alreadyDeletedSet.has(id) && !failedById.has(id)) {
+            op.notFoundCount += 1;
+            alreadyDeletedSet.add(id);
+          }
+        }
+      }
+      bridge.saveDatabaseToDisk();
+    }
+    op.deletedIds = Array.from(deletedSet);
+    op.alreadyDeletedIds = Array.from(alreadyDeletedSet);
+    op.failedItems = Array.from(failedById.values());
+    op.nextIndex = chunkEnd;
+    op.succeededCount = op.deletedIds.length;
+    op.alreadyDeletedCount = op.alreadyDeletedIds.length;
+    op.failedCount = op.failedItems.length;
+    op.processedCount = Math.min(
+      op.totalCount,
+      op.succeededCount + op.alreadyDeletedCount + op.failedCount
+    );
+    op.lastError = op.failedItems[0]?.error || null;
+    op.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    if (op.nextIndex >= op.totalCount) {
+      const anySuccess = op.succeededCount + op.alreadyDeletedCount > 0;
+      if (op.failedCount === 0) {
+        op.status = "completed";
+        op.stageLabel = `Selesai: ${op.succeededCount} WO berhasil dihapus.`;
+      } else if (anySuccess) {
+        op.status = "partial";
+        op.stageLabel = `Sebagian berhasil: ${op.succeededCount} dihapus, ${op.failedCount} gagal.`;
+      } else {
+        op.status = "failed";
+        op.stageLabel = `Gagal menghapus ${op.failedCount} WO.`;
+      }
+      op.completedAt = (/* @__PURE__ */ new Date()).toISOString();
+      if (!op.auditLogged) {
+        op.auditLogged = true;
+        await recordDeletionLog(bridge, {
+          transactionId: op.operationId,
+          deletionType: "soft_delete",
+          category: "work_orders",
+          sourceTable: "work_orders",
+          recordId: op.mode === "import_purge" ? String(op.importDate || op.deletedIds[0] || op.operationId) : op.deletedIds.slice(0, 10).join(",") || op.operationId,
+          actorUserId: op.actorUserId,
+          actorName: op.actorName,
+          actorRole: op.actorRole,
+          reason: op.reason,
+          relatedCounts: {
+            total: op.totalCount,
+            succeeded: op.succeededCount,
+            alreadyDeleted: op.alreadyDeletedCount,
+            protected: op.protectedCount,
+            failed: op.failedCount
+          },
+          status: op.status === "failed" ? "failed" : "success",
+          metadata: {
+            mode: op.mode,
+            importDate: op.importDate || null,
+            chunkSize
+          }
+        });
+        await bridge.logServerAuditAsync(
+          op.mode === "import_purge" ? "Imported Tickets Soft Deleted by Date" : "Bulk WO Soft Deleted",
+          op.mode === "import_purge" ? "import_batch" : "ticket",
+          op.importDate || `${op.succeededCount} items`,
+          `Super Admin ${op.actorName} menandai soft delete ${op.succeededCount} dari ${op.totalCount} WO (${op.mode}${op.importDate ? ` tanggal ${op.importDate}` : ""}). Alasan: ${op.reason}`,
+          { id: op.actorUserId, name: op.actorName, role: op.actorRole }
+        );
+      }
+    }
+    await saveSoftDeleteOperation(bridge, op);
+    return { success: true, operation: op };
+  } finally {
+    releaseSoftDeleteStepMutex(op.operationId);
+  }
 }
 
 // server.ts
@@ -27276,7 +29265,7 @@ async function createExpressApp(options) {
     }
     const passwordHash = await hashPasswordWithBcrypt(password);
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const userId = "u-" + Date.now() + "-" + crypto12.randomBytes(3).toString("hex");
+    const userId = "u-" + Date.now() + "-" + crypto13.randomBytes(3).toString("hex");
     const newUser = {
       id: userId,
       name: cleanName,
@@ -27706,6 +29695,13 @@ async function createExpressApp(options) {
       } catch {
       }
     }
+    const sanitizedImportedRows = importedRows.map((item) => {
+      if (!item || typeof item !== "object") return item;
+      return extractWhitelistPayloadFromObject(item, {
+        preserveInternalDistributionFields: true,
+        preserveExplicitTestOperationalFields: true
+      });
+    });
     const enrichTicketDistribution = (item, appDate) => {
       if (item.leaderName && item.distributedAt && item.distributionStatus === "distributed") {
         return {
@@ -27751,15 +29747,40 @@ async function createExpressApp(options) {
       const rejectedDuplicates2 = [];
       const invalidRows = [];
       const existingWoMap = /* @__PURE__ */ new Map();
+      const activeByCustomerMap = /* @__PURE__ */ new Map();
       db.tickets.forEach((t) => {
-        if (t?.isDeleted) return;
-        const upper = (t.woNumber || t.workOrderNumber || "").trim().toUpperCase();
+        if (!t || t.isDeleted) return;
+        const upper = normalizeWoKeyForCompare(t.woNumber || t.workOrderNumber);
         if (upper) existingWoMap.set(upper, t);
+        if (!t.isArchived) {
+          const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
+          if (cid) {
+            if (!activeByCustomerMap.has(cid)) activeByCustomerMap.set(cid, []);
+            activeByCustomerMap.get(cid).push(t);
+          }
+        }
       });
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const batchId2 = "batch_" + Date.now();
       const newItems = [];
-      importedRows.forEach((item, idx) => {
+      const applyCustomerMergeForActiveRows = (custKey, sourceRow, excludeWoKey) => {
+        if (!custKey) return 0;
+        const matchingRows = activeByCustomerMap.get(custKey) || [];
+        let touched = 0;
+        for (const activeExisting of matchingRows) {
+          const existingWoKey = normalizeWoKeyForCompare(activeExisting.woNumber || activeExisting.workOrderNumber);
+          if (excludeWoKey && existingWoKey === excludeWoKey) continue;
+          const mergeRes = computeNonDestructiveCustomerMerge(activeExisting, sourceRow);
+          if (mergeRes.fieldsFilled.length > 0) {
+            Object.assign(activeExisting, mergeRes.camelPatch);
+            activeExisting.updatedAt = nowIso;
+            activeExisting.updatedBy = req.user.name;
+            touched++;
+          }
+        }
+        return touched;
+      };
+      sanitizedImportedRows.forEach((item, idx) => {
         if (!item || typeof item !== "object") {
           invalidCount++;
           invalidRows.push({ index: idx + 1, reason: "Baris data kosong atau bukan objek." });
@@ -27772,7 +29793,7 @@ async function createExpressApp(options) {
           invalidRows.push({ index: idx + 1, reason: "Nomor WO kosong atau kurang dari 3 karakter.", rawWo });
           return;
         }
-        const upperWo = rawWo.toUpperCase();
+        const upperWo = normalizeWoKeyForCompare(rawWo);
         const rawAppDate = item.appointmentDate;
         const hasRawAppDate = rawAppDate !== void 0 && rawAppDate !== null && String(rawAppDate).trim() !== "" && String(rawAppDate).trim() !== "-" && String(rawAppDate).trim().toLowerCase() !== "null";
         const appDate = normalizeAppointmentDate(rawAppDate);
@@ -27785,20 +29806,24 @@ async function createExpressApp(options) {
           });
           return;
         }
-        const rawCustId = (item.idCustomer || item.customerId || "").trim();
+        const rawCustId = String(item.idCustomer ?? item.customerId ?? "").trim();
         const custDigits = rawCustId.replace(/\D/g, "");
         const validCustId = custDigits.length === 7 ? custDigits : rawCustId || "";
+        const custKey = canonicalCustomerKey(validCustId);
+        const sourceForMerge = { ...item, ...appDate ? { appointmentDate: appDate, date: appDate } : {}, idCustomer: validCustId, customerId: validCustId };
         if (existingWoMap.has(upperWo)) {
+          applyCustomerMergeForActiveRows(custKey, sourceForMerge, upperWo);
           if (policy === "update_allowed") {
             const existing = existingWoMap.get(upperWo);
-            if (appDate) existing.appointmentDate = appDate;
-            if (item.slotTime) existing.slotTime = item.slotTime;
-            if (item.ticketCategory) existing.ticketCategory = item.ticketCategory;
-            if (item.customerPhone) existing.customerPhone = item.customerPhone;
-            if (item.remarksAgent) existing.remarksAgent = item.remarksAgent;
-            existing.updatedAt = nowIso;
-            existing.updatedBy = req.user.name;
-            updatedCount++;
+            if (!existing.isArchived) {
+              const mergeRes = computeNonDestructiveCustomerMerge(existing, sourceForMerge);
+              if (mergeRes.fieldsFilled.length > 0) {
+                Object.assign(existing, mergeRes.camelPatch);
+                existing.updatedAt = nowIso;
+                existing.updatedBy = req.user.name;
+                updatedCount++;
+              }
+            }
           } else {
             duplicatesIgnored++;
             if (!rejectedDuplicates2.includes(rawWo)) {
@@ -27807,6 +29832,7 @@ async function createExpressApp(options) {
           }
           return;
         }
+        applyCustomerMergeForActiveRows(custKey, sourceForMerge);
         const enriched = enrichTicketDistribution(item, appDate);
         if (enriched.distributionStatus === "distributed") {
           distributedCount2++;
@@ -27825,6 +29851,8 @@ async function createExpressApp(options) {
           statusWOAgent: item.statusWOAgent || "Pending",
           statusWOInstaller: item.statusWOInstaller || (item.installerName ? "Assigned" : "Unassigned"),
           statusWhatsApp: item.statusWhatsApp || "not_prepared",
+          additionalFields: {},
+          unmappedHeaders: [],
           isArchived: false,
           isDeleted: false,
           importBatchId: batchId2,
@@ -27833,6 +29861,10 @@ async function createExpressApp(options) {
           updatedBy: req.user.name
         };
         existingWoMap.set(upperWo, newTicket);
+        if (custKey) {
+          if (!activeByCustomerMap.has(custKey)) activeByCustomerMap.set(custKey, []);
+          activeByCustomerMap.get(custKey).push(newTicket);
+        }
         newItems.push(newTicket);
         importedCount++;
       });
@@ -27882,7 +29914,7 @@ async function createExpressApp(options) {
     const batchId = "batch_" + Date.now();
     let distributedCount = 0;
     let undistributedCount = 0;
-    const enrichedRows = importedRows.map((item) => {
+    const enrichedRows = sanitizedImportedRows.map((item) => {
       if (!item || typeof item !== "object") return item;
       const appDate = normalizeAppointmentDate(item.appointmentDate);
       const enriched = enrichTicketDistribution(item, appDate || item.appointmentDate);
@@ -28696,7 +30728,7 @@ async function createExpressApp(options) {
               reservedUpper
             );
             reservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
-            const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto12.randomBytes(4).toString("hex")}`;
+            const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto13.randomBytes(4).toString("hex")}`;
             const candidateNewTicket = buildRescheduledReplacementTicket({
               existing,
               newWoId: candidateId,
@@ -28766,7 +30798,7 @@ async function createExpressApp(options) {
             db.tickets,
             reservedUpper
           );
-          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto12.randomBytes(4).toString("hex")}`;
+          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto13.randomBytes(4).toString("hex")}`;
           const candidateNewTicket = buildRescheduledReplacementTicket({
             existing,
             newWoId: candidateId,
@@ -28952,11 +30984,27 @@ async function createExpressApp(options) {
       const results = [];
       const errors = [];
       const prevTicketsById = /* @__PURE__ */ new Map();
+      const sbPreClient = getSupabaseBackendClient();
+      if (sbPreClient && assignedIds.length > 0) {
+        try {
+          for (let i = 0; i < assignedIds.length; i += 120) {
+            const { data: preRows } = await sbPreClient.from("work_orders").select("*").in("id", assignedIds.slice(i, i + 120));
+            for (const row of preRows || []) {
+              const snap = postgresRowToTicket(row);
+              if (snap?.id) prevTicketsById.set(String(snap.id), snap);
+              if (snap?.woNumber) prevTicketsById.set(String(snap.woNumber), snap);
+            }
+          }
+        } catch {
+        }
+      }
       for (const id of assignedIds) {
-        const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(id).catch(() => null);
-        if (preFetch?.success && preFetch.data) {
-          prevTicketsById.set(String(preFetch.data.id), preFetch.data);
-          if (preFetch.data.woNumber) prevTicketsById.set(String(preFetch.data.woNumber), preFetch.data);
+        if (!prevTicketsById.has(id)) {
+          const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(id).catch(() => null);
+          if (preFetch?.success && preFetch.data) {
+            prevTicketsById.set(String(preFetch.data.id), preFetch.data);
+            if (preFetch.data.woNumber) prevTicketsById.set(String(preFetch.data.woNumber), preFetch.data);
+          }
         }
         const assignRes = await assignTicketInSupabase({
           workOrderIdOrWoNumber: id,
@@ -29440,17 +31488,24 @@ async function createExpressApp(options) {
           error: "Anda wajib melakukan Check-In Foto Rumah + GPS terlebih dahulu sebelum menyimpan laporan."
         });
       }
-      const evidenceEval = evaluateServerTicketPhotoEvidence(ticket);
-      if (!evidenceEval.isMandatoryComplete) {
+      const evidenceReq = evaluateReportPhotoEvidenceRequirement(
+        Array.isArray(ticket?.technicalReport?.photoSlots) ? ticket.technicalReport.photoSlots : [],
+        "COMPLETE"
+      );
+      if (!evidenceReq.isReady) {
         return res.status(400).json({
           success: false,
           code: "PHOTO_EVIDENCE_INCOMPLETE",
+          failureReason: evidenceReq.failureReason,
+          errorTitle: evidenceReq.errorTitle,
           requiredCount: MIN_CHECKOUT_PHOTO_EVIDENCE,
-          uploadedCount: evidenceEval.mandatoryCount,
-          mandatoryCount: evidenceEval.mandatoryCount,
-          verifiedTotalCount: evidenceEval.verifiedTotalCount,
-          missingMandatorySlots: evidenceEval.missingMandatorySlots,
-          error: buildPhotoEvidenceIncompleteErrorMessage(evidenceEval)
+          uploadedCount: evidenceReq.evaluation.mandatoryCount,
+          mandatoryCount: evidenceReq.evaluation.mandatoryCount,
+          verifiedTotalCount: evidenceReq.evaluation.verifiedTotalCount,
+          uploadingCount: evidenceReq.evaluation.uploadingCount,
+          failedCount: evidenceReq.evaluation.failedCount,
+          missingMandatorySlots: evidenceReq.evaluation.missingMandatorySlots,
+          error: evidenceReq.errorMessage
         });
       }
     }
@@ -30426,10 +32481,14 @@ async function createExpressApp(options) {
         return res.status(400).json({
           success: false,
           code: "PHOTO_EVIDENCE_INCOMPLETE",
+          failureReason: evidenceReq.failureReason,
+          errorTitle: evidenceReq.errorTitle,
           requiredCount: evidenceReq.requiredTotalCount,
           uploadedCount: evidenceReq.evaluation.verifiedTotalCount,
           mandatoryCount: evidenceReq.evaluation.mandatoryCount,
           verifiedTotalCount: evidenceReq.evaluation.verifiedTotalCount,
+          uploadingCount: evidenceReq.evaluation.uploadingCount,
+          failedCount: evidenceReq.evaluation.failedCount,
           missingMandatorySlots: evidenceReq.evaluation.missingMandatorySlots,
           error: evidenceReq.errorMessage
         });
@@ -32221,6 +34280,133 @@ async function createExpressApp(options) {
     await logServerAuditAsync("WO Soft Deleted", "ticket", target.woNumber, `Super Admin ${actor} menandai terhapus (soft delete) WO ${target.woNumber}. Alasan: ${reason.trim()}`, req.user);
     res.json({ success: true, ticket: updatedTicket || target, message: `Work Order ${target.woNumber} berhasil dihapus (soft delete).` });
   });
+  app.post("/api/tickets/import-purge/start", requireManagementData, async (req, res) => {
+    try {
+      const { importDate, reason, operationId, chunkSize } = req.body || {};
+      const actor = { id: req.user.id, name: req.user.name, role: req.user.role };
+      const result = await startImportPurgeOperation(
+        deletionStoreBridge,
+        actor,
+        String(importDate || ""),
+        String(reason || ""),
+        { operationId, chunkSize }
+      );
+      if (!result.success || !result.operation) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || "IMPORT_PURGE_START_FAILED",
+          error: result.error || "Gagal memulai operasi hapus data import."
+        });
+      }
+      return res.json({
+        success: true,
+        reused: Boolean(result.reused),
+        operation: result.operation
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        code: "IMPORT_PURGE_START_ERROR",
+        error: err?.message || "Gagal memulai operasi hapus data import."
+      });
+    }
+  });
+  app.post("/api/tickets/bulk-delete/start", requireManagementData, async (req, res) => {
+    try {
+      const { ticketIds, reason, operationId, chunkSize } = req.body || {};
+      const actor = { id: req.user.id, name: req.user.name, role: req.user.role };
+      const result = await startBulkSoftDeleteOperation(
+        deletionStoreBridge,
+        actor,
+        Array.isArray(ticketIds) ? ticketIds : [],
+        String(reason || ""),
+        { operationId, chunkSize }
+      );
+      if (!result.success || !result.operation) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || "BULK_DELETE_START_FAILED",
+          error: result.error || "Gagal memulai operasi soft delete massal."
+        });
+      }
+      return res.json({
+        success: true,
+        reused: Boolean(result.reused),
+        operation: result.operation
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        code: "BULK_DELETE_START_ERROR",
+        error: err?.message || "Gagal memulai operasi soft delete massal."
+      });
+    }
+  });
+  app.post("/api/tickets/soft-delete-op/step", requireManagementData, async (req, res) => {
+    try {
+      const { operationId, chunkSize } = req.body || {};
+      if (!operationId || typeof operationId !== "string") {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_OPERATION_ID",
+          error: "operationId wajib disertakan."
+        });
+      }
+      const actor = { id: req.user.id, name: req.user.name, role: req.user.role };
+      const result = await stepSoftDeleteOperation(deletionStoreBridge, actor, operationId, chunkSize);
+      if (!result.success) {
+        return res.status(result.statusCode || 500).json({
+          success: false,
+          code: result.code || "SOFT_DELETE_STEP_FAILED",
+          error: result.error || "Gagal memproses batch penghapusan.",
+          operation: result.operation
+        });
+      }
+      return res.json({
+        success: true,
+        inProgress: Boolean(result.inProgress),
+        operation: result.operation
+      });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        code: "SOFT_DELETE_STEP_ERROR",
+        error: err?.message || "Terjadi kesalahan saat memproses batch penghapusan."
+      });
+    }
+  });
+  app.get("/api/tickets/soft-delete-op/active", requireManagementData, async (req, res) => {
+    try {
+      const actor = { id: req.user.id, name: req.user.name, role: req.user.role };
+      const operations = await getActiveOrRecentSoftDeleteOperations(deletionStoreBridge, actor);
+      return res.json({ success: true, operations });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        code: "ACTIVE_OPS_LOAD_FAILED",
+        error: err?.message || "Gagal memuat operasi soft delete aktif."
+      });
+    }
+  });
+  app.get("/api/tickets/soft-delete-op/:operationId", requireManagementData, async (req, res) => {
+    try {
+      const op = await loadSoftDeleteOperation(deletionStoreBridge, String(req.params.operationId || ""));
+      if (!op) {
+        return res.status(404).json({
+          success: false,
+          code: "OPERATION_NOT_FOUND",
+          error: "Operasi penghapusan tidak ditemukan."
+        });
+      }
+      return res.json({ success: true, operation: op });
+    } catch (err) {
+      return res.status(500).json({
+        success: false,
+        code: "OPERATION_LOAD_FAILED",
+        error: err?.message || "Gagal memuat status operasi penghapusan."
+      });
+    }
+  });
   app.post("/api/tickets/bulk-delete", requireManagementData, async (req, res) => {
     const { ticketIds, reason } = req.body || {};
     if (!Array.isArray(ticketIds) || ticketIds.length === 0) {
@@ -32237,31 +34423,39 @@ async function createExpressApp(options) {
     }
     const actor = req.user.name;
     const cleanReason = reason.trim();
-    const safeTicketIds = ticketIds.filter((tId) => !PROTECTED_PRODUCTION_WO_IDS2.has(String(tId).trim()));
+    const cleanIds = Array.from(new Set(ticketIds.map((tId) => String(tId || "").trim()).filter(Boolean)));
+    const safeTicketIds = cleanIds.filter((tId) => !PROTECTED_PRODUCTION_WO_IDS2.has(tId));
+    const protectedSkippedCount = cleanIds.length - safeTicketIds.length;
     const succeededIds = /* @__PURE__ */ new Set();
     const failedIds = [];
+    for (const pId of cleanIds) {
+      if (PROTECTED_PRODUCTION_WO_IDS2.has(pId)) failedIds.push(pId);
+    }
     let count = 0;
     if (isSupabaseMode()) {
-      let hasDbUnavailable = false;
-      for (const tId of safeTicketIds) {
-        const resDel = await deleteWorkOrderFromSupabase(tId, cleanReason, actor);
-        if (resDel.success) {
-          succeededIds.add(String(tId));
-          if (resDel.data?.id) succeededIds.add(String(resDel.data.id));
-          count++;
-        } else {
-          if (resDel.error?.isUnavailable) hasDbUnavailable = true;
-          failedIds.push(String(tId));
+      const batchRes = await softDeleteWorkOrdersBatchInSupabase(safeTicketIds, cleanReason, actor);
+      for (const sId of batchRes.succeededIds) succeededIds.add(sId);
+      for (const aId of batchRes.alreadyDeletedIds) succeededIds.add(aId);
+      for (const t of batchRes.updatedTickets) {
+        if (t?.id) {
+          succeededIds.add(String(t.id));
+          broadcastSupabaseChange("work_orders", "DELETE", t);
         }
       }
-      if (count === 0 && failedIds.length > 0) {
+      count = batchRes.succeededIds.length + batchRes.alreadyDeletedIds.length;
+      for (const pId of batchRes.protectedIds) failedIds.push(pId);
+      for (const lId of batchRes.lockedIds) failedIds.push(lId);
+      for (const nfId of batchRes.notFoundIds) failedIds.push(nfId);
+      for (const f of batchRes.failed) failedIds.push(f.id);
+      if (count === 0 && (failedIds.length > 0 || batchRes.error)) {
+        const hasDbUnavailable = Boolean(batchRes.error?.isUnavailable || batchRes.failed.some((f) => f.isUnavailable));
         return res.status(hasDbUnavailable ? 503 : 400).json({
           success: false,
-          code: hasDbUnavailable ? "DATABASE_UNAVAILABLE" : "SOFT_DELETE_FAILED",
+          code: hasDbUnavailable ? "DATABASE_UNAVAILABLE" : batchRes.error?.code || "SOFT_DELETE_FAILED",
           count: 0,
-          failedCount: failedIds.length,
+          failedCount: failedIds.length || protectedSkippedCount,
           failedIds,
-          error: hasDbUnavailable ? "Database authoritative Supabase tidak tersedia saat soft delete Work Order." : "Gagal menandai soft delete Work Order di Supabase."
+          error: hasDbUnavailable ? "Database authoritative Supabase tidak tersedia saat soft delete Work Order." : batchRes.error?.message || "Gagal menandai soft delete Work Order di Supabase."
         });
       }
     }
@@ -32315,6 +34509,14 @@ async function createExpressApp(options) {
   const handlePurgeTicketsByDate = async (importDate, reason, req, res) => {
     if (!importDate) return res.status(400).json({ error: "Tanggal import wajib disertakan." });
     if (!reason || reason.trim().length < 5) return res.status(400).json({ error: "Alasan penghapusan batch wajib diisi minimal 5 karakter." });
+    const retention = validateImportDateRetentionWIB(importDate);
+    if (!retention.valid) {
+      return res.status(400).json({
+        success: false,
+        code: retention.code || "RETENTION_WINDOW_EXCEEDED",
+        error: retention.error
+      });
+    }
     if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
       return res.status(503).json({
         error: "Supabase belum dikonfigurasi dan mode lokal JSON dilarang di lingkungan produksi.",
@@ -32328,25 +34530,33 @@ async function createExpressApp(options) {
     let failedCount = 0;
     const purgedIds = /* @__PURE__ */ new Set();
     const matchesImportDate = (t) => {
-      if (!t || t.isDeleted) return false;
+      if (!t || t.isDeleted || t.isArchived) return false;
       if (PROTECTED_PRODUCTION_WO_IDS2.has(t.id) || PROTECTED_PRODUCTION_WO_IDS2.has(t.woNumber)) return false;
       const d = t.importDate || (t.importedAt ? String(t.importedAt).includes("T") ? String(t.importedAt).split("T")[0] : String(t.importedAt).slice(0, 10) : "") || (t.createdAt ? String(t.createdAt).includes("T") ? String(t.createdAt).split("T")[0] : String(t.createdAt).slice(0, 10) : "") || (t.date ? String(t.date).includes("T") ? String(t.date).split("T")[0] : String(t.date).slice(0, 10) : "");
-      return d === importDate || t.date === importDate;
+      return d === retention.cleanDate || t.date === retention.cleanDate;
     };
     if (isSupabaseMode()) {
-      const allWosRes = await getWorkOrdersFromSupabase();
-      if (allWosRes.success && allWosRes.data) {
+      const lookupRes = await findImportWorkOrdersByDateInSupabase(retention.cleanDate);
+      if (lookupRes.success && lookupRes.data) {
+        const targetIds = lookupRes.data.map((r) => r.id);
         let hasDbUnavailable = false;
-        for (const t of allWosRes.data) {
-          if (!matchesImportDate(t)) continue;
-          const delRes = await deleteWorkOrderFromSupabase(t.id, cleanReason, actor);
-          if (delRes.success) {
-            purged++;
-            purgedIds.add(String(t.id));
-          } else {
-            if (delRes.error?.isUnavailable) hasDbUnavailable = true;
-            failedCount++;
+        const CHUNK_SIZE = 100;
+        for (let i = 0; i < targetIds.length; i += CHUNK_SIZE) {
+          const chunk = targetIds.slice(i, i + CHUNK_SIZE);
+          const delRes = await softDeleteWorkOrdersBatchInSupabase(chunk, cleanReason, actor);
+          purged += delRes.succeededIds.length + delRes.alreadyDeletedIds.length;
+          for (const sId of delRes.succeededIds) purgedIds.add(sId);
+          for (const aId of delRes.alreadyDeletedIds) purgedIds.add(aId);
+          for (const ut of delRes.updatedTickets) {
+            if (ut?.id) {
+              purgedIds.add(String(ut.id));
+              broadcastSupabaseChange("work_orders", "DELETE", ut);
+            }
           }
+          if (delRes.error?.isUnavailable || delRes.failed.some((f) => f.isUnavailable)) {
+            hasDbUnavailable = true;
+          }
+          failedCount += delRes.failed.length + delRes.lockedIds.length + delRes.protectedIds.length;
         }
         if (purged === 0 && failedCount > 0) {
           return res.status(hasDbUnavailable ? 503 : 400).json({
@@ -32358,7 +34568,7 @@ async function createExpressApp(options) {
           });
         }
       } else if (!isLocalJsonModeAllowed()) {
-        const isUnavail = allWosRes.error?.isUnavailable !== false;
+        const isUnavail = lookupRes.error?.isUnavailable !== false;
         return res.status(isUnavail ? 503 : 500).json({
           error: "Database authoritative Supabase tidak dapat diakses untuk soft delete batch.",
           code: isUnavail ? "DATABASE_UNAVAILABLE" : "QUERY_FAILED"
@@ -32386,21 +34596,21 @@ async function createExpressApp(options) {
       deletionType: "soft_delete",
       category: "work_orders",
       sourceTable: "work_orders",
-      recordId: importDate,
+      recordId: retention.cleanDate,
       actorUserId: req.user.id,
       actorName: actor,
       actorRole: req.user.role,
       reason: cleanReason,
       relatedCounts: { succeeded: purged, failed: failedCount },
       status: failedCount > 0 && purged === 0 ? "failed" : "success",
-      metadata: { legacyRoute: "purge-by-date", importDate }
+      metadata: { legacyRoute: "purge-by-date", importDate: retention.cleanDate }
     });
-    await logServerAuditAsync("Imported Tickets Soft Deleted by Date", "import_batch", importDate, `Super Admin ${actor} menandai soft delete ${purged} tiket tanggal import ${importDate}. Alasan: ${cleanReason}`, req.user);
+    await logServerAuditAsync("Imported Tickets Soft Deleted by Date", "import_batch", retention.cleanDate, `Super Admin ${actor} menandai soft delete ${purged} tiket tanggal import ${retention.cleanDate}. Alasan: ${cleanReason}`, req.user);
     res.json({
       success: failedCount === 0,
       count: purged,
       failedCount,
-      message: failedCount > 0 ? `Soft delete batch selesai parsial: ${purged} berhasil, ${failedCount} gagal.` : `Berhasil menandai hapus (soft delete) ${purged} tiket import tanggal ${importDate}.`
+      message: failedCount > 0 ? `Soft delete batch selesai parsial: ${purged} berhasil, ${failedCount} gagal.` : `Berhasil menandai hapus (soft delete) ${purged} tiket import tanggal ${retention.cleanDate}.`
     });
   };
   app.post("/api/tickets/purge-by-date", requireManagementData, async (req, res) => {
@@ -33546,7 +35756,7 @@ async function createExpressApp(options) {
           code: "INTEGRITY_SIZE_MISMATCH"
         });
       }
-      const hash = crypto12.createHash("sha256");
+      const hash = crypto13.createHash("sha256");
       const fileBuffer = fs3.readFileSync(BACKUP_FILE_PATH);
       hash.update(fileBuffer);
       const actualHash = hash.digest("hex");
@@ -33908,21 +36118,27 @@ async function createExpressApp(options) {
           throw new Error(`Tab '${targetSheet}' tidak memiliki data baris.`);
         }
         const colHeaders = rawValues[0].map((h) => h ? String(h).trim() : "");
-        const headerIndexMap = /* @__PURE__ */ new Map();
+        const whitelistHeaderColumns = [];
         colHeaders.forEach((h, idx) => {
-          if (h) headerIndexMap.set(h.toLowerCase(), idx);
+          if (!h) return;
+          const spec = matchWhitelistHeader(h);
+          if (spec) {
+            whitelistHeaderColumns.push({ idx, canonicalKey: spec.canonicalKey });
+          }
         });
-        const getVal = (row, ...names) => {
-          for (const name of names) {
-            const idx = headerIndexMap.get(name.toLowerCase());
-            if (idx !== void 0 && row[idx] !== void 0) {
-              const val = String(row[idx]).trim();
-              if (val) return val;
+        const extractSheetWhitelistRow = (row) => {
+          const rawObj = {};
+          for (const { idx, canonicalKey } of whitelistHeaderColumns) {
+            const cellVal = row[idx] !== void 0 ? String(row[idx]).trim() : "";
+            if (!cellVal) continue;
+            if (rawObj[canonicalKey] === void 0 || String(rawObj[canonicalKey]).trim() === "") {
+              rawObj[canonicalKey] = cellVal;
             }
           }
-          return "";
+          return extractWhitelistPayloadFromObject(rawObj);
         };
         let existingWoMap = /* @__PURE__ */ new Map();
+        let activeByCustomerMap = /* @__PURE__ */ new Map();
         let authUsers = db.users || [];
         let authContractors = db.contractors || [];
         if (isSupabaseMode()) {
@@ -33933,8 +36149,15 @@ async function createExpressApp(options) {
           ]);
           if (woRes.success && Array.isArray(woRes.data)) {
             woRes.data.forEach((t) => {
-              const key = String(t.woNumber || t.workOrderNumber || "").trim().toUpperCase();
+              const key = normalizeWoKeyForCompare(t.woNumber || t.workOrderNumber);
               if (key) existingWoMap.set(key, t);
+              if (!t.isDeleted && !t.isArchived) {
+                const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
+                if (cid) {
+                  if (!activeByCustomerMap.has(cid)) activeByCustomerMap.set(cid, []);
+                  activeByCustomerMap.get(cid).push(t);
+                }
+              }
             });
           } else if (!isLocalJsonModeAllowed()) {
             throw new Error("Database authoritative Supabase tidak dapat diakses saat membaca eksisting WO untuk Google Sheets sync.");
@@ -33943,105 +36166,99 @@ async function createExpressApp(options) {
           if (cRes.success && Array.isArray(cRes.data)) authContractors = cRes.data;
         } else {
           db.tickets.forEach((t) => {
-            const key = (t.woNumber || t.workOrderNumber || "").trim().toUpperCase();
+            if (!t || t.isDeleted) return;
+            const key = normalizeWoKeyForCompare(t.woNumber || t.workOrderNumber);
             if (key) existingWoMap.set(key, t);
+            if (!t.isArchived) {
+              const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
+              if (cid) {
+                if (!activeByCustomerMap.has(cid)) activeByCustomerMap.set(cid, []);
+                activeByCustomerMap.get(cid).push(t);
+              }
+            }
           });
         }
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
         const newSupabaseRows = [];
-        const updatedSupabaseRows = [];
+        const updatedSupabaseMap = /* @__PURE__ */ new Map();
+        const queueNonDestructiveSheetMerge = (existing, sourceRow) => {
+          if (!existing || existing.isDeleted || existing.isArchived) return false;
+          const mergeRes = computeNonDestructiveCustomerMerge(existing, sourceRow);
+          if (mergeRes.fieldsFilled.length === 0) return false;
+          Object.assign(existing, mergeRes.camelPatch);
+          existing.updatedAt = nowIso;
+          existing.updatedBy = `Google Sheets Sync (${req.user.name})`;
+          if (isSupabaseMode() && existing.id) {
+            const prev = updatedSupabaseMap.get(existing.id) || {};
+            updatedSupabaseMap.set(existing.id, {
+              ...prev,
+              ...mergeRes.camelPatch,
+              updatedAt: nowIso,
+              updatedBy: existing.updatedBy
+            });
+          }
+          return true;
+        };
         for (let i = 1; i < rawValues.length; i++) {
           const row = rawValues[i];
           if (!row || row.every((c) => !c || String(c).trim() === "")) continue;
           processedCount++;
-          const woNumber = getVal(row, "WO Number", "Work Order Number", "WO", "Ticket WO");
+          const wl = extractSheetWhitelistRow(row);
+          const woNumber = String(wl.woNumber ?? wl.workOrderNumber ?? "").trim();
           if (!woNumber || woNumber.replace(/\s+/g, "").length < 3) {
             skippedCount++;
             continue;
           }
-          const upperWo = woNumber.trim().toUpperCase();
-          const rawCustId = getVal(row, "ID Customer", "Customer ID", "Cust ID");
+          const upperWo = normalizeWoKeyForCompare(woNumber);
+          const rawCustId = String(wl.idCustomer ?? wl.customerId ?? "").trim();
           const custDigits = rawCustId.replace(/\D/g, "");
           const validCustId = custDigits.length === 7 ? custDigits : rawCustId || "";
-          const rawSheetAppDate = getVal(row, "Appointment Date", "Date", "Schedule Date");
+          const custKey = canonicalCustomerKey(validCustId);
+          const rawSheetAppDate = wl.appointmentDate || wl.date || "";
           const appDate = normalizeAppointmentDate(rawSheetAppDate);
           if (rawSheetAppDate && !appDate) {
             skippedCount++;
             continue;
           }
+          const normalizedIncoming = {
+            ...wl,
+            woNumber,
+            workOrderNumber: woNumber,
+            idCustomer: validCustId,
+            customerId: validCustId,
+            ...appDate ? { appointmentDate: appDate, date: appDate } : {}
+          };
+          if (custKey) {
+            for (const matchingActive of activeByCustomerMap.get(custKey) || []) {
+              const mWoKey = normalizeWoKeyForCompare(matchingActive.woNumber || matchingActive.workOrderNumber);
+              if (mWoKey === upperWo) continue;
+              queueNonDestructiveSheetMerge(matchingActive, normalizedIncoming);
+            }
+          }
           if (existingWoMap.has(upperWo)) {
             const existing = existingWoMap.get(upperWo);
-            const patchUpdates = {};
-            if (appDate) {
-              existing.appointmentDate = appDate;
-              patchUpdates.appointmentDate = appDate;
-            }
-            const slot = getVal(row, "Slot Time", "Time Slot");
-            if (slot) {
-              existing.slotTime = slot;
-              patchUpdates.slotTime = slot;
-            }
-            const phone = getVal(row, "Customer Phone", "Phone", "Telp");
-            if (phone) {
-              existing.customerPhone = phone;
-              patchUpdates.customerPhone = phone;
-            }
-            const remarks = getVal(row, "Remarks Agent", "Agent Notes");
-            if (remarks) {
-              existing.remarksAgent = remarks;
-              patchUpdates.remarksAgent = remarks;
-            }
-            const cat = getVal(row, "Ticket Category", "Category");
-            if (cat) {
-              existing.ticketCategory = cat;
-              patchUpdates.ticketCategory = cat;
-            }
-            existing.updatedAt = nowIso;
-            existing.updatedBy = `Google Sheets Sync (${req.user.name})`;
-            patchUpdates.updatedAt = nowIso;
-            patchUpdates.updatedBy = existing.updatedBy;
-            if (isSupabaseMode() && existing.id) {
-              updatedSupabaseRows.push({ id: existing.id, updates: patchUpdates });
-            } else {
+            if (queueNonDestructiveSheetMerge(existing, normalizedIncoming) && !isSupabaseMode()) {
               updatedCount++;
             }
           } else {
             const rawNewTicket = {
               id: "t-gs-" + Date.now() + "-" + Math.random().toString(36).substr(2, 4),
-              woNumber,
-              workOrderNumber: woNumber,
-              idCustomer: validCustId,
-              customerId: validCustId,
-              ticketNumber: getVal(row, "Ticket Number", "Ticket No") || "TCK-" + woNumber.slice(-4),
-              ticketDate: getVal(row, "Ticket Date", "Date") || nowIso.split("T")[0],
-              date: appDate || nowIso.split("T")[0],
-              appointmentDate: appDate,
+              ...normalizedIncoming,
+              date: appDate || normalizedIncoming.date || nowIso.split("T")[0],
+              appointmentDate: appDate || normalizedIncoming.appointmentDate || "",
               dateUpload: nowIso.replace("T", " ").substring(0, 16),
               fileName: `GoogleSheets_${targetSheet}`,
-              agentId: getVal(row, "Agent ID") || req.user.username,
-              customerName: getVal(row, "Customer Name", "End User Name") || "-",
-              endUserName: getVal(row, "Customer Name", "End User Name") || "-",
-              customerPhone: getVal(row, "Customer Phone", "Phone") || "",
-              customerPhoneNormalized: normalizePhoneNumber(getVal(row, "Customer Phone", "Phone")),
-              customerContact2: getVal(row, "Customer Phone 2", "Customer Contact 2") || "",
-              slotTime: getVal(row, "Slot Time") || "",
-              area: getVal(row, "Area") || "",
-              clusterName: getVal(row, "Cluster Name", "Cluster") || "",
-              streetName: getVal(row, "Street Name", "Alamat") || "",
-              streetAlternatif: getVal(row, "Street Alternatif", "Patokan") || "",
-              contactorName: getVal(row, "Contactor Name", "Contractor Name", "Vendor") || "",
-              contractorName: getVal(row, "Contactor Name", "Contractor Name", "Vendor") || "",
-              leaderName: getVal(row, "Leader Name", "Corlap Name") || "",
-              installerName: getVal(row, "Installer Name", "Teknisi") || "",
-              installerContact: getVal(row, "Installer Contact") || "",
-              fdtCode: getVal(row, "FDT Code", "FDT") || "",
-              fatCode: getVal(row, "FAT Code", "FAT") || "",
-              ticketCategory: getVal(row, "Ticket Category") || "New Installation FTTH",
-              statusWOAgent: getVal(row, "Status WO Agent") || "Pending",
-              statusWOInstaller: getVal(row, "Status WO Installer") || "Unassigned",
+              agentId: req.user.username,
+              customerName: normalizedIncoming.customerName || normalizedIncoming.endUserName || "",
+              endUserName: normalizedIncoming.customerName || normalizedIncoming.endUserName || "",
+              customerPhone: normalizedIncoming.customerPhone || "",
+              customerPhoneNormalized: normalizePhoneNumber(normalizedIncoming.customerPhone || ""),
+              ticketCategory: normalizedIncoming.ticketCategory || "New Installation FTTH",
+              statusWOAgent: normalizedIncoming.statusWOAgent || "Pending",
+              statusWOInstaller: "Unassigned",
               statusWhatsApp: "not_prepared",
-              remarksWOInstaller: getVal(row, "Remarks WO Installer") || "",
-              remarksAgent: getVal(row, "Remarks Agent") || "",
+              additionalFields: {},
+              unmappedHeaders: [],
               isArchived: false,
               isDeleted: false,
               distributionStatus: "sheets_synced",
@@ -34053,21 +36270,29 @@ async function createExpressApp(options) {
             const enrichedTicket = {
               ...rawNewTicket,
               contractorId: dist.contractorId || void 0,
-              contractorName: dist.contractorName || rawNewTicket.contractorName,
-              contactorName: dist.contactorName || rawNewTicket.contactorName,
+              contractorName: dist.contractorName || rawNewTicket.contractorName || "",
+              contactorName: dist.contactorName || rawNewTicket.contactorName || "",
               leaderId: dist.matched ? dist.leaderId : void 0,
-              leaderName: dist.matched ? dist.leaderName : rawNewTicket.leaderName,
+              leaderName: dist.matched ? dist.leaderName : void 0,
               leaderContact: dist.matched ? dist.leaderContact : void 0,
-              corlapName: dist.matched ? dist.corlapName : rawNewTicket.leaderName,
+              corlapName: dist.matched ? dist.corlapName : "",
               distributionStatus: dist.distributionStatus,
               distributionNotes: dist.distributionNotes
             };
             if (isSupabaseMode()) {
               newSupabaseRows.push(enrichedTicket);
               existingWoMap.set(upperWo, enrichedTicket);
+              if (custKey) {
+                if (!activeByCustomerMap.has(custKey)) activeByCustomerMap.set(custKey, []);
+                activeByCustomerMap.get(custKey).push(enrichedTicket);
+              }
             } else {
               db.tickets.unshift(enrichedTicket);
               existingWoMap.set(upperWo, enrichedTicket);
+              if (custKey) {
+                if (!activeByCustomerMap.has(custKey)) activeByCustomerMap.set(custKey, []);
+                activeByCustomerMap.get(custKey).push(enrichedTicket);
+              }
               newCount++;
             }
           }
@@ -34084,10 +36309,10 @@ async function createExpressApp(options) {
               throw new Error(bulkRes.data.failedErrors[0] || `Sebagian (${bulkRes.data.failedCount}) WO dari Google Sheets gagal disimpan ke Supabase.`);
             }
           }
-          for (const item of updatedSupabaseRows) {
-            const upRes = await updateWorkOrderInSupabase(item.id, item.updates);
+          for (const [id, updates] of updatedSupabaseMap.entries()) {
+            const upRes = await updateWorkOrderInSupabase(id, updates);
             if (!upRes.success) {
-              throw new Error(upRes.error?.message || `Gagal memperbarui WO ${item.id} di Supabase.`);
+              throw new Error(upRes.error?.message || `Gagal memperbarui WO ${id} di Supabase.`);
             }
             updatedCount++;
           }
@@ -36005,8 +38230,12 @@ async function createExpressApp(options) {
         } catch {
         }
       }
-      const enrichedTickets = safeTickets.map((t) => {
-        if (!t || typeof t !== "object") return t;
+      const enrichedTickets = safeTickets.map((rawTicket) => {
+        if (!rawTicket || typeof rawTicket !== "object") return rawTicket;
+        const t = extractWhitelistPayloadFromObject(rawTicket, {
+          preserveInternalDistributionFields: true,
+          preserveExplicitTestOperationalFields: true
+        });
         const appDate = normalizeAppointmentDate(t.appointmentDate);
         const dist = resolveLeaderForWorkOrder(t, authUsers, authContractors);
         return {
@@ -36021,7 +38250,9 @@ async function createExpressApp(options) {
           leaderContact: dist.matched ? dist.leaderContact : void 0,
           corlapName: dist.matched ? dist.corlapName : "",
           distributionStatus: dist.distributionStatus,
-          distributionNotes: dist.distributionNotes
+          distributionNotes: dist.distributionNotes,
+          additionalFields: {},
+          unmappedHeaders: []
         };
       });
       if (!isSupabaseMode()) {
@@ -36038,9 +38269,17 @@ async function createExpressApp(options) {
         const importedLocalItems = [];
         const seenInRequest = /* @__PURE__ */ new Set();
         const existingSet = new Set(
-          db.tickets.filter((t) => !t.isDeleted).map((t) => String(t.woNumber || "").trim().toUpperCase().replace(/\s+/g, ""))
+          db.tickets.filter((t) => !t.isDeleted).map((t) => normalizeWoKeyForCompare(t.woNumber)).filter(Boolean)
         );
         const existingIdSet = new Set(db.tickets.map((t) => String(t.id || "")));
+        const activeByCustomerMap = /* @__PURE__ */ new Map();
+        db.tickets.forEach((t) => {
+          if (!t || t.isDeleted || t.isArchived) return;
+          const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
+          if (!cid) return;
+          if (!activeByCustomerMap.has(cid)) activeByCustomerMap.set(cid, []);
+          activeByCustomerMap.get(cid).push(t);
+        });
         enrichedTickets.forEach((t, idx) => {
           if (!t || typeof t !== "object") {
             invalidCount++;
@@ -36049,7 +38288,7 @@ async function createExpressApp(options) {
           }
           const rawWoVal = t.woNumber ?? t.workOrderNumber ?? "";
           const rawWo = typeof rawWoVal === "string" || typeof rawWoVal === "number" ? String(rawWoVal).trim() : "";
-          const norm2 = rawWo.toUpperCase().replace(/\s+/g, "");
+          const norm2 = normalizeWoKeyForCompare(rawWo);
           if (!norm2 || norm2.length < 3) {
             invalidCount++;
             invalidRows.push({ index: idx + 1, reason: "Nomor WO kosong atau kurang dari 3 karakter.", rawWo: String(rawWoVal) });
@@ -36074,6 +38313,17 @@ async function createExpressApp(options) {
             return;
           }
           seenInRequest.add(norm2);
+          const custKey = canonicalCustomerKey(rawCustVal);
+          if (custKey) {
+            for (const activeExisting of activeByCustomerMap.get(custKey) || []) {
+              const mergeRes = computeNonDestructiveCustomerMerge(activeExisting, t);
+              if (mergeRes.fieldsFilled.length > 0) {
+                Object.assign(activeExisting, mergeRes.camelPatch);
+                activeExisting.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+                activeExisting.updatedBy = user.name;
+              }
+            }
+          }
           if (existingSet.has(norm2)) {
             skippedDuplicates++;
             duplicateExistingWoNumbers.push(norm2);
@@ -36088,12 +38338,18 @@ async function createExpressApp(options) {
             woNumber: norm2,
             workOrderNumber: norm2,
             id: finalId,
+            additionalFields: {},
+            unmappedHeaders: [],
             isDeleted: false,
             importBatchId: batchId,
             createdAt: t.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
             updatedAt: (/* @__PURE__ */ new Date()).toISOString()
           };
           db.tickets.unshift(itemObj);
+          if (custKey && !itemObj.isArchived) {
+            if (!activeByCustomerMap.has(custKey)) activeByCustomerMap.set(custKey, []);
+            activeByCustomerMap.get(custKey).push(itemObj);
+          }
           importedLocalItems.push(itemObj);
           importedWoNumbers.push(norm2);
           imported++;
@@ -36221,6 +38477,43 @@ async function createExpressApp(options) {
       error: { code: fallbackCode, message: fallbackMessage }
     });
   };
+  app.post("/api/imports/preview", requireImportPermission, async (req, res) => {
+    try {
+      const body = req.body || {};
+      const rows = Array.isArray(body.rows) ? body.rows : null;
+      if (!rows || rows.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: { code: "INVALID_ROWS", message: "Parameter rows wajib berupa array tidak kosong." }
+        });
+      }
+      if (rows.length > 5e3) {
+        return res.status(400).json({
+          success: false,
+          error: { code: "PREVIEW_TOO_LARGE", message: "Preview maksimal mendukung 5000 baris per permintaan." }
+        });
+      }
+      const ignoredHeaders = Array.isArray(body.ignoredHeaders) ? body.ignoredHeaders.filter((h) => typeof h === "string" && h.trim().length > 0) : [];
+      if (isSupabaseMode()) {
+        const preview2 = await enterpriseImportEngine.previewImportMerge(rows, ignoredHeaders);
+        return res.json({ success: true, data: preview2 });
+      }
+      if (!isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: { code: "DATABASE_UNAVAILABLE", message: "Database authoritative Supabase tidak tersedia." }
+        });
+      }
+      const preview = buildCustomerMergePreviewStats({
+        rows,
+        existingRecords: db.tickets.filter((t) => !t?.isDeleted && !t?.isArchived),
+        ignoredHeaders
+      });
+      return res.json({ success: true, data: preview });
+    } catch (err) {
+      return handleImportRouteError(res, err, "PREVIEW_IMPORT_FAILED", "Gagal menyusun preview merge import.");
+    }
+  });
   app.post("/api/imports/jobs", requireImportPermission, async (req, res) => {
     try {
       if (!ensureImportDbAvailable(res)) return;
@@ -39038,7 +41331,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         });
       }
       const requestedSessionId = String(req.body?.sessionId || req.body?.session_id || "").trim();
-      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto12.randomBytes(12).toString("hex")}`;
+      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto13.randomBytes(12).toString("hex")}`;
       const ensured = await ensureInstallerTrackingSession({
         installer: {
           id: user.id,
@@ -39534,7 +41827,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         return res.status(400).json({ success: false, error: "Pesan atau catatan tindakan wajib diisi." });
       }
       const record = {
-        id: `sla_act_${Date.now()}_${crypto12.randomBytes(3).toString("hex")}`,
+        id: `sla_act_${Date.now()}_${crypto13.randomBytes(3).toString("hex")}`,
         actionType,
         ticketId: ticketId ? String(ticketId) : void 0,
         woNumber: woNumber ? String(woNumber) : void 0,
@@ -39567,7 +41860,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (postToLiveChat && ticketId) {
         const msgCategory = actionType === "ESCALATE_DISPATCH" || actionType === "BYPASS_PERMIT" ? "ISSUE" : "GENERAL";
         const chatText = `[SLA Governance: ${actionType}] ${record.message}`;
-        const msgId = `msg_${Date.now()}_${crypto12.randomBytes(3).toString("hex")}`;
+        const msgId = `msg_${Date.now()}_${crypto13.randomBytes(3).toString("hex")}`;
         const nowIso = record.createdAt;
         let savedSlaMsg = {
           id: msgId,
@@ -39812,12 +42105,27 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     const failed = [];
     const prevSnapshotMap = /* @__PURE__ */ new Map();
     if (isSupabaseMode()) {
-      for (const rawId of ticketIds) {
-        const key = String(rawId || "").trim();
-        if (!key) continue;
-        const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(key).catch(() => null);
-        if (preFetch?.success && preFetch.data) {
-          prevSnapshotMap.set(String(preFetch.data.id), preFetch.data);
+      const cleanReassignKeys = Array.from(new Set(ticketIds.map((id) => String(id || "").trim()).filter(Boolean)));
+      const sbReassignClient = getSupabaseBackendClient();
+      if (sbReassignClient && cleanReassignKeys.length > 0) {
+        try {
+          for (let i = 0; i < cleanReassignKeys.length; i += 120) {
+            const { data: preRows } = await sbReassignClient.from("work_orders").select("*").in("id", cleanReassignKeys.slice(i, i + 120));
+            for (const row of preRows || []) {
+              const snap = postgresRowToTicket(row);
+              if (snap?.id) prevSnapshotMap.set(String(snap.id), snap);
+              if (snap?.woNumber) prevSnapshotMap.set(String(snap.woNumber), snap);
+            }
+          }
+        } catch {
+        }
+      }
+      for (const key of cleanReassignKeys) {
+        if (!prevSnapshotMap.has(key)) {
+          const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(key).catch(() => null);
+          if (preFetch?.success && preFetch.data) {
+            prevSnapshotMap.set(String(preFetch.data.id), preFetch.data);
+          }
         }
         const r = await reassignTicketInSupabase({
           workOrderIdOrWoNumber: key,
@@ -40056,7 +42364,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     const startMs = Date.now();
     const startedAt = (/* @__PURE__ */ new Date()).toISOString();
-    const jobId = "sync_" + Date.now() + "_" + crypto12.randomBytes(4).toString("hex");
+    const jobId = "sync_" + Date.now() + "_" + crypto13.randomBytes(4).toString("hex");
     try {
       let resultMessage = "";
       let processedCount = db.tickets.length;
@@ -41172,7 +43480,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (cronSecret && bearerToken) {
         const expectedBuf = Buffer.from(cronSecret, "utf8");
         const actualBuf = Buffer.from(bearerToken, "utf8");
-        if (expectedBuf.length === actualBuf.length && crypto12.timingSafeEqual(expectedBuf, actualBuf)) {
+        if (expectedBuf.length === actualBuf.length && crypto13.timingSafeEqual(expectedBuf, actualBuf)) {
           authorizedViaSecret = true;
         }
       }
@@ -41241,10 +43549,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.status(400).json({ received: false });
     }
   });
-  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto12.randomUUID());
+  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto13.randomUUID());
   app.use("/api/deletion", (req, res, next) => {
     const incoming = String(req.headers["x-request-id"] || "").trim();
-    const requestId = incoming || crypto12.randomUUID();
+    const requestId = incoming || crypto13.randomUUID();
     req.deletionRequestId = requestId;
     res.setHeader("X-Request-Id", requestId);
     res.setHeader("Cache-Control", "no-store");

@@ -280,7 +280,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   { id: 'droplist_management', label: 'Droplist Management', category: 'Setup', order: 24, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'sound_settings', label: 'Pengaturan Notifikasi', category: 'Setup', order: 25, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'settings', label: 'Pengaturan Sistem', category: 'Setup', order: 26, visible: false, roles: ['super_admin'] },
-  { id: 'offline_sync', label: 'Sinkronisasi Offline', category: 'Setup', order: 27, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'offline_sync', label: 'Offline Sync Engine', category: 'Setup', order: 27, visible: true, roles: ['super_admin'] },
 
   // =========================================================================
   // 6. MENU YANG DISEMBUNYIKAN DARI SIDEBAR (Bagian 7)

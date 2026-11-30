@@ -127,7 +127,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     sendTicketMessage,
     updateTicketStatus
   } = useApp();
-  const { isOnline, pendingCount, setIsOfflineModalOpen } = useOfflineSync();
+  const { isOnline, pendingCount, failedCount, retryFailed, syncNow, isSyncing } = useOfflineSync();
   const { toast } = useToast();
 
   const [fullviewTicket, setFullviewTicket] = useState<Ticket | null>(null);
@@ -508,19 +508,17 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
         isSyncing={isSyncingNow}
         onSyncClick={handleInstallerSync}
         utilitySlot={
-          <button
-            type="button"
-            onClick={() => setIsOfflineModalOpen(true)}
-            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl text-[11px] font-bold cursor-pointer border whitespace-nowrap w-full sm:w-auto transition-colors ${
+          <span
+            className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[38px] sm:min-h-[40px] rounded-xl text-[11px] font-bold border whitespace-nowrap w-full sm:w-auto transition-colors ${
               isOnline
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100/80 dark:bg-emerald-950/45 dark:text-emerald-300 dark:border-emerald-500/35 dark:hover:bg-emerald-950/65'
-                : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/80 dark:bg-amber-950/45 dark:text-amber-300 dark:border-amber-500/35 dark:hover:bg-amber-950/65'
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/45 dark:text-emerald-300 dark:border-emerald-500/35'
+                : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/45 dark:text-amber-300 dark:border-amber-500/35'
             }`}
-            title="Status Availability & Jaringan"
+            title="Status Jaringan Lapangan"
           >
             {isOnline ? <Wifi className="w-3.5 h-3.5 shrink-0" /> : <WifiOff className="w-3.5 h-3.5 shrink-0" />}
             <span>{isOnline ? 'SIAP KERJA' : 'OFFLINE'}</span>
-          </button>
+          </span>
         }
         primaryAction={
           activeHeroTicket && !activeHeroTicket.checkInAt
@@ -1122,16 +1120,21 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] px-3 py-2 text-xs">
                 <span className="text-[#26364A] dark:text-[#f5eeff] font-medium truncate">
                   {!isOnline
-                    ? `Offline (${pendingCount} antrean tersimpan lokal)`
-                    : `${pendingCount} antrean sinkronisasi menunggu koneksi`}
+                    ? `Offline (${pendingCount} perubahan tersimpan lokal)`
+                    : failedCount > 0
+                    ? `${failedCount} data gagal dikirim ke server`
+                    : `${pendingCount} antrean menunggu sinkronisasi`}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setIsOfflineModalOpen(true)}
-                  className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold shrink-0 cursor-pointer"
-                >
-                  Cek Sync
-                </button>
+                {isOnline && (failedCount > 0 || pendingCount > 0) && (
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={() => void (failedCount > 0 ? retryFailed() : syncNow('manual'))}
+                    className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSyncing ? 'Sync...' : 'Retry'}
+                  </button>
+                )}
               </div>
             )}
           </div>
