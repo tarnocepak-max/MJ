@@ -41,6 +41,7 @@ import { GeoTagCameraModal, CapturedPhotoPayload } from '../camera/GeoTagCameraM
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
 import { BarcodeScannerModal, ParsedBarcodePayload } from '../camera/BarcodeScannerModal';
 import { WorkOrderAddressBlock } from './WorkOrderAddressBlock';
+import { QuickCopyWoPanel } from '../tickets/QuickCopyWoPanel';
 import { formatWorkOrderAddress } from '../../utils/addressFormatter';
 import {
   ArrowLeft,
@@ -1913,6 +1914,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               <span>{isCheckInStepDone ? 'CHECK-IN (AKTIF)' : 'BELUM CHECK-IN'}</span>
             </span>
           </div>
+
+          {/* QUICK COPY INFORMATION PANEL (4 Core WO Fields) */}
+          <QuickCopyWoPanel ticket={activeTicket} variant="fullview" />
 
           {/* ============================================================ */}
           {/* SECTION 1: WORK ORDER SUMMARY (MORAJAWS DETAIL WORK ORDER)   */}

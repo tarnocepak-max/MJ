@@ -40,6 +40,7 @@ import {
 } from '../../services/importWhitelistCore';
 import { GeoLocationMiniMap } from '../maps/GeoLocationMiniMap';
 import { WorkOrderLocationsCard } from '../maps/WorkOrderLocationsCard';
+import { QuickCopyWoPanel } from './QuickCopyWoPanel';
 import {
   X,
   MessageSquare,
@@ -770,6 +771,9 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
               </div>
             </section>
           )}
+
+          {/* QUICK COPY INFORMATION PANEL (4 Core WO Fields) */}
+          <QuickCopyWoPanel ticket={ticket} variant="modal" />
 
           {/* ============================================================== */}
           {/* ZONE 1: DISPATCH APPROVAL & VERIFIKASI HUB                     */}
