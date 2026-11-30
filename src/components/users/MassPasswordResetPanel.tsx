@@ -27,6 +27,7 @@ import {
 } from '../../services/authService';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { useToast } from '../../context/ToastContext';
+import { RoleBadge } from '../common/Badge';
 
 interface MassPasswordResetPanelProps {
   isOpen: boolean;
@@ -275,7 +276,8 @@ export const MassPasswordResetPanel: React.FC<MassPasswordResetPanelProps> = ({
                       className="rounded accent-[var(--theme-primary-deep)] dark:accent-[#58149C]"
                     />
                     <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">{u.name}</span>
-                    <span className="text-[10px] font-mono text-[var(--theme-text-muted)]">@{u.username} ({u.role})</span>
+                    <span className="text-[10px] font-mono text-[var(--theme-text-muted)] truncate">@{u.username}</span>
+                    <RoleBadge role={u.role} size="xs" className="ml-auto" />
                   </label>
                 ))}
               </div>
@@ -500,7 +502,7 @@ export const MassPasswordResetPanel: React.FC<MassPasswordResetPanelProps> = ({
                             <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">{item.userName}</div>
                             <div className="font-mono text-[10px] text-[var(--theme-text-muted)]">@{item.username}</div>
                           </td>
-                          <td className="py-1.5 px-3 font-mono">{item.userRole}</td>
+                          <td className="py-1.5 px-3"><RoleBadge role={item.userRole} size="xs" /></td>
                           <td className="py-1.5 px-3 font-bold">
                             {item.status === 'completed' && <span className="text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1"><CheckCircle2 className="w-3 h-3" />Selesai</span>}
                             {item.status === 'failed' && <span className="text-rose-600 dark:text-rose-400 inline-flex items-center gap-1"><AlertCircle className="w-3 h-3" />Gagal</span>}

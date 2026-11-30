@@ -38,6 +38,7 @@ import { deriveGlobalSyncStatus } from '../../services/globalRealtimeSyncService
 import { canAccessOfflineSyncCenter } from '../../services/offlineSyncEngineHelpers';
 import { CompactSyncIndicator } from '../offline/CompactSyncIndicator';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { RoleBadge } from '../common/Badge';
 
 interface HeaderProps {
   activeTab: string;
@@ -291,21 +292,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
       .slice(0, 2)
       .map(s => s[0].toUpperCase())
       .join('');
-  };
-
-  const getRoleIcon = (role: UserRole) => {
-    switch (role) {
-      case 'super_admin':
-        return <ShieldCheck className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />;
-      case 'dispatch':
-        return <Shield className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#A78BFA]" />;
-      case 'leader':
-        return <Building2 className="w-3.5 h-3.5 text-[#C88735] dark:text-[#E59A27]" />;
-      case 'installer':
-        return <Wrench className="w-3.5 h-3.5 text-[#218A63] dark:text-[#16A36A]" />;
-      default:
-        return <Shield className="w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-[#766B83]" />;
-    }
   };
 
   const formattedLastSyncWIB = useMemo(() => {
@@ -624,7 +610,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                     <div className="px-4 py-2.5 border-b border-[var(--theme-border)] dark:border-white/10 space-y-1">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{currentUser.name}</span>
-                        {getRoleIcon(currentUser.role)}
+                        <RoleBadge role={currentUser.role} size="xs" />
                       </div>
                       <div className="font-mono text-[11px] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">@{currentUser.username}</div>
                       <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] pt-1 space-y-0.5">
@@ -728,15 +714,19 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                   <span className="font-display font-extrabold text-[13px] sm:text-[14px] text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-none truncate">
                     {config.global.appName || 'MoraJaws'} Ops
                   </span>
-                  <span className="px-1.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-purple-500/25 text-[var(--theme-primary-deep)] dark:text-purple-200 border border-[var(--theme-primary-border)] dark:border-purple-400/30 text-[9px] font-extrabold tracking-wider uppercase leading-none shrink-0">
-                    {currentUser.role === 'super_admin'
-                      ? 'ADMIN'
-                      : currentUser.role === 'dispatch'
-                      ? 'DISPATCH'
-                      : currentUser.role === 'leader'
-                      ? 'LEADER'
-                      : 'OPS'}
-                  </span>
+                  <RoleBadge
+                    role={currentUser.role}
+                    size="xs"
+                    label={
+                      currentUser.role === 'super_admin'
+                        ? 'ADMIN'
+                        : currentUser.role === 'dispatch'
+                        ? 'DISPATCH'
+                        : currentUser.role === 'leader'
+                        ? 'LEADER'
+                        : 'OPS'
+                    }
+                  />
                 </div>
                 <div className="flex items-center gap-1 mt-0.5 min-w-0">
                   <span className={`w-1.5 h-1.5 rounded-full shrink-0 mj-glow-dot ${isOnline ? 'bg-[#218A63] dark:bg-emerald-500' : 'bg-[#C88735] dark:bg-amber-500'}`} />
@@ -1094,16 +1084,10 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                   <div className="px-4 py-2.5 border-b border-[var(--theme-border)] dark:border-white/10 space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{currentUser.name}</span>
-                      {getRoleIcon(currentUser.role)}
+                      <RoleBadge role={currentUser.role} size="xs" />
                     </div>
                     <div className="font-mono text-[11px] text-[var(--theme-primary)] dark:text-[#D8B4FE]">@{currentUser.username}</div>
                     <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] pt-1 space-y-0.5">
-                      <div>
-                        Peran:{' '}
-                        <span className="font-semibold capitalize text-[var(--theme-text-primary)] dark:text-white">
-                          {currentUser.role.replace('_', ' ')}
-                        </span>
-                      </div>
                       {activeContractor && (
                         <div className="truncate">
                           Vendor: <span className="font-medium text-[var(--theme-text-primary)] dark:text-white">{activeContractor}</span>

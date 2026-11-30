@@ -48,6 +48,7 @@ import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { SuperAdminDeleteModal } from '../common/SuperAdminDeleteModal';
 import { DropdownActionItem } from '../common/ActionDropdownMenu';
+import { RoleBadge } from '../common/Badge';
 import {
   adminCreateUser,
   adminResetPassword,
@@ -1133,45 +1134,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
     }, 60);
   };
 
-  const getRoleBadge = (role: UserRole) => {
-    switch (role) {
-      case 'super_admin':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold text-[10.5px] bg-gradient-to-b from-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#6d28d9] dark:to-[#58149C] text-white shadow-[0_1.5px_0_#3F3589] dark:shadow-[0_1.5px_0_#35105E] whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-            Superadmin
-          </span>
-        );
-      case 'dispatch':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold text-[10.5px] bg-[#2E7D8B] text-white dark:bg-[#6A46C1] shadow-[0_1.5px_0_#1E5963] dark:shadow-[0_1.5px_0_#2c0051] whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#DAB9FF]" />
-            Dispatch
-          </span>
-        );
-      case 'leader':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold text-[10.5px] bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-[#7b1eca] dark:text-white dark:border-transparent dark:shadow-[0_1.5px_0_#35105E] whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--theme-primary-deep)] dark:bg-[#EEDBFF]" />
-            Leader Area
-          </span>
-        );
-      case 'installer':
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold text-[10.5px] bg-[var(--theme-secondary-soft)] text-[#2E7D8B] border border-[var(--theme-primary-border)] dark:bg-[#2a174a] dark:text-[#DAB9FF] dark:border-[#5B35B1] whitespace-nowrap">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D8B] dark:bg-[#DAB9FF]" />
-            Installer
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-bold text-[10.5px] bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] dark:bg-[#261942] dark:text-[#CABDE8] whitespace-nowrap">
-            {role}
-          </span>
-        );
-    }
-  };
-
   if (currentUser.role !== 'super_admin') {
     return (
       <div className="card-3d-lavender rounded-2xl p-8 text-center max-w-lg mx-auto space-y-4 my-8">
@@ -1573,7 +1535,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                 const locked = isUserLocked(u);
                 return (
                   <>
-                    {getRoleBadge(u.role)}
+                    <RoleBadge role={u.role} size="sm" />
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                         locked
@@ -1677,7 +1639,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                     ],
                     onChange: setRoleFilter
                   },
-                  render: u => getRoleBadge(u.role)
+                  render: u => <RoleBadge role={u.role} size="sm" />
                 },
                 {
                   key: 'contractor',
@@ -1901,9 +1863,11 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                           </div>
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{op.name}</div>
-                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#EEDBFF]/80 truncate">
-                              {!isCentralOpsRole(op.role) && op.area ? `${op.area} · ` : ''}
-                              {op.role.replace('_', ' ')}
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#EEDBFF]/80">
+                              <RoleBadge role={op.role} size="xs" />
+                              {!isCentralOpsRole(op.role) && op.area && (
+                                <span className="truncate">{op.area}</span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -2664,9 +2628,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
         {resetModalUser && (
           <div className="space-y-4">
             <div className="p-3 bg-[var(--theme-bg)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#3b1d78] space-y-1.5 text-xs">
-              <div className="flex justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[var(--theme-text-muted)]">Peran Akun:</span>
-                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">{resetModalUser.role}</span>
+                <RoleBadge role={resetModalUser.role} size="xs" />
               </div>
               <div className="flex justify-between gap-2">
                 <span className="text-[var(--theme-text-muted)]">Email Akun:</span>

@@ -13,7 +13,11 @@ import { INITIAL_HIERARCHICAL_DROPLISTS } from '../src/services/supabaseConfigSe
 import {
   formatInstallerStatusDisplay,
   resolveUnifiedStatusVisual,
-  UNIFIED_NEON_TONES
+  UNIFIED_NEON_TONES,
+  resolveUnifiedRoleBadgeVisual,
+  UNIFIED_ROLE_BADGE_TONES,
+  UNIFIED_ROLE_BADGE_BASE_CLASS,
+  UNIFIED_ROLE_BADGE_SIZE_CLASSES
 } from '../src/components/common/Badge.tsx';
 import { evaluatePhotoEvidenceCompleteness } from '../src/utils/photoEvidenceValidation.ts';
 import type { HierarchicalStatus, Ticket } from '../src/types/index.ts';
@@ -312,5 +316,61 @@ test('resolveWorkOrderHeaderStatusBadges eliminates duplicate COMPLETE badge whi
     'REQUESTED'
   );
 });
+
+test('resolveUnifiedRoleBadgeVisual enforces identical 3D structural geometry across all roles while preserving role color identities', () => {
+  const cases = [
+    { role: 'super_admin', expectedKey: 'super_admin', expectedLabel: 'Superadmin', textCheck: 'text-white' },
+    { role: 'dispatch', expectedKey: 'dispatch', expectedLabel: 'Dispatch', textCheck: 'text-white' },
+    { role: 'leader', expectedKey: 'leader', expectedLabel: 'Leader Area', textCheck: 'text-[#5145A6]' },
+    { role: 'installer', expectedKey: 'installer', expectedLabel: 'Installer', textCheck: 'text-[#1D5E6B]' },
+    { role: 'custom_auditor', expectedKey: 'default', expectedLabel: 'custom auditor', textCheck: 'text-[#334155]' }
+  ] as const;
+
+  const baseTokens = new Set<string>();
+  const sizeSmTokens = new Set<string>();
+  const sizeXsTokens = new Set<string>();
+
+  for (const item of cases) {
+    const sm = resolveUnifiedRoleBadgeVisual(item.role, undefined, 'sm');
+    const xs = resolveUnifiedRoleBadgeVisual(item.role, undefined, 'xs');
+
+    assert.equal(sm.roleKey, item.expectedKey);
+    assert.equal(sm.label, item.expectedLabel);
+    baseTokens.add(sm.baseClass);
+    sizeSmTokens.add(sm.sizeClass);
+    sizeXsTokens.add(xs.sizeClass);
+
+    // Every role shares identical pill radius, border, font-weight, whitespace, and 3D depth structure
+    assert.match(sm.baseClass, /\brounded-full\b/);
+    assert.match(sm.baseClass, /\bborder\b/);
+    assert.match(sm.baseClass, /\bfont-bold\b/);
+    assert.match(sm.baseClass, /\bwhitespace-nowrap\b/);
+
+    // Every role has gradient surface, dimensional border, inner specular highlight, 3D shadow lip, and Dark Mode classes
+    assert.match(sm.containerClass, /\bbg-gradient-to-b\b/);
+    assert.match(sm.containerClass, /\bborder-\[/);
+    assert.match(sm.containerClass, /inset_0_1px_0/);
+    assert.match(sm.containerClass, /0_1\.5px_0_/);
+    assert.match(sm.containerClass, /\bdark:/);
+    assert.ok(sm.containerClass.includes(item.textCheck));
+    assert.ok(sm.dotClass.length > 0);
+    assert.match(sm.dotClass, /\bdark:/);
+  }
+
+  // Structural base and size classes must be 100% identical across all roles
+  assert.equal(baseTokens.size, 1);
+  assert.equal(sizeSmTokens.size, 1);
+  assert.equal(sizeXsTokens.size, 1);
+  assert.equal([...baseTokens][0], UNIFIED_ROLE_BADGE_BASE_CLASS);
+  assert.equal([...sizeSmTokens][0], UNIFIED_ROLE_BADGE_SIZE_CLASSES.sm);
+  assert.equal([...sizeXsTokens][0], UNIFIED_ROLE_BADGE_SIZE_CLASSES.xs);
+
+  // Custom label override works cleanly for compact slots without mutating role color tone
+  const compactAdmin = resolveUnifiedRoleBadgeVisual('super_admin', 'ADMIN', 'xs');
+  assert.equal(compactAdmin.roleKey, 'super_admin');
+  assert.equal(compactAdmin.label, 'ADMIN');
+  assert.equal(compactAdmin.containerClass, UNIFIED_ROLE_BADGE_TONES.super_admin.container);
+});
+
 
 

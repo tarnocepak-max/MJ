@@ -27,6 +27,7 @@ import {
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { AuditLog } from '../../types';
+import { RoleBadge } from '../common/Badge';
 
 const CONFIG_KEY_OPTIONS = [
   { value: 'ALL', label: 'Semua Kunci Konfigurasi' },
@@ -336,7 +337,7 @@ export const AuditLogViewer: React.FC = () => {
             setCurrentPage(1);
           }
         },
-        render: log => String(log.userRole || '').replace('_', ' ')
+        render: log => (log.userRole ? <RoleBadge role={log.userRole} size="xs" /> : '-')
       }
     ],
     [
@@ -472,9 +473,7 @@ export const AuditLogViewer: React.FC = () => {
                 <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2A174B] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border border-[var(--theme-primary-border)] dark:border-[#4A2580] font-mono text-[10px] font-bold uppercase">
                   {log.entity}
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-[var(--theme-bg)] dark:bg-[#1F1638] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border border-[var(--theme-border)] dark:border-transparent font-mono text-[10px] capitalize">
-                  {String(log.userRole || '').replace('_', ' ')}
-                </span>
+                {log.userRole && <RoleBadge role={log.userRole} size="xs" />}
               </>
             )}
             emptyState={{
@@ -732,9 +731,7 @@ export const AuditLogViewer: React.FC = () => {
                                 {ver.changed_by_name || 'System'}
                               </span>
                               {ver.changed_by_role && (
-                                <span className="ml-1.5 text-[10px] font-mono text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
-                                  ({ver.changed_by_role})
-                                </span>
+                                <RoleBadge role={ver.changed_by_role} size="xs" className="ml-1.5" />
                               )}
                             </td>
                             <td className="py-2.5 px-3 whitespace-nowrap">

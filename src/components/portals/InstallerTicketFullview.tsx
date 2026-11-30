@@ -7,7 +7,7 @@ import {
 } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
-import { StatusApprovalBadge, StatusBadge } from '../common/Badge';
+import { RoleBadge, StatusApprovalBadge, StatusBadge } from '../common/Badge';
 import {
   isTicketClosed,
   getTicketCanonicalApprovalStatus,
@@ -1871,9 +1871,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                           @{currentUser.username}
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[10px] font-bold uppercase shrink-0">
-                        {currentUser.role}
-                      </span>
+                      <RoleBadge role={currentUser.role} size="xs" />
                     </div>
                     <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] space-y-1">
                       <div>

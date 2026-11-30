@@ -2,6 +2,7 @@ import React from 'react';
 import { KeyRound, LogOut, Shield } from 'lucide-react';
 import { User, UserRole } from '../../../types/index.ts';
 import { TooltipHoverHandler, TooltipLeaveHandler } from './SidebarTypes';
+import { RoleBadge } from '../../common/Badge';
 
 interface SidebarUserProfileProps {
   user: User | null;
@@ -114,13 +115,11 @@ export const SidebarUserProfile: React.FC<SidebarUserProfileProps> = ({
           {initials}
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[12.5px] font-bold text-[var(--theme-sb-text-primary)] dark:text-white truncate">
+          <div className="flex items-center justify-between gap-1.5 flex-wrap">
+            <span className="text-[12.5px] font-bold text-[var(--theme-sb-text-primary)] dark:text-white truncate min-w-0">
               {displayName}
             </span>
-            <span className="px-1.5 py-0.5 rounded-md bg-[var(--theme-sb-soft)] dark:bg-[#35105E] text-[var(--theme-sb-primary)] dark:text-[#D8B4FE] text-[9.5px] font-bold shrink-0">
-              {roleLabel}
-            </span>
+            <RoleBadge role={userRole} size="xs" />
           </div>
           {scopeSubtitle && (
             <div className="text-[10.5px] text-[var(--theme-sb-text-secondary)] dark:text-[#A78BFA] truncate mt-0.5">

@@ -31,6 +31,7 @@ import {
   Mail
 } from 'lucide-react';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
+import { RoleBadge } from '../common/Badge';
 
 const CORE_SUPER_ADMIN_PERMISSIONS: Permission[] = [
   'login',
@@ -705,11 +706,14 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
               {/* Superadmin System & Data Governance Card */}
               <div className="rounded-2xl bg-[var(--theme-bg)] dark:bg-[#1A1032] border border-[var(--theme-border)] dark:border-[#3B1D78] p-4 space-y-3 flex flex-col justify-between">
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950/60 dark:text-purple-200">
-                      SUPERADMIN · 12 TAB FULL
-                    </span>
-                    <Database className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <RoleBadge role="super_admin" size="xs" />
+                      <span className="text-[10px] font-extrabold font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                        12 TAB FULL
+                      </span>
+                    </div>
+                    <Database className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
                   </div>
                   <h5 className="font-display font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
                     Kendali Penuh Data, Sistem &amp; Keamanan
@@ -733,11 +737,14 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
               {/* Dispatch Guardrail Card */}
               <div className="rounded-2xl bg-[var(--theme-bg)] dark:bg-[#1A1032] border border-[var(--theme-border)] dark:border-[#3B1D78] p-4 space-y-3 flex flex-col justify-between">
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-indigo-950/60 dark:text-indigo-300">
-                      DISPATCH · 4 TAB
-                    </span>
-                    <MessageSquare className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF]" />
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <RoleBadge role="dispatch" size="xs" />
+                      <span className="text-[10px] font-extrabold font-mono text-[#217787] dark:text-[#99F6E4]">
+                        4 TAB
+                      </span>
+                    </div>
+                    <MessageSquare className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0" />
                   </div>
                   <h5 className="font-display font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
                     Isolasi Operasional, WA &amp; Otomasi
@@ -882,19 +889,20 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
                 isInspected ? 'ring-2 ring-[var(--theme-primary)] dark:ring-[#DAB9FF]' : ''
               }`}
             >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className={`p-2 rounded-xl ${r.color} shrink-0`}>
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <h4 className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white text-xs truncate">
-                      {r.label}
-                    </h4>
-                  </div>
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <RoleBadge role={r.role} size="sm" />
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF] shrink-0">
                     {roleUsersCount} User
                   </span>
+                </div>
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className={`p-2 rounded-xl ${r.color} shrink-0`}>
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <h4 className="font-display font-bold text-[var(--theme-text-primary)] dark:text-white text-xs truncate">
+                    {r.label}
+                  </h4>
                 </div>
                 <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-relaxed">
                   {r.desc}
@@ -1033,10 +1041,10 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
               <thead className="bg-[var(--theme-bg-secondary)] dark:bg-[#251545] text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-[#DAB9FF] uppercase">
                 <tr>
                   <th className="py-2.5 px-4 min-w-[240px]">Kemampuan / Permission</th>
-                  <th className="py-2.5 px-3 text-center">Super Admin</th>
-                  <th className="py-2.5 px-3 text-center">Dispatch</th>
-                  <th className="py-2.5 px-3 text-center">Leader</th>
-                  <th className="py-2.5 px-3 text-center">Installer</th>
+                  <th className="py-2.5 px-3 text-center"><RoleBadge role="super_admin" size="xs" /></th>
+                  <th className="py-2.5 px-3 text-center"><RoleBadge role="dispatch" size="xs" /></th>
+                  <th className="py-2.5 px-3 text-center"><RoleBadge role="leader" size="xs" /></th>
+                  <th className="py-2.5 px-3 text-center"><RoleBadge role="installer" size="xs" /></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#35105E]">

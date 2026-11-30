@@ -4,6 +4,7 @@ import { KeyRound } from 'lucide-react';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { AuditLog } from '../../types';
+import { RoleBadge } from '../common/Badge';
 
 export const LoginLogView: React.FC = () => {
   const { auditLogs } = useApp();
@@ -195,7 +196,7 @@ export const LoginLogView: React.FC = () => {
             setCurrentPage(1);
           }
         },
-        render: log => String(log.userRole || '').replace('_', ' ')
+        render: log => (log.userRole ? <RoleBadge role={log.userRole} size="xs" /> : '-')
       },
       {
         key: 'details',
@@ -273,9 +274,7 @@ export const LoginLogView: React.FC = () => {
               >
                 {log.action}
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2A174B] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border border-[var(--theme-primary-border)] dark:border-transparent font-mono text-[10px] capitalize">
-                {String(log.userRole || '').replace('_', ' ')}
-              </span>
+              {log.userRole && <RoleBadge role={log.userRole} size="xs" />}
             </>
           );
         }}

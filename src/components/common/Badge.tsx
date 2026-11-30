@@ -3,7 +3,8 @@ import {
   WhatsAppConfirmationStatus,
   TicketStatusWOAgent,
   TicketStatusWOInstaller,
-  WOApprovalStatus
+  WOApprovalStatus,
+  UserRole
 } from '../../types';
 
 export type StatusBadgeVariant =
@@ -454,4 +455,158 @@ export const StatusApprovalBadge: React.FC<{
     </span>
   );
 };
+
+// ============================================================================
+// UNIFIED 3D ROLE BADGE DESIGN SYSTEM
+// ============================================================================
+
+export type UnifiedRoleBadgeToneKey =
+  | 'super_admin'
+  | 'dispatch'
+  | 'leader'
+  | 'installer'
+  | 'default';
+
+export interface UnifiedRoleBadgeToneStyle {
+  tone: UnifiedRoleBadgeToneKey;
+  defaultLabel: string;
+  container: string;
+  dot: string;
+}
+
+export interface UnifiedRoleBadgeVisualResolution {
+  roleKey: UnifiedRoleBadgeToneKey;
+  label: string;
+  baseClass: string;
+  sizeClass: string;
+  containerClass: string;
+  dotClass: string;
+}
+
+export const UNIFIED_ROLE_BADGE_BASE_CLASS =
+  'inline-flex items-center gap-1.5 rounded-full border font-bold normal-case tracking-[0.01em] whitespace-nowrap max-w-full min-w-0 shrink-0 transition-all duration-150 select-none';
+
+export const UNIFIED_ROLE_BADGE_SIZE_CLASSES: Record<'xs' | 'sm', string> = {
+  sm: 'px-2.5 py-1 min-h-[24px] text-[10.5px] leading-[14px]',
+  xs: 'px-2 py-0.5 min-h-[20px] text-[9.5px] leading-[13px]'
+};
+
+export const UNIFIED_ROLE_BADGE_TONES: Record<UnifiedRoleBadgeToneKey, UnifiedRoleBadgeToneStyle> = {
+  // Superadmin: Deep Purple Gradient + White Text + Light Lavender Dot + Purple Border & 3D Shadow
+  super_admin: {
+    tone: 'super_admin',
+    defaultLabel: 'Superadmin',
+    container:
+      'bg-gradient-to-b from-[#715FD6] to-[#5145A6] text-white border-[#41358C] shadow-[inset_0_1px_0_rgba(255,255,255,0.32),0_1.5px_0_#372C7A,0_3px_8px_-2px_rgba(81,69,166,0.34)] dark:from-[#7C3AED] dark:to-[#58149C] dark:text-white dark:border-[#A78BFA]/55 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.24),0_1.5px_0_#2F0A57,0_3px_8px_-2px_rgba(88,20,156,0.45)]',
+    dot: 'bg-[#EDE9FE] shadow-[0_0_4px_rgba(255,255,255,0.65)] dark:bg-[#E9D5FF]'
+  },
+  // Dispatch: Deep Teal Gradient + White Text + Light Mint Dot + Teal Border & 3D Shadow
+  dispatch: {
+    tone: 'dispatch',
+    defaultLabel: 'Dispatch',
+    container:
+      'bg-gradient-to-b from-[#348998] to-[#236572] text-white border-[#1A505B] shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_1.5px_0_#15434C,0_3px_8px_-2px_rgba(35,101,114,0.32)] dark:from-[#0F766E] dark:to-[#115E59] dark:text-white dark:border-[#2DD4BF]/50 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1.5px_0_#07312E,0_3px_8px_-2px_rgba(15,118,110,0.42)]',
+    dot: 'bg-[#D8F0F0] shadow-[0_0_4px_rgba(216,240,240,0.65)] dark:bg-[#CCFBF1]'
+  },
+  // Leader Area: Soft Lavender Surface + Purple Text + Purple Dot + Lavender Dimensional Border & Soft 3D Shadow
+  leader: {
+    tone: 'leader',
+    defaultLabel: 'Leader Area',
+    container:
+      'bg-gradient-to-b from-[#F7F4FF] to-[#EAE5FF] text-[#5145A6] border-[#C5BBEF] shadow-[inset_0_1px_0_rgba(255,255,255,0.92),0_1.5px_0_#BEB3EC,0_3px_6px_-2px_rgba(81,69,166,0.16)] dark:from-[#3D1D72] dark:to-[#2B1255] dark:text-[#E9D5FF] dark:border-[#8B5CF6]/55 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_1.5px_0_#190934,0_3px_8px_-2px_rgba(0,0,0,0.40)]',
+    dot: 'bg-[#6657C8] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45)] dark:bg-[#D8B4FE]'
+  },
+  // Installer: Soft Mint Surface + Deep Teal Text + Teal Dot + Mint Dimensional Border & Soft 3D Shadow
+  installer: {
+    tone: 'installer',
+    defaultLabel: 'Installer',
+    container:
+      'bg-gradient-to-b from-[#F2FCFC] to-[#D8F0F0] text-[#1D5E6B] border-[#9AD2D6] shadow-[inset_0_1px_0_rgba(255,255,255,0.92),0_1.5px_0_#8CC8CD,0_3px_6px_-2px_rgba(30,94,107,0.15)] dark:from-[#154A4C] dark:to-[#0F3638] dark:text-[#A7F3D0] dark:border-[#2DD4BF]/45 dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.15),0_1.5px_0_#082426,0_3px_8px_-2px_rgba(0,0,0,0.40)]',
+    dot: 'bg-[#217787] shadow-[inset_0_0.5px_0_rgba(255,255,255,0.45)] dark:bg-[#5EEAD4]'
+  },
+  // Unknown / Other Role Fallback: Consistent 3D Soft Slate Pill
+  default: {
+    tone: 'default',
+    defaultLabel: 'User',
+    container:
+      'bg-gradient-to-b from-[#F8FAFC] to-[#E2E8F0] text-[#334155] border-[#CBD5E1] shadow-[inset_0_1px_0_rgba(255,255,255,0.92),0_1.5px_0_#B8C4D4,0_3px_6px_-2px_rgba(51,65,85,0.12)] dark:from-[#2A2044] dark:to-[#1E1635] dark:text-[#D9CCF2] dark:border-[#4C3C78] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_1.5px_0_#110B22,0_3px_8px_-2px_rgba(0,0,0,0.35)]',
+    dot: 'bg-[#64748B] dark:bg-[#A79BC0]'
+  }
+};
+
+export function resolveUnifiedRoleBadgeVisual(
+  role?: UserRole | string | null,
+  customLabel?: string,
+  size: 'xs' | 'sm' = 'sm'
+): UnifiedRoleBadgeVisualResolution {
+  const raw = String(role || '').trim();
+  const norm = raw.toLowerCase().replace(/[\s-]+/g, '_');
+
+  let toneKey: UnifiedRoleBadgeToneKey = 'default';
+  if (norm === 'super_admin' || norm === 'superadmin') {
+    toneKey = 'super_admin';
+  } else if (norm === 'dispatch' || norm === 'dispatch_ops') {
+    toneKey = 'dispatch';
+  } else if (norm === 'leader' || norm === 'leader_area') {
+    toneKey = 'leader';
+  } else if (norm === 'installer') {
+    toneKey = 'installer';
+  }
+
+  const palette = UNIFIED_ROLE_BADGE_TONES[toneKey];
+  const fallbackLabel = raw ? raw.replace(/_/g, ' ') : palette.defaultLabel;
+  const label =
+    customLabel && customLabel.trim()
+      ? customLabel.trim()
+      : toneKey === 'default'
+      ? fallbackLabel
+      : palette.defaultLabel;
+
+  return {
+    roleKey: toneKey,
+    label,
+    baseClass: UNIFIED_ROLE_BADGE_BASE_CLASS,
+    sizeClass: UNIFIED_ROLE_BADGE_SIZE_CLASSES[size],
+    containerClass: palette.container,
+    dotClass: palette.dot
+  };
+}
+
+export interface RoleBadgeProps {
+  role?: UserRole | string | null;
+  label?: string;
+  size?: 'xs' | 'sm';
+  interactive?: boolean;
+  className?: string;
+  title?: string;
+}
+
+export const RoleBadge: React.FC<RoleBadgeProps> = ({
+  role,
+  label,
+  size = 'sm',
+  interactive = false,
+  className = '',
+  title
+}) => {
+  const visual = resolveUnifiedRoleBadgeVisual(role, label, size);
+  const interactiveClass = interactive
+    ? 'hover:-translate-y-[0.5px] hover:brightness-[1.03] active:translate-y-[0.5px] cursor-pointer'
+    : '';
+
+  return (
+    <span
+      data-role-badge={visual.roleKey}
+      title={title || visual.label}
+      className={`${visual.baseClass} ${visual.sizeClass} ${visual.containerClass} ${interactiveClass} ${className}`.trim()}
+    >
+      <span
+        aria-hidden="true"
+        className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-150 ${visual.dotClass}`}
+      />
+      <span>{visual.label}</span>
+    </span>
+  );
+};
+
 

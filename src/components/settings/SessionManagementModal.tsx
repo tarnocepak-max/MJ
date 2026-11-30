@@ -18,6 +18,7 @@ import { getAuthHeaders } from '../../services/authService';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
+import { RoleBadge } from '../common/Badge';
 
 interface SessionManagementModalProps {
   isOpen?: boolean;
@@ -262,9 +263,12 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
               }}
               mobileTitle={s => <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">{s.name}</span>}
               mobileSubtitle={s => (
-                <span className="font-mono capitalize text-[var(--theme-text-muted)] dark:text-[#D8B4FE]">
-                  @{s.username} · {s.role.replace('_', ' ')}
-                </span>
+                <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                  <span className="font-mono text-[var(--theme-text-muted)] dark:text-[#D8B4FE]">
+                    @{s.username}
+                  </span>
+                  <RoleBadge role={s.role} size="xs" />
+                </div>
               )}
               mobileStatus={s => (
                 <span
@@ -292,10 +296,11 @@ export const SessionManagementModal: React.FC<SessionManagementModalProps> = ({ 
                     placeholder: 'Cari nama staf atau username...'
                   },
                   render: s => (
-                    <div>
+                    <div className="space-y-0.5">
                       <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">{s.name}</div>
-                      <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#D8B4FE]/75 font-mono">
-                        @{s.username} · <span className="capitalize">{s.role.replace('_', ' ')}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap text-[11px] text-[var(--theme-text-muted)] dark:text-[#D8B4FE]/75 font-mono">
+                        <span>@{s.username}</span>
+                        <RoleBadge role={s.role} size="xs" />
                       </div>
                     </div>
                   )
