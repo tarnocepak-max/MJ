@@ -24,11 +24,13 @@ import {
   computeFieldDispatchCounts,
   isTicketVisibleToInstallerToday
 } from '../../services/woLifecycleService';
-import { getTicketAppointmentDate, formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
+import { formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
 import { openCustomerAddressInGoogleMaps, openCoordinatesInGoogleMaps, isValidCoordinatePair } from '../../services/mapsService';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import { PHOTO_SLOT_DEFINITIONS } from './fullview/types';
 import { evaluatePhotoEvidenceCompleteness } from '../../utils/photoEvidenceValidation';
+import { InstallerSlotTimeBadge } from './InstallerSlotTimeBadge';
+import { getVisibleInstallerCardWorkType } from '../../utils/installerTicketCardHelpers';
 import {
   Wrench,
   Phone,
@@ -957,11 +959,10 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
               ticket.houseLocation?.latitude,
               ticket.houseLocation?.longitude
             );
-            const appDateDisplay =
-              formatAppointmentDateDisplay(getTicketAppointmentDate(ticket)) ||
-              ticket.appointmentDate ||
-              '-';
-            const workTypeLabel = ticket.ticketCategory || ticket.appointmentType || 'New Installation';
+            const visibleWorkType = getVisibleInstallerCardWorkType(
+              ticket.ticketCategory,
+              ticket.appointmentType
+            );
             const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
             const canonicalReport = getTicketCanonicalReportStatus(ticket);
             const photoCount = getTicketPhotoEvidenceCount(ticket);
@@ -1026,30 +1027,40 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                     </div>
 
                     <div className="grid grid-cols-2 gap-2 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl p-2.5 text-[11px]">
-                      <div>
-                        <span className="text-[#8492A5] dark:text-[#A79BC0] block">Appointment</span>
-                        <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate">
-                          {appDateDisplay} {ticket.slotTime ? `(${ticket.slotTime})` : ''}
-                        </span>
+                      <div
+                        className={`min-w-0 flex items-center ${
+                          !visibleWorkType && !hasValidOpm ? 'col-span-2' : ''
+                        }`}
+                      >
+                        <InstallerSlotTimeBadge slotTime={ticket.slotTime} />
                       </div>
-                      <div>
+                      {(visibleWorkType || hasValidOpm) && (
+                        <div className="min-w-0">
+                          <span className="text-[#8492A5] dark:text-[#A79BC0] block">
+                            {visibleWorkType && hasValidOpm
+                              ? 'Work Type & OPM'
+                              : visibleWorkType
+                              ? 'Work Type'
+                              : 'OPM'}
+                          </span>
+                          <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate">
+                            {visibleWorkType
+                              ? `${visibleWorkType}${hasValidOpm ? ` · ${opmNum} dBm` : ''}`
+                              : `${opmNum} dBm`}
+                          </span>
+                        </div>
+                      )}
+                      <div className="min-w-0">
                         <span className="text-[#8492A5] dark:text-[#A79BC0] block">Selesai</span>
                         <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate">
                           {formatCompletedDateLabel(ticket.checkOutAt || ticket.updatedAt)}
                         </span>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <span className="text-[#8492A5] dark:text-[#A79BC0] block">Check-In / Check-Out</span>
                         <span className="font-mono font-bold text-[#26364A] dark:text-[#f5eeff] tabular-nums block truncate">
                           {ticket.checkInAt ? formatJakartaTimeOnly(ticket.checkInAt) : '-'} →{' '}
                           {ticket.checkOutAt ? formatJakartaTimeOnly(ticket.checkOutAt) : '-'}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="text-[#8492A5] dark:text-[#A79BC0] block">Work Type &amp; OPM</span>
-                        <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate">
-                          {workTypeLabel}
-                          {hasValidOpm ? ` · ${opmNum} dBm` : ''}
                         </span>
                       </div>
                     </div>
@@ -1108,13 +1119,11 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                   <div className="@container p-4 space-y-3">
                     {/* 1-2: Responsive WO Number, Full-width Customer Name & Status Badges */}
                     <div className="grid grid-cols-1 @[385px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                      <div className="min-w-0 flex items-center gap-1.5 flex-wrap @[385px]:col-start-1 @[385px]:row-start-1">
+                      <div className="min-w-0 flex items-center gap-2 flex-wrap @[385px]:col-start-1 @[385px]:row-start-1">
                         <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] tracking-tight break-words">
                           {ticket.woNumber}
                         </span>
-                        <span className="text-[11px] font-semibold text-[#52647A] dark:text-[#C4B5D6]">
-                          · {ticket.slotTime || 'Hari Ini'}
-                        </span>
+                        <InstallerSlotTimeBadge slotTime={ticket.slotTime} />
                       </div>
                       <h3 className="min-w-0 @[385px]:col-span-2 @[385px]:row-start-2 font-display text-[15px] font-extrabold text-[#26364A] dark:text-[#f5eeff] leading-snug whitespace-normal break-words">
                         {ticket.customerName}
@@ -1162,9 +1171,11 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                         <span className="font-mono font-extrabold text-xs text-[#26364A] dark:text-[#f5eeff] truncate mt-1">
                           {ticket.fatCode || ticket.fdtCode || 'FAT -'}
                         </span>
-                        <span className="font-mono text-[10.5px] font-semibold text-[#5145A6] dark:text-[#DAB9FF] mt-0.5 truncate">
-                          {ticket.fatPort ? `Port ${ticket.fatPort}` : workTypeLabel}
-                        </span>
+                        {(ticket.fatPort || visibleWorkType) && (
+                          <span className="font-mono text-[10.5px] font-semibold text-[#5145A6] dark:text-[#DAB9FF] mt-0.5 truncate">
+                            {ticket.fatPort ? `Port ${ticket.fatPort}` : visibleWorkType}
+                          </span>
+                        )}
                       </div>
 
                       <div className="rounded-xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-none dark:bg-[#160D29] border border-[#BDE4E8] dark:border-[#35105E] p-2.5 text-[#26364A] dark:text-white flex flex-col justify-between shadow-inner">
@@ -1329,26 +1340,15 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                     />
                   </div>
 
-                  {/* 5. Appointment Date & 6. Work Type / Category */}
-                  <div className="grid grid-cols-2 gap-2 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl px-3 py-2 text-[11px]">
-                    <div className="min-w-0">
-                      <span className="text-[#8492A5] dark:text-[#A79BC0] flex items-center gap-1">
-                        <Calendar className="w-3 h-3 text-[#2E7D8B] dark:text-[#A380FE]" />
-                        <span>Appointment</span>
+                  {/* 5. Compact 3D Slot Time Badge (replaces Appointment; Maintenance labels removed) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                    <InstallerSlotTimeBadge slotTime={ticket.slotTime} />
+                    {visibleWorkType && (
+                      <span className="inline-flex items-center gap-1 min-w-0 text-[11px] font-semibold text-[#52647A] dark:text-[#C4B5D6] truncate">
+                        <Wrench className="w-3 h-3 shrink-0 text-[#5145A6] dark:text-[#A380FE]" />
+                        <span className="truncate">{visibleWorkType}</span>
                       </span>
-                      <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate mt-0.5">
-                        {appDateDisplay}{ticket.slotTime ? ` · ${ticket.slotTime}` : ''}
-                      </span>
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-[#8492A5] dark:text-[#A79BC0] flex items-center gap-1">
-                        <Wrench className="w-3 h-3 text-[#5145A6] dark:text-[#A380FE]" />
-                        <span>Work Type</span>
-                      </span>
-                      <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] block truncate mt-0.5">
-                        {workTypeLabel}
-                      </span>
-                    </div>
+                    )}
                   </div>
 
                   {/* 7. Informasi Teknis Relevan */}
