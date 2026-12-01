@@ -202,6 +202,8 @@ import {
 import type { SoftDeleteOperationState } from '../services/supabaseDb';
 import {
   apiFetchJson,
+  createCombinedSignal,
+  createTimeoutError,
   parseSafeApiResponse,
   runBoundedConcurrency,
   formatApiTransportError,
@@ -223,7 +225,16 @@ interface AppContextType {
     username: string,
     password: string,
     options?: { onStageChange?: (stageLabel: string) => void }
-  ) => Promise<{ success: boolean; error?: string; user?: User; errorCode?: string; actionHint?: string }>;
+  ) => Promise<{
+    success: boolean;
+    error?: string;
+    user?: User;
+    errorCode?: string;
+    diagnosticCode?: string;
+    requestId?: string;
+    technicalDetails?: string;
+    actionHint?: string;
+  }>;
   logout: (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => void;
   loginFlashError: LoginFlashError | null;
   clearLoginFlashError: () => void;
@@ -3916,7 +3927,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     username: string,
     password: string,
     options?: { onStageChange?: (stageLabel: string) => void }
-  ): Promise<{ success: boolean; error?: string; user?: User; errorCode?: string; actionHint?: string }> => {
+  ): Promise<{
+    success: boolean;
+    error?: string;
+    user?: User;
+    errorCode?: string;
+    diagnosticCode?: string;
+    requestId?: string;
+    technicalDetails?: string;
+    actionHint?: string;
+  }> => {
     const cleanUser = username.trim();
     if (!cleanUser) {
       return { success: false, error: 'Nama pengguna atau email wajib diisi.', errorCode: 'INVALID_INPUT' };
@@ -3936,41 +3956,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLoginFlashError(null);
     options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.verifying_account);
 
+    const combined = createCombinedSignal(undefined, DEFAULT_API_TIMEOUT_MS);
     try {
       // Primary Production Authentication Gateway: /api/auth/login (MoraJaws Custom Auth)
-      const serverRes = await fetch('/api/auth/login', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          identifier: cleanUser,
-          password
-        })
-      });
+      let serverRes: Response;
+      try {
+        serverRes = await fetch('/api/auth/login', {
+          method: 'POST',
+          credentials: 'include',
+          signal: combined.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifier: cleanUser,
+            password
+          })
+        });
+      } finally {
+        combined.cleanup();
+      }
 
-      const data = await serverRes.json().catch(() => ({}));
+      const parsed = await parseSafeApiResponse<any>(serverRes, '/api/auth/login');
+      const data = parsed.data || {};
 
-      if (!serverRes.ok || !data.success) {
-        const errCode = data.code || 'MJ-AUTH-001';
-        let errorMsg = data.error || 'Autentikasi gagal. Kredensial tidak cocok.';
+      if (!parsed.ok || !data.success) {
+        const errCode = parsed.code || data.code || (serverRes.status === 503 ? 'DATABASE_UNAVAILABLE' : 'MJ-AUTH-001');
+        const diagnosticCode = data.diagnosticCode || (parsed.isHtml ? parsed.code : undefined);
+        const requestId = parsed.requestId || data.requestId;
+        const backendErrorMsg = parsed.error || data.error;
 
-        if (errCode === 'DATABASE_UNAVAILABLE' || serverRes.status === 503) {
-          errorMsg = 'Database authoritative Supabase PostgreSQL tidak dapat diakses saat login.';
+        let errorMsg = backendErrorMsg || 'Autentikasi gagal. Kredensial tidak cocok.';
+
+        if (errCode === 'DATABASE_UNAVAILABLE' || serverRes.status === 503 || parsed.isHtml) {
+          errorMsg = backendErrorMsg || 'Database authoritative Supabase PostgreSQL tidak dapat diakses saat login.';
         } else if (serverRes.status === 404 || errCode === 'auth/user-not-found' || errCode === 'ACCOUNT_NOT_FOUND') {
           errorMsg = `Nama pengguna atau email "${cleanUser}" tidak ditemukan. Hubungi Superadmin untuk mendapatkan akses MoraJaws.`;
         } else if (serverRes.status === 403 || errCode === 'auth/user-disabled' || errCode === 'ACCOUNT_DISABLED' || errCode === 'ACCOUNT_DELETED') {
-          errorMsg = data.error || 'Akun Anda telah dinonaktifkan oleh Administrator. Hubungi Super Admin.';
+          errorMsg = backendErrorMsg || 'Akun Anda telah dinonaktifkan oleh Administrator. Hubungi Super Admin.';
         } else if (serverRes.status === 429 || errCode === 'auth/too-many-requests' || errCode === 'ACCOUNT_LOCKED') {
-          errorMsg = data.error || 'Terlalu banyak percobaan login yang gagal. Akses akun ditangguhkan sementara demi keamanan.';
+          errorMsg = backendErrorMsg || 'Terlalu banyak percobaan login yang gagal. Akses akun ditangguhkan sementara demi keamanan.';
         } else if (errCode === 'AUTH_INVALID_CREDENTIALS' || errCode === 'INVALID_CREDENTIALS' || errCode === 'auth/wrong-password') {
-          errorMsg = data.error || 'Autentikasi gagal. Kredensial tidak cocok.';
+          errorMsg = backendErrorMsg || 'Autentikasi gagal. Kredensial tidak cocok.';
         }
 
-        addAuditLog('Login Attempt Failed', 'auth', cleanUser, errorMsg);
+        const diagParts = [
+          diagnosticCode || errCode,
+          data.diagnostic?.originalCode ? `PG:${data.diagnostic.originalCode}` : null,
+          data.diagnostic?.failedOperation ? `Op:${data.diagnostic.failedOperation}` : null,
+          requestId ? `Ref:${requestId}` : null
+        ].filter(Boolean);
+        const technicalDetails = diagParts.length > 0 ? `[${diagParts.join(' | ')}] ${errorMsg}` : errorMsg;
+
+        addAuditLog('Login Attempt Failed', 'auth', cleanUser, technicalDetails);
         return {
           success: false,
           error: errorMsg,
-          errorCode: errCode
+          errorCode: errCode,
+          diagnosticCode,
+          requestId,
+          technicalDetails
         };
       }
 
@@ -4080,11 +4123,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, user: authedUser };
 
     } catch (err: any) {
+      combined.cleanup();
+      const effectiveErr = combined.didTimeout() ? createTimeoutError(DEFAULT_API_TIMEOUT_MS) : err;
+      const transport = formatApiTransportError(
+        effectiveErr,
+        'Terjadi gangguan saat memproses autentikasi.',
+        DEFAULT_API_TIMEOUT_MS
+      );
       console.error('[Auth] Login exception:', err);
       return {
         success: false,
-        error: err?.message || 'Terjadi gangguan saat memproses autentikasi.',
-        errorCode: 'AUTH_EXCEPTION'
+        error: transport.message,
+        errorCode: transport.code === 'TIMEOUT' || transport.code === 'NETWORK_ERROR' ? transport.code : 'AUTH_EXCEPTION',
+        technicalDetails: `[${transport.code}] ${transport.message}`
       };
     }
   };

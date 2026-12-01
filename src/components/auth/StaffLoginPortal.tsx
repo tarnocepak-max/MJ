@@ -167,38 +167,74 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           res.errorCode === 'SYNC_FAILED' ||
           res.errorCode === 'CONNECTION_ERROR';
 
+        const dbOutageErrorCodes = new Set([
+          'DATABASE_UNAVAILABLE',
+          'SUPABASE_NOT_CONFIGURED',
+          'INVALID_SUPABASE_CONFIG',
+          'DATABASE_STARTING_UP',
+          'DATABASE_TIMEOUT',
+          'DATABASE_UNREACHABLE',
+          'SCHEMA_NOT_INITIALIZED',
+          'DATABASE_AUTH_ERROR',
+          'DATABASE_PERMISSION_ERROR',
+          'DATABASE_QUERY_ERROR',
+          'SESSION_PERSIST_FAILED',
+          'TRACKING_SESSION_INIT_FAILED',
+          'SERVER_INIT_ERROR',
+          'HTML_PROXY_ERROR',
+          'HTML_WARMUP_ERROR'
+        ]);
+        const normalizedCode = String(res.errorCode || '').trim().toUpperCase();
+        const normalizedDiagCode = String(res.diagnosticCode || '').trim().toUpperCase();
+        const isDbOutageError =
+          dbOutageErrorCodes.has(normalizedCode) ||
+          dbOutageErrorCodes.has(normalizedDiagCode);
+        const isNetworkOrTimeoutError =
+          res.errorCode === 'auth/network-request-failed' ||
+          res.errorCode === 'NETWORK_OFFLINE' ||
+          normalizedCode === 'NETWORK_ERROR' ||
+          normalizedCode === 'TIMEOUT';
+        const techDetails = res.technicalDetails || errorMsg;
+        const backendErrorCode = res.diagnosticCode || res.errorCode;
+
         if (isGpsGateError) {
           toast.error(errorMsg, 'Verifikasi GPS & Monitoring Maps');
         } else if (res.errorCode === 'ACCOUNT_NOT_FOUND' || res.errorCode === 'auth/user-not-found') {
           showGlobalError({
             errorCode: 'MJ-AUTH-002',
+            backendErrorCode,
+            requestId: res.requestId,
             module: 'Authentication',
             operation: 'User Lookup',
             description: 'Akun tidak terdaftar pada direktori internal MoraJaws.',
             message: 'Hubungi Superadmin untuk mendapatkan akses MoraJaws.',
-            technicalDetails: errorMsg,
+            technicalDetails: techDetails,
             severity: 'MEDIUM',
             status: 'OPEN'
           });
         } else if (res.errorCode === 'ACCOUNT_LOCKED' || res.errorCode === 'auth/too-many-requests') {
           showGlobalError({
             errorCode: 'MJ-AUTH-LOCK',
+            backendErrorCode,
+            requestId: res.requestId,
             module: 'Authentication',
             operation: 'Brute Force Protection',
             description: 'Akun dikunci sementara karena terlalu banyak percobaan gagal.',
             message: 'Terlalu banyak percobaan login gagal. Akun dikunci sementara demi keamanan.',
-            technicalDetails: errorMsg,
+            technicalDetails: techDetails,
             severity: 'HIGH',
             status: 'OPEN'
           });
         } else if (res.errorCode === 'ACCOUNT_DISABLED' || res.errorCode === 'auth/user-disabled') {
           showGlobalError({
             errorCode: 'MJ-AUTH-DISABLED',
+            backendErrorCode,
+            requestId: res.requestId,
             module: 'Authentication',
             operation: 'Account Status Check',
             description: 'Akun dinonaktifkan.',
             message: 'Akun Anda telah dinonaktifkan oleh Administrator. Hubungi Superadmin.',
-            technicalDetails: errorMsg,
+            technicalDetails: techDetails,
             severity: 'HIGH',
             status: 'OPEN'
           });
@@ -210,77 +246,78 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         ) {
           showGlobalError({
             errorCode: 'MJ-AUTH-001',
+            backendErrorCode,
+            requestId: res.requestId,
             module: 'Authentication',
             operation: 'Staff Credential Login',
             description: 'Autentikasi gagal. Kredensial tidak cocok.',
             message: 'Autentikasi gagal. Kredensial tidak cocok.',
-            technicalDetails: errorMsg,
+            technicalDetails: techDetails,
             severity: 'MEDIUM',
             status: 'OPEN'
           });
-        } else if (res.errorCode === 'DATABASE_UNAVAILABLE') {
+        } else if (isDbOutageError) {
           showGlobalError({
             errorCode: 'MJ-DB-001',
+            backendErrorCode,
+            requestId: res.requestId,
             module: 'Authentication',
             operation: 'Database Connectivity',
             description: 'Database Supabase PostgreSQL tidak dapat dijangkau.',
-            message: 'Database PostgreSQL tidak dapat diakses saat login.',
-            technicalDetails: errorMsg,
+            message: errorMsg,
+            technicalDetails: techDetails,
             severity: 'HIGH',
             status: 'OPEN'
           });
-        } else if (res.errorCode === 'auth/network-request-failed' || res.errorCode === 'NETWORK_OFFLINE') {
+        } else if (isNetworkOrTimeoutError) {
           showGlobalError({
             errorCode: 'MJ-NET-001',
+            backendErrorCode,
+            requestId: res.requestId,
             module: 'Authentication',
             operation: 'Staff Network Connection',
-            description: 'Koneksi jaringan terputus.',
-            message: 'Gagal terhubung ke layanan autentikasi.',
-            technicalDetails: errorMsg,
+            description: normalizedCode === 'TIMEOUT' ? 'Permintaan autentikasi melebihi batas waktu.' : 'Koneksi jaringan terputus.',
+            message: errorMsg,
+            technicalDetails: techDetails,
             severity: 'HIGH',
             status: 'OPEN'
           });
-        } else if (res.errorCode === 'auth/user-disabled' || String(errorMsg || '').includes('dinonaktifkan')) {
+        } else if (String(errorMsg || '').includes('dinonaktifkan')) {
           showGlobalError({
             errorCode: 'MJ-AUTH-003',
+            backendErrorCode,
+            requestId: res.requestId,
             module: 'Authentication',
             operation: 'Staff Account Status',
             description: 'Akun staf dinonaktifkan.',
             message: 'Akun telah dinonaktifkan oleh Administrator.',
-            technicalDetails: errorMsg,
+            technicalDetails: techDetails,
             severity: 'HIGH',
             status: 'OPEN'
           });
-        } else if (res.errorCode === 'auth/user-not-found' || String(errorMsg || '').includes('tidak ditemukan') || String(errorMsg || '').includes('tidak terdaftar')) {
+        } else if (String(errorMsg || '').includes('tidak ditemukan') || String(errorMsg || '').includes('tidak terdaftar')) {
           showGlobalError({
             errorCode: 'MJ-AUTH-002',
+            backendErrorCode,
+            requestId: res.requestId,
             module: 'Authentication',
             operation: 'Staff Identity Lookup',
             description: 'Identitas staf tidak terdaftar.',
             message: 'Akun staf tidak ditemukan dalam direktori MoraJaws.',
-            technicalDetails: errorMsg,
-            severity: 'MEDIUM',
-            status: 'OPEN'
-          });
-        } else if (res.errorCode === 'auth/too-many-requests') {
-          showGlobalError({
-            errorCode: 'MJ-AUTH-005',
-            module: 'Authentication',
-            operation: 'Staff Rate Limiting',
-            description: 'Terlalu banyak percobaan login yang gagal.',
-            message: 'Akses akun ditangguhkan sementara demi keamanan.',
-            technicalDetails: errorMsg,
+            technicalDetails: techDetails,
             severity: 'MEDIUM',
             status: 'OPEN'
           });
         } else {
           showGlobalError({
             errorCode: 'MJ-AUTH-004',
+            backendErrorCode,
+            requestId: res.requestId,
             module: 'Authentication',
             operation: 'Staff Authentication',
             description: 'Kendala autentikasi akun staf.',
             message: errorMsg,
-            technicalDetails: errorMsg,
+            technicalDetails: techDetails,
             severity: 'MEDIUM',
             status: 'OPEN'
           });

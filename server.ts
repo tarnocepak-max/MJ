@@ -2428,6 +2428,27 @@ export function validateCsrfProtection(req: {
   return { valid: true };
 }
 
+const AUTH_DB_UNAVAILABLE_CODES = new Set([
+  'DATABASE_UNAVAILABLE',
+  'SUPABASE_NOT_CONFIGURED',
+  'INVALID_SUPABASE_CONFIG',
+  'DATABASE_STARTING_UP',
+  'DATABASE_TIMEOUT',
+  'DATABASE_UNREACHABLE',
+  'SCHEMA_NOT_INITIALIZED',
+  'DATABASE_AUTH_ERROR',
+  'DATABASE_PERMISSION_ERROR',
+  'DATABASE_QUERY_ERROR',
+  'SESSION_PERSIST_FAILED',
+  'TRACKING_SESSION_INIT_FAILED'
+]);
+
+function isAuthDbUnavailableErrorCode(code?: string, diagnosticCode?: string): boolean {
+  const c = String(code || '').trim().toUpperCase();
+  const d = String(diagnosticCode || '').trim().toUpperCase();
+  return AUTH_DB_UNAVAILABLE_CODES.has(c) || AUTH_DB_UNAVAILABLE_CODES.has(d);
+}
+
 async function resolveUserFromHeader(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   // Production Cutover Guard: Block external/deprecated third-party auth indicator
   const authProvider = req.headers['x-auth-provider'];
@@ -2441,6 +2462,7 @@ async function resolveUserFromHeader(req: AuthenticatedRequest, res: Response, n
   const cleanPath = (req.originalUrl || req.path || '').split('?')[0];
   const isRefreshOrLoginRoute =
     cleanPath === '/api/health' ||
+    cleanPath === '/api/supabase/status' ||
     cleanPath === '/api/auth/login' ||
     cleanPath === '/api/auth/supabase-login' ||
     cleanPath === '/api/auth/refresh' ||
@@ -2502,11 +2524,16 @@ async function resolveUserFromHeader(req: AuthenticatedRequest, res: Response, n
           expiresAt: customRes.data.session.expiresAt,
           status: 'active'
         };
-      } else if (customRes.error?.code === 'DATABASE_UNAVAILABLE') {
+      } else if (
+        isAuthDbUnavailableErrorCode(customRes.error?.code, customRes.error?.diagnosticCode) ||
+        customRes.error?.httpStatus === 503
+      ) {
         return res.status(503).json({
           success: false,
-          error: customRes.error.message || 'Database authoritative Supabase tidak tersedia.',
-          code: 'DATABASE_UNAVAILABLE'
+          error: customRes.error?.message || 'Database authoritative Supabase tidak tersedia.',
+          code: customRes.error?.code || 'DATABASE_UNAVAILABLE',
+          diagnosticCode: customRes.error?.diagnosticCode,
+          requestId: customRes.error?.correlationId
         });
       } else if (customRes.error?.code === 'SESSION_REVOKED') {
         if (isLogoutRoute) {
@@ -2533,8 +2560,10 @@ async function resolveUserFromHeader(req: AuthenticatedRequest, res: Response, n
           code: customRes.error.code
         });
       }
-    } catch (customErr) {
-      // Fallback
+    } catch (customErr: any) {
+      if (!isLocalJsonModeAllowed()) {
+        console.error('[AuthMiddleware] Unexpected verifyAccessToken failure:', customErr?.message || customErr);
+      }
     }
 
     // 2. Fallback: JWT Token Verification if token format starts with eyJ
@@ -4132,6 +4161,7 @@ export async function createExpressApp(options?: {
   // Enforce Mandatory Password Change Gate across operational API endpoints
   const MUST_CHANGE_PASSWORD_EXEMPT_PATHS = new Set<string>([
     '/api/health',
+    '/api/supabase/status',
     '/api/bootstrap',
     '/api/auth/session',
     '/api/auth/me',
@@ -4299,6 +4329,31 @@ export async function createExpressApp(options?: {
         }
       },
       serverTime: new Date().toISOString()
+    });
+  });
+
+  // Live Backend-Proxied Supabase PostgreSQL Status Endpoint (never exposes secret keys)
+  app.get('/api/supabase/status', async (_req, res) => {
+    const health = await checkSupabaseConnection();
+    const mappedStatus: 'CONNECTED' | 'DISCONNECTED' | 'ERROR' =
+      health.status === 'connected'
+        ? 'CONNECTED'
+        : health.status === 'disconnected'
+        ? 'DISCONNECTED'
+        : 'ERROR';
+
+    res.json({
+      status: mappedStatus,
+      rawStatus: health.status,
+      diagnosticCode: health.diagnosticCode,
+      backendAlive: true,
+      databaseConnected: health.status === 'connected',
+      urlConfigured: health.urlConfigured,
+      serviceRoleConfigured: health.serviceRoleConfigured,
+      anonKeyConfigured: health.anonKeyConfigured,
+      latencyMs: health.latencyMs,
+      message: health.message,
+      checkedAt: new Date().toISOString()
     });
   });
 
@@ -4775,86 +4830,136 @@ export async function createExpressApp(options?: {
   // --- MoraJaws Custom Authentication Endpoints (Supabase PostgreSQL Authoritative) ---
 
   const handleLogin = async (req: Request, res: Response) => {
-    const { identifier, username, email, password } = req.body || {};
-    const targetIdent = identifier || username || email;
-    if (!targetIdent || !password) {
-      return res.status(400).json({
-        success: false,
-        error: 'Nama pengguna atau email dan kata sandi wajib diisi.',
-        code: 'INVALID_INPUT'
-      });
-    }
-
-    const clientIp = (req.ip || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
-    const userAgent = req.headers['user-agent'] || 'Web Browser';
-
-    const loginRes = await loginWithCustomAuth({
-      identifier: String(targetIdent),
-      password: String(password),
-      ipAddress: clientIp,
-      userAgent
-    });
-
-    if (!loginRes.success || !loginRes.data) {
-      const errCode = loginRes.error?.code || 'AUTH_FAILED';
-      const status = errCode === 'ACCOUNT_LOCKED' ? 429 :
-                     (errCode === 'ACCOUNT_DISABLED' || errCode === 'ACCOUNT_DELETED') ? 403 :
-                     errCode === 'DATABASE_UNAVAILABLE' ? 503 : 401;
-      return res.status(status).json({
-        success: false,
-        error: loginRes.error?.message || 'Autentikasi gagal.',
-        code: errCode
-      });
-    }
-
-    const { user, tokens, sessionId } = loginRes.data;
-
-    let trackingSession: any = null;
-    if (user.role === 'installer') {
-      trackingSession = await createInstallerTrackingSession({
-        installer: {
-          id: user.id,
-          name: user.name,
-          username: user.username,
-          phone: user.phone,
-          contractor: user.contractor,
-          contractorId: user.contractorId,
-          area: user.area
-        },
-        sessionId,
-        deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined,
-        userAgent
-      });
-      if (!trackingSession && !isLocalJsonModeAllowed()) {
-        return res.status(503).json({
+    const requestId = `auth_login_${crypto.randomBytes(6).toString('hex')}`;
+    try {
+      const { identifier, username, email, password } = req.body || {};
+      const targetIdent = identifier || username || email;
+      if (!targetIdent || !password) {
+        return res.status(400).json({
           success: false,
-          error: 'Gagal menginisialisasi sesi GPS Installer pada database authoritative.',
-          code: 'TRACKING_SESSION_INIT_FAILED'
+          error: 'Nama pengguna atau email dan kata sandi wajib diisi.',
+          code: 'INVALID_INPUT',
+          requestId
         });
       }
+
+      const clientIp = (req.ip || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
+      const userAgent = req.headers['user-agent'] || 'Web Browser';
+
+      const loginRes = await loginWithCustomAuth({
+        identifier: String(targetIdent),
+        password: String(password),
+        ipAddress: clientIp,
+        userAgent
+      });
+
+      if (!loginRes.success || !loginRes.data) {
+        const errCode = loginRes.error?.code || 'AUTH_FAILED';
+        const diagCode = loginRes.error?.diagnosticCode;
+        const correlationId = loginRes.error?.correlationId || requestId;
+        const isDbOutage =
+          loginRes.error?.httpStatus === 503 ||
+          isAuthDbUnavailableErrorCode(errCode, diagCode);
+
+        const status =
+          isDbOutage ? 503 :
+          errCode === 'ACCOUNT_LOCKED' ? 429 :
+          (errCode === 'ACCOUNT_DISABLED' || errCode === 'ACCOUNT_DELETED') ? 403 : 401;
+
+        return res.status(status).json({
+          success: false,
+          error: loginRes.error?.message || 'Autentikasi gagal.',
+          code: errCode,
+          ...(diagCode ? { diagnosticCode: diagCode } : {}),
+          requestId: correlationId,
+          ...(isDbOutage
+            ? {
+                diagnostic: {
+                  correlationId,
+                  service: 'supabase_postgresql',
+                  failedOperation: loginRes.error?.details?.failedOperation || 'STAFF_AUTHENTICATION',
+                  category: loginRes.error?.details?.category,
+                  originalCode: loginRes.error?.details?.originalCode,
+                  reasonCode: loginRes.error?.details?.reasonCode,
+                  timestamp: loginRes.error?.details?.timestamp || new Date().toISOString()
+                }
+              }
+            : {})
+        });
+      }
+
+      const { user, tokens, sessionId } = loginRes.data;
+
+      let trackingSession: any = null;
+      if (user.role === 'installer') {
+        trackingSession = await createInstallerTrackingSession({
+          installer: {
+            id: user.id,
+            name: user.name,
+            username: user.username,
+            phone: user.phone,
+            contractor: user.contractor,
+            contractorId: user.contractorId,
+            area: user.area
+          },
+          sessionId,
+          deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined,
+          userAgent
+        });
+        if (!trackingSession && !isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            error: 'Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.',
+            code: 'TRACKING_SESSION_INIT_FAILED',
+            diagnosticCode: 'TRACKING_SESSION_INIT_FAILED',
+            requestId,
+            diagnostic: {
+              correlationId: requestId,
+              service: 'supabase_postgresql',
+              failedOperation: 'CREATE_INSTALLER_TRACKING_SESSION',
+              timestamp: new Date().toISOString()
+            }
+          });
+        }
+      }
+
+      // Secure HttpOnly SameSite Cookies
+      res.cookie('mora_access_token', tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1000, '/'));
+      res.cookie('mora_refresh_token', tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1000, '/api/auth'));
+
+      const cookieOnly = isCookieOnlyAuthMode();
+      return res.json({
+        success: true,
+        authSystem: 'Custom Authentication',
+        cookieAuth: true,
+        ...(cookieOnly ? {} : { tokens, token: tokens.accessToken }),
+        sessionId,
+        trackingSession,
+        user,
+        sessionVersion: user.sessionVersion || 1,
+        requestId
+      });
+    } catch (unexpectedErr: any) {
+      console.error('[Auth][handleLogin] Unhandled error:', {
+        requestId,
+        message: unexpectedErr?.message || String(unexpectedErr),
+        code: unexpectedErr?.code
+      });
+      return res.status(503).json({
+        success: false,
+        error: 'Layanan autentikasi tidak dapat menjangkau database PostgreSQL saat ini.',
+        code: 'DATABASE_UNAVAILABLE',
+        diagnosticCode: 'AUTH_HANDLER_FAILURE',
+        requestId
+      });
     }
-
-    // Secure HttpOnly SameSite Cookies
-    res.cookie('mora_access_token', tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1000, '/'));
-    res.cookie('mora_refresh_token', tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1000, '/api/auth'));
-
-    const cookieOnly = isCookieOnlyAuthMode();
-    return res.json({
-      success: true,
-      authSystem: 'Custom Authentication',
-      cookieAuth: true,
-      ...(cookieOnly ? {} : { tokens, token: tokens.accessToken }),
-      sessionId,
-      trackingSession,
-      user,
-      sessionVersion: user.sessionVersion || 1
-    });
   };
 
   app.post('/api/auth/login', handleLogin);
   app.post('/api/auth/supabase-login', handleLogin);
 
   const handleRefresh = async (req: Request, res: Response) => {
+    const requestId = `auth_refresh_${crypto.randomBytes(6).toString('hex')}`;
     const tokenFromCookie = (req as any).cookies?.mora_refresh_token;
     const tokenFromBody = req.body?.refreshToken;
     const refreshToken = tokenFromCookie || tokenFromBody;
@@ -4873,35 +4978,71 @@ export async function createExpressApp(options?: {
       return res.status(400).json({
         success: false,
         error: 'Refresh token wajib disertakan via cookie atau body.',
-        code: 'INVALID_INPUT'
+        code: 'INVALID_INPUT',
+        requestId
       });
     }
 
     const clientIp = (req.ip || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
     const userAgent = req.headers['user-agent'] || 'Web Browser';
 
-    const refreshRes = await rotateRefreshToken(refreshToken, clientIp, userAgent);
-    if (!refreshRes.success || !refreshRes.data) {
-      clearStaleAuthCookies();
-      return res.status(401).json({
+    try {
+      const refreshRes = await rotateRefreshToken(refreshToken, clientIp, userAgent);
+      if (!refreshRes.success || !refreshRes.data) {
+        const errCode = refreshRes.error?.code || 'REFRESH_FAILED';
+        const diagCode = refreshRes.error?.diagnosticCode;
+        const correlationId = refreshRes.error?.correlationId || requestId;
+        const isDbOutage =
+          refreshRes.error?.httpStatus === 503 ||
+          isAuthDbUnavailableErrorCode(errCode, diagCode);
+
+        if (isDbOutage) {
+          // Do NOT clear active cookies on transient PostgreSQL outage / recovery
+          return res.status(503).json({
+            success: false,
+            error: refreshRes.error?.message || 'Database PostgreSQL tidak dapat diakses saat memperbarui sesi.',
+            code: errCode,
+            ...(diagCode ? { diagnosticCode: diagCode } : {}),
+            requestId: correlationId
+          });
+        }
+
+        clearStaleAuthCookies();
+        const status = errCode === 'ACCOUNT_DISABLED' || errCode === 'ACCOUNT_DELETED' ? 403 : 401;
+        return res.status(status).json({
+          success: false,
+          error: refreshRes.error?.message || 'Gagal memperbarui sesi token.',
+          code: errCode,
+          requestId: correlationId
+        });
+      }
+
+      const { tokens, user } = refreshRes.data;
+
+      res.cookie('mora_access_token', tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1000, '/'));
+      res.cookie('mora_refresh_token', tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1000, '/api/auth'));
+
+      const cookieOnly = isCookieOnlyAuthMode();
+      return res.json({
+        success: true,
+        cookieAuth: true,
+        ...(cookieOnly ? {} : { tokens, token: tokens.accessToken }),
+        user,
+        requestId
+      });
+    } catch (unexpectedErr: any) {
+      console.error('[Auth][handleRefresh] Unhandled error:', {
+        requestId,
+        message: unexpectedErr?.message || String(unexpectedErr)
+      });
+      return res.status(503).json({
         success: false,
-        error: refreshRes.error?.message || 'Gagal memperbarui sesi token.',
-        code: refreshRes.error?.code || 'REFRESH_FAILED'
+        error: 'Database PostgreSQL sedang tidak dapat diakses saat memperbarui sesi.',
+        code: 'DATABASE_UNAVAILABLE',
+        diagnosticCode: 'REFRESH_HANDLER_FAILURE',
+        requestId
       });
     }
-
-    const { tokens, user } = refreshRes.data;
-
-    res.cookie('mora_access_token', tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1000, '/'));
-    res.cookie('mora_refresh_token', tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1000, '/api/auth'));
-
-    const cookieOnly = isCookieOnlyAuthMode();
-    return res.json({
-      success: true,
-      cookieAuth: true,
-      ...(cookieOnly ? {} : { tokens, token: tokens.accessToken }),
-      user
-    });
   };
 
   app.post('/api/auth/refresh', handleRefresh);

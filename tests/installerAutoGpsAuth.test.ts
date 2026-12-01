@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { createExpressApp, SERVER_SESSIONS } from '../server.ts';
+import { createExpressApp, SERVER_SESSIONS, db } from '../server.ts';
 import {
   createInstallerTrackingSession,
   endInstallerTrackingSession,
@@ -93,7 +93,7 @@ test('Backend enforces Installer GPS verification before allowing access to prot
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
   process.env.ALLOW_LOCAL_JSON_MODE = 'true';
 
-  const app = createExpressApp();
+  const app = await createExpressApp({ skipVite: true, apiOnly: true });
   const server = http.createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address() as { port: number };
@@ -102,12 +102,26 @@ test('Backend enforces Installer GPS verification before allowing access to prot
   const token = `tok_auto_gps_${crypto.randomBytes(10).toString('hex')}`;
   const sessionId = `sess_auto_gps_${crypto.randomBytes(8).toString('hex')}`;
   const installerId = 'inst-auto-gps-01';
+  db.users.push({
+    id: installerId,
+    name: 'Installer Auto GPS',
+    username: 'installer_auto_gps',
+    email: 'installer_auto_gps@morajaws.test',
+    role: 'installer',
+    contractor: 'Mitra JKT-01',
+    area: 'Jakarta',
+    active: true,
+    sessionVersion: 1,
+    passwordHash: 'test_hash',
+    createdAt: new Date().toISOString()
+  });
 
-  SERVER_SESSIONS.set(token, {
+  SERVER_SESSIONS.push({
     sessionId,
     token,
     userId: installerId,
     username: 'installer_auto_gps',
+    name: 'Installer Auto GPS',
     role: 'installer',
     contractor: 'Mitra JKT-01',
     area: 'Jakarta',
@@ -239,8 +253,11 @@ test('Backend enforces Installer GPS verification before allowing access to prot
     assert.equal(legacyAccess.hasTrackingSession, false);
   } finally {
     await endInstallerTrackingSession({ installerId, sessionId });
-    SERVER_SESSIONS.delete(token);
-    server.close();
+    const idx = SERVER_SESSIONS.findIndex(s => s.token === token);
+    if (idx >= 0) SERVER_SESSIONS.splice(idx, 1);
+    const uIdx = db.users.findIndex(u => u.id === installerId);
+    if (uIdx >= 0) db.users.splice(uIdx, 1);
+    await new Promise<void>(resolve => server.close(() => resolve()));
     if (prevSupabaseUrl !== undefined) process.env.SUPABASE_URL = prevSupabaseUrl;
     if (prevSupabaseKey !== undefined) process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupabaseKey;
   }

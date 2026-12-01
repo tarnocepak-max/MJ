@@ -50,6 +50,8 @@ function resolveRuntimeSupabaseEnv(): void {
 // Execute environment resolution immediately on module load
 resolveRuntimeSupabaseEnv();
 
+export const SUPABASE_FETCH_TIMEOUT_MS = 10_000;
+
 export type SupabaseConnectionStatus =
   | 'connected'
   | 'disconnected'
@@ -57,8 +59,28 @@ export type SupabaseConnectionStatus =
   | 'error'
   | 'schema_not_initialized';
 
+export type SupabaseConfigReasonCode =
+  | 'OK'
+  | 'MISSING_CREDENTIALS'
+  | 'MISSING_URL'
+  | 'MISSING_SERVICE_ROLE_KEY'
+  | 'INVALID_URL'
+  | 'INVALID_SERVICE_ROLE_KEY'
+  | 'CROSS_ENV_VIOLATION';
+
+export interface SupabaseClientConfigDiagnostic {
+  configured: boolean;
+  reasonCode: SupabaseConfigReasonCode;
+  activeEnv: string;
+  urlConfigured: boolean;
+  serviceRoleConfigured: boolean;
+  anonKeyConfigured: boolean;
+  message: string;
+}
+
 export interface SupabaseHealthResult {
   status: SupabaseConnectionStatus;
+  diagnosticCode?: string;
   urlConfigured: boolean;
   serviceRoleConfigured: boolean;
   anonKeyConfigured: boolean;
@@ -71,6 +93,7 @@ let supabaseInstance: SupabaseClient | null = null;
 
 let lastCheckStatus: SupabaseHealthResult = {
   status: 'not_configured',
+  diagnosticCode: 'SUPABASE_NOT_CONFIGURED',
   urlConfigured: false,
   serviceRoleConfigured: false,
   anonKeyConfigured: false,
@@ -197,6 +220,158 @@ export function isValidSupabaseUrl(urlString?: string): boolean {
   }
 }
 
+export function getSupabaseClientConfigDiagnostic(): SupabaseClientConfigDiagnostic {
+  const activeEnv = getAppEnvironment();
+  const envCfg = getEnvironmentConfig(activeEnv);
+  const supabaseUrl = (envCfg.supabaseUrl || process.env.SUPABASE_URL || '').trim();
+  const serviceRoleKey = (
+    envCfg.supabaseServiceRoleKey ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    ''
+  ).trim();
+  const anonKey = (envCfg.supabaseAnonKey || process.env.SUPABASE_ANON_KEY || '').trim();
+
+  const urlConfigured = isValidSupabaseUrl(supabaseUrl);
+  const serviceRoleConfigured = isValidSupabaseSecretKey(serviceRoleKey);
+  const anonKeyConfigured = isValidSupabasePublishableKey(anonKey);
+
+  if (!supabaseUrl && !serviceRoleKey) {
+    return {
+      configured: false,
+      reasonCode: 'MISSING_CREDENTIALS',
+      activeEnv,
+      urlConfigured,
+      serviceRoleConfigured,
+      anonKeyConfigured,
+      message: `SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi untuk environment "${activeEnv}".`
+    };
+  }
+  if (!supabaseUrl) {
+    return {
+      configured: false,
+      reasonCode: 'MISSING_URL',
+      activeEnv,
+      urlConfigured,
+      serviceRoleConfigured,
+      anonKeyConfigured,
+      message: `SUPABASE_URL belum dikonfigurasi untuk environment "${activeEnv}".`
+    };
+  }
+  if (!serviceRoleKey) {
+    return {
+      configured: false,
+      reasonCode: 'MISSING_SERVICE_ROLE_KEY',
+      activeEnv,
+      urlConfigured,
+      serviceRoleConfigured,
+      anonKeyConfigured,
+      message: `SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi untuk environment "${activeEnv}".`
+    };
+  }
+
+  const extractedProjectId = extractSupabaseProjectId(supabaseUrl);
+  const envValidation = validateEnvironmentStartup(activeEnv);
+  const crossErrors = envValidation.errors.filter(e => e.toLowerCase().includes('cross-environment'));
+  if ((activeEnv === 'production' && extractedProjectId === STAGING_SUPABASE_PROJECT_ID) || crossErrors.length > 0) {
+    return {
+      configured: false,
+      reasonCode: 'CROSS_ENV_VIOLATION',
+      activeEnv,
+      urlConfigured,
+      serviceRoleConfigured,
+      anonKeyConfigured,
+      message: crossErrors[0] || `Pelanggaran isolasi environment Supabase pada "${activeEnv}".`
+    };
+  }
+
+  if (!urlConfigured) {
+    return {
+      configured: false,
+      reasonCode: 'INVALID_URL',
+      activeEnv,
+      urlConfigured,
+      serviceRoleConfigured,
+      anonKeyConfigured,
+      message: 'Format SUPABASE_URL tidak valid (wajib URL HTTPS valid pada produksi).'
+    };
+  }
+
+  if (!serviceRoleConfigured) {
+    return {
+      configured: false,
+      reasonCode: 'INVALID_SERVICE_ROLE_KEY',
+      activeEnv,
+      urlConfigured,
+      serviceRoleConfigured,
+      anonKeyConfigured,
+      message: 'Format SUPABASE_SERVICE_ROLE_KEY tidak valid (wajib sb_secret_ atau JWT role service_role).'
+    };
+  }
+
+  return {
+    configured: true,
+    reasonCode: 'OK',
+    activeEnv,
+    urlConfigured,
+    serviceRoleConfigured,
+    anonKeyConfigured,
+    message: 'Konfigurasi Supabase backend valid.'
+  };
+}
+
+function createBoundedSupabaseFetch(timeoutMs = SUPABASE_FETCH_TIMEOUT_MS): typeof fetch {
+  return async (input, init) => {
+    const controller = new AbortController();
+    const callerSignal = init?.signal;
+    let didTimeout = false;
+
+    const onCallerAbort = () => {
+      controller.abort(callerSignal?.reason);
+    };
+
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        controller.abort(callerSignal.reason);
+      } else {
+        callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+      }
+    }
+
+    const timer = setTimeout(() => {
+      didTimeout = true;
+      const timeoutErr = new Error(
+        `Koneksi ke Supabase melebihi batas waktu (${Math.max(1, Math.round(timeoutMs / 1000))} detik).`
+      ) as Error & { code?: string };
+      timeoutErr.name = 'TimeoutError';
+      timeoutErr.code = 'ETIMEDOUT';
+      controller.abort(timeoutErr);
+    }, timeoutMs);
+
+    try {
+      return await fetch(input, {
+        ...init,
+        signal: controller.signal
+      });
+    } catch (err: any) {
+      if (didTimeout && !callerSignal?.aborted) {
+        const timeoutErr = new Error(
+          `Koneksi ke Supabase melebihi batas waktu (${Math.max(1, Math.round(timeoutMs / 1000))} detik).`
+        ) as Error & { code?: string };
+        timeoutErr.name = 'TimeoutError';
+        timeoutErr.code = 'ETIMEDOUT';
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (callerSignal) {
+        callerSignal.removeEventListener('abort', onCallerAbort);
+      }
+    }
+  };
+}
+
 /**
  * Validates and initializes the backend Supabase client.
  * STRICT: Administrative backend client MUST use SUPABASE_SERVICE_ROLE_KEY.
@@ -209,38 +384,25 @@ export function getSupabaseBackendClient(): SupabaseClient | null {
     return supabaseInstance;
   }
 
+  const diag = getSupabaseClientConfigDiagnostic();
+  if (!diag.configured) {
+    if (diag.reasonCode === 'CROSS_ENV_VIOLATION') {
+      console.error(`[Supabase Backend] ${diag.message}`);
+    } else if (diag.reasonCode === 'INVALID_URL' || diag.reasonCode === 'INVALID_SERVICE_ROLE_KEY') {
+      console.warn(`[Supabase Backend] ${diag.message}`);
+    }
+    return null;
+  }
+
   const activeEnv = getAppEnvironment();
   const envCfg = getEnvironmentConfig(activeEnv);
   const supabaseUrl = (envCfg.supabaseUrl || process.env.SUPABASE_URL || '').trim();
-  const serviceRoleKey = (envCfg.supabaseServiceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
-
-  // Strict check: Secret key is mandatory. Never substitute with anon key.
-  if (!supabaseUrl || !serviceRoleKey) {
-    return null;
-  }
-
-  // Fail closed on cross-environment violations (e.g., staging project in production or vice versa)
-  const extractedProjectId = extractSupabaseProjectId(supabaseUrl);
-  if (activeEnv === 'production' && extractedProjectId === STAGING_SUPABASE_PROJECT_ID) {
-    console.error('[Supabase Backend] Cross-environment violation: Production menolak koneksi ke project staging.');
-    return null;
-  }
-  const envValidation = validateEnvironmentStartup(activeEnv);
-  const crossErrors = envValidation.errors.filter(e => e.toLowerCase().includes('cross-environment'));
-  if (crossErrors.length > 0) {
-    console.error('[Supabase Backend] Cross-environment violation:', crossErrors.join(' | '));
-    return null;
-  }
-
-  if (!isValidSupabaseUrl(supabaseUrl)) {
-    console.warn('[Supabase Backend] URL Supabase tidak valid atau tidak menggunakan HTTPS.');
-    return null;
-  }
-
-  if (!isValidSupabaseSecretKey(serviceRoleKey)) {
-    console.warn('[Supabase Backend] SUPABASE_SERVICE_ROLE_KEY tidak valid (wajib berupa sb_secret_ atau format legacy service_role JWT).');
-    return null;
-  }
+  const serviceRoleKey = (
+    envCfg.supabaseServiceRoleKey ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    ''
+  ).trim();
 
   try {
     const cleanUrl = new URL(supabaseUrl).origin;
@@ -249,6 +411,9 @@ export function getSupabaseBackendClient(): SupabaseClient | null {
         persistSession: false,
         autoRefreshToken: false,
         detectSessionInUrl: false
+      },
+      global: {
+        fetch: createBoundedSupabaseFetch(SUPABASE_FETCH_TIMEOUT_MS)
       }
     });
 
@@ -303,6 +468,7 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
   if (!supabaseUrl || !serviceRoleKey) {
     lastCheckStatus = {
       status: 'not_configured',
+      diagnosticCode: 'SUPABASE_NOT_CONFIGURED',
       urlConfigured,
       serviceRoleConfigured,
       anonKeyConfigured,
@@ -314,6 +480,7 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
   if (!urlConfigured || !serviceRoleConfigured) {
     lastCheckStatus = {
       status: 'not_configured',
+      diagnosticCode: !urlConfigured ? 'INVALID_SUPABASE_URL' : 'INVALID_SERVICE_ROLE_KEY',
       urlConfigured,
       serviceRoleConfigured,
       anonKeyConfigured,
@@ -326,12 +493,14 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
 
   const client = getSupabaseBackendClient();
   if (!client) {
+    const diag = getSupabaseClientConfigDiagnostic();
     lastCheckStatus = {
       status: 'error',
+      diagnosticCode: diag.reasonCode,
       urlConfigured,
       serviceRoleConfigured,
       anonKeyConfigured,
-      message: 'Gagal membuat Supabase client backend administratif.'
+      message: diag.message || 'Gagal membuat Supabase client backend administratif.'
     };
     return lastCheckStatus;
   }
@@ -345,6 +514,43 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
     if (error) {
       const errorCode = String(error.code || '').toUpperCase();
       const errorMsg = String(error.message || '').toLowerCase();
+      const errStatus = Number((error as any).status || (error as any).statusCode || 0);
+
+      // PostgreSQL startup/recovery/connection-pool errors (e.g., Supabase COMING_UP / 57P03 / gateway 502/503/504)
+      if (
+        errorCode === '57P03' ||
+        errorCode === '57P01' ||
+        errorCode === '53300' ||
+        errorCode.startsWith('08') ||
+        errorCode === 'PGRST000' ||
+        errorCode === 'PGRST001' ||
+        errorCode === 'PGRST002' ||
+        errorCode === 'PGRST003' ||
+        errStatus === 502 ||
+        errStatus === 503 ||
+        errStatus === 504 ||
+        errorMsg.includes('starting up') ||
+        errorMsg.includes('coming_up') ||
+        errorMsg.includes('service unavailable') ||
+        errorMsg.includes('bad gateway') ||
+        errorMsg.includes('gateway timeout') ||
+        errorMsg.includes('could not connect') ||
+        errorMsg.includes('project is paused') ||
+        errorMsg.includes('fetch failed') ||
+        errorMsg.includes('etimedout') ||
+        errorMsg.includes('melebihi batas waktu')
+      ) {
+        lastCheckStatus = {
+          status: 'disconnected',
+          diagnosticCode: errorCode === '57P03' || errorMsg.includes('starting up') ? 'DATABASE_STARTING_UP' : 'DATABASE_UNAVAILABLE',
+          urlConfigured,
+          serviceRoleConfigured,
+          anonKeyConfigured,
+          latencyMs,
+          message: `Supabase PostgreSQL sedang dalam proses pemulihan atau tidak dapat dihubungi sementara (${error.code || errStatus || 'UNAVAILABLE'}).`
+        };
+        return lastCheckStatus;
+      }
 
       // Check if table is not yet created in the database schema:
       // - PGRST205: PostgREST table not found in schema cache
@@ -358,6 +564,7 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
       ) {
         lastCheckStatus = {
           status: 'schema_not_initialized',
+          diagnosticCode: 'SCHEMA_NOT_INITIALIZED',
           urlConfigured,
           serviceRoleConfigured,
           anonKeyConfigured,
@@ -385,6 +592,7 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
       ) {
         lastCheckStatus = {
           status: 'error',
+          diagnosticCode: errorCode === '42501' ? 'DATABASE_PERMISSION_ERROR' : 'DATABASE_AUTH_ERROR',
           urlConfigured,
           serviceRoleConfigured,
           anonKeyConfigured,
@@ -397,6 +605,7 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
       // Other PostgREST / database error
       lastCheckStatus = {
         status: 'error',
+        diagnosticCode: errorCode || 'DATABASE_QUERY_ERROR',
         urlConfigured,
         serviceRoleConfigured,
         anonKeyConfigured,
@@ -409,6 +618,7 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
     // Connection and query successful
     lastCheckStatus = {
       status: 'connected',
+      diagnosticCode: 'OK',
       urlConfigured,
       serviceRoleConfigured,
       anonKeyConfigured,
@@ -420,26 +630,36 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
     const latencyMs = Date.now() - startTime;
     const errMsg = String(err?.message || '').toLowerCase();
     const errCode = String(err?.code || '').toUpperCase();
+    const errName = String(err?.name || '').toLowerCase();
 
-    // Accurately distinguish network failures from client/configuration errors
+    // Accurately distinguish network/timeout failures from client/configuration errors
+    const isTimeoutError =
+      errName === 'timeouterror' ||
+      errName === 'aborterror' ||
+      errCode === 'ETIMEDOUT' ||
+      errCode === 'UND_ERR_CONNECT_TIMEOUT' ||
+      errMsg.includes('etimedout') ||
+      errMsg.includes('timeout') ||
+      errMsg.includes('melebihi batas waktu');
+
     const isNetworkError =
+      isTimeoutError ||
       errMsg.includes('fetch failed') ||
       errMsg.includes('failed to fetch') ||
       errMsg.includes('enotfound') ||
       errMsg.includes('econnrefused') ||
-      errMsg.includes('etimedout') ||
       errMsg.includes('eai_again') ||
       errMsg.includes('econnreset') ||
       errMsg.includes('network') ||
       errCode === 'ENOTFOUND' ||
       errCode === 'ECONNREFUSED' ||
-      errCode === 'ETIMEDOUT' ||
       errCode === 'EAI_AGAIN' ||
       errCode === 'ECONNRESET';
 
     if (isNetworkError) {
       lastCheckStatus = {
         status: 'disconnected',
+        diagnosticCode: isTimeoutError ? 'DATABASE_TIMEOUT' : 'DATABASE_UNREACHABLE',
         urlConfigured,
         serviceRoleConfigured,
         anonKeyConfigured,
@@ -449,6 +669,7 @@ export async function checkSupabaseConnection(): Promise<SupabaseHealthResult> {
     } else {
       lastCheckStatus = {
         status: 'error',
+        diagnosticCode: errCode || 'DATABASE_CLIENT_ERROR',
         urlConfigured,
         serviceRoleConfigured,
         anonKeyConfigured,
