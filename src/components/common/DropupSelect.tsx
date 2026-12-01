@@ -189,7 +189,7 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
         onClick={handleToggle}
         className={`${
           compact
-            ? 'h-9 sm:h-10 min-h-[36px] sm:min-h-[40px] px-2 sm:px-2.5 max-w-[114px] sm:max-w-[156px] shrink-0 gap-1 sm:gap-1.5 rounded-full'
+            ? 'h-8 sm:h-9 min-h-[32px] sm:min-h-[36px] px-2.5 max-w-[144px] sm:max-w-[192px] shrink-0 gap-1.5 rounded-xl'
             : 'w-full min-h-[44px] h-[44px] sm:h-[38px] sm:min-h-[38px] px-3 justify-between gap-2 rounded-xl'
         } border text-left inline-flex items-center transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
           isOpen
