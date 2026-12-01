@@ -608,7 +608,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
   },
   {
     id: 'installer_mgmt',
-    label: 'Pendaftaran Akun Teknisi',
+    label: 'Management Installer',
     icon: 'UserPlus',
     categoryId: 'contractor_field_ops',
     order: 10,

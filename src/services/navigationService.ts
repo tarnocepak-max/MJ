@@ -130,18 +130,45 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
       : idx + 1;
 
     const cleanedSubRoles = cleanRolesList(s.roles);
+    const isInstallerMgmt = String(s.id).trim().toLowerCase() === 'installer_mgmt';
+    const normLegacyCat = String(resolvedCategoryId || '').trim().toLowerCase();
+    const finalSubCatId =
+      isInstallerMgmt &&
+      (!normLegacyCat ||
+        normLegacyCat === 'contractor_area' ||
+        normLegacyCat === 'installer' ||
+        normLegacyCat === 'cat_installer' ||
+        normLegacyCat === 'wo contractor')
+        ? 'contractor_field_ops'
+        : resolvedCategoryId;
+
     submenuItems.push({
       id: s.id,
-      name: s.name || s.label || s.id,
-      icon: s.icon || 'FileSpreadsheet',
-      categoryId: resolvedCategoryId,
+      name: isInstallerMgmt ? 'Management Installer' : s.name || s.label || s.id,
+      icon: isInstallerMgmt ? s.icon || 'UserPlus' : s.icon || 'FileSpreadsheet',
+      categoryId: finalSubCatId,
       order: resolvedOrder,
       visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
-      roles: cleanedSubRoles || (s.id === 'report_data_wo' ? ['super_admin', 'dispatch'] : undefined),
+      roles: isInstallerMgmt
+        ? ['super_admin', 'leader']
+        : cleanedSubRoles || (s.id === 'report_data_wo' ? ['super_admin', 'dispatch'] : undefined),
       badgeKey: s.badgeKey,
       badgeColor: s.badgeColor,
       highlight: Boolean(s.highlight)
     });
+  }
+
+  if (!seenSubmenuIds.has('installer_mgmt')) {
+    const installerDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'installer_mgmt');
+    if (installerDefault) {
+      submenuItems.push({
+        ...installerDefault,
+        badgeKey: installerDefault.badgeKey,
+        badgeColor: installerDefault.badgeColor,
+        highlight: Boolean((installerDefault as any).highlight)
+      });
+      seenSubmenuIds.add('installer_mgmt');
+    }
   }
 
   if (!seenStandaloneIds.has('verification_desk')) {

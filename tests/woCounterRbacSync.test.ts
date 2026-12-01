@@ -8,7 +8,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { Ticket, User } from '../src/types/index.ts';
 import {
   buildTicketMyRepublicWoAssignedPayload,
-  computeWoAssignedSyncSignature
+  computeWoAssignedSyncSignature,
+  countTicketMyRepublicWoAssigned
 } from '../src/services/ticketMyRepublicHelpers.ts';
 import {
   countLeaderUnsignWorkOrders,
@@ -19,6 +20,9 @@ import { canAccessVerificationDesk, hasPermission } from '../src/services/authSe
 import { buildAndroidBottomNavItems } from '../src/components/layout/AndroidBottomNav.tsx';
 import { LeaderBottomNav } from '../src/components/layout/LeaderBottomNav.tsx';
 import { DynamicCurvedBottomNav } from '../src/components/layout/DynamicCurvedBottomNav.tsx';
+import { StandaloneMenuItem } from '../src/components/layout/sidebar/StandaloneMenuItem.tsx';
+import { AnimatedCount } from '../src/components/common/AnimatedCount.tsx';
+import { Ticket as TicketIcon } from 'lucide-react';
 import { canRoleNavigateToTab } from '../src/components/notification/useNotificationCenter.ts';
 
 function makeTicket(overrides: Partial<Ticket> = {}): Ticket {
@@ -159,9 +163,20 @@ test('Ticket MyRepublic WO Assigned computes exact aggregate count with unique W
     path.resolve(process.cwd(), 'src/components/tickets/WoAssignedTabView.tsx'),
     'utf8'
   );
+  const sidebarSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/layout/Sidebar.tsx'),
+    'utf8'
+  );
+  const androidBottomNavSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/layout/AndroidBottomNav.tsx'),
+    'utf8'
+  );
   assert.equal(ticketsTableSrc.includes('.slice(0, 60)'), false);
   assert.equal(woAssignedViewSrc.includes('.slice(0, 80)'), false);
-  assert.match(ticketsTableSrc, /fetchWoAssignedBadgeCount/);
+  assert.match(ticketsTableSrc, /ticketMyRepublicCount/);
+  assert.match(sidebarSrc, /ticketMyRepublicCount/);
+  assert.match(androidBottomNavSrc, /ticketMyRepublicCount/);
+  assert.equal(ticketsTableSrc.includes('useState<number>(0)'), false);
 });
 
 test('Leader Unsign counter enforces contractor + area scope, excludes assigned/cancelled/completed/closed, and dedupes by unique WO ID', () => {
@@ -380,4 +395,123 @@ test('Bottom Navigation Verifikasi is strictly visible for super_admin and dispa
   assert.equal(leaderNavSrc.includes('verification_desk'), false);
   assert.equal(installerNavSrc.includes('verification_desk'), false);
   assert.match(appSrc, /canAccessVerificationDesk/);
+});
+
+test('Ticket MyRepublic badge count synchronizes identically across Dashboard WO Assigned, Sidebar, and Bottom Nav without 99+ truncation', () => {
+  const buildBatch = (assignedCount: number): Ticket[] => {
+    const list: Ticket[] = [];
+    for (let i = 1; i <= assignedCount; i++) {
+      list.push(
+        makeTicket({
+          id: `wo-sync-${i}`,
+          woNumber: `WO-SYNC-${i}`,
+          installerId: `inst-${(i % 5) + 1}`,
+          installerName: `Teknisi ${(i % 5) + 1}`,
+          statusWOAgent: i <= 5 ? 'Done' : 'Assigned',
+          statusWOInstaller: i <= 5 ? 'Completed' : 'Assigned',
+          approvalStatus: i <= 5 ? 'APPROVED' : 'NONE',
+          approvedAt: i <= 5 ? '2026-12-01T08:00:00.000Z' : undefined
+        })
+      );
+    }
+    // Duplicate WO ID must never inflate aggregate count
+    if (list.length > 0) list.push({ ...list[0] });
+    // Unassigned, deleted, and archived WOs must be excluded from WO Assigned Aggregate Count
+    list.push(
+      makeTicket({ id: 'wo-unassigned-1', woNumber: 'WO-U-1', statusWOInstaller: 'Unassigned', installerName: '' }),
+      makeTicket({ id: 'wo-unassigned-2', woNumber: 'WO-U-2', statusWOInstaller: 'Assigned', installerName: 'Unassigned' }),
+      makeTicket({
+        id: 'wo-deleted-1',
+        woNumber: 'WO-D-1',
+        installerId: 'inst-1',
+        installerName: 'Teknisi 1',
+        statusWOInstaller: 'Assigned',
+        isDeleted: true
+      }),
+      makeTicket({
+        id: 'wo-archived-1',
+        woNumber: 'WO-A-1',
+        installerId: 'inst-1',
+        installerName: 'Teknisi 1',
+        statusWOInstaller: 'Assigned',
+        isArchived: true
+      })
+    );
+    return list;
+  };
+
+  for (const expectedCount of [9, 19, 125, 1250]) {
+    const batch = buildBatch(expectedCount);
+    const activeScoped = batch.filter((t) => !t.isDeleted);
+
+    // 1. Single Source of Truth selector matches backend WO Assigned payload count
+    const sharedCount = countTicketMyRepublicWoAssigned(batch, activeScoped, 'super_admin');
+    const dispatchSharedCount = countTicketMyRepublicWoAssigned(batch, activeScoped, 'dispatch');
+    const backendTotalAssigned = buildTicketMyRepublicWoAssignedPayload(batch, { role: 'super_admin', id: 'sa-1' }).totalAssigned;
+    assert.equal(sharedCount, expectedCount);
+    assert.equal(dispatchSharedCount, expectedCount);
+    assert.equal(backendTotalAssigned, expectedCount);
+
+    // Non-authorized roles strictly receive 0
+    assert.equal(countTicketMyRepublicWoAssigned(batch, activeScoped, 'leader'), 0);
+    assert.equal(countTicketMyRepublicWoAssigned(batch, activeScoped, 'installer'), 0);
+
+    // 2. Dashboard WO Assigned badge (AnimatedCount with exact integer formatter)
+    const dashboardHtml = renderToStaticMarkup(
+      React.createElement(AnimatedCount, {
+        value: sharedCount,
+        formatter: (v: number) => String(Math.round(v)),
+        duration: 0
+      })
+    );
+    assert.ok(dashboardHtml.includes(`>${expectedCount}<`), `Expected Dashboard count ${expectedCount}, got ${dashboardHtml}`);
+    assert.equal(dashboardHtml.includes('99+'), false);
+
+    // 3. Sidebar Ticket MyRepublic badge (both expanded & mini mode)
+    for (const isMiniMode of [false, true]) {
+      const sidebarHtml = renderToStaticMarkup(
+        React.createElement(StandaloneMenuItem, {
+          id: 'tickets',
+          label: 'Ticket MyRepublic',
+          icon: TicketIcon,
+          isActive: false,
+          isMiniMode,
+          isDrawerMode: false,
+          badgeInfo: { text: sharedCount, color: 'purple', exact: true },
+          onClick: () => {}
+        })
+      );
+      assert.ok(sidebarHtml.includes(`>${expectedCount}<`), `Expected Sidebar (mini=${isMiniMode}) count ${expectedCount}, got ${sidebarHtml}`);
+      assert.equal(sidebarHtml.includes('99+'), false);
+      assert.equal(sidebarHtml.includes('999+'), false);
+    }
+
+    // 4. Bottom Navigation Tiket WO badge
+    const navItems = buildAndroidBottomNavItems({
+      role: 'super_admin',
+      hasPermission: (p) => hasPermission('super_admin', p),
+      ticketMyRepublicCount: sharedCount,
+      butuhApprovalCount: 5,
+      unreadMessages: 0,
+      isMenuOpen: false,
+      onNavigate: () => {},
+      onToggleMenu: () => {}
+    });
+    const tiketWoItem = navItems.find((i) => i.id === 'tickets');
+    assert.ok(tiketWoItem);
+    assert.equal(tiketWoItem.label, 'Tiket WO');
+    assert.equal(tiketWoItem.badge, expectedCount);
+    assert.equal(tiketWoItem.exactBadge, true);
+
+    const bottomNavHtml = renderToStaticMarkup(
+      React.createElement(DynamicCurvedBottomNav, {
+        items: navItems,
+        activeId: 'tickets',
+        isHidden: false
+      })
+    );
+    assert.ok(bottomNavHtml.includes(`>${expectedCount}<`), `Expected BottomNav count ${expectedCount}, got ${bottomNavHtml}`);
+    assert.equal(bottomNavHtml.includes('99+'), false);
+    assert.equal(bottomNavHtml.includes('999+'), false);
+  }
 });

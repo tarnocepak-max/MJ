@@ -7,6 +7,7 @@ export interface DynamicCurvedNavItem {
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   onClick: () => void;
   badge?: number | string;
+  exactBadge?: boolean;
   badgeToneClass?: string;
   badgeGlow?: boolean;
   showDot?: boolean;
@@ -154,7 +155,13 @@ export const DynamicCurvedBottomNav: React.FC<DynamicCurvedBottomNavProps> = ({
           const isWideTextBadge =
             typeof item.badge === 'string' && item.badge.trim().length > 4;
           const renderedBadge =
-            typeof item.badge === 'number' && item.badge > 99 ? '99+' : item.badge;
+            !item.exactBadge && typeof item.badge === 'number' && item.badge > 99
+              ? '99+'
+              : item.badge;
+          const isMultiDigitExactBadge =
+            Boolean(item.exactBadge) &&
+            renderedBadge !== undefined &&
+            String(renderedBadge).length >= 3;
 
           return (
             <button
@@ -185,6 +192,8 @@ export const DynamicCurvedBottomNav: React.FC<DynamicCurvedBottomNavProps> = ({
                     className={`absolute flex items-center justify-center rounded-full font-mono font-extrabold leading-none ring-2 tabular-nums whitespace-nowrap ${
                       isWideTextBadge
                         ? '-top-3.5 left-1/2 -translate-x-1/2 w-auto px-1.5 h-[15px] text-[7.5px] sm:text-[8.5px] tracking-tight shadow-xs'
+                        : isMultiDigitExactBadge
+                        ? '-top-1.5 -right-2.5 w-auto min-w-[18px] h-[16px] px-1.5 text-[8.5px]'
                         : '-top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 text-[8.5px]'
                     } ${
                       isActive

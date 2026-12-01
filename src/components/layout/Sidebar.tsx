@@ -4,7 +4,6 @@ import { useUIConfig } from '../../context/UIConfigContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
 import { Ticket, StandaloneMenuItem as StandaloneMenuConfig } from '../../types/index.ts';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
-import { evaluateTicketMyRepublicStatus } from '../../services/ticketMyRepublicHelpers';
 import {
   countLeaderUnsignWorkOrders,
   formatLeaderUnsignBadge
@@ -156,7 +155,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setIsChangePasswordModalOpen,
     hasPermission,
     rolePermissions,
-    totalLiveChatUnreadCount
+    totalLiveChatUnreadCount,
+    ticketMyRepublicCount
   } = useApp();
   const {
     isMobileView,
@@ -233,6 +233,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (menuId === 'quota_settings') {
       return userRole === 'super_admin';
     }
+    if (menuId === 'installer_mgmt') {
+      return userRole === 'super_admin' || userRole === 'leader';
+    }
     if (menuId === 'database_management' || menuId === 'data_deletion') {
       return userRole === 'super_admin' || (userRole === 'dispatch' && hasPermission('delete_wo_data'));
     }
@@ -253,32 +256,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return reqPerm ? hasPermission(reqPerm) : true;
   };
 
-  // Ticket indicators strictly calculate WO with Appointment Date = Today (Asia/Jakarta, reactive 00:00 WIB)
-  const todayActiveTickets = useMemo(() => {
-    return scopedTickets.filter(t => {
-      if (t.isArchived || t.isDeleted) return false;
-      return getTicketAppointmentDate(t) === todayWIB;
-    });
-  }, [scopedTickets, todayWIB]);
 
   const unassignedCount = useMemo(
     () => countLeaderUnsignWorkOrders(tickets, currentUser, todayWIB),
     [tickets, currentUser, todayWIB]
   );
-  const myRepublicTicketsCount = useMemo(() => {
-    if (userRole !== 'super_admin' && userRole !== 'dispatch') return 0;
-    return tickets.filter(
-      t =>
-        evaluateTicketMyRepublicStatus(t, userRole, {
-          todayWIB,
-          enforceTodayWIB: true,
-          actorUserId: currentUser?.id,
-          actorAuthUserId: currentUser?.authUserId,
-          actorUserIds: [currentUser?.userId],
-          enforceActorScope: userRole === 'dispatch'
-        }).includeInTicketMyRepublic
-    ).length;
-  }, [tickets, userRole, todayWIB, currentUser?.id, currentUser?.authUserId, currentUser?.userId]);
   const butuhApprovalCount = useMemo(
     () =>
       (canCrossDateSearch ? tickets : scopedTickets).filter(
@@ -417,7 +399,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (
               userRole === 'leader' &&
               (subId === 'report_installer' ||
-                subId === 'installer_mgmt' ||
                 subId === 'offline_sync' ||
                 subId === 'quota_settings' ||
                 subId === 'setup' ||
@@ -661,10 +642,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'rose'
         };
       }
-      if (itemId === 'tickets' && myRepublicTicketsCount > 0) {
+      if (itemId === 'tickets' && ticketMyRepublicCount > 0) {
         return {
-          text: myRepublicTicketsCount > 99 ? '99+' : myRepublicTicketsCount,
-          color: 'purple'
+          text: ticketMyRepublicCount,
+          color: 'purple',
+          exact: true
         };
       }
       if (defaultBadge !== undefined) {
@@ -672,7 +654,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
       return null;
     },
-    [butuhApprovalCount, totalLiveChatUnreadCount, unassignedCount, overdueSummary.totalOverdue, myRepublicTicketsCount]
+    [butuhApprovalCount, totalLiveChatUnreadCount, unassignedCount, overdueSummary.totalOverdue, ticketMyRepublicCount]
   );
 
   // KHUSUS ROLE INSTALLER: Sidebar HILANG SEPENUHNYA (Bottom Navigation ONLY)

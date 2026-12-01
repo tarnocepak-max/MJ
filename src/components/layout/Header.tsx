@@ -57,7 +57,7 @@ const TAB_TITLES: Record<string, string> = {
   wo_assignment: 'Assign WO',
   reassign_wo: 'Reassign WO',
   progress_dashboard: 'Dashboard Progress WO',
-  installer_mgmt: 'Pendaftaran Akun Teknisi',
+  installer_mgmt: 'Management Installer',
   quota_settings: 'Pengaturan Kuota',
   contractor_recap: 'Rekap Total WO',
   location_basecamp: 'Basecamp',

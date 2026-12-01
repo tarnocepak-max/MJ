@@ -857,6 +857,18 @@ export function scopeWoAssignedPool(
   return Array.from(deduped.values());
 }
 
+/**
+ * Single Source of Truth aggregate counter for Ticket MyRepublic ("WO Assigned Aggregate Count").
+ * Counts unique active WOs assigned to a technician/installer within Superadmin/Dispatch RBAC scope.
+ */
+export function countTicketMyRepublicWoAssigned(
+  allTickets: Ticket[],
+  scopedTickets: Ticket[],
+  actorRole?: UserRole | string
+): number {
+  return scopeWoAssignedPool(allTickets, scopedTickets, actorRole).length;
+}
+
 export type WoAssignedSortKey =
   | 'woNumber'
   | 'tanggalWo'

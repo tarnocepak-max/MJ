@@ -275,7 +275,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // =========================================================================
   { id: 'wo_assignment', label: 'Assign WO', category: 'WO CONTRACTOR', order: 9, visible: true, roles: ['leader'] },
   { id: 'progress_dashboard', label: 'Dashboard Progress WO', category: 'WO CONTRACTOR', order: 10, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
-  { id: 'installer_mgmt', label: 'Pendaftaran Akun Teknisi', category: 'WO CONTRACTOR', order: 11, visible: true, roles: ['super_admin', 'leader'] },
+  { id: 'installer_mgmt', label: 'Management Installer', category: 'WO CONTRACTOR', order: 11, visible: true, roles: ['super_admin', 'leader'] },
   { id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor', category: 'WO CONTRACTOR', order: 13, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
 
   // =========================================================================
@@ -367,6 +367,8 @@ export const sanitizeNavigationItems = (items: NavigationMenuItem[]): Navigation
       label:
         item.id === 'setup'
           ? 'App Setting'
+          : item.id === 'installer_mgmt'
+          ? 'Management Installer'
           : item.label === 'Dashboard Area'
           ? 'Dashboard Leader'
           : item.label

@@ -43,6 +43,7 @@ import {
   summarizeWorkOrderClassifications
 } from '../services/woClassificationService';
 import { isTicketVisibleToInstallerToday } from '../services/woLifecycleService';
+import { countTicketMyRepublicWoAssigned } from '../services/ticketMyRepublicHelpers';
 import { installerGpsTracker } from '../services/installerGpsTrackingService';
 import { validateMandatoryRemarks } from '../utils/verificationRemarksHelpers';
 import {
@@ -275,7 +276,7 @@ interface AppContextType {
   // User Management (Super Admin Exclusive)
   registerDispatchAccount: (data: { name: string; username: string; phone?: string; email?: string }) => { success: boolean; user?: User; error?: string };
   registerLeaderAccount: (data: { name: string; username: string; phone?: string; contractor: string; area: string; email?: string }) => { success: boolean; user?: User; error?: string };
-  registerInstallerAccount: (data: { name: string; username: string; phone: string; email?: string }) => { success: boolean; user?: User; error?: string };
+  registerInstallerAccount: (data: { name: string; username: string; phone: string; email?: string; area?: string }) => { success: boolean; user?: User; error?: string };
   toggleUserStatus: (userId: string) => { success: boolean; error?: string };
   resetUserPassword: (userId: string) => { success: boolean; newPassword?: string; error?: string };
   deleteUser: (userId: string, reason: string, permanent?: boolean) => { success: boolean; error?: string };
@@ -473,6 +474,7 @@ interface AppContextType {
   exceptionTickets: Ticket[];
   overdueSummary: OverdueSummaryMetrics;
   classificationSummary: WoClassificationSummary;
+  ticketMyRepublicCount: number;
   refreshOverdueTickets: () => Promise<void>;
   refreshActiveTickets: () => Promise<void>;
   refreshTicketById: (ticketId: string) => Promise<Ticket | null>;
@@ -4021,6 +4023,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [scopedTickets, todayWIB]);
 
+  // Single Source of Truth: WO Assigned Aggregate Count for Ticket MyRepublic across Dashboard, Sidebar, and Bottom Nav
+  const ticketMyRepublicCount = React.useMemo(
+    () => countTicketMyRepublicWoAssigned(tickets, scopedTickets, currentUser?.role),
+    [tickets, scopedTickets, currentUser?.role]
+  );
+
   const refreshOverdueTickets = async () => {
     await refreshActiveTickets();
   };
@@ -4087,21 +4095,72 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateUser = async (userId: string, updates: Partial<User>): Promise<{ success: boolean; error?: string }> => {
+    const targetUser = users.find(u => u.id === userId);
+    if (!targetUser) {
+      return { success: false, error: 'Pengguna tidak ditemukan.' };
+    }
+
+    const norm = (val?: string | null) => String(val || '').trim().toLowerCase();
+    const isAreaInScope = (a?: string | null, b?: string | null) => {
+      const na = norm(a);
+      const nb = norm(b);
+      if (!na || !nb) return true;
+      return na === nb || na.includes(nb) || nb.includes(na);
+    };
+
     if (currentUser.role !== 'super_admin' && currentUser.id !== userId) {
       const isLeaderManagingOwnInstaller =
         currentUser.role === 'leader' &&
-        users.find(u => u.id === userId)?.role === 'installer' &&
-        users.find(u => u.id === userId)?.contractor === currentUser.contractor;
+        targetUser.role === 'installer' &&
+        isContractorScopeMatchClient(
+          currentUser.contractorId,
+          currentUser.contractor,
+          targetUser.contractorId,
+          targetUser.contractor
+        ) &&
+        isAreaInScope(targetUser.area, currentUser.area);
+
       if (!isLeaderManagingOwnInstaller) {
-        const err = 'Akses Ditolak: Anda tidak memiliki wewenang untuk mengubah data pengguna ini.';
+        const err = 'Akses Ditolak: Anda hanya dapat mengubah data Installer dalam cakupan kontraktor dan area Anda.';
         toast.error(err, 'Akses Ditolak');
         return { success: false, error: err };
       }
     }
 
-    const targetUser = users.find(u => u.id === userId);
-    if (!targetUser) {
-      return { success: false, error: 'Pengguna tidak ditemukan.' };
+    if (currentUser.role === 'leader' && currentUser.id !== userId) {
+      if (updates.role !== undefined && updates.role !== 'installer') {
+        const err = 'Akses Ditolak: Leader tidak dapat mengubah role akun Installer.';
+        toast.error(err, 'Akses Ditolak');
+        return { success: false, error: err };
+      }
+      if (
+        (updates.contractor !== undefined && norm(updates.contractor) !== '') ||
+        (updates.contractorId !== undefined && norm(updates.contractorId) !== '')
+      ) {
+        if (
+          !isContractorScopeMatchClient(
+            currentUser.contractorId,
+            currentUser.contractor,
+            updates.contractorId,
+            updates.contractor
+          )
+        ) {
+          const err = 'Akses Ditolak: Leader tidak dapat memindahkan Installer ke kontraktor lain.';
+          toast.error(err, 'Cakupan Dibatasi');
+          return { success: false, error: err };
+        }
+      }
+      if (updates.area !== undefined && currentUser.area && norm(updates.area) && !isAreaInScope(updates.area, currentUser.area)) {
+        const err = `Akses Ditolak: Area "${updates.area}" berada di luar cakupan area Leader (${currentUser.area}).`;
+        toast.error(err, 'Cakupan Area Dibatasi');
+        return { success: false, error: err };
+      }
+    }
+
+    if (currentUser.role === 'super_admin' && targetUser.role !== 'installer' && updates.role === 'installer') {
+      const err = 'Akses Ditolak: Superadmin tidak dapat mengubah akun staff menjadi Installer. Pendaftaran Installer dilakukan oleh Leader.';
+      toast.error(err, 'Pemisahan Role');
+      return { success: false, error: err };
     }
 
     // Name and Username uniqueness validation
@@ -4471,47 +4530,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true, user: newUser };
   };
 
-  const registerInstallerAccount = (data: { name: string; username: string; phone: string; email?: string }) => {
-    // Both Leader (for their contractor/area) and Super Admin can register installers
-    if (currentUser.role !== 'leader' && currentUser.role !== 'super_admin') {
-      toast.error('Hanya Leader / Korlap atau Super Admin yang berwenang mendaftarkan Installer.', 'Akses Ditolak');
-      return { success: false, error: 'Hanya Leader / Korlap atau Super Admin yang berwenang mendaftarkan Installer.' };
+  const registerInstallerAccount = (data: { name: string; username: string; phone: string; email?: string; area?: string }) => {
+    // Strict RBAC Separation: ONLY Leader may register new Installer accounts within their contractor & area scope
+    if (currentUser.role !== 'leader') {
+      const err =
+        currentUser.role === 'super_admin'
+          ? 'Akses Ditolak: Pendaftaran akun Installer baru dilakukan oleh Leader melalui modul Management Installer.'
+          : 'Akses Ditolak: Hanya Leader yang berwenang mendaftarkan akun Installer baru.';
+      addAuditLog(
+        'Unauthorized Installer Registration Blocked',
+        'auth',
+        'installer',
+        `Ditolak: ${currentUser.name} (${currentUser.role}) mencoba mendaftarkan akun Installer.`
+      );
+      toast.error(err, 'Akses Ditolak');
+      return { success: false, error: err };
     }
 
     const cleanName = data.name.trim().replace(/\s+/g, ' ');
     const cleanUsername = data.username.trim().toLowerCase().replace(/\s+/g, '');
-    if (!cleanName || !cleanUsername) {
-      return { success: false, error: 'Nama lengkap dan username login wajib diisi.' };
+    const cleanEmail = data.email?.trim().toLowerCase() || '';
+    const cleanPhone = data.phone.trim();
+    if (!cleanName || !cleanUsername || !cleanPhone) {
+      return { success: false, error: 'Nama lengkap, username login, dan nomor WhatsApp wajib diisi.' };
     }
 
-    // Check uniqueness of both name and username across all registered users
+    // Check uniqueness of name, username, and email across non-deleted users
     const isNameTaken = users.some(u => !u.isDeleted && u.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanName.toLowerCase());
     const isUsernameTaken = users.some(u => !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername);
+    const isEmailTaken = Boolean(
+      cleanEmail && users.some(u => !u.isDeleted && (u.email || '').trim().toLowerCase() === cleanEmail)
+    );
 
-    if (isNameTaken || isUsernameTaken) {
-      const err = 'AKUN SUDAH TERDAFTAR – Nama atau username sudah digunakan.';
+    if (isNameTaken || isUsernameTaken || isEmailTaken) {
+      const err = 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.';
       toast.error(err, 'Registrasi Ditolak');
       return { success: false, error: err };
     }
 
     // Contractor and Area strictly locked to Leader's authorized scope
-    const contractorName = currentUser.role === 'leader'
-      ? (currentUser.contractor || '')
-      : (contractors[0]?.name || '');
-    const contractorObj = contractors.find(c => c.name === contractorName);
-    const assignedArea = currentUser.role === 'leader'
-      ? (currentUser.area || contractorObj?.coverageAreas[0] || '')
-      : (contractorObj?.coverageAreas[0] || '');
+    const contractorObj = contractors.find(c =>
+      isContractorScopeMatchClient(currentUser.contractorId, currentUser.contractor, c.id, c.name)
+    );
+    const contractorName = (currentUser.contractor || contractorObj?.name || '').trim();
+    const contractorId = currentUser.contractorId || contractorObj?.id;
+    const requestedArea = (data.area || '').trim();
+    const leaderArea = (currentUser.area || '').trim();
+
+    if (!contractorName) {
+      const err = 'Scope kontraktor Leader belum ditetapkan. Hubungi Superadmin sebelum mendaftarkan Installer.';
+      toast.error(err, 'Scope Tidak Lengkap');
+      return { success: false, error: err };
+    }
+
+    if (requestedArea && leaderArea) {
+      const rLow = requestedArea.toLowerCase();
+      const lLow = leaderArea.toLowerCase();
+      if (rLow !== lLow && !rLow.includes(lLow) && !lLow.includes(rLow)) {
+        const err = `Area "${requestedArea}" berada di luar cakupan area Leader (${leaderArea}).`;
+        toast.error(err, 'Scope Area Ditolak');
+        return { success: false, error: err };
+      }
+    }
+
+    const assignedArea = requestedArea || leaderArea || contractorObj?.coverageAreas[0] || '';
+    if (!assignedArea) {
+      const err = 'Area operasional Leader belum ditetapkan. Hubungi Superadmin sebelum mendaftarkan Installer.';
+      toast.error(err, 'Area Wajib Ditetapkan');
+      return { success: false, error: err };
+    }
 
     const newUser: User = {
       id: 'u-' + Date.now(),
       name: cleanName,
       username: cleanUsername,
-      email: data.email?.trim() || `${cleanUsername}@installer.morajaws.net`,
-      phone: data.phone.trim(),
+      email: cleanEmail || `${cleanUsername}@installer.morajaws.net`,
+      phone: cleanPhone,
       role: 'installer',
       contractor: contractorName,
-      contractorId: contractorObj?.id,
+      contractorId,
       area: assignedArea,
       active: true,
       mustChangePassword: true,
@@ -4532,7 +4629,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSyncStatus('ERROR');
         toast.error(e?.message || 'Gagal menyimpan akun Installer ke database.', 'Sinkronisasi Gagal');
       });
-    addAuditLog('Installer Account Registered', 'auth', newUser.id, `${currentUser.name} registered Installer: ${newUser.name} under ${contractorName} (${assignedArea})`);
+    addAuditLog('Installer Account Registered', 'auth', newUser.id, `Leader ${currentUser.name} registered Installer: ${newUser.name} under ${contractorName} (${assignedArea})`);
 
     toast.success('BERHASIL – Akun Installer berhasil dibuat.', 'Registrasi Sukses');
     return { success: true, user: newUser };
@@ -9981,6 +10078,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exceptionTickets,
         overdueSummary,
         classificationSummary,
+        ticketMyRepublicCount,
         refreshOverdueTickets,
         refreshActiveTickets,
         refreshTicketById,

@@ -52,7 +52,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'login',
     'manage_users',
     'create_user',
-    'create_installer',
     'update_user',
     'toggle_user_status',
     'delete_user',
@@ -564,6 +563,45 @@ export async function adminIssueSingleUseResetToken(targetUserId: string, ttlHou
     body: JSON.stringify({ ttlHours })
   }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
   const data = await readAuthJsonResponse(res, `/api/admin/users/${targetUserId}/issue-reset-token`);
+  return { ok: res.ok, status: res.status, data };
+}
+
+/**
+ * Management Installer API calls (Leader registers within contractor/area scope; Superadmin & scoped Leader update)
+ */
+export async function getInstallersList() {
+  const res = await authenticatedFetch('/api/installers', {
+    method: 'GET'
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, '/api/installers');
+  return { ok: res.ok, status: res.status, data };
+}
+
+export async function leaderCreateInstaller(installerData: {
+  name: string;
+  username: string;
+  phone: string;
+  email?: string;
+  area?: string;
+  contractor?: string;
+  contractorId?: string;
+  active?: boolean;
+  password?: string;
+}) {
+  const res = await authenticatedFetch('/api/installers', {
+    method: 'POST',
+    body: JSON.stringify(installerData)
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, '/api/installers');
+  return { ok: res.ok, status: res.status, data };
+}
+
+export async function updateInstallerAccount(installerId: string, installerData: Partial<User>) {
+  const res = await authenticatedFetch(`/api/installers/${encodeURIComponent(installerId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(installerData)
+  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
+  const data = await readAuthJsonResponse(res, `/api/installers/${installerId}`);
   return { ok: res.ok, status: res.status, data };
 }
 

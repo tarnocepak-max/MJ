@@ -297,6 +297,15 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
           roles: ['super_admin', 'dispatch', 'leader']
         };
       }
+      if (item.id === 'installer_mgmt') {
+        return {
+          ...item,
+          label: 'Management Installer',
+          icon: item.icon || 'UserPlus',
+          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
+          roles: ['super_admin', 'leader']
+        };
+      }
       if (item.id === 'report_data_wo') {
         const isLegacyReportCat =
           !rawCatLower ||
@@ -358,6 +367,20 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
       order: 8,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
+    });
+  }
+
+  if (!seen.has('installer_mgmt')) {
+    seen.add('installer_mgmt');
+    const defaultInstallerMgmt = DEFAULT_SUBMENU_BY_ID.get('installer_mgmt');
+    cleaned.push({
+      id: 'installer_mgmt',
+      label: 'Management Installer',
+      icon: defaultInstallerMgmt?.icon || 'UserPlus',
+      categoryId: defaultContractorCat,
+      order: defaultInstallerMgmt?.order ?? 10,
+      visible: true,
+      roles: ['super_admin', 'leader']
     });
   }
 

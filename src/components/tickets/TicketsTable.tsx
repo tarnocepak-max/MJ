@@ -32,7 +32,6 @@ import {
   TicketMyRepublicSortKey,
   TicketMyRepublicSummary,
   computeApprovalTodaySyncSignature,
-  computeWoAssignedSyncSignature,
   evaluateTicketMyRepublicStatus,
   getTicketCustomerAddressText,
   getTicketRemarksDispatchText,
@@ -108,14 +107,14 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     reopenTicket,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
-    isProgressiveHydrating
+    isProgressiveHydrating,
+    ticketMyRepublicCount,
+    isDataLoading,
+    revalidateWoView
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
 
   const [activeSubTab, setActiveSubTab] = useState<TicketMyRepublicSubTab>('approval_today');
-  const [woAssignedCount, setWoAssignedCount] = useState<number>(0);
-  const [isWoAssignedCountLoading, setIsWoAssignedCountLoading] = useState<boolean>(true);
-  const woAssignedCountAbortRef = useRef<AbortController | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -242,51 +241,6 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     };
   }, [fetchDailyMonitoring, todayWIB, reloadNonce]);
 
-  // Keep WO Assigned tab badge count synced from authoritative backend even while viewing Approval Today
-  const assignmentCountFingerprint = useMemo(
-    () => computeWoAssignedSyncSignature(contextTickets),
-    [contextTickets]
-  );
-
-  const fetchWoAssignedBadgeCount = useCallback(async () => {
-    if (woAssignedCountAbortRef.current) {
-      woAssignedCountAbortRef.current.abort();
-    }
-    const controller = new AbortController();
-    woAssignedCountAbortRef.current = controller;
-
-    try {
-      const res = await supabaseDb.fetchTicketMyRepublicAssigned(
-        { page: 1, limit: 1 },
-        controller.signal
-      );
-      if (controller.signal.aborted) return;
-      if (res.success && res.data) {
-        setWoAssignedCount(Number(res.data.totalAssigned || 0));
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setIsWoAssignedCountLoading(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    if (activeSubTab !== 'approval_today') return;
-    const timer = window.setTimeout(() => {
-      void fetchWoAssignedBadgeCount();
-    }, 120);
-    return () => {
-      window.clearTimeout(timer);
-      woAssignedCountAbortRef.current?.abort();
-    };
-  }, [activeSubTab, assignmentCountFingerprint, reloadNonce, todayWIB, fetchWoAssignedBadgeCount]);
-
-  const handleWoAssignedCountSync = useCallback((nextTotalAssigned: number) => {
-    setWoAssignedCount(nextTotalAssigned);
-    setIsWoAssignedCountLoading(false);
-  }, []);
-
   const evaluatedRows = useMemo<EvaluatedRow[]>(() => {
     const seenIds = new Set<string>();
     const rows: EvaluatedRow[] = [];
@@ -364,7 +318,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     if (isRefreshing) return;
     await Promise.all([
       fetchDailyMonitoring('manual'),
-      fetchWoAssignedBadgeCount()
+      revalidateWoView('ticket_myrepublic', { force: true })
     ]);
   };
 
@@ -504,7 +458,13 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                 </span>
               ) : (
                 <span className="px-2.5 py-0.5 rounded-full bg-[#E8F8F2] dark:bg-emerald-950/60 text-[#0F6E4A] dark:text-emerald-200 border border-[#BCEBD7] dark:border-emerald-700/60 text-[10.5px] font-bold tabular-nums">
-                  Total Assigned: <AnimatedCount value={woAssignedCount} isLoading={isWoAssignedCountLoading} /> WO
+                  Total Assigned:{' '}
+                  <AnimatedCount
+                    value={ticketMyRepublicCount}
+                    formatter={v => String(Math.round(v))}
+                    isLoading={isDataLoading && ticketMyRepublicCount === 0}
+                  />{' '}
+                  WO
                 </span>
               )}
             </div>
@@ -635,13 +595,18 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
             <Wrench className="w-3.5 h-3.5 shrink-0" />
             <span>WO Assigned</span>
             <span
-              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums ${
+              data-testid="ticket-myrepublic-wo-assigned-badge"
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-extrabold tabular-nums whitespace-nowrap shrink-0 ${
                 activeSubTab === 'wo_assigned'
                   ? 'bg-white/20 text-white'
                   : 'bg-white text-[var(--theme-primary)] border border-[var(--theme-primary-border)] dark:bg-[#2A164E] dark:text-[#DAB9FF] dark:border-[#4B2C8A]'
               }`}
             >
-              <AnimatedCount value={woAssignedCount} isLoading={isWoAssignedCountLoading} />
+              <AnimatedCount
+                value={ticketMyRepublicCount}
+                formatter={v => String(Math.round(v))}
+                isLoading={isDataLoading && ticketMyRepublicCount === 0}
+              />
             </span>
           </button>
         </div>
@@ -666,7 +631,6 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
       {activeSubTab === 'wo_assigned' ? (
         <WoAssignedTabView
           onSelectTicket={onSelectTicket}
-          onTotalAssignedChange={handleWoAssignedCountSync}
           externalReloadNonce={reloadNonce}
         />
       ) : (

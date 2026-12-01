@@ -175,6 +175,15 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
     },
+    {
+      id: 'installer_mgmt',
+      name: 'Management Installer',
+      icon: 'UserPlus',
+      categoryId: 'contractor_field_ops',
+      order: 5,
+      visible: true,
+      roles: ['super_admin', 'leader']
+    },
 
     // 3. Reports & Analytics (reserved for future analytics items)
 

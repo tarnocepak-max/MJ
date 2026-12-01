@@ -6,6 +6,7 @@ export type BadgeColor = 'rose' | 'amber' | 'emerald' | 'purple';
 export interface SidebarBadgeInfo {
   text: string | number;
   color: BadgeColor;
+  exact?: boolean;
 }
 
 export interface WorkspaceCategoryWithSubmenus extends NavCategoryConfig {

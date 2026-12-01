@@ -412,6 +412,30 @@ export function isLeaderAllowedToManageInstaller(leader: any, installer: any): b
   return true;
 }
 
+export function findDuplicateUserRecord(
+  usersList: any[],
+  opts: { excludeId?: string; cleanName?: string; cleanUsername?: string; cleanEmail?: string }
+): { conflictField: 'name' | 'username' | 'email'; user: any } | null {
+  const normName = opts.cleanName ? opts.cleanName.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+  const normUser = opts.cleanUsername ? opts.cleanUsername.trim().toLowerCase() : '';
+  const normEmail = opts.cleanEmail ? opts.cleanEmail.trim().toLowerCase() : '';
+
+  for (const u of usersList || []) {
+    if (!u || u.isDeleted) continue;
+    if (opts.excludeId && u.id === opts.excludeId) continue;
+    if (normUser && String(u.username || '').trim().toLowerCase() === normUser) {
+      return { conflictField: 'username', user: u };
+    }
+    if (normName && String(u.name || '').trim().replace(/\s+/g, ' ').toLowerCase() === normName) {
+      return { conflictField: 'name', user: u };
+    }
+    if (normEmail && String(u.email || '').trim().toLowerCase() === normEmail) {
+      return { conflictField: 'email', user: u };
+    }
+  }
+  return null;
+}
+
 export function isInstallerAuthorizedForTicket(ticket: any, installer: any): boolean {
   if (!installer || installer.role !== 'installer') return false;
   return checkTicketAccess(ticket, installer);
@@ -2704,7 +2728,6 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
     'login',
     'manage_users',
     'create_user',
-    'create_installer',
     'update_user',
     'toggle_user_status',
     'delete_user',
@@ -2805,8 +2828,9 @@ function normalizeRolePermissionsMatrix(raw: any): Record<string, string[]> {
       }
     }
   }
-  // Hard safety guard: super_admin cannot lock itself out of core admin + consolidated permissions
+  // Hard safety guard: super_admin cannot lock itself out of core admin permissions, and installer registration remains Leader-exclusive
   CORE_SUPER_ADMIN_PERMISSIONS.forEach(p => mergedSuperAdmin.add(p));
+  mergedSuperAdmin.delete('create_installer');
   base.super_admin = Array.from(mergedSuperAdmin);
   return base;
 }
@@ -2878,8 +2902,30 @@ function sanitizeNavigationConfigRolesPayload(navDoc: any): any {
             cleaned.roles = ['super_admin', 'dispatch'];
           }
         }
+        if (String(cleaned.id || '').trim() === 'installer_mgmt') {
+          const rawCat = String(cleaned.categoryId || '').trim().toLowerCase();
+          if (!rawCat || rawCat === 'installer' || rawCat === 'cat_installer' || rawCat === 'contractor_area' || rawCat === 'cat_contractor_area' || rawCat === 'wo contractor') {
+            cleaned.categoryId = 'contractor_field_ops';
+          }
+          if (cleaned.name !== undefined) cleaned.name = 'Management Installer';
+          else cleaned.label = 'Management Installer';
+          cleaned.icon = cleaned.icon || 'UserPlus';
+          cleaned.roles = ['super_admin', 'leader'];
+        }
         return cleaned;
       });
+    if (!seenSub.has('installer_mgmt')) {
+      const usesNameProp = nextDoc.submenuItems.some((s: any) => typeof s?.name === 'string' && !s?.label);
+      nextDoc.submenuItems.push({
+        id: 'installer_mgmt',
+        ...(usesNameProp ? { name: 'Management Installer' } : { label: 'Management Installer' }),
+        icon: 'UserPlus',
+        categoryId: 'contractor_field_ops',
+        order: 5,
+        visible: true,
+        roles: ['super_admin', 'leader']
+      });
+    }
   }
   if (Array.isArray(nextDoc.standaloneMenus) && !seenStandalone.has('verification_desk')) {
     const maxOrder = nextStandalone.reduce((max, m) => Math.max(max, Number(m?.order || 0)), 0);
@@ -5219,19 +5265,35 @@ export async function createExpressApp(options?: {
       });
     }
 
-    const VALID_ROLES = ['super_admin', 'dispatch', 'leader', 'installer'];
-    if (!VALID_ROLES.includes(role)) {
+    if (String(role).trim().toLowerCase() === 'installer') {
+      await logServerAuditAsync(
+        'ACCESS_DENIED_INSTALLER_CREATION',
+        'rbac',
+        'installer',
+        `Ditolak: Superadmin ${req.user!.name} mencoba mendaftarkan akun Installer (${username}) melalui Management User.`,
+        req.user,
+        { level: 'critical' }
+      );
+      return res.status(403).json({
+        success: false,
+        error: 'Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer melalui Management User. Pendaftaran Installer dilakukan oleh Leader melalui Management Installer.',
+        code: 'INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN'
+      });
+    }
+
+    const VALID_STAFF_ROLES = ['super_admin', 'dispatch', 'leader'];
+    if (!VALID_STAFF_ROLES.includes(role)) {
       return res.status(400).json({
         success: false,
-        error: `Role tidak valid. Pilihan role: ${VALID_ROLES.join(', ')}`,
+        error: `Role tidak valid untuk pendaftaran Staff/User. Pilihan role: ${VALID_STAFF_ROLES.join(', ')}`,
         code: 'INVALID_ROLE'
       });
     }
 
-    if ((role === 'leader' || role === 'installer') && !contractor) {
+    if (role === 'leader' && !String(contractor || '').trim()) {
       return res.status(400).json({
         success: false,
-        error: 'Role Leader dan Installer wajib terafiliasi dengan Contractor.',
+        error: 'Role Leader wajib terafiliasi dengan Contractor.',
         code: 'CONTRACTOR_REQUIRED'
       });
     }
@@ -5251,34 +5313,28 @@ export async function createExpressApp(options?: {
 
     const client = getSupabaseBackendClient();
 
-    // Check unique username & email in Supabase PostgreSQL
     if (client) {
       try {
-        const { data: existingUser } = await client
-          .from('users')
-          .select('id, username, email')
-          .or(`username.ilike.${cleanUsername},email.ilike.${cleanEmail}`)
-          .limit(1)
-          .maybeSingle();
-
-        if (existingUser) {
-          return res.status(409).json({
-            success: false,
-            error: 'Nama pengguna atau email sudah terdaftar dalam sistem.',
-            code: 'USER_ALREADY_EXISTS'
-          });
+        const listRes = await getUsersFromSupabase(true);
+        if (listRes.success && Array.isArray(listRes.data)) {
+          const dup = findDuplicateUserRecord(listRes.data, { cleanName, cleanUsername, cleanEmail });
+          if (dup) {
+            return res.status(409).json({
+              success: false,
+              error: 'Nama, username, atau email sudah terdaftar dalam sistem.',
+              code: 'USER_ALREADY_EXISTS'
+            });
+          }
         }
       } catch {}
     }
 
     if (isLocalJsonModeAllowed()) {
-      const exists = db.users.some(
-        u => !u.isDeleted && (u.username.toLowerCase() === cleanUsername || u.email.toLowerCase() === cleanEmail)
-      );
-      if (exists) {
+      const dup = findDuplicateUserRecord(db.users, { cleanName, cleanUsername, cleanEmail });
+      if (dup) {
         return res.status(409).json({
           success: false,
-          error: 'Nama pengguna atau email sudah terdaftar dalam sistem.',
+          error: 'Nama, username, atau email sudah terdaftar dalam sistem.',
           code: 'USER_ALREADY_EXISTS'
         });
       }
@@ -5334,7 +5390,7 @@ export async function createExpressApp(options?: {
       'ADMIN_CREATE_USER',
       'users',
       newUser.id,
-      `Superadmin ${req.user!.name} mendaftarkan akun baru: ${newUser.name} (@${newUser.username}) dengan role ${newUser.role}.`,
+      `Superadmin ${req.user!.name} mendaftarkan akun staf baru: ${newUser.name} (@${newUser.username}) dengan role ${newUser.role}.`,
       req.user,
       { targetUserId: newUser.id, level: 'critical' }
     );
@@ -5406,16 +5462,108 @@ export async function createExpressApp(options?: {
       });
     }
 
+    if (role === 'installer' && existingUser.role !== 'installer') {
+      await logServerAuditAsync(
+        'ACCESS_DENIED_INSTALLER_ROLE_CONVERSION',
+        'rbac',
+        id,
+        `Ditolak: Superadmin ${req.user!.name} mencoba mengubah role akun non-installer (${existingUser.username}) menjadi Installer.`,
+        req.user,
+        { targetUserId: id, level: 'critical' }
+      );
+      return res.status(403).json({
+        success: false,
+        error: 'Akses Ditolak: Akun baru atau perubahan role menjadi Installer hanya dapat didaftarkan oleh Leader melalui Management Installer.',
+        code: 'INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN'
+      });
+    }
+
+    const effectiveRole = role || existingUser.role;
+    const nextContractor = contractor !== undefined ? (contractor ? String(contractor).trim() : '') : (existingUser.contractor || '');
+    const nextContractorId = contractorId !== undefined ? (contractorId ? String(contractorId).trim() : '') : (existingUser.contractorId || '');
+    const nextArea = area !== undefined ? (area ? String(area).trim() : '') : (existingUser.area || '');
+
+    if ((effectiveRole === 'leader' || effectiveRole === 'installer') && !nextContractor) {
+      return res.status(400).json({
+        success: false,
+        error: 'Kontraktor / Vendor wajib diisi untuk akun Leader atau Installer.',
+        code: 'CONTRACTOR_REQUIRED'
+      });
+    }
+
+    // Validate existing Installer contractor & area assignments against system contractors
+    if (effectiveRole === 'installer' && (contractor !== undefined || contractorId !== undefined || area !== undefined)) {
+      let knownContractors: any[] = Array.isArray(db.contractors) ? db.contractors : [];
+      if (knownContractors.length === 0 && client) {
+        const cRes = await getContractorsFromSupabase().catch(() => ({ success: false, data: [] }));
+        if (cRes.success && Array.isArray(cRes.data)) knownContractors = cRes.data;
+      }
+      if (knownContractors.length > 0) {
+        const matchedCtr = knownContractors.find((c: any) =>
+          doesContractorScopeMatch({
+            userContractorId: c.id,
+            userContractorName: c.name,
+            targetContractorId: nextContractorId,
+            targetContractorName: nextContractor
+          })
+        );
+        if (!matchedCtr) {
+          return res.status(400).json({
+            success: false,
+            error: 'Kontraktor yang dipilih tidak terdaftar dalam master sistem.',
+            code: 'INVALID_CONTRACTOR'
+          });
+        }
+        if (nextArea && Array.isArray(matchedCtr.coverageAreas) && matchedCtr.coverageAreas.length > 0) {
+          const areaAllowed =
+            isAreaMatch(nextArea, existingUser.area || '') ||
+            matchedCtr.coverageAreas.some((ca: string) => isAreaMatch(nextArea, ca));
+          if (!areaAllowed) {
+            return res.status(403).json({
+              success: false,
+              error: `Area "${nextArea}" berada di luar cakupan operasional kontraktor ${matchedCtr.name}.`,
+              code: 'FORBIDDEN_AREA_SCOPE'
+            });
+          }
+        }
+      }
+    }
+
+    const cleanName = name ? String(name).trim().replace(/\s+/g, ' ') : undefined;
+    const cleanUsername = username ? String(username).trim().toLowerCase().replace(/\s+/g, '') : undefined;
+    const cleanEmail = email ? String(email).trim().toLowerCase() : undefined;
+
+    if (cleanName || cleanUsername || cleanEmail) {
+      let allKnownUsers: any[] = isLocalJsonModeAllowed() ? db.users : [];
+      if (client) {
+        const listRes = await getUsersFromSupabase(true);
+        if (listRes.success && Array.isArray(listRes.data)) allKnownUsers = listRes.data;
+      }
+      const dup = findDuplicateUserRecord(allKnownUsers, {
+        excludeId: id,
+        cleanName,
+        cleanUsername,
+        cleanEmail
+      });
+      if (dup) {
+        return res.status(409).json({
+          success: false,
+          error: 'Nama, username, atau email sudah digunakan oleh akun lain.',
+          code: 'USER_ALREADY_EXISTS'
+        });
+      }
+    }
+
     const updates: Partial<ServerUser> = {};
-    if (name) updates.name = String(name).trim();
-    if (username) updates.username = String(username).trim().toLowerCase().replace(/\s+/g, '');
-    if (email) updates.email = String(email).trim().toLowerCase();
+    if (cleanName) updates.name = cleanName;
+    if (cleanUsername) updates.username = cleanUsername;
+    if (cleanEmail) updates.email = cleanEmail;
     if (altEmail !== undefined) updates.altEmail = altEmail ? String(altEmail).trim() : undefined;
     if (phone !== undefined) updates.phone = phone ? String(phone).trim() : undefined;
     if (role) updates.role = role;
-    if (contractor !== undefined) updates.contractor = contractor || undefined;
-    if (contractorId !== undefined) updates.contractorId = contractorId || undefined;
-    if (area !== undefined) updates.area = area || undefined;
+    if (contractor !== undefined) updates.contractor = contractor ? String(contractor).trim() : undefined;
+    if (contractorId !== undefined) updates.contractorId = contractorId ? String(contractorId).trim() : undefined;
+    if (area !== undefined) updates.area = area ? String(area).trim() : undefined;
 
     // If role is changing, increment sessionVersion to revoke previous permissions instantly
     if (role && role !== existingUser.role) {
@@ -13079,7 +13227,7 @@ export async function createExpressApp(options?: {
   });
 
   app.post('/api/users', requireAuth, async (req: AuthenticatedRequest, res) => {
-    const { name, username, email, phone, role, contractor, contractorId, area } = req.body;
+    const { name, username, email, phone, role, contractor, contractorId, area } = req.body || {};
     if (!name || !username || !role) {
       return res.status(400).json({ error: 'Nama, username, dan role akun wajib diisi.' });
     }
@@ -13095,19 +13243,118 @@ export async function createExpressApp(options?: {
       return res.status(503).json({ success: false, error: 'Supabase belum dikonfigurasi pada mode produksi.', code: 'SUPABASE_NOT_CONFIGURED' });
     }
 
-    // Role creation security check
-    if (req.user!.role !== 'super_admin') {
-      if (req.user!.role === 'leader' && role === 'installer') {
-        // Leader allowed to create installer strictly for their contractor & area
-      } else {
-        return res.status(403).json({ error: 'Akses Ditolak: Anda tidak memiliki wewenang untuk membuat akun ini.' });
+    // Strict Account Creation Separation:
+    // - super_admin creates non-installer roles only
+    // - leader creates installer role only within own contractor & area scope
+    if (req.user!.role === 'super_admin') {
+      if (role === 'installer') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_INSTALLER_CREATION',
+          'rbac',
+          'installer',
+          `Ditolak: Super Admin ${req.user!.name} mencoba mendaftarkan Installer (@${username}) via /api/users.`,
+          req.user,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer. Pendaftaran Installer merupakan kewenangan Leader melalui Management Installer.',
+          code: 'INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN'
+        });
       }
+    } else if (req.user!.role === 'leader') {
+      if (role !== 'installer') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_STAFF_CREATION',
+          'rbac',
+          String(role),
+          `Ditolak: Leader ${req.user!.name} mencoba membuat akun non-Installer (${role}).`,
+          req.user,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Leader hanya berwenang mendaftarkan akun dengan role Installer.',
+          code: 'LEADER_ONLY_INSTALLER_CREATION'
+        });
+      }
+    } else {
+      await logServerAuditAsync(
+        'ACCESS_DENIED_ACCOUNT_CREATION',
+        'rbac',
+        req.originalUrl,
+        `Ditolak: ${req.user!.name} (${req.user!.role}) mencoba membuat akun ${username}.`,
+        req.user,
+        { level: 'critical' }
+      );
+      return res.status(403).json({ error: 'Akses Ditolak: Anda tidak memiliki wewenang untuk membuat akun ini.' });
+    }
+
+    let assignedContractor = contractor ? String(contractor).trim() : undefined;
+    let assignedContractorId = contractorId ? String(contractorId).trim() : undefined;
+    let assignedArea = area ? String(area).trim() : undefined;
+
+    if (req.user!.role === 'leader') {
+      const leaderContractor = String(req.user!.contractor || '').trim();
+      const leaderContractorId = String(resolveUserContractorId(req.user!) || req.user!.contractorId || '').trim();
+      const leaderArea = String(req.user!.area || '').trim();
+
+      if (!leaderContractor && !leaderContractorId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Akun Leader Anda belum terikat dengan kontraktor operasional.',
+          code: 'LEADER_SCOPE_MISSING'
+        });
+      }
+
+      if ((contractor && String(contractor).trim()) || (contractorId && String(contractorId).trim())) {
+        const matchesLeaderCtr = doesContractorScopeMatch({
+          userContractorId: leaderContractorId,
+          userContractorName: leaderContractor,
+          targetContractorId: contractorId,
+          targetContractorName: contractor
+        });
+        if (!matchesLeaderCtr) {
+          await logServerAuditAsync(
+            'ACCESS_DENIED_CROSS_CONTRACTOR_INSTALLER',
+            'rbac',
+            String(contractor || contractorId),
+            `Ditolak: Leader ${req.user!.name} mencoba mendaftarkan Installer di luar kontraktor (${contractor || contractorId}).`,
+            req.user,
+            { level: 'critical' }
+          );
+          return res.status(403).json({
+            success: false,
+            error: 'Akses Ditolak: Leader hanya dapat mendaftarkan Installer untuk kontraktor yang menjadi kewenangannya.',
+            code: 'FORBIDDEN_SCOPE'
+          });
+        }
+      }
+
+      if (leaderArea && area && String(area).trim() && !isAreaMatch(String(area).trim(), leaderArea)) {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_CROSS_AREA_INSTALLER',
+          'rbac',
+          String(area),
+          `Ditolak: Leader ${req.user!.name} mencoba mendaftarkan Installer di luar area (${area}).`,
+          req.user,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: `Akses Ditolak: Area "${area}" berada di luar cakupan area Leader (${leaderArea}).`,
+          code: 'FORBIDDEN_SCOPE'
+        });
+      }
+
+      assignedContractor = leaderContractor || leaderContractorId;
+      assignedContractorId = leaderContractorId || undefined;
+      assignedArea = leaderArea || (area ? String(area).trim() : undefined);
     }
 
     // Normalization & strict uniqueness validation across all non-deleted users
     const cleanName = String(name).trim().replace(/\s+/g, ' ');
     const cleanUsername = String(username).trim().toLowerCase().replace(/\s+/g, '');
-
     const cleanEmail = email?.trim() ? String(email).trim().toLowerCase() : `${cleanUsername}@morajaws.net`;
     const providedPassword = typeof req.body?.password === 'string' && req.body.password.length > 0 ? req.body.password : '';
     let initialHash = '';
@@ -13139,10 +13386,6 @@ export async function createExpressApp(options?: {
       resetTokenIssuedAt = tokenPair.issuedAt;
     }
 
-    const assignedContractor = req.user!.role === 'leader' ? (req.user!.contractor || contractor) : contractor;
-    const assignedArea = req.user!.role === 'leader' ? (req.user!.area || area) : area;
-    const assignedContractorId = req.user!.role === 'leader' ? (req.user!.contractorId || contractorId) : contractorId;
-
     const newUser: ServerUser = {
       id: 'u-' + Date.now(),
       name: cleanName,
@@ -13153,7 +13396,7 @@ export async function createExpressApp(options?: {
       contractor: assignedContractor,
       contractorId: assignedContractorId,
       area: assignedArea,
-      active: true,
+      active: req.body?.active !== undefined ? Boolean(req.body.active) : true,
       passwordHash: initialHash,
       mustChangePassword: true,
       sessionVersion: 1,
@@ -13164,15 +13407,10 @@ export async function createExpressApp(options?: {
     if (isSupabaseMode()) {
       const supaUsersRes = await getUsersFromSupabase(true);
       if (supaUsersRes.success && supaUsersRes.data) {
-        const nameExists = supaUsersRes.data.some(
-          u => !u.isDeleted && u.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanName.toLowerCase()
-        );
-        const usernameExists = supaUsersRes.data.some(
-          u => !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername
-        );
-        if (nameExists || usernameExists) {
+        const dup = findDuplicateUserRecord(supaUsersRes.data, { cleanName, cleanUsername, cleanEmail });
+        if (dup) {
           return res.status(409).json({
-            error: 'AKUN SUDAH TERDAFTAR – Nama atau username sudah digunakan.',
+            error: 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.',
             code: 'ACCOUNT_ALREADY_EXISTS'
           });
         }
@@ -13199,15 +13437,10 @@ export async function createExpressApp(options?: {
     }
 
     if (isLocalJsonModeAllowed()) {
-      const nameExists = db.users.some(
-        u => !u.isDeleted && u.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanName.toLowerCase()
-      );
-      const usernameExists = db.users.some(
-        u => !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername
-      );
-      if (nameExists || usernameExists) {
+      const dup = findDuplicateUserRecord(db.users, { cleanName, cleanUsername, cleanEmail });
+      if (dup) {
         return res.status(409).json({
-          error: 'AKUN SUDAH TERDAFTAR – Nama atau username sudah digunakan.',
+          error: 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.',
           code: 'ACCOUNT_ALREADY_EXISTS'
         });
       }
@@ -13231,7 +13464,7 @@ export async function createExpressApp(options?: {
   // Edit/Update User Profile (Super Admin or Leader updating own installer)
   app.put('/api/users/:id', requireAuth, async (req: AuthenticatedRequest, res) => {
     const { id } = req.params;
-    const { name, username, email, phone, role, contractor, area, active } = req.body;
+    const { name, username, email, phone, role, contractor, contractorId, area, active } = req.body || {};
 
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({ success: false, error: 'Supabase belum dikonfigurasi pada mode produksi.', code: 'SUPABASE_NOT_CONFIGURED' });
@@ -13255,14 +13488,22 @@ export async function createExpressApp(options?: {
       return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
     }
 
-    // Role permissions check
+    // Role permissions check (contractor + area scope enforced for Leader)
     const isSuperAdmin = req.user!.role === 'super_admin';
     const isLeaderManagingOwnInstaller =
       req.user!.role === 'leader' &&
-      user.role === 'installer' &&
-      user.contractor === req.user!.contractor;
+      String(user.role || '').trim().toLowerCase() === 'installer' &&
+      isLeaderAllowedToManageInstaller(req.user!, user);
 
     if (!isSuperAdmin && !isLeaderManagingOwnInstaller) {
+      await logServerAuditAsync(
+        'ACCESS_DENIED_USER_UPDATE',
+        'rbac',
+        id,
+        `Ditolak: ${req.user!.name} (${req.user!.role}) mencoba mengubah akun ${user.username}.`,
+        req.user,
+        { targetUserId: id, level: 'critical' }
+      );
       return res.status(403).json({ error: 'Akses Ditolak: Anda tidak memiliki izin untuk mengedit akun ini.' });
     }
 
@@ -13274,73 +13515,73 @@ export async function createExpressApp(options?: {
       });
     }
 
-    const updates: Partial<ServerUser> = {};
+    if (!isSuperAdmin) {
+      if (role !== undefined && role !== '' && role !== 'installer') {
+        return res.status(403).json({ success: false, error: 'Akses Ditolak: Leader tidak dapat mengubah role Installer.', code: 'FORBIDDEN_ROLE' });
+      }
+      if ((contractor !== undefined || contractorId !== undefined) && !doesContractorScopeMatch({
+        userContractorId: req.user!.contractorId,
+        userContractorName: req.user!.contractor,
+        targetContractorId: contractorId,
+        targetContractorName: contractor
+      })) {
+        return res.status(403).json({ success: false, error: 'Akses Ditolak: Leader tidak dapat memindahkan Installer ke kontraktor lain.', code: 'FORBIDDEN_SCOPE' });
+      }
+      if (area !== undefined && req.user!.area && String(area).trim() && !isAreaMatch(String(area).trim(), req.user!.area)) {
+        return res.status(403).json({ success: false, error: `Akses Ditolak: Area "${area}" di luar cakupan area Leader (${req.user!.area}).`, code: 'FORBIDDEN_SCOPE' });
+      }
+    } else if (role === 'installer' && user.role !== 'installer') {
+      return res.status(403).json({
+        success: false,
+        error: 'Akses Ditolak: Perubahan role menjadi Installer hanya dapat didaftarkan oleh Leader melalui Management Installer.',
+        code: 'INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN'
+      });
+    }
 
-    // Validate uniqueness of name and username against other users
-    if (name) {
-      const cleanName = String(name).trim().replace(/\s+/g, ' ');
+    const updates: Partial<ServerUser> = {};
+    const cleanName = name ? String(name).trim().replace(/\s+/g, ' ') : undefined;
+    const cleanUsername = username ? String(username).trim().toLowerCase().replace(/\s+/g, '') : undefined;
+    const cleanEmail = email !== undefined && email !== '' ? String(email).trim().toLowerCase() : undefined;
+
+    if (cleanName || cleanUsername || cleanEmail) {
+      let existingUsers: any[] = isLocalJsonModeAllowed() ? db.users : [];
       if (isSupabaseMode()) {
         const allUsers = await getUsersFromSupabase(true);
-        if (allUsers.success && allUsers.data) {
-          const nameExists = allUsers.data.some(
-            u => u.id !== id && !u.isDeleted && u.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanName.toLowerCase()
-          );
-          if (nameExists) {
-            return res.status(409).json({
-              error: 'AKUN SUDAH TERDAFTAR – Nama atau username sudah digunakan.',
-              code: 'ACCOUNT_ALREADY_EXISTS'
-            });
-          }
-        }
-      } else if (isLocalJsonModeAllowed()) {
-        const nameExists = db.users.some(
-          u => u.id !== id && !u.isDeleted && u.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanName.toLowerCase()
-        );
-        if (nameExists) {
-          return res.status(409).json({
-            error: 'AKUN SUDAH TERDAFTAR – Nama atau username sudah digunakan.',
-            code: 'ACCOUNT_ALREADY_EXISTS'
-          });
-        }
+        if (allUsers.success && allUsers.data) existingUsers = allUsers.data;
       }
+      const dup = findDuplicateUserRecord(existingUsers, {
+        excludeId: id,
+        cleanName,
+        cleanUsername,
+        cleanEmail
+      });
+      if (dup) {
+        return res.status(409).json({
+          error: 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.',
+          code: 'ACCOUNT_ALREADY_EXISTS'
+        });
+      }
+    }
+
+    if (cleanName) {
       user.name = cleanName;
       updates.name = cleanName;
     }
-
-    if (username) {
-      const cleanUsername = String(username).trim().toLowerCase().replace(/\s+/g, '');
-      if (isSupabaseMode()) {
-        const allUsers = await getUsersFromSupabase(true);
-        if (allUsers.success && allUsers.data) {
-          const usernameExists = allUsers.data.some(
-            u => u.id !== id && !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername
-          );
-          if (usernameExists) {
-            return res.status(409).json({
-              error: 'AKUN SUDAH TERDAFTAR – Nama atau username sudah digunakan.',
-              code: 'ACCOUNT_ALREADY_EXISTS'
-            });
-          }
-        }
-      } else if (isLocalJsonModeAllowed()) {
-        const usernameExists = db.users.some(
-          u => u.id !== id && !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername
-        );
-        if (usernameExists) {
-          return res.status(409).json({
-            error: 'AKUN SUDAH TERDAFTAR – Nama atau username sudah digunakan.',
-            code: 'ACCOUNT_ALREADY_EXISTS'
-          });
-        }
-      }
+    if (cleanUsername) {
       user.username = cleanUsername;
       updates.username = cleanUsername;
     }
-
     if (phone !== undefined) { user.phone = phone?.trim(); updates.phone = phone?.trim(); }
-    if (email !== undefined) { user.email = email?.trim(); updates.email = email?.trim(); }
+    if (email !== undefined) { user.email = cleanEmail || ''; updates.email = cleanEmail || ''; }
     if (area !== undefined) { user.area = area?.trim(); updates.area = area?.trim(); }
-    if (isSuperAdmin && contractor !== undefined) { user.contractor = contractor?.trim(); updates.contractor = contractor?.trim(); }
+    if (isSuperAdmin && contractor !== undefined) {
+      const nextCtr = String(contractor || '').trim();
+      if ((user.role === 'installer' || user.role === 'leader') && !nextCtr) {
+        return res.status(400).json({ success: false, error: 'Kontraktor wajib diisi untuk akun Leader atau Installer.', code: 'CONTRACTOR_REQUIRED' });
+      }
+      user.contractor = nextCtr || undefined;
+      updates.contractor = nextCtr || undefined;
+    }
 
     if (isSuperAdmin && role && role !== user.role) {
       if (user.role === 'super_admin') {
@@ -17568,6 +17809,14 @@ export async function createExpressApp(options?: {
       const body = req.body || {};
 
       if (user.role !== 'super_admin' && user.role !== 'leader') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_USER_CREATION',
+          'rbac',
+          req.originalUrl,
+          `Ditolak: ${user.name} (${user.role}) mencoba membuat user via /api/supabase/users.`,
+          user,
+          { level: 'critical' }
+        );
         return res.status(403).json({
           success: false,
           error: { code: 'FORBIDDEN_ROLE', message: 'Akses Ditolak: Hanya Super Admin dan Leader yang dapat membuat akun pengguna.' }
@@ -17581,14 +17830,133 @@ export async function createExpressApp(options?: {
         });
       }
 
-      const assignedRole = user.role === 'leader' ? 'installer' : (body.role || 'installer');
-      const assignedContractor = user.role === 'leader' ? (user.contractor || '') : (body.contractor || '');
-      const assignedContractorId = user.role === 'leader' ? (resolveUserContractorId(user) || user.contractorId || '') : (body.contractorId || body.contractor || '');
-      const assignedArea = user.role === 'leader' ? (user.area || body.area || '') : (body.area || '');
+      if (user.role === 'super_admin') {
+        const reqRole = String(body.role || '').trim();
+        if (reqRole === 'installer') {
+          await logServerAuditAsync(
+            'ACCESS_DENIED_INSTALLER_CREATION',
+            'rbac',
+            'installer',
+            `Ditolak: Super Admin ${user.name} mencoba mendaftarkan Installer (@${body.username}) via /api/supabase/users.`,
+            user,
+            { level: 'critical' }
+          );
+          return res.status(403).json({
+            success: false,
+            error: {
+              code: 'INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN',
+              message: 'Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer. Pendaftaran Installer dilakukan oleh Leader melalui Management Installer.'
+            }
+          });
+        }
+        if (!['super_admin', 'dispatch', 'leader'].includes(reqRole)) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'INVALID_ROLE', message: 'Role tidak valid untuk pendaftaran akun non-Installer.' }
+          });
+        }
+      }
 
-      const cleanName = String(body.name).trim();
-      const cleanUsername = String(body.username).trim().toLowerCase();
+      if (user.role === 'leader' && body.role && String(body.role).trim() !== 'installer') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_STAFF_CREATION',
+          'rbac',
+          String(body.role),
+          `Ditolak: Leader ${user.name} mencoba membuat akun non-Installer (${body.role}) via /api/supabase/users.`,
+          user,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: { code: 'LEADER_ONLY_INSTALLER_CREATION', message: 'Akses Ditolak: Leader hanya dapat mendaftarkan akun dengan role Installer.' }
+        });
+      }
+
+      const assignedRole = user.role === 'leader' ? 'installer' : String(body.role).trim();
+      let assignedContractor = body.contractor ? String(body.contractor).trim() : '';
+      let assignedContractorId = body.contractorId ? String(body.contractorId).trim() : '';
+      let assignedArea = body.area ? String(body.area).trim() : '';
+
+      if (user.role === 'leader') {
+        const leaderContractor = String(user.contractor || '').trim();
+        const leaderContractorId = String(resolveUserContractorId(user) || user.contractorId || '').trim();
+        const leaderArea = String(user.area || '').trim();
+
+        if (!leaderContractor && !leaderContractorId) {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'LEADER_SCOPE_MISSING', message: 'Akses Ditolak: Akun Leader belum terikat dengan kontraktor operasional.' }
+          });
+        }
+
+        if ((body.contractor && String(body.contractor).trim()) || (body.contractorId && String(body.contractorId).trim())) {
+          const matchesCtr = doesContractorScopeMatch({
+            userContractorId: leaderContractorId,
+            userContractorName: leaderContractor,
+            targetContractorId: body.contractorId,
+            targetContractorName: body.contractor
+          });
+          if (!matchesCtr) {
+            await logServerAuditAsync(
+              'ACCESS_DENIED_CROSS_CONTRACTOR_INSTALLER',
+              'rbac',
+              String(body.contractor || body.contractorId),
+              `Ditolak: Leader ${user.name} mencoba mendaftarkan Installer di luar kontraktor (${body.contractor || body.contractorId}).`,
+              user,
+              { level: 'critical' }
+            );
+            return res.status(403).json({
+              success: false,
+              error: { code: 'FORBIDDEN_SCOPE', message: 'Akses Ditolak: Leader hanya dapat mendaftarkan Installer untuk kontraktor yang menjadi kewenangannya.' }
+            });
+          }
+        }
+
+        if (leaderArea && body.area && String(body.area).trim() && !isAreaMatch(String(body.area).trim(), leaderArea)) {
+          await logServerAuditAsync(
+            'ACCESS_DENIED_CROSS_AREA_INSTALLER',
+            'rbac',
+            String(body.area),
+            `Ditolak: Leader ${user.name} mencoba mendaftarkan Installer di luar area (${body.area}).`,
+            user,
+            { level: 'critical' }
+          );
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN_SCOPE', message: `Akses Ditolak: Area "${body.area}" di luar cakupan area Leader (${leaderArea}).` }
+          });
+        }
+
+        assignedContractor = leaderContractor || leaderContractorId;
+        assignedContractorId = leaderContractorId;
+        assignedArea = leaderArea || (body.area ? String(body.area).trim() : '');
+      }
+
+      const cleanName = String(body.name).trim().replace(/\s+/g, ' ');
+      const cleanUsername = String(body.username).trim().toLowerCase().replace(/\s+/g, '');
       const cleanEmail = body.email ? String(body.email).trim().toLowerCase() : `${cleanUsername}@morajaws.local`;
+
+      // Duplicate check across non-deleted users
+      if (isSupabaseMode()) {
+        const listRes = await getUsersFromSupabase(true);
+        if (listRes.success && Array.isArray(listRes.data)) {
+          const dup = findDuplicateUserRecord(listRes.data, { cleanName, cleanUsername, cleanEmail });
+          if (dup) {
+            return res.status(409).json({
+              success: false,
+              error: { code: 'ACCOUNT_ALREADY_EXISTS', message: 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.' }
+            });
+          }
+        }
+      } else if (isLocalJsonModeAllowed()) {
+        const dup = findDuplicateUserRecord(db.users, { cleanName, cleanUsername, cleanEmail });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            error: { code: 'ACCOUNT_ALREADY_EXISTS', message: 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.' }
+          });
+        }
+      }
 
       let initialPasswordHash = '';
       let oneTimeResetToken: string | undefined;
@@ -17623,11 +17991,11 @@ export async function createExpressApp(options?: {
         name: cleanName,
         username: cleanUsername,
         email: cleanEmail,
-        phone: body.phone || '',
+        phone: body.phone ? String(body.phone).trim() : '',
         role: assignedRole,
-        contractor: assignedContractor,
-        contractorId: assignedContractorId,
-        area: assignedArea,
+        contractor: assignedContractor || undefined,
+        contractorId: assignedContractorId || undefined,
+        area: assignedArea || undefined,
         active: body.active !== false,
         passwordHash: initialPasswordHash,
         mustChangePassword: body.mustChangePassword !== undefined ? Boolean(body.mustChangePassword) : true,
@@ -17693,25 +18061,61 @@ export async function createExpressApp(options?: {
       const resultUser = await getUserByIdFromSupabase(id);
       const existingUser = resultUser.success && resultUser.data ? resultUser.data : db.users.find(u => u.id === id);
 
-      if (!existingUser) {
+      if (!existingUser || existingUser.isDeleted) {
         return res.status(404).json({
           success: false,
           error: { code: 'NOT_FOUND', message: 'Pengguna tidak ditemukan.' }
         });
       }
 
-      // Leader isolation check
+      // Leader isolation check (must be installer AND within contractor + area scope)
       if (user.role === 'leader') {
-        if (!isLeaderAllowedToManageInstaller(user, existingUser)) {
+        if (String(existingUser.role || '').trim().toLowerCase() !== 'installer' || !isLeaderAllowedToManageInstaller(user, existingUser)) {
+          await logServerAuditAsync(
+            'ACCESS_DENIED_CROSS_SCOPE_UPDATE',
+            'rbac',
+            id,
+            `Ditolak: Leader ${user.name} mencoba mengubah akun ${existingUser.username} (${existingUser.role}) di luar kewenangan.`,
+            user,
+            { targetUserId: id, level: 'critical' }
+          );
           return res.status(403).json({
             success: false,
-            error: { code: 'FORBIDDEN_SCOPE', message: 'Akses Ditolak: Leader hanya dapat mengelola installer dari kontraktor yang sama.' }
+            error: { code: 'FORBIDDEN_SCOPE', message: 'Akses Ditolak: Leader hanya dapat mengelola Installer dalam kontraktor dan area yang sama.' }
+          });
+        }
+        if (rawBody.role !== undefined && String(rawBody.role).trim() !== 'installer') {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN_ROLE', message: 'Akses Ditolak: Leader tidak diizinkan mengubah role Installer.' }
+          });
+        }
+        if (
+          (rawBody.contractor !== undefined && String(rawBody.contractor).trim() !== '') ||
+          (rawBody.contractorId !== undefined && String(rawBody.contractorId).trim() !== '')
+        ) {
+          if (!doesContractorScopeMatch({
+            userContractorId: user.contractorId,
+            userContractorName: user.contractor,
+            targetContractorId: rawBody.contractorId,
+            targetContractorName: rawBody.contractor
+          })) {
+            return res.status(403).json({
+              success: false,
+              error: { code: 'FORBIDDEN_SCOPE', message: 'Akses Ditolak: Leader tidak dapat memindahkan Installer ke kontraktor lain.' }
+            });
+          }
+        }
+        if (rawBody.area !== undefined && user.area && String(rawBody.area).trim() && !isAreaMatch(String(rawBody.area).trim(), user.area)) {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'FORBIDDEN_SCOPE', message: `Akses Ditolak: Area "${rawBody.area}" berada di luar cakupan area Leader (${user.area}).` }
           });
         }
       }
 
       // Strict per-role field whitelist
-      const LEADER_USER_ALLOWED_FIELDS = new Set(['name', 'phone', 'email', 'altEmail', 'area', 'clusterName', 'active']);
+      const LEADER_USER_ALLOWED_FIELDS = new Set(['name', 'username', 'phone', 'email', 'altEmail', 'area', 'clusterName', 'active']);
       const ADMIN_USER_ALLOWED_FIELDS = new Set([
         'name',
         'username',
@@ -17737,11 +18141,52 @@ export async function createExpressApp(options?: {
         updates[k] = v;
       }
 
+      if (updates.name !== undefined) updates.name = String(updates.name).trim().replace(/\s+/g, ' ');
+      if (updates.username !== undefined) updates.username = String(updates.username).trim().toLowerCase().replace(/\s+/g, '');
+      if (updates.email !== undefined) updates.email = updates.email ? String(updates.email).trim().toLowerCase() : '';
+
       if (updates.role !== undefined) {
         if (!(VALID_SYSTEM_ROLES as readonly string[]).includes(updates.role)) {
           return res.status(400).json({
             success: false,
             error: { code: 'INVALID_ROLE', message: `Role tidak valid. Pilihan role: ${VALID_SYSTEM_ROLES.join(', ')}` }
+          });
+        }
+        if (updates.role === 'installer' && existingUser.role !== 'installer') {
+          return res.status(403).json({
+            success: false,
+            error: { code: 'INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN', message: 'Akses Ditolak: Role Installer hanya dapat didaftarkan oleh Leader melalui Management Installer.' }
+          });
+        }
+      }
+
+      if (user.role === 'super_admin') {
+        const effRole = updates.role || existingUser.role;
+        const effContractor = updates.contractor !== undefined ? String(updates.contractor || '').trim() : String(existingUser.contractor || '').trim();
+        if ((effRole === 'leader' || effRole === 'installer') && !effContractor) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'CONTRACTOR_REQUIRED', message: 'Kontraktor wajib diisi untuk akun Leader atau Installer.' }
+          });
+        }
+      }
+
+      if (updates.name || updates.username || updates.email) {
+        let allKnownUsers: any[] = isLocalJsonModeAllowed() ? db.users : [];
+        if (isSupabaseMode()) {
+          const allRes = await getUsersFromSupabase(true);
+          if (allRes.success && allRes.data) allKnownUsers = allRes.data;
+        }
+        const dup = findDuplicateUserRecord(allKnownUsers, {
+          excludeId: id,
+          cleanName: updates.name,
+          cleanUsername: updates.username,
+          cleanEmail: updates.email || undefined
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            error: { code: 'ACCOUNT_ALREADY_EXISTS', message: 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.' }
           });
         }
       }
@@ -18003,6 +18448,568 @@ export async function createExpressApp(options?: {
       });
     }
   });
+
+  // =========================================================================
+  // DEDICATED MANAGEMENT INSTALLER API (Leader Registration & Scoped Roster)
+  // =========================================================================
+
+  app.get('/api/installers', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const actor = req.user!;
+      if (actor.role !== 'super_admin' && actor.role !== 'leader') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_INSTALLER_LIST',
+          'rbac',
+          req.originalUrl,
+          `Ditolak: ${actor.name} (${actor.role}) mencoba mengakses daftar Management Installer.`,
+          actor,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Hanya Super Admin dan Leader yang dapat mengakses Management Installer.',
+          code: 'FORBIDDEN_ROLE'
+        });
+      }
+
+      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({ success: false, error: 'Database authoritative Supabase tidak tersedia.', code: 'DATABASE_UNAVAILABLE' });
+      }
+
+      let usersList: ServerUser[] = [];
+      if (isSupabaseMode()) {
+        const listRes = await getUsersFromSupabase(false);
+        if (!listRes.success && !isLocalJsonModeAllowed()) {
+          return res.status(listRes.error?.isUnavailable ? 503 : 500).json({
+            success: false,
+            error: listRes.error?.message || 'Gagal memuat data Installer dari Supabase.',
+            code: 'DATABASE_UNAVAILABLE'
+          });
+        }
+        usersList = listRes.success && Array.isArray(listRes.data) ? listRes.data : [];
+      } else if (isLocalJsonModeAllowed()) {
+        usersList = db.users;
+      }
+
+      const installers = usersList
+        .filter(u => !u.isDeleted && String(u.role || '').trim().toLowerCase() === 'installer')
+        .filter(u => actor.role === 'super_admin' || isLeaderAllowedToManageInstaller(actor, u))
+        .map(u => {
+          const safe = sanitizeServerUserForClient(u as any);
+          return {
+            ...safe,
+            accountStatus: u.active ? ((u as any).accountStatus || (u as any).account_status || 'active') : 'inactive'
+          };
+        });
+
+      return res.json({
+        success: true,
+        installers,
+        total: installers.length
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Gagal memuat daftar Installer.',
+        code: 'INTERNAL_ERROR'
+      });
+    }
+  });
+
+  app.post('/api/installers', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const actor = req.user!;
+      if (actor.role !== 'leader') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_INSTALLER_CREATION',
+          'rbac',
+          'installer',
+          `Ditolak: ${actor.name} (${actor.role}) mencoba mendaftarkan akun Installer melalui /api/installers.`,
+          actor,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: actor.role === 'super_admin'
+            ? 'Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer baru. Registrasi Installer hanya dapat dilakukan oleh Leader.'
+            : 'Akses Ditolak: Hanya Leader yang berwenang mendaftarkan akun Installer baru.',
+          code: actor.role === 'super_admin' ? 'INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN' : 'FORBIDDEN_ROLE'
+        });
+      }
+
+      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({ success: false, error: 'Database authoritative Supabase tidak tersedia.', code: 'DATABASE_UNAVAILABLE' });
+      }
+
+      const body = req.body || {};
+      if (body.role !== undefined && body.role !== '' && String(body.role).trim() !== 'installer') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_NON_INSTALLER_CREATION',
+          'rbac',
+          String(body.role),
+          `Ditolak: Leader ${actor.name} mencoba membuat role ${body.role} melalui /api/installers.`,
+          actor,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Management Installer hanya dapat mendaftarkan akun dengan role Installer.',
+          code: 'LEADER_ONLY_INSTALLER_CREATION'
+        });
+      }
+
+      const cleanName = String(body.name || '').trim().replace(/\s+/g, ' ');
+      const cleanUsername = String(body.username || '').trim().toLowerCase().replace(/\s+/g, '');
+      const cleanPhone = String(body.phone || '').trim();
+      const cleanEmail = body.email ? String(body.email).trim().toLowerCase() : `${cleanUsername}@installer.morajaws.net`;
+
+      if (!cleanName || !cleanUsername || !cleanPhone) {
+        return res.status(400).json({
+          success: false,
+          error: 'Nama lengkap, username login, dan nomor telepon wajib diisi.',
+          code: 'INVALID_INPUT'
+        });
+      }
+
+      const leaderContractor = String(actor.contractor || '').trim();
+      const leaderContractorId = String(resolveUserContractorId(actor) || actor.contractorId || '').trim();
+      const leaderArea = String(actor.area || '').trim();
+
+      if (!leaderContractor && !leaderContractorId) {
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Akun Leader Anda belum memiliki assignment kontraktor yang valid.',
+          code: 'LEADER_SCOPE_MISSING'
+        });
+      }
+
+      if ((body.contractor && String(body.contractor).trim()) || (body.contractorId && String(body.contractorId).trim())) {
+        const matchesCtr = doesContractorScopeMatch({
+          userContractorId: leaderContractorId,
+          userContractorName: leaderContractor,
+          targetContractorId: body.contractorId,
+          targetContractorName: body.contractor
+        });
+        if (!matchesCtr) {
+          await logServerAuditAsync(
+            'ACCESS_DENIED_CROSS_CONTRACTOR_INSTALLER',
+            'rbac',
+            String(body.contractor || body.contractorId),
+            `Ditolak: Leader ${actor.name} mencoba mendaftarkan Installer di luar kontraktor (${body.contractor || body.contractorId}).`,
+            actor,
+            { level: 'critical' }
+          );
+          return res.status(403).json({
+            success: false,
+            error: 'Akses Ditolak: Leader tidak dapat mendaftarkan Installer di luar kontraktor yang menjadi kewenangannya.',
+            code: 'FORBIDDEN_SCOPE'
+          });
+        }
+      }
+
+      if (leaderArea && body.area && String(body.area).trim() && !isAreaMatch(String(body.area).trim(), leaderArea)) {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_CROSS_AREA_INSTALLER',
+          'rbac',
+          String(body.area),
+          `Ditolak: Leader ${actor.name} mencoba mendaftarkan Installer di luar area operasional (${body.area}).`,
+          actor,
+          { level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: `Akses Ditolak: Area "${body.area}" berada di luar cakupan area Leader (${leaderArea}).`,
+          code: 'FORBIDDEN_SCOPE'
+        });
+      }
+
+      const assignedContractor = leaderContractor || leaderContractorId;
+      const assignedContractorId = leaderContractorId || undefined;
+      const assignedArea = leaderArea || String(body.area || '').trim();
+
+      if (!assignedArea) {
+        return res.status(400).json({
+          success: false,
+          error: 'Area operasional wajib ditentukan sesuai cakupan Leader.',
+          code: 'AREA_REQUIRED'
+        });
+      }
+
+      // Duplicate validation across ALL non-deleted users
+      let allKnownUsers: ServerUser[] = isLocalJsonModeAllowed() ? db.users : [];
+      if (isSupabaseMode()) {
+        const listRes = await getUsersFromSupabase(true);
+        if (!listRes.success && !isLocalJsonModeAllowed()) {
+          return res.status(listRes.error?.isUnavailable ? 503 : 500).json({
+            success: false,
+            error: listRes.error?.message || 'Database Supabase tidak tersedia.',
+            code: 'DATABASE_UNAVAILABLE'
+          });
+        }
+        if (listRes.success && Array.isArray(listRes.data)) allKnownUsers = listRes.data;
+      }
+
+      const dup = findDuplicateUserRecord(allKnownUsers, { cleanName, cleanUsername, cleanEmail });
+      if (dup) {
+        return res.status(409).json({
+          success: false,
+          error: 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.',
+          code: 'ACCOUNT_ALREADY_EXISTS'
+        });
+      }
+
+      const providedPassword = typeof body.password === 'string' && body.password.length > 0 ? body.password : '';
+      let passwordHash = '';
+      let oneTimeResetToken: string | undefined;
+      let resetTokenHash: string | null = null;
+      let resetTokenExpiresAt: string | null = null;
+      let resetTokenIssuedAt: string | null = null;
+
+      if (providedPassword) {
+        const strength = validatePasswordStrength(providedPassword, {
+          username: cleanUsername,
+          email: cleanEmail,
+          name: cleanName
+        });
+        if (!strength.valid) {
+          return res.status(400).json({
+            success: false,
+            error: strength.error || 'Kata sandi awal tidak memenuhi kebijakan keamanan.',
+            code: 'WEAK_PASSWORD'
+          });
+        }
+        passwordHash = await hashPasswordWithBcrypt(providedPassword);
+      } else {
+        passwordHash = await generateUniqueCryptographicPlaceholderHash();
+        const tokenPair = generateSingleUseResetTokenPair(24);
+        oneTimeResetToken = tokenPair.rawToken;
+        resetTokenHash = tokenPair.tokenHash;
+        resetTokenExpiresAt = tokenPair.expiresAt;
+        resetTokenIssuedAt = tokenPair.issuedAt;
+      }
+
+      const nowIso = new Date().toISOString();
+      const newInstaller: ServerUser = {
+        id: `usr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        name: cleanName,
+        username: cleanUsername,
+        email: cleanEmail,
+        phone: cleanPhone,
+        role: 'installer',
+        contractor: assignedContractor,
+        contractorId: assignedContractorId,
+        area: assignedArea,
+        active: body.active !== false,
+        passwordHash,
+        mustChangePassword: true,
+        sessionVersion: 1,
+        ...(resetTokenHash ? { resetTokenHash, resetTokenExpiresAt, resetTokenIssuedAt, resetTokenUsedAt: null } : {}),
+        createdAt: nowIso
+      } as any;
+
+      if (isSupabaseMode()) {
+        const insRes = await insertUserToSupabase(newInstaller);
+        if (!insRes.success) {
+          return res.status(insRes.error?.isUnavailable ? 503 : 500).json({
+            success: false,
+            error: insRes.error?.message || 'Gagal menyimpan akun Installer ke Supabase PostgreSQL.',
+            code: 'DB_INSERT_ERROR'
+          });
+        }
+      }
+
+      if (isLocalJsonModeAllowed()) {
+        db.users.push(newInstaller);
+        saveDatabaseToDisk();
+      }
+
+      await logServerAuditAsync(
+        'INSTALLER_REGISTERED_BY_LEADER',
+        'users',
+        newInstaller.id,
+        `Leader ${actor.name} mendaftarkan akun Installer baru: ${newInstaller.name} (@${newInstaller.username}) untuk ${assignedContractor} (${assignedArea}).`,
+        actor,
+        { targetUserId: newInstaller.id }
+      );
+
+      const safeInstaller = sanitizeServerUserForClient(newInstaller as any);
+      return res.status(201).json({
+        success: true,
+        message: `Akun Installer ${newInstaller.name} berhasil didaftarkan.`,
+        installer: safeInstaller,
+        ...(oneTimeResetToken
+          ? {
+              oneTimeToken: oneTimeResetToken,
+              oneTimeResetToken,
+              expiresAt: resetTokenExpiresAt,
+              resetTokenExpiresAt
+            }
+          : {})
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Gagal mendaftarkan akun Installer.',
+        code: 'INTERNAL_ERROR'
+      });
+    }
+  });
+
+  const handleUpdateInstallerRoute = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      const actor = req.user!;
+      if (actor.role !== 'leader' && actor.role !== 'super_admin') {
+        await logServerAuditAsync(
+          'ACCESS_DENIED_INSTALLER_UPDATE',
+          'rbac',
+          id,
+          `Ditolak: ${actor.name} (${actor.role}) mencoba memperbarui Installer ${id}.`,
+          actor,
+          { targetUserId: id, level: 'critical' }
+        );
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Anda tidak memiliki izin untuk memperbarui akun Installer.',
+          code: 'FORBIDDEN_ROLE'
+        });
+      }
+
+      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({ success: false, error: 'Database authoritative Supabase tidak tersedia.', code: 'DATABASE_UNAVAILABLE' });
+      }
+
+      let existingInstaller: ServerUser | null = null;
+      if (isSupabaseMode()) {
+        const resUser = await getUserByIdFromSupabase(id);
+        if (resUser.success && resUser.data) existingInstaller = resUser.data;
+      }
+      if (!existingInstaller && isLocalJsonModeAllowed()) {
+        existingInstaller = db.users.find(u => u.id === id) || null;
+      }
+
+      if (!existingInstaller || existingInstaller.isDeleted) {
+        return res.status(404).json({ success: false, error: 'Akun Installer tidak ditemukan.', code: 'NOT_FOUND' });
+      }
+      if (String(existingInstaller.role || '').trim().toLowerCase() !== 'installer') {
+        return res.status(400).json({
+          success: false,
+          error: 'Target akun bukan role Installer. Gunakan Management User untuk mengelola akun non-Installer.',
+          code: 'TARGET_NOT_INSTALLER'
+        });
+      }
+
+      const body = req.body || {};
+
+      if (actor.role === 'leader') {
+        if (!isLeaderAllowedToManageInstaller(actor, existingInstaller)) {
+          await logServerAuditAsync(
+            'ACCESS_DENIED_CROSS_SCOPE_INSTALLER_UPDATE',
+            'rbac',
+            id,
+            `Ditolak: Leader ${actor.name} mencoba mengedit Installer ${existingInstaller.username} di luar cakupan kontraktor/area.`,
+            actor,
+            { targetUserId: id, level: 'critical' }
+          );
+          return res.status(403).json({
+            success: false,
+            error: 'Akses Ditolak: Leader hanya dapat mengedit Installer dalam cakupan kontraktor dan area miliknya.',
+            code: 'FORBIDDEN_SCOPE'
+          });
+        }
+        if (body.role !== undefined && String(body.role).trim() !== '' && String(body.role).trim() !== 'installer') {
+          return res.status(403).json({
+            success: false,
+            error: 'Akses Ditolak: Leader tidak dapat mengubah role akun Installer.',
+            code: 'FORBIDDEN_ROLE'
+          });
+        }
+        if (
+          (body.contractor !== undefined && String(body.contractor).trim() !== '') ||
+          (body.contractorId !== undefined && String(body.contractorId).trim() !== '')
+        ) {
+          if (!doesContractorScopeMatch({
+            userContractorId: actor.contractorId,
+            userContractorName: actor.contractor,
+            targetContractorId: body.contractorId,
+            targetContractorName: body.contractor
+          })) {
+            return res.status(403).json({
+              success: false,
+              error: 'Akses Ditolak: Leader tidak dapat memindahkan Installer ke kontraktor lain.',
+              code: 'FORBIDDEN_SCOPE'
+            });
+          }
+        }
+        if (body.area !== undefined && actor.area && String(body.area).trim() && !isAreaMatch(String(body.area).trim(), actor.area)) {
+          return res.status(403).json({
+            success: false,
+            error: `Akses Ditolak: Area "${body.area}" berada di luar cakupan area Leader (${actor.area}).`,
+            code: 'FORBIDDEN_SCOPE'
+          });
+        }
+      }
+
+      const nextContractor = actor.role === 'super_admin' && body.contractor !== undefined
+        ? String(body.contractor || '').trim()
+        : (existingInstaller.contractor || '');
+      const nextContractorId = actor.role === 'super_admin' && body.contractorId !== undefined
+        ? String(body.contractorId || '').trim()
+        : (existingInstaller.contractorId || '');
+      const nextArea = body.area !== undefined ? String(body.area || '').trim() : (existingInstaller.area || '');
+
+      if (!nextContractor) {
+        return res.status(400).json({
+          success: false,
+          error: 'Kontraktor wajib dipertahankan untuk akun Installer.',
+          code: 'CONTRACTOR_REQUIRED'
+        });
+      }
+
+      if (actor.role === 'super_admin' && (body.contractor !== undefined || body.contractorId !== undefined || body.area !== undefined)) {
+        let knownContractors: any[] = Array.isArray(db.contractors) ? db.contractors : [];
+        if (knownContractors.length === 0 && isSupabaseMode()) {
+          const cRes = await getContractorsFromSupabase().catch(() => ({ success: false, data: [] }));
+          if (cRes.success && Array.isArray(cRes.data)) knownContractors = cRes.data;
+        }
+        if (knownContractors.length > 0) {
+          const matchedCtr = knownContractors.find((c: any) =>
+            doesContractorScopeMatch({
+              userContractorId: c.id,
+              userContractorName: c.name,
+              targetContractorId: nextContractorId,
+              targetContractorName: nextContractor
+            })
+          );
+          if (!matchedCtr) {
+            return res.status(400).json({
+              success: false,
+              error: 'Kontraktor yang dipilih tidak terdaftar dalam sistem.',
+              code: 'INVALID_CONTRACTOR'
+            });
+          }
+          if (nextArea && Array.isArray(matchedCtr.coverageAreas) && matchedCtr.coverageAreas.length > 0) {
+            const areaAllowed =
+              isAreaMatch(nextArea, existingInstaller.area || '') ||
+              matchedCtr.coverageAreas.some((ca: string) => isAreaMatch(nextArea, ca));
+            if (!areaAllowed) {
+              return res.status(403).json({
+                success: false,
+                error: `Area "${nextArea}" berada di luar cakupan operasional kontraktor ${matchedCtr.name}.`,
+                code: 'FORBIDDEN_AREA_SCOPE'
+              });
+            }
+          }
+        }
+      }
+
+      const cleanName = body.name !== undefined ? String(body.name).trim().replace(/\s+/g, ' ') : undefined;
+      const cleanUsername = body.username !== undefined ? String(body.username).trim().toLowerCase().replace(/\s+/g, '') : undefined;
+      const cleanEmail = body.email !== undefined && body.email !== '' ? String(body.email).trim().toLowerCase() : undefined;
+
+      if (cleanName === '' || cleanUsername === '') {
+        return res.status(400).json({ success: false, error: 'Nama lengkap dan username tidak boleh kosong.', code: 'INVALID_INPUT' });
+      }
+
+      if (cleanName || cleanUsername || cleanEmail) {
+        let allKnownUsers: ServerUser[] = isLocalJsonModeAllowed() ? db.users : [];
+        if (isSupabaseMode()) {
+          const listRes = await getUsersFromSupabase(true);
+          if (listRes.success && Array.isArray(listRes.data)) allKnownUsers = listRes.data;
+        }
+        const dup = findDuplicateUserRecord(allKnownUsers, {
+          excludeId: id,
+          cleanName,
+          cleanUsername,
+          cleanEmail
+        });
+        if (dup) {
+          return res.status(409).json({
+            success: false,
+            error: 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.',
+            code: 'ACCOUNT_ALREADY_EXISTS'
+          });
+        }
+      }
+
+      const updates: Partial<ServerUser> = {};
+      if (cleanName) updates.name = cleanName;
+      if (cleanUsername) updates.username = cleanUsername;
+      if (body.email !== undefined) updates.email = cleanEmail || '';
+      if (body.phone !== undefined) updates.phone = body.phone ? String(body.phone).trim() : '';
+      if (body.area !== undefined) updates.area = nextArea;
+      if (actor.role === 'super_admin') {
+        if (body.contractor !== undefined) updates.contractor = nextContractor;
+        if (body.contractorId !== undefined) updates.contractorId = nextContractorId || undefined;
+      }
+      if (typeof body.active === 'boolean') {
+        updates.active = body.active;
+      }
+
+      const isSensitiveMod =
+        (updates.active !== undefined && updates.active !== existingInstaller.active) ||
+        (updates.contractor !== undefined && updates.contractor !== existingInstaller.contractor) ||
+        (updates.area !== undefined && updates.area !== existingInstaller.area) ||
+        (updates.username !== undefined && updates.username !== existingInstaller.username);
+
+      if (isSensitiveMod) {
+        updates.sessionVersion = (existingInstaller.sessionVersion || 1) + 1;
+        SERVER_SESSIONS.forEach(s => {
+          if (s.userId === id) s.status = 'revoked';
+        });
+        await revokeAllUserSessions(id, `Installer update by ${actor.name}`, { skipVersionIncrement: true }).catch(() => {});
+        if (updates.active === false) {
+          await endInstallerTrackingSession({ installerId: id, reason: 'ended' }).catch(() => {});
+        }
+      }
+
+      let savedUser: ServerUser = { ...existingInstaller, ...updates };
+      if (isSupabaseMode()) {
+        const updRes = await updateUserInSupabase(id, updates);
+        if (!updRes.success && !isLocalJsonModeAllowed()) {
+          return res.status(updRes.error?.isUnavailable ? 503 : 500).json({
+            success: false,
+            error: updRes.error?.message || 'Gagal memperbarui data Installer di Supabase.',
+            code: 'DB_UPDATE_ERROR'
+          });
+        }
+        if (updRes.success && updRes.data) savedUser = updRes.data;
+      }
+
+      if (isLocalJsonModeAllowed()) {
+        const localU = db.users.find(u => u.id === id);
+        if (localU) {
+          Object.assign(localU, updates);
+          savedUser = localU;
+        }
+        saveDatabaseToDisk();
+      }
+
+      await logServerAuditAsync(
+        'INSTALLER_UPDATED',
+        'users',
+        id,
+        `${actor.role === 'super_admin' ? 'Superadmin' : 'Leader'} ${actor.name} memperbarui data Installer ${savedUser.name} (@${savedUser.username}).`,
+        actor,
+        { targetUserId: id }
+      );
+
+      return res.json({
+        success: true,
+        message: `Data Installer ${savedUser.name} berhasil diperbarui.`,
+        installer: sanitizeServerUserForClient(savedUser as any)
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Gagal memperbarui akun Installer.',
+        code: 'INTERNAL_ERROR'
+      });
+    }
+  };
+
+  app.put('/api/installers/:id', requireAuth, handleUpdateInstallerRoute);
+  app.patch('/api/installers/:id', requireAuth, handleUpdateInstallerRoute);
 
   // 15. GET /api/supabase/contractors
   app.get('/api/supabase/contractors', requireAuth, async (_req: AuthenticatedRequest, res: Response) => {
@@ -22662,7 +23669,11 @@ export async function createExpressApp(options?: {
         const status = result.code === 'USER_NOT_FOUND' ? 404 : 400;
         return res.status(status).json(result);
       }
-      return res.json(result);
+      return res.json({
+        ...result,
+        oneTimeToken: result.resetToken,
+        oneTimeResetToken: result.resetToken
+      });
     } catch (err: any) {
       return res.status(500).json({
         success: false,

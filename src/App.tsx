@@ -158,6 +158,10 @@ const MonitoringMapsView = lazyWithChunkRetry(
   () => import('./components/maps/MonitoringMapsView').then(m => ({ default: m.MonitoringMapsView })),
   'MonitoringMapsView'
 );
+const ManagementInstallerView = lazyWithChunkRetry(
+  () => import('./components/users/ManagementInstallerView').then(m => ({ default: m.ManagementInstallerView })),
+  'ManagementInstallerView'
+);
 
 interface AccessDeniedRedirectViewProps {
   title: string;
@@ -457,6 +461,21 @@ const MainLayout: React.FC = () => {
       );
       return;
     }
+    // super_admin already returns early at the top of this effect; only leader (and super_admin) may access installer_mgmt
+    if (activeTab === 'installer_mgmt' && currentUser.role !== 'leader') {
+      const safeHome =
+        currentUser.role === 'installer'
+          ? 'installer_dashboard'
+          : currentUser.role === 'dispatch'
+          ? 'tickets'
+          : 'dashboard';
+      setActiveTab(safeHome);
+      toast.warning(
+        'Menu Management Installer hanya tersedia untuk Superadmin dan Leader Area.',
+        'Hak Akses Dibatasi'
+      );
+      return;
+    }
     const reqPerm = tabPermMap[activeTab];
     if (reqPerm && !hasPermission(reqPerm)) {
       const safeHome =
@@ -513,6 +532,9 @@ const MainLayout: React.FC = () => {
     if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
       targetTab = getRoleSafeDefaultTab(currentUser?.role);
     }
+    if (targetTab === 'installer_mgmt' && currentUser?.role !== 'super_admin' && currentUser?.role !== 'leader') {
+      targetTab = getRoleSafeDefaultTab(currentUser?.role);
+    }
     if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
       targetTab = getRoleSafeDefaultTab(currentUser?.role);
     }
@@ -552,6 +574,9 @@ const MainLayout: React.FC = () => {
           targetTab = 'installer_dashboard';
         }
         if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
+          targetTab = getRoleSafeDefaultTab(currentUser?.role);
+        }
+        if (targetTab === 'installer_mgmt' && currentUser?.role !== 'super_admin' && currentUser?.role !== 'leader') {
           targetTab = getRoleSafeDefaultTab(currentUser?.role);
         }
         if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
@@ -1103,15 +1128,18 @@ const MainLayout: React.FC = () => {
           />
         );
       case 'installer_mgmt':
-        return (
-          <LeaderPortal
-            onSelectTicket={handleOpenTicketDetail}
-            onOpenWhatsApp={handleOpenWhatsAppModal}
-            onNavigate={tab => navigateTo(tab)}
-            activeLeaderTab="installer_mgmt"
-            onLeaderTabChange={tab => navigateTo(tab)}
-          />
-        );
+        if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
+          const redirectTarget = isInstaller ? 'installer_dashboard' : 'tickets';
+          return (
+            <AccessDeniedRedirectView
+              title="Akses Ditolak: Management Installer"
+              description={`Modul Management Installer hanya dapat diakses oleh Leader Area dan Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+              redirectTarget={redirectTarget}
+              onRedirect={tab => navigateTo(tab)}
+            />
+          );
+        }
+        return <ManagementInstallerView />;
       case 'quota_settings':
         if (currentUser.role !== 'super_admin') {
           const redirectTarget = isInstaller

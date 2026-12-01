@@ -24,7 +24,9 @@ export interface BuildAndroidBottomNavItemsParams {
   role?: string | null;
   hasPermission?: (permission: Permission) => boolean;
   verifNavMenuItem?: { visible?: boolean; roles?: string[] } | null;
-  totalActiveTickets: number;
+  ticketMyRepublicCount?: number;
+  /** @deprecated Use ticketMyRepublicCount (WO Assigned Aggregate Count) */
+  totalActiveTickets?: number;
   butuhApprovalCount: number;
   unreadMessages: number;
   isMenuOpen: boolean;
@@ -39,6 +41,7 @@ export function buildAndroidBottomNavItems(
     role,
     hasPermission,
     verifNavMenuItem,
+    ticketMyRepublicCount,
     totalActiveTickets,
     butuhApprovalCount,
     unreadMessages,
@@ -50,6 +53,9 @@ export function buildAndroidBottomNavItems(
   const isSuperOrDispatch = role === 'super_admin' || role === 'dispatch';
   const canImportWO = role === 'super_admin';
   const canSeeVerification = canAccessVerificationDesk(role, hasPermission, verifNavMenuItem);
+  const resolvedTicketMyRepublicCount = isSuperOrDispatch
+    ? Number(ticketMyRepublicCount ?? totalActiveTickets ?? 0)
+    : 0;
 
   const list: DynamicCurvedNavItem[] = [
     {
@@ -64,7 +70,8 @@ export function buildAndroidBottomNavItems(
       label: 'Tiket WO',
       icon: TicketIcon,
       onClick: () => onNavigate('tickets'),
-      badge: totalActiveTickets > 0 ? totalActiveTickets : undefined,
+      badge: resolvedTicketMyRepublicCount > 0 ? resolvedTicketMyRepublicCount : undefined,
+      exactBadge: true,
       badgeToneClass: 'bg-[#D45B66] dark:bg-rose-500 text-white font-bold'
     }
   ];
@@ -128,7 +135,13 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
   onToggleMenu,
   isMenuOpen
 }) => {
-  const { scopedTickets, currentUser, totalLiveChatUnreadCount, hasPermission } = useApp();
+  const {
+    scopedTickets,
+    currentUser,
+    totalLiveChatUnreadCount,
+    hasPermission,
+    ticketMyRepublicCount
+  } = useApp();
   const unreadMessages = totalLiveChatUnreadCount;
   const { config, standaloneMenus } = useUIConfig();
   const { isHidden } = useBottomNavVisibility();
@@ -140,7 +153,6 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
     }
   }, [isHidden]);
 
-  const totalActiveTickets = scopedTickets.filter((t) => !t.isArchived && !t.isDeleted).length;
   const butuhApprovalCount = useMemo(
     () =>
       scopedTickets.filter(
@@ -167,7 +179,7 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
         role: currentUser.role,
         hasPermission,
         verifNavMenuItem,
-        totalActiveTickets,
+        ticketMyRepublicCount,
         butuhApprovalCount,
         unreadMessages,
         isMenuOpen,
@@ -178,7 +190,7 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
       currentUser.role,
       hasPermission,
       verifNavMenuItem,
-      totalActiveTickets,
+      ticketMyRepublicCount,
       butuhApprovalCount,
       unreadMessages,
       isMenuOpen,
