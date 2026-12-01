@@ -1557,6 +1557,10 @@ function sanitizePostgrestQuotedValue(raw: string): string {
   const cleaned = String(raw || '')
     .trim()
     .replace(/[\r\n\0"\\]/g, '');
+  if (!cleaned) return '""';
+  if (/^[a-zA-Z0-9_.-]+$/.test(cleaned)) {
+    return cleaned;
+  }
   return `"${cleaned}"`;
 }
 
@@ -1773,16 +1777,24 @@ export async function getWorkOrdersFromSupabasePaginated(
     // DB-level role scoping pushdown (defense-in-depth alongside scopeTicketsForUser)
     if (options.userRole === 'installer' && options.userId) {
       const safeUid = sanitizePostgrestQuotedValue(options.userId);
-      const hasMissingInstallerCol =
-        missingWorkOrderColumnsCache.has('installer_id') ||
-        missingWorkOrderColumnsCache.has('installer_uid') ||
-        missingWorkOrderColumnsCache.has('assigned_to_uid');
-      if (useExtendedInstallerCols && !hasMissingInstallerCol) {
-        q = q.or(`installer_id.eq.${safeUid},installer_uid.eq.${safeUid},assigned_to_uid.eq.${safeUid}`);
-      } else {
-        // Fallback for base 001_core_morajaws_schema where installer IDs are persisted in JSONB payload
-        q = q.or(`payload->>installerId.eq.${safeUid},payload->>installerUid.eq.${safeUid},payload->>assignedToUid.eq.${safeUid}`);
+      const installerOrParts: string[] = [];
+      if (useExtendedInstallerCols) {
+        if (!missingWorkOrderColumnsCache.has('installer_id')) {
+          installerOrParts.push(`installer_id.eq.${safeUid}`);
+        }
+        if (!missingWorkOrderColumnsCache.has('installer_uid')) {
+          installerOrParts.push(`installer_uid.eq.${safeUid}`);
+        }
+        if (!missingWorkOrderColumnsCache.has('assigned_to_uid')) {
+          installerOrParts.push(`assigned_to_uid.eq.${safeUid}`);
+        }
       }
+      installerOrParts.push(
+        `payload->>installerId.eq.${safeUid}`,
+        `payload->>installerUid.eq.${safeUid}`,
+        `payload->>assignedToUid.eq.${safeUid}`
+      );
+      q = q.or(installerOrParts.join(','));
     } else if (options.userRole === 'leader' && options.userContractor) {
       const lc = sanitizePostgrestIlikeTerm(options.userContractor);
       if (lc) {
@@ -1793,13 +1805,17 @@ export async function getWorkOrdersFromSupabasePaginated(
   };
 
   try {
-    let useExtendedCols = !missingWorkOrderColumnsCache.has('installer_id');
+    let useExtendedCols = !(
+      missingWorkOrderColumnsCache.has('installer_id') &&
+      missingWorkOrderColumnsCache.has('installer_uid') &&
+      missingWorkOrderColumnsCache.has('assigned_to_uid')
+    );
     let forceWildcardSelect = false;
     let data: any[] | null = null;
     let count: number | null = null;
     let error: any = null;
 
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 12; attempt++) {
       const selectCols =
         options.lightweight !== false
           ? forceWildcardSelect
@@ -1821,10 +1837,9 @@ export async function getWorkOrdersFromSupabasePaginated(
       }
       const recorded = recordMissingWorkOrderColumn(error);
       if (
-        recorded === 'installer_id' ||
-        recorded === 'installer_uid' ||
-        recorded === 'assigned_to_uid' ||
-        useExtendedCols
+        recorded === 'installer_id' &&
+        missingWorkOrderColumnsCache.has('installer_uid') &&
+        missingWorkOrderColumnsCache.has('assigned_to_uid')
       ) {
         useExtendedCols = false;
       }

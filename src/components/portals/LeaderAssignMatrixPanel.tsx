@@ -83,7 +83,7 @@ interface LeaderAssignMatrixPanelProps {
   isLeaderRole: boolean;
   isSubmittingAssign?: boolean;
   isLoadingInstallers?: boolean;
-  onInlineAssign: (ticket: Ticket, installerName: string) => void;
+  onInlineAssign: (ticket: Ticket, installerName: string, installerId?: string) => void;
   onOpenReassignModal: (ticket: Ticket) => void;
   onOpenWhatsAppModal: (ticket: Ticket) => void;
   onSelectTicket: (ticket: Ticket) => void;
@@ -126,8 +126,13 @@ function getCustomerInitials(name?: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
+function isTicketAssignedName(installerName?: string): boolean {
+  const norm = String(installerName || '').trim().toLowerCase();
+  return Boolean(norm && norm !== 'unassigned' && norm !== '-');
+}
+
 function getInstallerBadgeInfo(ticket: Ticket): { label: string; cls: string; dot?: string } {
-  const raw = !ticket.installerName ? 'Unassigned' : ticket.statusWOInstaller || 'Assigned';
+  const raw = !isTicketAssignedName(ticket.installerName) ? 'Unassigned' : ticket.statusWOInstaller || 'Assigned';
   const resolved = resolveUnifiedStatusVisual(raw, 'wo_installer');
   return {
     label: resolved.label,
@@ -541,14 +546,14 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
         <div className={`grid gap-3.5 ${isCompactUI ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'}`}>
           {paginatedTickets.map(t => {
             const isSelected = selectedTicketIds.includes(t.id);
-            const isUnassigned = !t.installerName;
+            const isUnassigned = !isTicketAssignedName(t.installerName);
             const instBadge = getInstallerBadgeInfo(t);
             const waBadge = getWhatsAppBadgeInfo(t);
             const slotIdx = normalizeSlotIndex(t.slotTime);
             const slotBadgeLabel = formatSlotBadgeLabel(t.slotTime);
 
-            const assignedTech = t.installerName
-              ? techLookupMap.get(t.installerName.toLowerCase().trim())
+            const assignedTech = isTicketAssignedName(t.installerName)
+              ? techLookupMap.get(String(t.installerName).toLowerCase().trim())
               : undefined;
 
             const sortedInlineCandidates = [...technicians].sort((a, b) => {
@@ -806,7 +811,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                           disabled={!chosenInstallerName || isSubmittingAssign}
                           onClick={() => {
                             if (!chosenInstallerName || isSubmittingAssign) return;
-                            onInlineAssign(t, chosenInstallerName);
+                            onInlineAssign(t, chosenInstallerName, chosenTechObj?.installer.id);
                             setPendingInlineChoice(prev => {
                               const next = { ...prev };
                               delete next[t.id];

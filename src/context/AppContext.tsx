@@ -453,7 +453,7 @@ interface AppContextType {
     updates: Partial<Ticket>,
     reason?: string
   ) => { success: boolean; error?: string; promise?: Promise<{ success: boolean; error?: string }> };
-  assignTicketPersonnel: (ticketId: string, leaderName?: string, installerName?: string, installerId?: string) => Promise<AssignmentActionResult>;
+  assignTicketPersonnel: (ticketId: string, leaderName?: string, installerName?: string, installerId?: string, slotTime?: string) => Promise<AssignmentActionResult>;
   bulkAssignPersonnel: (ticketIds: string[], leaderName?: string, installerName?: string, slotTime?: string, remarks?: string, installerId?: string) => Promise<AssignmentActionResult>;
   reassignTicketPersonnel: (ticketId: string, newInstallerName: string, reason: string, newInstallerId?: string) => Promise<ReassignActionResult>;
   rescheduleOverdueAppointment: (
@@ -7031,7 +7031,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ticketId: string,
     _leaderName?: string,
     installerName?: string,
-    installerId?: string
+    installerId?: string,
+    slotTime?: string
   ): Promise<AssignmentActionResult> => {
     // App Flow 2: Strictly ONLY Leader can assign WO to technician
     if (currentUser.role !== 'leader') {
@@ -7104,12 +7105,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const norm = (v?: string) => String(v || '').toLowerCase().trim();
     const resolvedInstName = matchedInstaller?.name || cleanInstName;
     const resolvedInstId = matchedInstaller?.id || installerId;
+    const cleanSlotTime = typeof slotTime === 'string' && slotTime.trim() ? slotTime.trim() : undefined;
 
-    // Guard: skip redundant request/notification if already assigned to the exact same installer
+    // Guard: skip redundant request/notification only if installer, installerId, status, and slotTime all already match
     if (
       resolvedInstName &&
       norm(targetTicket.installerName) === norm(resolvedInstName) &&
-      (!resolvedInstId || !targetTicket.installerId || targetTicket.installerId === resolvedInstId) &&
+      (!resolvedInstId || targetTicket.installerId === resolvedInstId) &&
+      (!cleanSlotTime || norm(targetTicket.slotTime) === norm(cleanSlotTime)) &&
       norm(targetTicket.statusWOInstaller) !== 'unassigned'
     ) {
       return { success: true, count: 1, workOrders: [targetTicket] };
@@ -7129,6 +7132,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       installer: matchedInstaller,
       installerNameInput: resolvedInstName,
       leader: currentUser,
+      slotTime: cleanSlotTime,
       nowIso
     });
 
@@ -7163,7 +7167,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           woNumber: finalTicketItem.woNumber,
           installerName: resolvedInstName,
           installerId: resolvedInstId,
-          installerContact: matchedInstaller?.phone
+          installerContact: matchedInstaller?.phone,
+          ...(cleanSlotTime ? { slotTime: cleanSlotTime } : {})
         })
       });
       const json = apiRes.data || {};

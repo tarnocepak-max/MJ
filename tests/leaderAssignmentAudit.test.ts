@@ -28,7 +28,8 @@ import {
 
 import {
   createExpressApp,
-  SERVER_SESSIONS
+  SERVER_SESSIONS,
+  getJakartaDateStringServer
 } from '../server.ts';
 
 import type { Ticket, User } from '../src/types/index.ts';
@@ -712,6 +713,7 @@ test('HTTP endpoints: POST /api/tickets/assign & GET /api/supabase/users work en
   process.env.SUPABASE_URL = 'https://mock-project.supabase.co';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock_service_role_key_for_test';
 
+  const todayWib = getJakartaDateStringServer(new Date());
   const mock = createProductionCompatibleMockSupabase({
     strictProductionColumnsOnly: true,
     workOrders: [
@@ -722,13 +724,13 @@ test('HTTP endpoints: POST /api/tickets/assign & GET /api/supabase/users work en
         contractor_name: 'PT Fiberindo Mitra',
         contactor_name: 'PT Fiberindo Mitra',
         area: 'Bandung 02',
-        appointment_date: '2026-11-25',
+        appointment_date: todayWib,
         status_wo_installer: 'Unassigned',
         installer_id: null,
         installer_name: null,
         is_deleted: false,
         is_archived: false,
-        updated_at: '2026-11-25T00:00:00Z',
+        updated_at: `${todayWib}T00:00:00Z`,
         payload: { woNumber: 'WO-HTTP-001' }
       },
       {
@@ -738,11 +740,11 @@ test('HTTP endpoints: POST /api/tickets/assign & GET /api/supabase/users work en
         contractor_name: 'PT Kompetitor',
         contactor_name: 'PT Kompetitor',
         area: 'Bandung 02',
-        appointment_date: '2026-11-25',
+        appointment_date: todayWib,
         status_wo_installer: 'Unassigned',
         is_deleted: false,
         is_archived: false,
-        updated_at: '2026-11-25T00:00:00Z',
+        updated_at: `${todayWib}T00:00:00Z`,
         payload: { woNumber: 'WO-HTTP-999' }
       }
     ],

@@ -33,7 +33,7 @@ import {
   formatCoordinates,
   isValidCoordinatePair
 } from '../../services/mapsService';
-import { isContractorScopeMatchClient } from '../../services/assignmentClientHelpers';
+import { isContractorScopeMatchClient, isTicketInLeaderScope } from '../../services/assignmentClientHelpers';
 import {
   extractFullViewWhitelistSections,
   isEmptyImportValue
@@ -1438,7 +1438,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                             ? ticket.installerName
                             : <em className="text-[#C88735] font-normal">Belum Ditugaskan</em>}
                         </span>
-                        {currentUser.role === 'leader' && (
+                        {currentUser.role === 'leader' && isTicketInLeaderScope(ticket, currentUser) && !isLifecycleClosed(ticket) && (
                           <div className="min-w-[180px] max-w-full">
                             <SearchableInstallerSelect
                               value={
@@ -1451,7 +1451,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                                 ''
                               }
                               valueKey="id"
-                              disabled={isAssigningInstaller}
+                              disabled={isAssigningInstaller || Boolean(ticket.isDeleted || ticket.isArchived)}
                               isLoading={isDataLoading || isAssigningInstaller}
                               compact
                               allowEmptyOption

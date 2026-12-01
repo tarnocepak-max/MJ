@@ -15,7 +15,8 @@ import {
 
 import {
   createExpressApp,
-  SERVER_SESSIONS
+  SERVER_SESSIONS,
+  getJakartaDateStringServer
 } from '../server.ts';
 
 import type { Ticket, User } from '../src/types/index.ts';
@@ -670,6 +671,7 @@ test('10. Real Express POST /api/tickets/reassign & refresh setelah reassignment
   process.env.SUPABASE_URL = 'https://mock-project.supabase.co';
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock_service_role_key_for_test';
 
+  const todayWib = getJakartaDateStringServer(new Date());
   const mock = createReassignMockSupabase({
     workOrders: [
       {
@@ -679,14 +681,14 @@ test('10. Real Express POST /api/tickets/reassign & refresh setelah reassignment
         contractor_name: 'PT Fiberindo Mitra',
         contactor_name: 'PT Fiberindo Mitra',
         area: 'Bandung 02',
-        appointment_date: '2026-11-25',
+        appointment_date: todayWib,
         status_wo_agent: 'In Progress',
         status_wo_installer: 'Assigned',
         installer_id: INSTALLER_A.id,
         installer_name: INSTALLER_A.name,
         is_deleted: false,
         is_archived: false,
-        updated_at: '2026-11-25T00:00:00Z',
+        updated_at: `${todayWib}T00:00:00Z`,
         payload: {
           woNumber: 'WO-E2E-001',
           installerId: INSTALLER_A.id,
@@ -700,7 +702,7 @@ test('10. Real Express POST /api/tickets/reassign & refresh setelah reassignment
         contractor_name: 'PT Fiberindo Mitra',
         contactor_name: 'PT Fiberindo Mitra',
         area: 'Bandung 02',
-        appointment_date: '2026-11-25',
+        appointment_date: todayWib,
         status_wo_installer: 'Assigned',
         installer_id: INSTALLER_A.id,
         installer_name: INSTALLER_A.name,

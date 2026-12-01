@@ -518,6 +518,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const [quotaWarningModal, setQuotaWarningModal] = useState<{
     ticket: Ticket;
     installerName: string;
+    installerId?: string;
     currentCount: number;
     maxLimit: number;
     slotTime?: string;
@@ -680,6 +681,11 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     toast.success('Data Portal Leader berhasil diperbarui dari database.', 'Data Diperbarui');
   };
 
+  const isTicketAssigned = (t: Ticket): boolean => {
+    const n = String(t.installerName || '').trim().toLowerCase();
+    return Boolean(n && n !== 'unassigned' && n !== '-');
+  };
+
   // Operational Status Classification Helper
   const classifyTicketOperational = (t: Ticket): {
     category: 'unassigned' | 'waiting' | 'in_progress' | 'completed' | 'pending' | 'problem';
@@ -688,7 +694,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     color: string;
   } => {
     // 1. Unassigned
-    if (!t.installerName) {
+    if (!isTicketAssigned(t)) {
       return { category: 'unassigned', label: 'Belum Di-assign', progressPercent: 0, color: 'text-slate-500' };
     }
 
@@ -891,7 +897,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const assignCategoryOptions = useMemo(() => {
     const counts = new Map<string, number>();
     todayContractorTickets
-      .filter(t => !t.installerName)
+      .filter(t => !isTicketAssigned(t))
       .forEach(t => {
         const cat = String(t.ticketCategory || '').trim();
         if (cat) counts.set(cat, (counts.get(cat) || 0) + 1);
@@ -904,7 +910,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const reassignCategoryOptions = useMemo(() => {
     const counts = new Map<string, number>();
     todayContractorTickets
-      .filter(t => Boolean(t.installerName))
+      .filter(t => isTicketAssigned(t))
       .forEach(t => {
         const cat = String(t.ticketCategory || '').trim();
         if (cat) counts.set(cat, (counts.get(cat) || 0) + 1);
@@ -940,7 +946,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const avgAssignSlaMinutes = useMemo(() => {
     const diffs: number[] = [];
     todayContractorTickets.forEach(t => {
-      if (!t.installerName) return;
+      if (!isTicketAssigned(t)) return;
       const startIso = t.importedAt || t.createdAt;
       const endIso = t.reassignedAt || t.updatedAt;
       if (!startIso || !endIso) return;
@@ -1298,39 +1304,48 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   };
 
   // Single Ticket Assignment (Leader Only)
-  const handleAssignTicket = async (ticket: Ticket, installerName: string, slotTime?: string, bypassWarning = false) => {
+  const handleAssignTicket = async (
+    ticket: Ticket,
+    installerName: string,
+    slotTime?: string,
+    bypassWarning = false,
+    installerId?: string
+  ) => {
     if (!isLeaderRole) {
       toast.error('Hanya akun dengan peran Leader yang berwenang melakukan assign teknisi.', 'Akses Ditolak');
       return;
     }
-    if (!installerName || assignInFlightRef.current || isSubmittingAssign) return;
+    if ((!installerName && !installerId) || assignInFlightRef.current || isSubmittingAssign) return;
 
     const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const installerUser = myInstallers.find(
-      u => normStr(u.name) === normStr(installerName) || normStr(u.username) === normStr(installerName)
-    );
+    const installerUser =
+      (installerId ? myInstallers.find(u => u.id === installerId) : undefined) ||
+      myInstallers.find(
+        u => normStr(u.name) === normStr(installerName) || normStr(u.username) === normStr(installerName)
+      );
     if (!installerUser || !installerUser.id) {
-      const errMsg = `Akun teknisi "${installerName}" tidak ditemukan atau tidak aktif di cakupan Anda.`;
+      const errMsg = `Akun teknisi "${installerName || installerId}" tidak ditemukan atau tidak aktif di cakupan Anda.`;
       triggerNotice('error', errMsg);
       toast.error(errMsg, 'Teknisi Tidak Valid');
       return;
     }
 
     const targetDate = ticket.appointmentDate || scheduleDate;
-    const currentCount = getInstallerWOCountForDate(installerName, targetDate);
-    const maxLimit = getMaxQuotaForInstaller(installerName);
+    const currentCount = getInstallerWOCountForDate(installerUser.name, targetDate);
+    const maxLimit = getMaxQuotaForInstaller(installerUser.name);
 
     if (currentCount >= maxLimit && !bypassWarning) {
       if (quotaSettings.enforceStrictLimit) {
-        const quotaErrMsg = `Batas Kuota Tercapai: Teknisi ${installerName} sudah memiliki ${currentCount} WO pada tanggal ${targetDate} (Batas Kuota: ${maxLimit} WO).`;
+        const quotaErrMsg = `Batas Kuota Tercapai: Teknisi ${installerUser.name} sudah memiliki ${currentCount} WO pada tanggal ${targetDate} (Batas Kuota: ${maxLimit} WO).`;
         triggerNotice('error', quotaErrMsg);
         toast.error(quotaErrMsg, 'Batas Kuota Tercapai');
         return;
       } else {
-        toast.warning(`Teknisi ${installerName} melampaui kuota harian (${currentCount}/${maxLimit} WO).`, 'Peringatan Kuota');
+        toast.warning(`Teknisi ${installerUser.name} melampaui kuota harian (${currentCount}/${maxLimit} WO).`, 'Peringatan Kuota');
         setQuotaWarningModal({
           ticket,
-          installerName,
+          installerName: installerUser.name,
+          installerId: installerUser.id,
           currentCount,
           maxLimit,
           slotTime
@@ -1343,17 +1358,17 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     setIsSubmittingAssign(true);
     try {
       const res = await withFloatingLoading(`leader_assign_${ticket.id}`, 'Menugaskan teknisi...', () =>
-        assignTicketPersonnel(ticket.id, currentUser.name, installerUser.name, installerUser.id)
+        assignTicketPersonnel(ticket.id, currentUser.name, installerUser.name, installerUser.id, slotTime)
       );
       if (!res.success) {
-        triggerNotice('error', res.error || `Gagal menugaskan WO ${ticket.woNumber} ke ${installerName}.`);
+        triggerNotice('error', res.error || `Gagal menugaskan WO ${ticket.woNumber} ke ${installerUser.name}.`);
         return;
       }
 
       const persistedTicket = res.workOrders?.[0] || ticket;
       triggerNotice(
         'success',
-        `WO ${persistedTicket.woNumber} berhasil ditugaskan ke teknisi ${persistedTicket.installerName || installerName}!`
+        `WO ${persistedTicket.woNumber} berhasil ditugaskan ke teknisi ${persistedTicket.installerName || installerUser.name}!`
       );
 
       if (installerUser) {
@@ -1479,10 +1494,17 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       return;
     }
 
-    const tech = technicianSummaries.find(s => s.installer.name === bulkQuickInstaller);
+    const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const tech = technicianSummaries.find(
+      s =>
+        normStr(s.installer.name) === normStr(bulkQuickInstaller) ||
+        normStr(s.installer.username) === normStr(bulkQuickInstaller) ||
+        s.installer.id === bulkQuickInstaller
+    );
+    const resolvedTechName = tech?.installer.name || bulkQuickInstaller;
     if (tech && quotaSettings.enforceStrictLimit && tech.assignedCount + selectedTicketIds.length > tech.maxLimit) {
       toast.error(
-        `Kuota Tidak Mencukupi: ${bulkQuickInstaller} hanya memiliki ${tech.remainingSlots} slot kosong (${tech.assignedCount}/${tech.maxLimit}).`,
+        `Kuota Tidak Mencukupi: ${resolvedTechName} hanya memiliki ${tech.remainingSlots} slot kosong (${tech.assignedCount}/${tech.maxLimit}).`,
         'Batas Kuota Ketat'
       );
       return;
@@ -1495,7 +1517,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         bulkAssignPersonnel(
           selectedTicketIds,
           currentUser.name,
-          bulkQuickInstaller,
+          resolvedTechName,
           undefined,
           undefined,
           tech?.installer.id
@@ -1507,7 +1529,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       }
       setSelectedTicketIds([]);
       setBulkQuickInstaller('');
-      triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke ${bulkQuickInstaller}.`);
+      triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke ${resolvedTechName}.`);
     } finally {
       assignInFlightRef.current = false;
       setIsSubmittingAssign(false);
@@ -1543,12 +1565,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       }
       return;
     }
-    const firstUnassigned = filteredTickets.find(t => !t.installerName) || todayContractorTickets.find(t => !t.installerName);
+    const firstUnassigned =
+      filteredTickets.find(t => !isTicketAssigned(t)) ||
+      todayContractorTickets.find(t => !isTicketAssigned(t));
     if (!firstUnassigned) {
       toast.info('Tidak ada WO Unassigned yang tersedia untuk ditugaskan saat ini.', 'Semua Terjadwal');
       return;
     }
-    await handleAssignTicket(firstUnassigned, installer.name, firstUnassigned.slotTime);
+    await handleAssignTicket(firstUnassigned, installer.name, firstUnassigned.slotTime, false, installer.id);
   };
 
   // Bulk Reassign Execution via POST /api/tickets/bulk-reassign
@@ -2207,20 +2231,34 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             {t.contactorName || t.contractorName || '-'}
           </td>
         );
-      case 'installer':
+      case 'installer': {
+        const alreadyAssigned = isTicketAssigned(t);
+        const isFinalized =
+          Boolean(t.isDeleted || t.isArchived) ||
+          t.statusWOInstaller === 'Completed' ||
+          t.statusWOInstaller === 'Installed' ||
+          t.statusWOAgent === 'Closed';
         return (
           <td key={col.id} className="py-2.5 px-3 min-w-[205px]">
             <SearchableInstallerSelect
-              value={t.installerName || ''}
-              disabled={!isLeaderRole}
+              value={alreadyAssigned ? t.installerName || '' : ''}
+              disabled={!isLeaderRole || isSubmittingAssign || isFinalized}
               isLoading={isDataLoading}
               compact
               allowEmptyOption
-              emptyOptionLabel={t.installerName ? 'Ganti Teknisi...' : 'Pilih Teknisi...'}
-              placeholder={t.installerName ? 'Ganti Teknisi...' : 'Pilih Teknisi...'}
+              emptyOptionLabel={alreadyAssigned ? 'Ganti Teknisi...' : 'Pilih Teknisi...'}
+              placeholder={alreadyAssigned ? 'Ganti Teknisi...' : 'Pilih Teknisi...'}
               searchPlaceholder="Cari nama / username..."
               ariaLabel={`Pilih teknisi untuk ${t.woNumber}`}
-              title={isLeaderRole ? 'Pilih teknisi pelaksana' : 'Hanya Leader yang berwenang melakukan assign teknisi'}
+              title={
+                !isLeaderRole
+                  ? 'Hanya Leader yang berwenang melakukan assign teknisi'
+                  : isFinalized
+                  ? 'WO yang sudah selesai/ditutup tidak dapat diubah penugasannya'
+                  : alreadyAssigned
+                  ? 'Ganti teknisi melalui alur Reassign ber-audit'
+                  : 'Pilih teknisi pelaksana'
+              }
               options={myInstallers.map<SearchableInstallerOption>(inst => {
                 const targetDate = t.appointmentDate || scheduleDate;
                 const currentCount = getInstallerWOCountForDate(inst.name, targetDate);
@@ -2235,15 +2273,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   area: inst.area
                 };
               })}
-              onChange={val => {
-                if (isLeaderRole && val && val !== t.installerName) {
-                  handleAssignTicket(t, val, t.slotTime);
+              onChange={(val, opt) => {
+                if (!isLeaderRole || isFinalized || !val || val === t.installerName) return;
+                if (alreadyAssigned) {
+                  handleOpenReassignModal(t);
+                  return;
                 }
+                void handleAssignTicket(t, val, t.slotTime, false, opt?.id);
               }}
               triggerClassName={`w-full px-2 py-1 min-h-[32px] text-xs rounded-lg border font-medium ${
-                !isLeaderRole ? 'opacity-70 cursor-not-allowed ' : ''
+                !isLeaderRole || isFinalized ? 'opacity-70 cursor-not-allowed ' : ''
               }${
-                t.installerName
+                alreadyAssigned
                   ? 'bg-[var(--theme-bg)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border-[var(--theme-border)] dark:border-[#4b386b]'
                   : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 font-bold'
               }`}
@@ -2251,6 +2292,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             />
           </td>
         );
+      }
       case 'status':
         return (
           <td key={col.id} className="py-2.5 px-3 whitespace-nowrap">
@@ -2960,7 +3002,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 selectedTicketIds={selectedTicketIds}
                 onToggleSelectTicket={handleToggleSelectTicket}
                 onSelectAllUnassigned={checked => {
-                  const unassignedPageIds = paginatedTickets.filter(t => !t.installerName).map(t => t.id);
+                  const unassignedPageIds = paginatedTickets.filter(t => !isTicketAssigned(t)).map(t => t.id);
                   if (checked) {
                     setSelectedTicketIds(prev => Array.from(new Set([...prev, ...unassignedPageIds])));
                   } else {
@@ -2975,8 +3017,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               isLeaderRole={isLeaderRole}
               isSubmittingAssign={isSubmittingAssign}
               isLoadingInstallers={isDataLoading}
-              onInlineAssign={(ticket, installerName) => {
-                void handleAssignTicket(ticket, installerName, ticket.slotTime);
+              onInlineAssign={(ticket, installerName, installerId) => {
+                void handleAssignTicket(ticket, installerName, ticket.slotTime, false, installerId);
               }}
               onOpenReassignModal={handleOpenReassignModal}
               onOpenWhatsAppModal={ticket => {
@@ -3579,9 +3621,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 type="button"
                 disabled={isSubmittingAssign}
                 onClick={() => {
-                  const { ticket, installerName, slotTime } = quotaWarningModal;
+                  const { ticket, installerName, slotTime, installerId } = quotaWarningModal;
                   setQuotaWarningModal(null);
-                  void handleAssignTicket(ticket, installerName, slotTime, true);
+                  void handleAssignTicket(ticket, installerName, slotTime, true, installerId);
                 }}
                 className={`mj-btn-leader-warning px-4 py-2 text-xs cursor-pointer disabled:opacity-50 ${
                   isSubmittingAssign ? 'mj-btn-loading' : ''
@@ -3638,9 +3680,20 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             await withFloatingLoading('leader_upload_assign', 'Menyimpan penugasan dari unggahan...', async () => {
               let okCount = 0;
               let failCount = 0;
+              const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
               for (const a of assignments) {
-                const inst = myInstallers.find(u => u.name.toLowerCase().trim() === a.installerName.toLowerCase().trim());
-                const r = await assignTicketPersonnel(a.ticketId, currentUser.name, a.installerName, inst?.id);
+                const inst =
+                  (a.installerId ? myInstallers.find(u => u.id === a.installerId) : undefined) ||
+                  myInstallers.find(
+                    u => normStr(u.name) === normStr(a.installerName) || normStr(u.username) === normStr(a.installerName)
+                  );
+                const r = await assignTicketPersonnel(
+                  a.ticketId,
+                  currentUser.name,
+                  inst?.name || a.installerName,
+                  a.installerId || inst?.id,
+                  a.slotTime
+                );
                 if (r.success) okCount += r.count || 1;
                 else failCount += 1;
               }

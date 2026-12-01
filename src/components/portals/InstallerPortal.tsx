@@ -333,9 +333,18 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
         (tickets || []).filter(t => {
           if (t.isArchived || t.isDeleted) return false;
           if (!isTicketVisibleToInstallerToday(t, todayWIB)) return false;
-          if (!t.installerName && !t.assignedTo && !t.installerId) return false;
+          if (!t.installerName && !t.assignedTo && !t.installerId && !t.installerUid && !t.assignedToUid && !(t as any).installerUserId) return false;
 
-          if (myId && (t.assignedTo === myId || t.installerId === myId)) return true;
+          if (
+            myId &&
+            (t.assignedTo === myId ||
+              t.installerId === myId ||
+              t.installerUid === myId ||
+              t.assignedToUid === myId ||
+              (t as any).installerUserId === myId)
+          ) {
+            return true;
+          }
           if (myUsername && t.assignedTo && t.assignedTo.toLowerCase().trim() === myUsername) return true;
           if (myName && isInstallerMatch(t.installerName, myName)) return true;
           if (myUsername && isInstallerMatch(t.installerName, myUsername)) return true;
@@ -515,7 +524,12 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       const myUsername = (currentUser.username || '').toLowerCase().trim();
       const myName = (currentUser.name || '').toLowerCase().trim();
       const isAssigned =
-        (myId && (ticket.assignedTo === myId || ticket.installerId === myId)) ||
+        (myId &&
+          (ticket.assignedTo === myId ||
+            ticket.installerId === myId ||
+            ticket.installerUid === myId ||
+            ticket.assignedToUid === myId ||
+            (ticket as any).installerUserId === myId)) ||
         (myUsername && ticket.assignedTo && ticket.assignedTo.toLowerCase().trim() === myUsername) ||
         (myName && isInstallerMatch(ticket.installerName, myName)) ||
         (myUsername && isInstallerMatch(ticket.installerName, myUsername));

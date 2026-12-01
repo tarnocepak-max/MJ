@@ -19008,7 +19008,7 @@ export async function createExpressApp(options?: {
     });
   });
 
-  app.post('/api/work-orders/:id/assign', requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
+  app.post(['/api/work-orders/:id/assign', '/api/tickets/:id/assign'], requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
     const id = req.params.id;
     const { installerId, installerName, slotTime, remarks, reason } = req.body;
     const effInstallerInput = (installerName || installerId || '').trim();
@@ -19168,7 +19168,7 @@ export async function createExpressApp(options?: {
     return res.status(503).json({ success: false, error: 'Database authoritative Supabase tidak tersedia.', code: 'DATABASE_UNAVAILABLE' });
   });
 
-  app.post('/api/work-orders/:id/reassign', requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
+  app.post(['/api/work-orders/:id/reassign', '/api/tickets/:id/reassign'], requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
     const id = req.params.id;
     const { newInstallerId, installerId, newInstallerName, reason } = req.body;
     const effNewInstId = (newInstallerId || installerId || '').trim() || undefined;

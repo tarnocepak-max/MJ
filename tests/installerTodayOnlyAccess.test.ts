@@ -463,6 +463,8 @@ async function openSseReader(url: string, token: string) {
   const decoder = new TextDecoder();
   let buffer = '';
 
+  let pendingRead: Promise<ReadableStreamReadResult<Uint8Array>> | null = null;
+
   const readUntilMatch = async (predicate: (evt: { event: string; data: any }) => boolean, timeoutMs = 4000) => {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -485,11 +487,19 @@ async function openSseReader(url: string, token: string) {
         }
       }
       const remaining = Math.max(50, deadline - Date.now());
-      const readPromise = reader.read();
-      const timeoutPromise = new Promise<{ done: true; value: undefined }>(resolve =>
-        setTimeout(() => resolve({ done: true, value: undefined }), remaining)
+      if (!pendingRead) {
+        pendingRead = reader.read();
+      }
+      const timeoutPromise = new Promise<{ timedOut: true }>(resolve =>
+        setTimeout(() => resolve({ timedOut: true as const }), remaining)
       );
-      const { value, done } = await Promise.race([readPromise, timeoutPromise]);
+      const outcome = await Promise.race([
+        pendingRead.then(res => ({ timedOut: false as const, res })),
+        timeoutPromise
+      ]);
+      if (outcome.timedOut || !('res' in outcome)) break;
+      pendingRead = null;
+      const { value, done } = outcome.res;
       if (done || !value) break;
       buffer += decoder.decode(value, { stream: true });
     }
@@ -783,8 +793,8 @@ test('Scenarios 5-6: Realtime SSE + /api/sync/delta immediately adds newly assig
 
   try {
     // Wait for initial SSE handshakes
-    await sseA.readUntilMatch(e => e.data?.type === 'connected');
-    await sseB.readUntilMatch(e => e.data?.type === 'connected');
+    await sseA.readUntilMatch(e => String(e.data?.type || '').toLowerCase() === 'connected');
+    await sseB.readUntilMatch(e => String(e.data?.type || '').toLowerCase() === 'connected');
 
     // Scenario 5: Leader assigns new today WO to Installer A -> SSE must deliver UPDATE to Installer A
     const assignRes = await fetch(`${baseUrl}/api/tickets/wo_rt_unassigned/assign`, {
