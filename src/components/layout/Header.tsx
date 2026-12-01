@@ -240,9 +240,14 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
     setIsRefreshing(true);
     try {
       playSyncSound();
-      await triggerRefresh(async () => {
-        await refreshDatabaseData();
-      }, 'SINKRONISASI REAL-TIME CLOUD...', 'Menyelaraskan data Work Order, Statistik, Jadwal, dan Konfigurasi');
+      await triggerRefresh(
+        async () => {
+          await refreshDatabaseData();
+        },
+        'Refreshing data...',
+        'Menyelaraskan data Work Order, Statistik, Jadwal, dan Konfigurasi',
+        { mode: 'overlay' }
+      );
       toast.success('Sinkronisasi dan Refresh Berhasil');
     } catch (err) {
       console.error('Refresh error:', err);

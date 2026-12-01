@@ -15,6 +15,7 @@ import {
   Zap
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import { computeClientKpiSummary } from '../../services/woLifecycleService';
 import { formatAppointmentDateDisplay, getTicketAppointmentDate } from '../../services/appointmentDateParser';
@@ -67,6 +68,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
+  const { triggerRefresh } = useAnimation();
 
   const [isSyncingNow, setIsSyncingNow] = useState(false);
 
@@ -141,7 +143,14 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     if (isSyncingNow) return;
     setIsSyncingNow(true);
     try {
-      await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+      await triggerRefresh(
+        async () => {
+          await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+        },
+        'Refreshing Command Hub...',
+        'Menyelaraskan metrik KPI dan antrean operasional',
+        { mode: 'banner' }
+      );
     } finally {
       setIsSyncingNow(false);
     }

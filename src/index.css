@@ -4173,4 +4173,601 @@ html.dark {
   }
 }
 
+/* ============================================================================
+   MORAJAWS SPACE LOADING SYSTEM (GLOBAL LOADING / GLOBAL REFRESH / FLOATING)
+   Adaptive Light Mode (Soft Lavender/Violet/Sky) & Dark Mode (Deep Space)
+   ============================================================================ */
+
+:root {
+  --mj-load-bg-0: #f6f1ff;
+  --mj-load-bg-1: #ebe3ff;
+  --mj-load-violet: #7c3aed;
+  --mj-load-violet-2: #8b5cf6;
+  --mj-load-cyan: #0ea5e9;
+  --mj-load-blue: #2563eb;
+  --mj-load-magenta: #db2777;
+  --mj-load-text: #1e1338;
+  --mj-load-muted: #5b4e7a;
+  --mj-load-ok: #059669;
+  --mj-load-line: rgba(109, 40, 217, 0.22);
+  --mj-load-glass: rgba(255, 252, 255, 0.88);
+  --mj-load-card-bg: linear-gradient(170deg, rgba(255, 255, 255, 0.96), rgba(242, 234, 255, 0.95));
+  --mj-load-card-shadow:
+    0 24px 64px -18px rgba(91, 33, 182, 0.24),
+    0 0 42px -12px rgba(124, 58, 237, 0.22);
+  --mj-load-backdrop: rgba(241, 234, 255, 0.68);
+  --mj-load-track: rgba(109, 40, 217, 0.12);
+  --mj-load-pill-bg: rgba(109, 40, 217, 0.09);
+  --mj-load-pill-border: rgba(124, 58, 237, 0.28);
+  --mj-load-pill-shadow: 0 0 20px rgba(124, 58, 237, 0.18);
+  --mj-load-float-bg: rgba(252, 249, 255, 0.92);
+  --mj-load-float-border: rgba(124, 58, 237, 0.28);
+  --mj-load-float-shadow:
+    0 14px 36px -12px rgba(88, 28, 135, 0.24),
+    0 0 22px -6px rgba(124, 58, 237, 0.22);
+  --mj-load-float-canvas-bg: radial-gradient(circle, #ece3ff, #d9cefb);
+  --mj-load-title-shadow: 0 4px 22px rgba(109, 40, 217, 0.18);
+  --mj-load-chip-bg: rgba(255, 255, 255, 0.72);
+  --mj-load-chip-hover: rgba(124, 58, 237, 0.14);
+  --mj-load-head-bg: #ffffff;
+  --mj-load-close-hover-bg: rgba(109, 40, 217, 0.1);
+  --mj-load-close-hover-text: #1e1338;
+  --mj-spd: 1;
+}
+
+html.dark {
+  --mj-load-bg-0: #09031c;
+  --mj-load-bg-1: #1b0a47;
+  --mj-load-violet: #a855f7;
+  --mj-load-violet-2: #c084fc;
+  --mj-load-cyan: #38bdf8;
+  --mj-load-blue: #3b82f6;
+  --mj-load-magenta: #ec4899;
+  --mj-load-text: #f5f3ff;
+  --mj-load-muted: #a99fd1;
+  --mj-load-ok: #34d399;
+  --mj-load-line: rgba(192, 132, 252, 0.22);
+  --mj-load-glass: rgba(24, 12, 62, 0.66);
+  --mj-load-card-bg: linear-gradient(170deg, rgba(35, 17, 88, 0.92), rgba(12, 5, 34, 0.94));
+  --mj-load-card-shadow:
+    0 30px 80px -20px rgba(0, 0, 0, 0.7),
+    0 0 50px -10px rgba(124, 58, 237, 0.55);
+  --mj-load-backdrop: rgba(9, 3, 28, 0.55);
+  --mj-load-track: rgba(255, 255, 255, 0.08);
+  --mj-load-pill-bg: rgba(255, 255, 255, 0.07);
+  --mj-load-pill-border: rgba(192, 132, 252, 0.3);
+  --mj-load-pill-shadow: 0 0 22px rgba(124, 58, 237, 0.3);
+  --mj-load-float-bg: rgba(25, 12, 64, 0.88);
+  --mj-load-float-border: rgba(192, 132, 252, 0.35);
+  --mj-load-float-shadow:
+    0 14px 40px -12px rgba(0, 0, 0, 0.7),
+    0 0 28px -6px rgba(124, 58, 237, 0.7);
+  --mj-load-float-canvas-bg: radial-gradient(circle, #2a1270, #0c0524);
+  --mj-load-title-shadow: 0 4px 30px rgba(9, 3, 28, 0.9);
+  --mj-load-chip-bg: rgba(20, 9, 50, 0.6);
+  --mj-load-chip-hover: rgba(124, 58, 237, 0.35);
+  --mj-load-head-bg: #ffffff;
+  --mj-load-close-hover-bg: rgba(255, 255, 255, 0.1);
+  --mj-load-close-hover-text: #ffffff;
+}
+
+/* ---------- 1. GLOBAL LOADING (Hero Fullscreen Space Overlay) ---------- */
+.mj-global-loader {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  z-index: 9990;
+  overflow: hidden;
+  background: var(--mj-load-bg-0);
+  color: var(--mj-load-text);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.6s ease, visibility 0s 0.6s;
+}
+
+.mj-global-loader.show {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.35s ease;
+}
+
+.mj-global-loader canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.mj-g-ui {
+  position: absolute;
+  left: 50%;
+  bottom: max(76px, 8vh);
+  transform: translateX(-50%);
+  width: min(460px, 86vw);
+  text-align: center;
+  z-index: 2;
+  transition: bottom 0.3s ease;
+  pointer-events: none;
+}
+
+.mj-g-title {
+  font-size: clamp(34px, 7vmin, 58px);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  color: var(--mj-load-text);
+  text-shadow: var(--mj-load-title-shadow);
+}
+
+.mj-g-subtitle {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mj-load-violet);
+}
+
+.mj-g-status {
+  margin: 10px 0 18px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--mj-load-muted);
+  min-height: 21px;
+  transition: opacity 0.22s, transform 0.22s;
+}
+
+.mj-g-status.swap {
+  opacity: 0;
+  transform: translateY(5px);
+}
+
+.mj-pill-bar {
+  position: relative;
+  height: 14px;
+  padding: 3px;
+  border-radius: 99px;
+  background: var(--mj-load-pill-bg);
+  border: 1px solid var(--mj-load-pill-border);
+  box-shadow: var(--mj-load-pill-shadow);
+}
+
+.mj-pill-track {
+  position: absolute;
+  inset: 3px;
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.mj-pill-grad {
+  position: absolute;
+  inset: 0;
+  border-radius: 99px;
+  background: linear-gradient(
+    90deg,
+    #7c3aed,
+    var(--mj-load-violet) 35%,
+    var(--mj-load-blue) 70%,
+    var(--mj-load-cyan)
+  );
+  clip-path: inset(0 100% 0 0 round 99px);
+  overflow: hidden;
+}
+
+.mj-pill-grad::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.62), transparent);
+  animation: mj-pill-shine 1.5s linear infinite;
+}
+
+@keyframes mj-pill-shine {
+  from {
+    transform: translateX(-120%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+
+.mj-pill-head {
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: var(--mj-load-head-bg);
+  box-shadow:
+    0 0 10px 3px var(--mj-load-cyan),
+    0 0 26px 8px rgba(168, 85, 247, 0.6);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.mj-g-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--mj-load-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mj-g-meta b {
+  color: var(--mj-load-text);
+  font-size: 14px;
+}
+
+.mj-g-tools {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: 14px;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: calc(100% - 28px);
+}
+
+.mj-load-chip {
+  padding: 8px 13px;
+  border-radius: 99px;
+  border: 1px solid var(--mj-load-line);
+  background: var(--mj-load-chip-bg);
+  color: var(--mj-load-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background 0.2s, border-color 0.2s, transform 0.1s;
+  cursor: pointer;
+}
+
+.mj-load-chip:hover {
+  border-color: var(--mj-load-violet-2);
+  background: var(--mj-load-chip-hover);
+}
+
+/* ---------- 2. GLOBAL REFRESH (Overlay & Top Banner Modes) ---------- */
+.mj-global-refresh {
+  position: fixed;
+  inset: 0;
+  z-index: 9988;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: var(--mj-load-backdrop);
+  backdrop-filter: blur(9px) saturate(1.2);
+  -webkit-backdrop-filter: blur(9px) saturate(1.2);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.35s, visibility 0s 0.35s;
+  color: var(--mj-load-text);
+}
+
+.mj-global-refresh.show {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.35s;
+}
+
+.mj-r-card {
+  width: min(360px, 100%);
+  border-radius: 24px;
+  overflow: hidden;
+  text-align: center;
+  background: var(--mj-load-card-bg);
+  border: 1px solid var(--mj-load-pill-border);
+  box-shadow: var(--mj-load-card-shadow);
+  transform: translateY(14px) scale(0.96);
+  transition: transform 0.45s cubic-bezier(0.2, 1.3, 0.4, 1);
+  pointer-events: auto;
+}
+
+.mj-global-refresh.show .mj-r-card {
+  transform: none;
+}
+
+.mj-r-card canvas {
+  display: block;
+  width: 100%;
+  height: 200px;
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+
+.mj-r-body {
+  padding: 4px 22px 20px;
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+}
+
+.mj-r-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--mj-load-text);
+  transition: color 0.25s ease;
+}
+
+.mj-r-sub {
+  font-size: 12.5px;
+  color: var(--mj-load-muted);
+  min-height: 19px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mj-indet {
+  width: 100%;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--mj-load-track);
+  overflow: hidden;
+  margin: 8px 0 10px;
+  position: relative;
+}
+
+.mj-indet::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, transparent, var(--mj-load-violet), var(--mj-load-cyan));
+  animation: mj-indet-sweep calc(1.35s / var(--mj-spd, 1)) cubic-bezier(0.5, 0, 0.4, 1) infinite;
+}
+
+@keyframes mj-indet-sweep {
+  from {
+    transform: translateX(-105%);
+  }
+  to {
+    transform: translateX(230%);
+  }
+}
+
+.mj-global-refresh.done .mj-indet::after {
+  animation: none;
+  width: 100%;
+  transform: none;
+  background: var(--mj-load-ok);
+}
+
+.mj-global-refresh.done .mj-r-title {
+  color: var(--mj-load-ok);
+}
+
+/* Non-blocking top slide-down Banner mode */
+.mj-global-refresh.banner {
+  inset: max(12px, env(safe-area-inset-top)) 0 auto;
+  z-index: 9992;
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  padding: 0 12px;
+  pointer-events: none;
+  transform: translateY(-130%);
+  transition:
+    opacity 0.35s,
+    transform 0.45s cubic-bezier(0.2, 1.1, 0.4, 1),
+    visibility 0s 0.45s;
+}
+
+.mj-global-refresh.banner.show {
+  transform: none;
+  pointer-events: none;
+  transition: opacity 0.35s, transform 0.45s cubic-bezier(0.2, 1.1, 0.4, 1);
+}
+
+.mj-global-refresh.banner .mj-r-card {
+  pointer-events: auto;
+  width: min(520px, 100%);
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  align-items: center;
+  text-align: left;
+  border-radius: 20px;
+  transform: none;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.mj-global-refresh.banner .mj-r-card canvas {
+  height: 100%;
+  min-height: 96px;
+  width: 110px;
+  -webkit-mask-image: linear-gradient(90deg, #000 70%, transparent);
+  mask-image: linear-gradient(90deg, #000 70%, transparent);
+}
+
+.mj-global-refresh.banner .mj-r-body {
+  justify-items: start;
+  padding: 14px 18px;
+  gap: 3px;
+}
+
+.mj-global-refresh.banner .mj-indet {
+  margin: 6px 0 0;
+}
+
+/* ---------- 3. FLOATING INDICATOR (Micro Space Pill) ---------- */
+.mj-floating-indicator {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: var(--mj-float-bottom, max(18px, env(safe-area-inset-bottom)));
+  z-index: 9995;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 10px 7px 7px;
+  width: min(312px, calc(100vw - 32px));
+  border-radius: 99px;
+  background: var(--mj-load-float-bg);
+  border: 1px solid var(--mj-load-float-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--mj-load-float-shadow);
+  color: var(--mj-load-text);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(24px) scale(0.85);
+  transform-origin: 100% 100%;
+  transition:
+    opacity 0.3s,
+    transform 0.45s cubic-bezier(0.2, 1.4, 0.4, 1),
+    bottom 0.25s ease,
+    visibility 0s 0.45s;
+}
+
+.mj-floating-indicator.show {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition:
+    opacity 0.3s,
+    transform 0.45s cubic-bezier(0.2, 1.4, 0.4, 1),
+    bottom 0.25s ease;
+}
+
+.mj-floating-indicator canvas {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--mj-load-float-canvas-bg);
+  display: block;
+}
+
+.mj-f-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.mj-f-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--mj-load-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mj-f-sub {
+  font-size: 11.5px;
+  color: var(--mj-load-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.mj-f-line {
+  height: 3px;
+  border-radius: 9px;
+  background: var(--mj-load-track);
+  margin-top: 5px;
+  overflow: hidden;
+}
+
+.mj-f-line span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--mj-load-violet), var(--mj-load-cyan));
+  transform-origin: left;
+  transform: scaleX(0);
+  transition: transform 0.14s linear, background-color 0.25s ease;
+}
+
+.mj-f-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--mj-load-muted);
+  font-size: 18px;
+  line-height: 1;
+  flex: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.mj-f-close:hover {
+  background: var(--mj-load-close-hover-bg);
+  color: var(--mj-load-close-hover-text);
+}
+
+.mj-floating-indicator.done {
+  border-color: var(--mj-load-ok);
+}
+
+.mj-floating-indicator.done .mj-f-label {
+  color: var(--mj-load-ok);
+}
+
+.mj-floating-indicator.done .mj-f-line span {
+  background: var(--mj-load-ok);
+}
+
+/* Global loader + banner/floating coordination */
+body.mj-g-open .mj-global-refresh.banner {
+  top: var(--mj-tools-h, 70px);
+}
+
+@media (max-width: 1100px) {
+  body.mj-g-open.mj-f-open .mj-g-ui {
+    bottom: max(96px, 8vh);
+  }
+}
+
+@media (max-width: 480px) {
+  .mj-global-refresh.banner .mj-r-card {
+    grid-template-columns: 84px 1fr;
+  }
+  .mj-global-refresh.banner .mj-r-card canvas {
+    width: 84px;
+  }
+  .mj-g-tools .mj-load-chip {
+    padding: 7px 10px;
+    font-size: 11.5px;
+  }
+}
+
+@media (max-height: 520px) {
+  .mj-g-ui {
+    bottom: 14px;
+  }
+  .mj-g-title {
+    font-size: 30px;
+  }
+  .mj-g-status {
+    margin: 4px 0 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mj-pill-grad::after,
+  .mj-indet::after {
+    animation-duration: 0.01ms !important;
+  }
+}
+
+
 

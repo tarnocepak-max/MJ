@@ -2,13 +2,24 @@ import React, { createContext, useContext, useState, useCallback, useRef, useEff
 import { ErrorDetails, logSystemError } from '../services/errorSystem';
 import { GlobalErrorAlert } from '../components/common/GlobalErrorAlert';
 import { GlobalLoadingAnimation } from '../components/common/GlobalLoadingAnimation';
-import { RocketLoadingToast } from '../components/common/animations/RocketLoadingToast';
-import { useBottomNavVisibility } from '../hooks/useModalLayer';
+import {
+  GlobalRefreshAnimation,
+  type RefreshDisplayMode
+} from '../components/common/GlobalRefreshAnimation';
+import { FloatingLoadingIndicator } from '../components/common/FloatingLoadingIndicator';
 
 export interface LoadingConfig {
   title?: string;
   subtitle?: string;
   fullScreen?: boolean;
+  progressPercent?: number;
+  statusMessage?: string;
+}
+
+export interface RefreshOptions {
+  mode?: RefreshDisplayMode;
+  steps?: string[];
+  stayOpen?: boolean;
 }
 
 export interface FloatingLoadingEntry {
@@ -16,10 +27,37 @@ export interface FloatingLoadingEntry {
   label: string;
   count: number;
   startedAt: number;
+  subLabel?: string;
 }
 
-const FLOATING_REFRESH_KEY = '__global_refresh__';
+export interface MoraJawsGlobalApi {
+  loading: {
+    show: (config?: LoadingConfig | string) => void;
+    finish: () => void;
+    hide: () => void;
+    setProgress: (percent?: number) => void;
+    setStatus: (message?: string) => void;
+  };
+  refresh: {
+    show: (mode?: RefreshDisplayMode, message?: string, subMessage?: string) => void;
+    hide: () => void;
+  };
+  floating: {
+    show: (label?: string, subLabel?: string) => void;
+    setProgress: (progress: number) => void;
+    done: () => void;
+    hide: () => void;
+  };
+}
+
+declare global {
+  interface Window {
+    MoraJaws?: MoraJawsGlobalApi;
+  }
+}
+
 const FLOATING_LEGACY_OP_KEY = '__operational_loading__';
+const FLOATING_MANUAL_KEY = '__manual_floating__';
 
 /**
  * Pure helper: increments or creates a ref-counted floating loading entry.
@@ -28,19 +66,24 @@ export function upsertFloatingAction(
   prev: readonly FloatingLoadingEntry[],
   key: string,
   label: string,
-  now: number = Date.now()
+  now: number = Date.now(),
+  subLabel?: string
 ): FloatingLoadingEntry[] {
   const cleanKey = String(key || 'default').trim() || 'default';
   const cleanLabel = String(label || 'Memproses data...').trim() || 'Memproses data...';
   const existingIdx = prev.findIndex(item => item.key === cleanKey);
   if (existingIdx === -1) {
-    return [...prev, { key: cleanKey, label: cleanLabel, count: 1, startedAt: now }];
+    return [
+      ...prev,
+      { key: cleanKey, label: cleanLabel, subLabel, count: 1, startedAt: now }
+    ];
   }
   const next = [...prev];
   const current = next[existingIdx];
   next[existingIdx] = {
     ...current,
     label: cleanLabel,
+    subLabel: subLabel !== undefined ? subLabel : current.subLabel,
     count: current.count + 1
   };
   return next;
@@ -95,112 +138,86 @@ interface AnimationContextType {
   closeGlobalError: () => void;
   activeError: ErrorDetails | null;
 
-  // Global Loading System (fullScreen reserved for auth boot; non-fullScreen uses Floating Loading)
+  // Global Loading System (Hero Space Loader)
   isLoading: boolean;
+  isFinishingLoading: boolean;
   loadingConfig: LoadingConfig;
   startLoading: (config?: LoadingConfig | string) => void;
-  stopLoading: () => void;
+  stopLoading: (options?: { immediate?: boolean }) => void;
+  setLoadingProgress: (percent?: number) => void;
+  setLoadingStatus: (message?: string) => void;
 
-  // Global Refresh Animation (non-blocking floating indicator)
+  // Global Refresh Animation (Overlay + Top Banner Space Loader)
   isRefreshing: boolean;
-  refreshMessage: { message: string; subMessage: string };
+  refreshMode: RefreshDisplayMode;
+  refreshDone: boolean;
+  refreshMessage: { message: string; subMessage: string; steps?: string[] };
   triggerRefresh: (
     action?: () => Promise<void> | void,
     message?: string,
-    subMessage?: string
+    subMessage?: string,
+    options?: RefreshOptions
   ) => Promise<void>;
+  dismissRefresh: () => void;
 
-  // Compact Floating Loading Indicator (Scoped, Non-Blocking, Ref-Counted)
+  // Compact Floating Loading Indicator (Micro Space Pill, Ref-Counted + Progress)
   floatingActions: FloatingLoadingEntry[];
   activeFloatingAction: FloatingLoadingEntry | null;
-  startFloatingLoading: (key: string, label: string) => () => void;
+  startFloatingLoading: (key: string, label: string, subLabel?: string) => () => void;
   stopFloatingLoading: (key: string) => void;
-  withFloatingLoading: <T>(key: string, label: string, task: () => Promise<T>) => Promise<T>;
+  setFloatingProgress: (progress: number) => void;
+  markFloatingDone: () => void;
+  hideFloatingLoading: () => void;
+  withFloatingLoading: <T>(
+    key: string,
+    label: string,
+    task: () => Promise<T>,
+    subLabel?: string
+  ) => Promise<T>;
 }
 
 const AnimationContext = createContext<AnimationContextType | undefined>(undefined);
-
-const FloatingLoadingIndicator: React.FC<{
-  activeAction: FloatingLoadingEntry | null;
-  totalCount: number;
-}> = ({ activeAction, totalCount }) => {
-  const { isHidden: isBottomNavHidden, isKeyboardOpen } = useBottomNavVisibility();
-  const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 1024 : false
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const handleResize = () => {
-      setIsCompactViewport(window.innerWidth < 1024);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  if (!activeAction) return null;
-
-  const placement = computeFloatingLoadingPlacement({
-    isBottomNavHidden,
-    isKeyboardOpen,
-    isCompactViewport
-  });
-
-  const positionClass =
-    placement === 'top-center'
-      ? 'top-[calc(env(safe-area-inset-top,0px)+14px)]'
-      : placement === 'bottom-above-nav'
-      ? 'bottom-[calc(max(0.75rem,env(safe-area-inset-bottom))+76px)]'
-      : 'bottom-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-6';
-
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-testid="floating-loading-indicator"
-      data-placement={placement}
-      className={`fixed left-1/2 -translate-x-1/2 z-[11000] pointer-events-none select-none transition-[top,bottom,opacity,transform] duration-200 ease-out animate-in fade-in slide-in-from-bottom-2 ${positionClass}`}
-    >
-      <div className="mj-ios-toast rounded-full px-3.5 py-2 flex items-center gap-2.5 max-w-[min(calc(100vw-2rem),320px)]">
-        <span className="w-5 h-5 rounded-full bg-[#261442]/12 dark:bg-[#261442]/90 border border-[#A380FE]/25 dark:border-[#A380FE]/40 flex items-center justify-center shrink-0">
-          <RocketLoadingToast size="pill" />
-        </span>
-        <span className="text-[11.5px] font-semibold text-[var(--theme-text-primary)] dark:text-[#F3EAFF] truncate tracking-tight">
-          {activeAction.label}
-        </span>
-        {totalCount > 1 && (
-          <span className="px-1.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[9.5px] font-bold tabular-nums shrink-0">
-            {totalCount}
-          </span>
-        )}
-      </div>
-    </div>
-  );
-};
 
 export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   // Error state
   const [activeError, setActiveError] = useState<ErrorDetails | null>(null);
 
-  // Loading state
+  // Global Loading state (Hero mode)
   const [isLoading, setIsLoading] = useState(false);
+  const [isFinishingLoading, setIsFinishingLoading] = useState(false);
   const [loadingConfig, setLoadingConfig] = useState<LoadingConfig>({
-    title: 'LOADING APPLICATION...',
-    subtitle: 'Synchronizing your workspace',
+    title: 'MoraJaws',
+    subtitle: 'Synchronizing Session',
     fullScreen: true
   });
 
-  // Compact floating loading queue (ref-counted by action key)
+  // Compact floating loading queue (ref-counted by action key) + done hold state
   const [floatingActions, setFloatingActions] = useState<FloatingLoadingEntry[]>([]);
+  const [floatingProgress, setFloatingProgressState] = useState<number | undefined>(undefined);
+  const [floatingDoneSnapshot, setFloatingDoneSnapshot] = useState<{
+    label: string;
+    subLabel?: string;
+  } | null>(null);
 
-  // Refresh state (kept for compatibility, rendered non-blockingly via FloatingLoadingIndicator)
+  // Global Refresh state (Overlay + Banner mode)
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [refreshMessage, setRefreshMessage] = useState({
-    message: 'Menyinkronkan data...',
+  const [refreshMode, setRefreshMode] = useState<RefreshDisplayMode>('overlay');
+  const [refreshDone, setRefreshDone] = useState(false);
+  const [refreshMessage, setRefreshMessage] = useState<{
+    message: string;
+    subMessage: string;
+    steps?: string[];
+  }>({
+    message: 'Refreshing data...',
     subMessage: 'Menyelaraskan data Work Order & Schedule'
   });
 
   const isLoadingRef = useRef(false);
+  const finishFailsafeTimerRef = useRef<number | null>(null);
+  const refreshDoneTimerRef = useRef<number | null>(null);
+  const refreshRunIdRef = useRef(0);
+  const floatingDoneTimerRef = useRef<number | null>(null);
+  const lastFloatingEntryRef = useRef<FloatingLoadingEntry | null>(null);
 
   const emitEventSound = (event: 'loading' | 'ready' | 'error') => {
     try {
@@ -212,10 +229,23 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch {}
   };
 
+  useEffect(() => {
+    return () => {
+      if (finishFailsafeTimerRef.current !== null) {
+        window.clearTimeout(finishFailsafeTimerRef.current);
+      }
+      if (refreshDoneTimerRef.current !== null) {
+        window.clearTimeout(refreshDoneTimerRef.current);
+      }
+      if (floatingDoneTimerRef.current !== null) {
+        window.clearTimeout(floatingDoneTimerRef.current);
+      }
+    };
+  }, []);
+
   const showGlobalError = useCallback((details: ErrorDetails) => {
     setActiveError(details);
     emitEventSound('error');
-    // Asynchronously log incident to backend PostgreSQL without blocking user
     logSystemError(details).catch(() => {});
   }, []);
 
@@ -223,26 +253,68 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setActiveError(null);
   }, []);
 
-  const stopFloatingLoading = useCallback((key: string) => {
-    setFloatingActions(prev => removeFloatingActionByKey(prev, key));
+  const clearFloatingDoneHold = useCallback(() => {
+    if (floatingDoneTimerRef.current !== null) {
+      window.clearTimeout(floatingDoneTimerRef.current);
+      floatingDoneTimerRef.current = null;
+    }
+    setFloatingDoneSnapshot(null);
   }, []);
 
-  const startFloatingLoading = useCallback(
-    (key: string, label: string): (() => void) => {
-      setFloatingActions(prev => upsertFloatingAction(prev, key, label));
-      let stopped = false;
-      return () => {
-        if (stopped) return;
-        stopped = true;
-        setFloatingActions(prev => removeFloatingActionByKey(prev, key));
-      };
+  const triggerFloatingDoneHold = useCallback(
+    (snapshot: FloatingLoadingEntry | null) => {
+      if (!snapshot) return;
+      if (floatingDoneTimerRef.current !== null) {
+        window.clearTimeout(floatingDoneTimerRef.current);
+      }
+      setFloatingDoneSnapshot({ label: snapshot.label, subLabel: snapshot.subLabel });
+      floatingDoneTimerRef.current = window.setTimeout(() => {
+        setFloatingDoneSnapshot(null);
+        setFloatingProgressState(undefined);
+        floatingDoneTimerRef.current = null;
+      }, 950);
     },
     []
   );
 
+  const stopFloatingLoading = useCallback(
+    (key: string) => {
+      setFloatingActions(prev => {
+        const next = removeFloatingActionByKey(prev, key);
+        if (prev.length > 0 && next.length === 0) {
+          const finished = prev.find(e => e.key === key) || prev[prev.length - 1];
+          lastFloatingEntryRef.current = finished;
+          queueMicrotask(() => triggerFloatingDoneHold(finished));
+        }
+        return next;
+      });
+    },
+    [triggerFloatingDoneHold]
+  );
+
+  const startFloatingLoading = useCallback(
+    (key: string, label: string, subLabel?: string): (() => void) => {
+      clearFloatingDoneHold();
+      setFloatingProgressState(undefined);
+      setFloatingActions(prev => upsertFloatingAction(prev, key, label, Date.now(), subLabel));
+      let stopped = false;
+      return () => {
+        if (stopped) return;
+        stopped = true;
+        stopFloatingLoading(key);
+      };
+    },
+    [clearFloatingDoneHold, stopFloatingLoading]
+  );
+
   const withFloatingLoading = useCallback(
-    async <T,>(key: string, label: string, task: () => Promise<T>): Promise<T> => {
-      const stop = startFloatingLoading(key, label);
+    async <T,>(
+      key: string,
+      label: string,
+      task: () => Promise<T>,
+      subLabel?: string
+    ): Promise<T> => {
+      const stop = startFloatingLoading(key, label, subLabel);
       try {
         return await task();
       } finally {
@@ -252,7 +324,42 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [startFloatingLoading]
   );
 
+  const setFloatingProgress = useCallback((progress: number) => {
+    setFloatingProgressState(Math.max(0, Math.min(1, Number.isFinite(progress) ? progress : 0)));
+  }, []);
+
+  const markFloatingDone = useCallback(() => {
+    setFloatingProgressState(1);
+    setFloatingActions(prev => {
+      const target = prev[prev.length - 1] || lastFloatingEntryRef.current;
+      if (target) {
+        queueMicrotask(() => triggerFloatingDoneHold(target));
+      }
+      return [];
+    });
+  }, [triggerFloatingDoneHold]);
+
+  const hideFloatingLoading = useCallback(() => {
+    clearFloatingDoneHold();
+    setFloatingProgressState(undefined);
+    setFloatingActions([]);
+  }, [clearFloatingDoneHold]);
+
+  const finalizeLoadingOverlay = useCallback(() => {
+    if (finishFailsafeTimerRef.current !== null) {
+      window.clearTimeout(finishFailsafeTimerRef.current);
+      finishFailsafeTimerRef.current = null;
+    }
+    setIsFinishingLoading(false);
+    setIsLoading(false);
+  }, []);
+
   const startLoading = useCallback((config?: LoadingConfig | string) => {
+    if (finishFailsafeTimerRef.current !== null) {
+      window.clearTimeout(finishFailsafeTimerRef.current);
+      finishFailsafeTimerRef.current = null;
+    }
+
     const resolved: LoadingConfig =
       typeof config === 'string'
         ? {
@@ -262,13 +369,15 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           }
         : config
         ? {
-            title: config.title || 'Memproses data...',
-            subtitle: config.subtitle || 'Synchronizing your workspace',
-            fullScreen: config.fullScreen === true
+            title: config.title || 'MoraJaws',
+            subtitle: config.subtitle || 'Synchronizing Session',
+            fullScreen: config.fullScreen === true,
+            progressPercent: config.progressPercent,
+            statusMessage: config.statusMessage
           }
         : {
-            title: 'LOADING APPLICATION...',
-            subtitle: 'Synchronizing your workspace',
+            title: 'MoraJaws',
+            subtitle: 'Synchronizing Session',
             fullScreen: true
           };
 
@@ -277,59 +386,230 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       isLoadingRef.current = true;
       emitEventSound('loading');
     }
-    setIsLoading(true);
 
-    if (!resolved.fullScreen) {
+    if (resolved.fullScreen) {
+      setIsFinishingLoading(false);
+      setIsLoading(true);
+    } else {
       const shortLabel = (resolved.title || 'Memproses data...')
         .replace(/\.{3}$/, '')
         .trim();
+      clearFloatingDoneHold();
       setFloatingActions(prev =>
         upsertFloatingAction(
           prev.filter(item => item.key !== FLOATING_LEGACY_OP_KEY),
           FLOATING_LEGACY_OP_KEY,
-          shortLabel ? `${shortLabel}...` : 'Memproses data...'
+          shortLabel ? `${shortLabel}...` : 'Memproses data...',
+          Date.now(),
+          resolved.subtitle
         )
       );
     }
+  }, [clearFloatingDoneHold]);
+
+  const stopLoading = useCallback(
+    (options?: { immediate?: boolean }) => {
+      if (isLoadingRef.current) {
+        isLoadingRef.current = false;
+        emitEventSound('ready');
+      }
+      setFloatingActions(prev => prev.filter(item => item.key !== FLOATING_LEGACY_OP_KEY));
+
+      if (!isLoading) return;
+
+      if (options?.immediate) {
+        finalizeLoadingOverlay();
+        return;
+      }
+
+      setIsFinishingLoading(true);
+      if (finishFailsafeTimerRef.current !== null) {
+        window.clearTimeout(finishFailsafeTimerRef.current);
+      }
+      // Guarantee overlay closes even if tab is backgrounded and rAF slows down
+      finishFailsafeTimerRef.current = window.setTimeout(() => {
+        finalizeLoadingOverlay();
+      }, 2400);
+    },
+    [finalizeLoadingOverlay, isLoading]
+  );
+
+  const setLoadingProgress = useCallback((percent?: number) => {
+    setLoadingConfig(prev => ({ ...prev, progressPercent: percent }));
   }, []);
 
-  const stopLoading = useCallback(() => {
-    if (isLoadingRef.current) {
-      isLoadingRef.current = false;
-      emitEventSound('ready');
+  const setLoadingStatus = useCallback((message?: string) => {
+    setLoadingConfig(prev => ({ ...prev, statusMessage: message }));
+  }, []);
+
+  const dismissRefresh = useCallback(() => {
+    if (refreshDoneTimerRef.current !== null) {
+      window.clearTimeout(refreshDoneTimerRef.current);
+      refreshDoneTimerRef.current = null;
     }
-    setIsLoading(false);
-    setFloatingActions(prev => prev.filter(item => item.key !== FLOATING_LEGACY_OP_KEY));
+    refreshRunIdRef.current += 1;
+    setRefreshDone(false);
+    setIsRefreshing(false);
+  }, []);
+
+  const finishManualRefresh = useCallback(() => {
+    const runId = ++refreshRunIdRef.current;
+    setRefreshDone(true);
+    if (refreshDoneTimerRef.current !== null) {
+      window.clearTimeout(refreshDoneTimerRef.current);
+    }
+    refreshDoneTimerRef.current = window.setTimeout(() => {
+      if (refreshRunIdRef.current === runId) {
+        setIsRefreshing(false);
+        setRefreshDone(false);
+        refreshDoneTimerRef.current = null;
+      }
+    }, 900);
   }, []);
 
   const triggerRefresh = useCallback(
     async (
       action?: () => Promise<void> | void,
-      message: string = 'Menyinkronkan data...',
-      subMessage: string = 'Menyelaraskan data Work Order & Schedule'
+      message: string = 'Refreshing data...',
+      subMessage: string = 'Menyelaraskan data Work Order & Schedule',
+      options?: RefreshOptions
     ) => {
-      const conciseLabel =
-        message.replace(/^[A-Z\s]{12,}$/, s =>
-          s.charAt(0) + s.slice(1).toLowerCase()
-        ) || 'Menyinkronkan data...';
+      const runId = ++refreshRunIdRef.current;
+      if (refreshDoneTimerRef.current !== null) {
+        window.clearTimeout(refreshDoneTimerRef.current);
+        refreshDoneTimerRef.current = null;
+      }
 
-      setRefreshMessage({ message: conciseLabel, subMessage });
+      const conciseLabel =
+        message.replace(/^[A-Z0-9\s\-]{12,}$/, s =>
+          s.charAt(0) + s.slice(1).toLowerCase()
+        ) || 'Refreshing data...';
+
+      setRefreshMode(options?.mode || 'overlay');
+      setRefreshMessage({
+        message: conciseLabel,
+        subMessage,
+        steps: options?.steps
+      });
+      setRefreshDone(false);
       setIsRefreshing(true);
-      const stop = startFloatingLoading(FLOATING_REFRESH_KEY, conciseLabel);
 
       try {
         if (action) {
           await Promise.resolve(action());
         }
-      } finally {
-        stop();
-        setIsRefreshing(false);
+        if (options?.stayOpen) return;
+
+        if (refreshRunIdRef.current === runId) {
+          setRefreshDone(true);
+          refreshDoneTimerRef.current = window.setTimeout(() => {
+            if (refreshRunIdRef.current === runId) {
+              setIsRefreshing(false);
+              setRefreshDone(false);
+              refreshDoneTimerRef.current = null;
+            }
+          }, 900);
+        }
+      } catch (err) {
+        if (refreshRunIdRef.current === runId) {
+          setRefreshDone(false);
+          setIsRefreshing(false);
+        }
+        throw err;
       }
     },
-    [startFloatingLoading]
+    []
   );
 
+  // Register window.MoraJaws public API pointing cleanly to live context actions
+  const apiRef = useRef<{
+    startLoading: typeof startLoading;
+    stopLoading: typeof stopLoading;
+    setLoadingProgress: typeof setLoadingProgress;
+    setLoadingStatus: typeof setLoadingStatus;
+    triggerRefresh: typeof triggerRefresh;
+    finishManualRefresh: typeof finishManualRefresh;
+    startFloatingLoading: typeof startFloatingLoading;
+    setFloatingProgress: typeof setFloatingProgress;
+    markFloatingDone: typeof markFloatingDone;
+    hideFloatingLoading: typeof hideFloatingLoading;
+  }>({
+    startLoading,
+    stopLoading,
+    setLoadingProgress,
+    setLoadingStatus,
+    triggerRefresh,
+    finishManualRefresh,
+    startFloatingLoading,
+    setFloatingProgress,
+    markFloatingDone,
+    hideFloatingLoading
+  });
+
+  apiRef.current = {
+    startLoading,
+    stopLoading,
+    setLoadingProgress,
+    setLoadingStatus,
+    triggerRefresh,
+    finishManualRefresh,
+    startFloatingLoading,
+    setFloatingProgress,
+    markFloatingDone,
+    hideFloatingLoading
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const api: MoraJawsGlobalApi = {
+      loading: {
+        show: config => {
+          if (typeof config === 'string') {
+            apiRef.current.startLoading({ fullScreen: true, title: config });
+          } else {
+            apiRef.current.startLoading({ fullScreen: true, ...config });
+          }
+        },
+        finish: () => apiRef.current.stopLoading({ immediate: false }),
+        hide: () => apiRef.current.stopLoading({ immediate: true }),
+        setProgress: pct => apiRef.current.setLoadingProgress(pct),
+        setStatus: msg => apiRef.current.setLoadingStatus(msg)
+      },
+      refresh: {
+        show: (mode = 'overlay', msg, sub) => {
+          void apiRef.current.triggerRefresh(undefined, msg, sub, {
+            mode,
+            stayOpen: true
+          });
+        },
+        hide: () => apiRef.current.finishManualRefresh()
+      },
+      floating: {
+        show: (label = 'Memproses data...', subLabel) => {
+          apiRef.current.startFloatingLoading(FLOATING_MANUAL_KEY, label, subLabel);
+        },
+        setProgress: progress => apiRef.current.setFloatingProgress(progress),
+        done: () => apiRef.current.markFloatingDone(),
+        hide: () => apiRef.current.hideFloatingLoading()
+      }
+    };
+    window.MoraJaws = api;
+    return () => {
+      if (window.MoraJaws === api) {
+        delete window.MoraJaws;
+      }
+    };
+  }, []);
+
   const activeFloatingAction = resolveActiveFloatingAction(floatingActions);
+  const isFloatingVisible = Boolean(activeFloatingAction || floatingDoneSnapshot);
+  const floatingLabel =
+    activeFloatingAction?.label || floatingDoneSnapshot?.label || 'Memproses data...';
+  const floatingSub =
+    activeFloatingAction?.subLabel ||
+    floatingDoneSnapshot?.subLabel ||
+    'Proses berjalan di latar belakang';
+  const isFloatingDone = Boolean(!activeFloatingAction && floatingDoneSnapshot);
 
   return (
     <AnimationContext.Provider
@@ -338,35 +618,64 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         closeGlobalError,
         activeError,
         isLoading,
+        isFinishingLoading,
         loadingConfig,
         startLoading,
         stopLoading,
+        setLoadingProgress,
+        setLoadingStatus,
         isRefreshing,
+        refreshMode,
+        refreshDone,
         refreshMessage,
         triggerRefresh,
+        dismissRefresh,
         floatingActions,
         activeFloatingAction,
         startFloatingLoading,
         stopFloatingLoading,
+        setFloatingProgress,
+        markFloatingDone,
+        hideFloatingLoading,
         withFloatingLoading
       }}
     >
       {children}
 
-      {/* Non-blocking compact floating loading indicator */}
-      <FloatingLoadingIndicator
-        activeAction={activeFloatingAction}
-        totalCount={floatingActions.length}
+      {/* Komponen 1: Global Loading Hero Space Overlay */}
+      <GlobalLoadingAnimation
+        isOpen={isLoading && loadingConfig.fullScreen === true}
+        fullScreen={true}
+        title={loadingConfig.title}
+        subtitle={loadingConfig.subtitle}
+        progressPercent={loadingConfig.progressPercent}
+        statusMessage={loadingConfig.statusMessage}
+        isFinishing={isFinishingLoading}
+        onFinishComplete={finalizeLoadingOverlay}
+        onDismiss={() => stopLoading({ immediate: true })}
       />
 
-      {/* Fullscreen loading overlay reserved strictly for fullScreen auth/boot */}
-      {isLoading && loadingConfig.fullScreen === true && (
-        <GlobalLoadingAnimation
-          fullScreen={true}
-          title={loadingConfig.title}
-          subtitle={loadingConfig.subtitle}
-        />
-      )}
+      {/* Komponen 2: Global Refresh (Overlay & Top Slide-Down Banner) */}
+      <GlobalRefreshAnimation
+        isVisible={isRefreshing}
+        mode={refreshMode}
+        isDone={refreshDone}
+        message={refreshMessage.message}
+        subMessage={refreshMessage.subMessage}
+        steps={refreshMessage.steps}
+        onDismiss={dismissRefresh}
+      />
+
+      {/* Komponen 3: Compact Space Floating Indicator */}
+      <FloatingLoadingIndicator
+        isVisible={isFloatingVisible}
+        label={floatingLabel}
+        subLabel={floatingSub}
+        progress={floatingProgress}
+        isDone={isFloatingDone}
+        totalCount={floatingActions.length}
+        onDismiss={hideFloatingLoading}
+      />
 
       {/* Global Error Alert Modal */}
       <GlobalErrorAlert

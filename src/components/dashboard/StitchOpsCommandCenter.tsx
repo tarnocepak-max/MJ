@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import {
   computeClientKpiSummary,
@@ -155,6 +156,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
   const { pendingCount } = useOfflineSync();
+  const { triggerRefresh } = useAnimation();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
@@ -540,7 +542,14 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     if (isSyncing) return;
     setIsSyncing(true);
     try {
-      await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+      await triggerRefresh(
+        async () => {
+          await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+        },
+        'Refreshing Operations...',
+        `Menyinkronkan data operasional ${todayWIB}`,
+        { mode: 'banner' }
+      );
       toast.success(`Data operasional ${todayWIB} berhasil disinkronkan.`);
     } catch {
       toast.error('Gagal menyinkronkan data operasional.');

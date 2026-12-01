@@ -20,7 +20,6 @@ test('Single master MoraRocketMark asset is shared across all branding, animatio
     'src/components/common/animations/RocketLandingAnimation.tsx',
     'src/components/common/animations/RocketLoadingToast.tsx',
     'src/components/common/MoraRepublicBrandVisuals.tsx',
-    'src/components/common/GlobalRefreshAnimation.tsx',
     'src/components/common/EmptyState.tsx',
     'src/components/auth/StaffLoginPortal.tsx',
     'src/components/auth/LoginModal.tsx',
@@ -43,7 +42,7 @@ test('Login page preserves form structure, displays full MoraJaws stacked logo, 
   assert.match(loginSrc, /fullScreen:\s*true/);
   assert.match(loginSrc, /title:\s*'Initializing Account'/);
   assert.match(loginSrc, /title:\s*'Preparing Workspace'/);
-  assert.match(loginSrc, /stopLoading\(\)/);
+  assert.match(loginSrc, /stopLoading\(\{\s*immediate:\s*true\s*\}\)/);
   assert.match(loginSrc, /autoComplete="username"/);
   assert.match(loginSrc, /autoComplete="current-password"/);
 
@@ -53,7 +52,7 @@ test('Login page preserves form structure, displays full MoraJaws stacked logo, 
   assert.match(appSrc, /\(!databaseLoading && !isDataLoading\)/);
 });
 
-test('Account Initialization uses 3-stage RocketLandingAnimation with clean timer disposal and reduced-motion support', () => {
+test('Account Initialization uses SpaceScene Canvas GlobalLoadingAnimation and preserves RocketLandingAnimation reduced-motion support', () => {
   const landingSrc = read('src/components/common/animations/RocketLandingAnimation.tsx');
   assert.match(landingSrc, /'descending'/);
   assert.match(landingSrc, /'landing'/);
@@ -63,8 +62,7 @@ test('Account Initialization uses 3-stage RocketLandingAnimation with clean time
   assert.match(landingSrc, /prefers-reduced-motion: reduce/);
 
   const globalLoadingSrc = read('src/components/common/GlobalLoadingAnimation.tsx');
-  assert.match(globalLoadingSrc, /<RocketLandingAnimation/);
-  assert.match(globalLoadingSrc, /Initializing Account/);
+  assert.match(globalLoadingSrc, /new SpaceScene\(canvas,\s*'hero'\)/);
   assert.match(globalLoadingSrc, /Synchronizing Session/);
   assert.match(globalLoadingSrc, />Mora<\/span>/);
   assert.match(globalLoadingSrc, />[\s\n]*Jaws[\s\n]*<\/span>/);
@@ -99,7 +97,7 @@ test('Top Bar displays Rocket symbol on the left with thin fiber trail and zero 
   assert.equal(headerSrc.includes('MoraJaws Ops'), false);
 });
 
-test('Loading Toasts integrate mini RocketLoadingToast exclusively on loading states', () => {
+test('Loading Toasts integrate mini RocketLoadingToast and AnimationContext mounts Canvas FloatingLoadingIndicator', () => {
   const toastSrc = read('src/components/notification/NotificationToast.tsx');
   assert.match(toastSrc, /loading:\s*\{[\s\S]*?<RocketLoadingToast size="toast" \/>/);
   assert.equal((toastSrc.match(/<RocketLoadingToast/g) || []).length, 1);
@@ -109,5 +107,7 @@ test('Loading Toasts integrate mini RocketLoadingToast exclusively on loading st
   assert.match(toastSrc, /<Info/);
 
   const animCtxSrc = read('src/context/AnimationContext.tsx');
-  assert.match(animCtxSrc, /<RocketLoadingToast size="pill" \/>/);
+  assert.match(animCtxSrc, /<FloatingLoadingIndicator/);
+  assert.match(animCtxSrc, /<GlobalRefreshAnimation/);
+  assert.match(animCtxSrc, /<GlobalLoadingAnimation/);
 });

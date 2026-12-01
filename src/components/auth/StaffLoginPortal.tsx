@@ -121,7 +121,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       const res = await login(cleanUser, password);
       if (res.success && res.user) {
         if (res.user.mustChangePassword) {
-          stopLoading();
+          stopLoading({ immediate: true });
         } else {
           startLoading({
             fullScreen: true,
@@ -132,7 +132,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         toast.success(`Selamat datang kembali, ${res.user.name}!`, 'LOGIN BERHASIL');
         onLoginSuccess?.(res.user.role);
       } else {
-        stopLoading();
+        stopLoading({ immediate: true });
         const errorMsg = res.error || 'Kredensial login tidak valid. Pastikan nama pengguna dan kata sandi benar.';
         setError(errorMsg);
 

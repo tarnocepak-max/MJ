@@ -25,6 +25,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { useToast } from '../../context/ToastContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { supabaseDb } from '../../services/supabaseDb';
 import type { Ticket } from '../../types/index';
 import type {
@@ -145,6 +146,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
 }) => {
   const { currentUser, scopedTickets, refreshDatabaseData, realtimeConnectionState } = useApp();
   const { toast } = useToast();
+  const { triggerRefresh } = useAnimation();
 
   const isLeader = currentUser.role === 'leader';
   const canEditThresholds = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
@@ -284,7 +286,14 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     try {
-      await Promise.all([refreshDatabaseData(), loadTelemetry(true)]);
+      await triggerRefresh(
+        async () => {
+          await Promise.all([refreshDatabaseData(), loadTelemetry(true)]);
+        },
+        'Refreshing SLA Telemetry...',
+        'Menyelaraskan metrik kepatuhan vendor dari database',
+        { mode: 'banner' }
+      );
       toast.success(
         'Data WO dan metrik kepatuhan vendor berhasil disinkronkan dari database.',
         'Telemetri SLA Diperbarui'

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
+import { useAnimation } from '../../context/AnimationContext';
 import {
   FileSpreadsheet,
   CheckCircle2,
@@ -48,6 +49,7 @@ export const GoogleSheetsSyncView: React.FC = () => {
     contractors,
     currentUser
   } = useApp();
+  const { triggerRefresh, withFloatingLoading } = useAnimation();
 
   const [googleUser, setGoogleUser] = useState<any>(getCurrentGoogleUser());
   const [isAuthLoading, setIsAuthLoading] = useState(false);
@@ -233,18 +235,25 @@ export const GoogleSheetsSyncView: React.FC = () => {
   const handleRefreshStatus = async () => {
     setIsRefreshingStatus(true);
     try {
-      const res = await fetch('/api/integrations/google-sheets/status', {
-        credentials: 'include',
-        headers: getAuthHeaders()
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setBackendStatus(data.status || 'Unknown');
-        if (data.lastError) setLastErrorMessage(data.lastError);
-        if (data.config?.spreadsheetId && !spreadsheetInput) {
-          setSpreadsheetInput(data.config.spreadsheetId);
-        }
-      }
+      await triggerRefresh(
+        async () => {
+          const res = await fetch('/api/integrations/google-sheets/status', {
+            credentials: 'include',
+            headers: getAuthHeaders()
+          });
+          if (res.ok) {
+            const data = await res.json();
+            setBackendStatus(data.status || 'Unknown');
+            if (data.lastError) setLastErrorMessage(data.lastError);
+            if (data.config?.spreadsheetId && !spreadsheetInput) {
+              setSpreadsheetInput(data.config.spreadsheetId);
+            }
+          }
+        },
+        'Refreshing Sheets Status...',
+        'Memeriksa status sinkronisasi Google Sheets',
+        { mode: 'banner' }
+      );
     } catch {
       // quiet catch
     } finally {
@@ -340,48 +349,55 @@ export const GoogleSheetsSyncView: React.FC = () => {
     setIsSyncing(true);
     setSyncFeedback(null);
     try {
-      const token = getAccessToken();
-      const cleanId = extractSpreadsheetId(spreadsheetInput) || googleSheetsConfig.spreadsheetId;
-      const resolvedBackendDir = direction === 'import_only' ? 'pull' : direction === 'export_only' ? 'push' : 'both';
+      await withFloatingLoading(
+        'google_sheets_sync',
+        'Syncing Google Sheets…',
+        async () => {
+          const token = getAccessToken();
+          const cleanId = extractSpreadsheetId(spreadsheetInput) || googleSheetsConfig.spreadsheetId;
+          const resolvedBackendDir = direction === 'import_only' ? 'pull' : direction === 'export_only' ? 'push' : 'both';
 
-      // Execute authoritative backend sync (passing OAuth token when connected)
-      const res = await fetch('/api/integrations/google-sheets/sync', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAuthHeaders(),
-          ...(token ? { 'x-google-access-token': token } : {})
+          // Execute authoritative backend sync (passing OAuth token when connected)
+          const res = await fetch('/api/integrations/google-sheets/sync', {
+            method: 'POST',
+            credentials: 'include',
+            headers: {
+              'Content-Type': 'application/json',
+              ...getAuthHeaders(),
+              ...(token ? { 'x-google-access-token': token } : {})
+            },
+            body: JSON.stringify({
+              direction: resolvedBackendDir,
+              mode: resolvedBackendDir,
+              spreadsheetId: cleanId,
+              sheetName: selectedSheetName || destSheetName || 'Work_Orders'
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+
+          if (!res.ok || !data?.success) {
+            const errMsg = data?.error || data?.message || `Sinkronisasi Google Sheets gagal (HTTP ${res.status}).`;
+            setSyncFeedback({
+              type: 'error',
+              message: errMsg
+            });
+            setBackendStatus('Error');
+            setLastErrorMessage(errMsg);
+            return;
+          }
+
+          // Refresh frontend state cleanly from database after backend sync succeeds
+          await refreshDatabaseData();
+
+          setSyncFeedback({
+            type: 'success',
+            message: data.message || 'Sinkronisasi Google Sheets berhasil dieksekusi.'
+          });
+          setBackendStatus('Synced');
+          setLastErrorMessage('');
         },
-        body: JSON.stringify({
-          direction: resolvedBackendDir,
-          mode: resolvedBackendDir,
-          spreadsheetId: cleanId,
-          sheetName: selectedSheetName || destSheetName || 'Work_Orders'
-        })
-      });
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok || !data?.success) {
-        const errMsg = data?.error || data?.message || `Sinkronisasi Google Sheets gagal (HTTP ${res.status}).`;
-        setSyncFeedback({
-          type: 'error',
-          message: errMsg
-        });
-        setBackendStatus('Error');
-        setLastErrorMessage(errMsg);
-        return;
-      }
-
-      // Refresh frontend state cleanly from database after backend sync succeeds
-      await refreshDatabaseData();
-
-      setSyncFeedback({
-        type: 'success',
-        message: data.message || 'Sinkronisasi Google Sheets berhasil dieksekusi.'
-      });
-      setBackendStatus('Synced');
-      setLastErrorMessage('');
+        'Menyelaraskan spreadsheet dengan Supabase PostgreSQL'
+      );
     } catch (err: any) {
       const errMsg = err?.message || 'Terjadi kesalahan sinkronisasi.';
       setSyncFeedback({ type: 'error', message: errMsg });

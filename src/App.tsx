@@ -243,12 +243,48 @@ const MainLayout: React.FC = () => {
   const { config, setSidebarState, isMobileView, uiConflict, resolveUiConflict, clearUiConflict } = useUIConfig();
   const { soundConflict, resolveSoundConflict, clearSoundConflict } = useMoraJawsSound();
   const { toast } = useToast();
-  const { isLoading, loadingConfig, stopLoading } = useAnimation();
+  const { isLoading, loadingConfig, startLoading, stopLoading } = useAnimation();
+  const bootLoaderTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    if (!isLoggedIn || currentUser?.mustChangePassword) {
+      bootLoaderTriggeredRef.current = false;
+      if (isLoading && loadingConfig.fullScreen === true) {
+        stopLoading({ immediate: true });
+      }
+      return;
+    }
+
+    if (
+      !bootLoaderTriggeredRef.current &&
+      !isLoading &&
+      databaseLoading &&
+      tickets.length === 0
+    ) {
+      bootLoaderTriggeredRef.current = true;
+      startLoading({
+        fullScreen: true,
+        title: 'MoraJaws',
+        subtitle: 'Synchronizing Session'
+      });
+    }
+  }, [
+    isLoggedIn,
+    currentUser?.mustChangePassword,
+    databaseLoading,
+    tickets.length,
+    isLoading,
+    loadingConfig.fullScreen,
+    startLoading,
+    stopLoading
+  ]);
 
   useEffect(() => {
     if (!isLoading || loadingConfig.fullScreen !== true) return;
     if (!isLoggedIn || currentUser?.mustChangePassword || (!databaseLoading && !isDataLoading)) {
-      stopLoading();
+      stopLoading(
+        !isLoggedIn || currentUser?.mustChangePassword ? { immediate: true } : undefined
+      );
     }
   }, [
     isLoading,

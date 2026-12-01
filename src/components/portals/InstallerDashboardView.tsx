@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
 import { useToast } from '../../context/ToastContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey } from '../../types/index.ts';
 import {
   classifyInstallerWoBucket,
@@ -128,6 +129,7 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
   } = useApp();
   const { isOnline, pendingCount, failedCount, retryFailed, syncNow, isSyncing } = useOfflineSync();
   const { toast } = useToast();
+  const { triggerRefresh } = useAnimation();
 
   const [fullviewTicket, setFullviewTicket] = useState<Ticket | null>(null);
   const [fullviewFocusSection, setFullviewFocusSection] = useState<FullviewFocusSection | undefined>(undefined);
@@ -479,7 +481,14 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     if (isSyncingNow) return;
     setIsSyncingNow(true);
     try {
-      await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+      await triggerRefresh(
+        async () => {
+          await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+        },
+        'Refreshing Field Tasks...',
+        'Menyinkronkan tugas lapangan dan KPI hari ini',
+        { mode: 'banner' }
+      );
       toast.success('Tugas hari ini dan KPI lapangan telah disinkronkan.');
     } catch {
       toast.error('Gagal menyinkronkan data tugas.');

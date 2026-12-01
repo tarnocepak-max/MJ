@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
+import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, User } from '../../types';
 import {
   formatAppointmentDateDisplay,
@@ -100,6 +101,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     refreshDatabaseData
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
+  const { triggerRefresh } = useAnimation();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
 
@@ -140,7 +142,14 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const handleManualSync = async () => {
     setIsSyncing(true);
     try {
-      await refreshDatabaseData();
+      await triggerRefresh(
+        async () => {
+          await refreshDatabaseData();
+        },
+        'Refreshing Leader Progress...',
+        'Menyelaraskan progres tim lapangan dan status Work Order',
+        { mode: 'banner' }
+      );
     } finally {
       setIsSyncing(false);
     }

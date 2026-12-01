@@ -1,101 +1,363 @@
-import React from 'react';
-import { NeonFiberOpticTrails } from './MoraRepublicBrandVisuals';
-import { RocketLandingAnimation } from './animations/RocketLandingAnimation';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  SpaceScene,
+  clamp,
+  lerp,
+  resolvePhaseLabel,
+  spaceLoop,
+  spaceSettings
+} from './animations/SpaceScene';
 
 export interface GlobalLoadingAnimationProps {
+  isOpen?: boolean;
   fullScreen?: boolean;
   title?: string;
   subtitle?: string;
   progressPercent?: number;
+  statusMessage?: string;
+  isFinishing?: boolean;
+  onFinishComplete?: () => void;
+  onDismiss?: () => void;
   className?: string;
 }
 
+const DEFAULT_MESSAGES: ReadonlyArray<[number, string]> = [
+  [0, 'Menyiapkan ruang kerja antariksa...'],
+  [18, 'Menyalakan mesin pendorong...'],
+  [38, 'Memuat modul inti MoraJaws...'],
+  [58, 'Menyinkronkan orbit data...'],
+  [78, 'Menyiapkan antarmuka operasional...'],
+  [92, 'Hampir sampai...']
+];
+
+const HERO_DURATION_SEC = 6.5;
+
 export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
-  fullScreen = false,
-  title = 'Initializing Account',
+  isOpen = true,
+  fullScreen = true,
+  title = 'MoraJaws',
   subtitle = 'Synchronizing Session',
   progressPercent,
+  statusMessage,
+  isFinishing = false,
+  onFinishComplete,
+  onDismiss,
   className = ''
 }) => {
-  const content = (
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pillBarRef = useRef<HTMLDivElement | null>(null);
+  const fillRef = useRef<HTMLDivElement | null>(null);
+  const headRef = useRef<HTMLDivElement | null>(null);
+  const phaseRef = useRef<HTMLSpanElement | null>(null);
+  const pctRef = useRef<HTMLElement | null>(null);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<SpaceScene | null>(null);
+
+  const [displayStatus, setDisplayStatus] = useState<string>(
+    statusMessage || DEFAULT_MESSAGES[0][1]
+  );
+  const [isSwapping, setIsSwapping] = useState(false);
+
+  const stateRef = useRef<{
+    open: boolean;
+    finishing: boolean;
+    phaseState: 'idle' | 'loading' | 'finishing' | 'done';
+    progress: number;
+    elapsed: number;
+    barW: number;
+    msg: string;
+    boostTimer: number | null;
+    closeTimer: number | null;
+    swapTimer: number | null;
+    hideSceneTimer: number | null;
+  }>({
+    open: false,
+    finishing: false,
+    phaseState: 'idle',
+    progress: 0,
+    elapsed: 0,
+    barW: 360,
+    msg: statusMessage || DEFAULT_MESSAGES[0][1],
+    boostTimer: null,
+    closeTimer: null,
+    swapTimer: null,
+    hideSceneTimer: null
+  });
+
+  const externalProgressRef = useRef<number | undefined>(progressPercent);
+  externalProgressRef.current = progressPercent;
+
+  const externalStatusRef = useRef<string | undefined>(statusMessage);
+  externalStatusRef.current = statusMessage;
+
+  const onFinishCompleteRef = useRef(onFinishComplete);
+  onFinishCompleteRef.current = onFinishComplete;
+
+  const clearTimers = () => {
+    const st = stateRef.current;
+    if (st.boostTimer !== null) window.clearTimeout(st.boostTimer);
+    if (st.closeTimer !== null) window.clearTimeout(st.closeTimer);
+    if (st.swapTimer !== null) window.clearTimeout(st.swapTimer);
+    if (st.hideSceneTimer !== null) window.clearTimeout(st.hideSceneTimer);
+    st.boostTimer = null;
+    st.closeTimer = null;
+    st.swapTimer = null;
+    st.hideSceneTimer = null;
+  };
+
+  const commitStatus = (nextText: string, instant = false) => {
+    const st = stateRef.current;
+    if (nextText === st.msg && !instant) return;
+    st.msg = nextText;
+    if (st.swapTimer !== null) {
+      window.clearTimeout(st.swapTimer);
+      st.swapTimer = null;
+    }
+    if (instant) {
+      setIsSwapping(false);
+      setDisplayStatus(nextText);
+      return;
+    }
+    setIsSwapping(true);
+    st.swapTimer = window.setTimeout(() => {
+      setDisplayStatus(nextText);
+      setIsSwapping(false);
+      st.swapTimer = null;
+    }, 220);
+  };
+
+  const syncBarDom = () => {
+    const st = stateRef.current;
+    const p = clamp(st.progress, 0, 100);
+    const pct = Math.floor(p);
+
+    if (fillRef.current) {
+      fillRef.current.style.clipPath = `inset(0 ${100 - p}% 0 0 round 99px)`;
+    }
+    if (headRef.current) {
+      headRef.current.style.transform = `translateX(${(st.barW * p) / 100}px)`;
+      headRef.current.style.opacity = p > 0.5 && p < 100 ? '1' : '0';
+    }
+    if (pctRef.current) {
+      pctRef.current.textContent = `${pct}%`;
+    }
+    if (barRef.current) {
+      barRef.current.setAttribute('aria-valuenow', String(pct));
+    }
+    if (phaseRef.current) {
+      const heroT = sceneRef.current?.t ?? 0;
+      phaseRef.current.textContent = resolvePhaseLabel(heroT, st.phaseState);
+    }
+  };
+
+  // Mount Canvas SpaceScene + ResizeObserver for pillBar + shared rAF tick subscription
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const scene = new SpaceScene(canvas, 'hero');
+    sceneRef.current = scene;
+    const unregScene = spaceLoop.registerScene(scene);
+
+    let barRo: ResizeObserver | null = null;
+    if (pillBarRef.current && typeof ResizeObserver !== 'undefined') {
+      const updateBarW = () => {
+        if (pillBarRef.current) {
+          stateRef.current.barW = Math.max(0, pillBarRef.current.clientWidth - 8);
+        }
+      };
+      updateBarW();
+      barRo = new ResizeObserver(updateBarW);
+      barRo.observe(pillBarRef.current);
+    }
+
+    const unsubTick = spaceLoop.subscribeTick(dt => {
+      const st = stateRef.current;
+      if (!st.open || st.phaseState === 'done') return;
+
+      st.elapsed += dt;
+      const extPct = externalProgressRef.current;
+
+      if (st.phaseState === 'loading') {
+        if (typeof extPct === 'number' && Number.isFinite(extPct)) {
+          const target = clamp(extPct, 0, 100);
+          st.progress = Math.max(st.progress, lerp(st.progress, target, 1 - Math.exp(-dt * 9)));
+        } else {
+          // Organic curve matching reference: brisk arrival, gentle cruise up to 92% awaiting completion
+          const k = clamp(st.elapsed / HERO_DURATION_SEC);
+          const curve = k + Math.sin(k * Math.PI * 4) * 0.025;
+          const target = Math.min(curve * 100, 92);
+          st.progress = Math.max(st.progress, lerp(st.progress, target, 1 - Math.exp(-dt * 7)));
+        }
+
+        if (st.finishing || (typeof extPct === 'number' && extPct >= 100)) {
+          st.phaseState = 'finishing';
+        } else {
+          const nextMsg =
+            externalStatusRef.current ||
+            DEFAULT_MESSAGES.filter(m => st.progress >= m[0]).pop()?.[1] ||
+            DEFAULT_MESSAGES[0][1];
+          commitStatus(nextMsg);
+        }
+      }
+
+      if (st.phaseState === 'finishing') {
+        st.progress = Math.min(100, st.progress + dt * Math.max(55, (100 - st.progress) * 4.5));
+        if (st.progress >= 100) {
+          st.phaseState = 'done';
+          commitStatus('Siap meluncur!');
+          const spd = Math.max(0.5, spaceSettings.speed);
+          st.boostTimer = window.setTimeout(() => {
+            if (sceneRef.current) {
+              sceneRef.current.boost = 0;
+            }
+            st.closeTimer = window.setTimeout(() => {
+              onFinishCompleteRef.current?.();
+            }, Math.round(520 / spd));
+          }, Math.round(320 / spd));
+        }
+      }
+
+      syncBarDom();
+    });
+
+    return () => {
+      barRo?.disconnect();
+      unsubTick();
+      unregScene();
+      scene.dispose();
+      sceneRef.current = null;
+      clearTimers();
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('mj-g-open');
+      }
+      spaceLoop.setHeroCoversOverlay(false);
+    };
+  }, []);
+
+  // React to open / finishing transitions
+  useEffect(() => {
+    const st = stateRef.current;
+    const scene = sceneRef.current;
+
+    if (isOpen) {
+      if (!st.open) {
+        clearTimers();
+        st.open = true;
+        st.finishing = isFinishing;
+        st.phaseState = isFinishing ? 'finishing' : 'loading';
+        st.progress = 0;
+        st.elapsed = 0;
+        if (scene) {
+          scene.reset();
+          scene.resize();
+          scene.active = true;
+        }
+        spaceLoop.setHeroCoversOverlay(true);
+        spaceLoop.wake();
+        if (typeof document !== 'undefined') {
+          document.body.classList.add('mj-g-open');
+        }
+        commitStatus(externalStatusRef.current || DEFAULT_MESSAGES[0][1], true);
+        syncBarDom();
+      } else {
+        st.finishing = isFinishing;
+        if (isFinishing && st.phaseState === 'loading') {
+          st.phaseState = 'finishing';
+        }
+      }
+    } else if (st.open) {
+      st.open = false;
+      st.finishing = false;
+      st.phaseState = 'idle';
+      clearTimers();
+      spaceLoop.setHeroCoversOverlay(false);
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('mj-g-open');
+      }
+      st.hideSceneTimer = window.setTimeout(() => {
+        if (sceneRef.current && !stateRef.current.open) {
+          sceneRef.current.active = false;
+        }
+      }, 650);
+    }
+  }, [isOpen, isFinishing]);
+
+  // Reflect explicit status updates when provided externally
+  useEffect(() => {
+    if (isOpen && statusMessage && stateRef.current.phaseState === 'loading') {
+      commitStatus(statusMessage);
+    }
+  }, [isOpen, statusMessage]);
+
+  const showBrandTitle = !title || title === 'LOADING APPLICATION...' || title === 'MoraJaws';
+
+  return (
     <div
-      role="status"
-      aria-live="polite"
-      className={`relative z-10 flex flex-col items-center justify-center text-center p-6 sm:p-8 rounded-2xl bg-white/95 dark:bg-[#160D29]/94 backdrop-blur-2xl border border-[#DAB9FF]/70 dark:border-[#A380FE]/30 shadow-[0_24px_60px_-14px_rgba(88,20,156,0.22)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.62)] max-w-xs sm:max-w-md w-full mx-4 overflow-hidden select-none animate-in fade-in zoom-in-95 duration-200 ${className}`}
+      className={`mj-global-loader ${isOpen ? 'show' : ''} ${
+        fullScreen ? '' : 'rounded-2xl !position-relative !w-full !h-[420px]'
+      } ${className}`}
+      role="dialog"
+      aria-modal={fullScreen ? 'true' : undefined}
+      aria-hidden={!isOpen}
+      aria-busy={isOpen}
+      aria-label="Memuat MoraJaws"
+      data-testid="global-loading-animation"
     >
-      {/* Top Purple & Lilac Fiber Optic Accent Border */}
-      <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#7135B5] via-[#A380FE] to-[#DAB9FF]" />
+      <canvas ref={canvasRef} aria-hidden="true" />
 
-      {/* Subtle Ambient Fiber Optic Trails & Glows */}
-      <NeonFiberOpticTrails variant="subtle" className="absolute inset-x-0 bottom-0 h-24" />
-      <div className="absolute -top-12 -right-12 w-36 h-36 bg-[#A380FE]/16 dark:bg-[#7135B5]/25 rounded-full blur-2xl pointer-events-none" />
-      <div className="absolute -bottom-12 -left-12 w-36 h-36 bg-[#DAB9FF]/22 dark:bg-[#58149C]/25 rounded-full blur-2xl pointer-events-none" />
-
-      {/* 3-Stage Rocket Landing Sequence (Descending -> Landing -> Idle) */}
-      <div className="relative flex flex-col items-center justify-center my-1">
-        <RocketLandingAnimation isActive={true} size="md" />
-      </div>
-
-      {/* Full MoraJaws Brand Wordmark + Real Process Status */}
-      <div className="relative z-10 mt-2 space-y-1.5 flex flex-col items-center">
-        <div className="flex flex-col items-center">
-          <div className="font-display font-extrabold text-xl tracking-tight leading-none">
-            <span className="text-[#261442] dark:text-white">Mora</span>
-            <span className="bg-gradient-to-r from-[#7135B5] via-[#8B5CF6] to-[#C084FC] dark:from-[#C084FC] dark:to-[#E9D5FF] bg-clip-text text-transparent">
-              Jaws
-            </span>
-          </div>
-          <div className="mt-1 h-[2px] w-16 rounded-full bg-gradient-to-r from-transparent via-[#A380FE] to-transparent" />
+      {onDismiss && isOpen && (
+        <div className="mj-g-tools">
+          <button
+            type="button"
+            className="mj-load-chip"
+            onClick={onDismiss}
+            aria-label="Tutup tampilan pemuatan"
+          >
+            ✕
+          </button>
         </div>
+      )}
 
-        <h4 className="text-xs sm:text-sm font-bold tracking-wide text-[#35105E] dark:text-[#E9D5FF] pt-0.5">
-          {title}
-        </h4>
-        <p className="text-[11px] text-[#6B5B84] dark:text-[#CEC0E8] font-medium tracking-wide">
-          {subtitle}
-        </p>
-      </div>
-
-      {/* Purple & Lilac Fiber Optic Progress Track */}
-      <div className="relative z-10 w-full mt-5">
-        <div className="h-1.5 w-full bg-[#F3EAFF] dark:bg-[#261442]/80 rounded-full overflow-hidden border border-[#DAB9FF]/60 dark:border-[#7135B5]/35 relative">
-          {progressPercent !== undefined ? (
-            <div
-              className="h-full bg-gradient-to-r from-[#7135B5] via-[#A380FE] to-[#DAB9FF] transition-all duration-300 rounded-full"
-              style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }}
-            />
+      <div className="mj-g-ui">
+        <div className="mj-g-title">
+          {showBrandTitle ? (
+            <>
+              <span>Mora</span>
+              <span className="bg-gradient-to-r from-[#7C3AED] via-[#A855F7] to-[#38BDF8] dark:from-[#C084FC] dark:via-[#A855F7] dark:to-[#38BDF8] bg-clip-text text-transparent">
+                Jaws
+              </span>
+            </>
           ) : (
-            <div className="absolute inset-0 w-full h-full mj-shimmer bg-gradient-to-r from-[#7135B5] via-[#A380FE] to-[#DAB9FF] rounded-full" />
+            title
           )}
         </div>
-
-        {progressPercent !== undefined && (
-          <span className="text-[10px] font-mono text-[#58149C] dark:text-[#DAB9FF] mt-1 block font-semibold">
-            {Math.round(progressPercent)}%
-          </span>
-        )}
-      </div>
-
-      {/* Minimal Live Sync Indicator Footer */}
-      <div className="relative z-10 mt-4 pt-3 border-t border-[#E8DDFF] dark:border-white/10 w-full flex items-center justify-center gap-2">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#8B5CF6] dark:bg-[#DAB9FF] animate-pulse" />
-        <span className="text-[10px] font-semibold tracking-wider uppercase text-[#7135B5] dark:text-[#DAB9FF]/90">
-          Synchronizing Session
-        </span>
+        {subtitle && <div className="mj-g-subtitle">{subtitle}</div>}
+        <div
+          className={`mj-g-status ${isSwapping ? 'swap' : ''}`}
+          aria-live="polite"
+        >
+          {displayStatus}
+        </div>
+        <div
+          ref={barRef}
+          role="progressbar"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={0}
+        >
+          <div ref={pillBarRef} className="mj-pill-bar">
+            <div className="mj-pill-track">
+              <div ref={fillRef} className="mj-pill-grad" />
+            </div>
+            <div ref={headRef} className="mj-pill-head" />
+          </div>
+        </div>
+        <div className="mj-g-meta">
+          <span ref={phaseRef}>Fase 1 · Meluncur dari jauh</span>
+          <b ref={pctRef}>0%</b>
+        </div>
       </div>
     </div>
   );
-
-  if (fullScreen) {
-    return (
-      <div
-        className="fixed inset-0 z-[9998] flex items-center justify-center bg-[#FDF7FF]/82 dark:bg-[#160D29]/88 backdrop-blur-md animate-in fade-in duration-200"
-        aria-busy="true"
-      >
-        {content}
-      </div>
-    );
-  }
-
-  return content;
 };

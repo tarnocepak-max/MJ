@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useUIConfig } from '../../context/UIConfigContext';
 import { useToast } from '../../context/ToastContext';
+import { useAnimation } from '../../context/AnimationContext';
 import {
   Sliders,
   SlidersHorizontal,
@@ -185,6 +186,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
     submenuItems
   } = useUIConfig();
   const { toast } = useToast();
+  const { triggerRefresh } = useAnimation();
 
   const normalizedInitialTab = resolveNormalizedTab(initialTab, initialDbSubTab);
   const [activeTab, setActiveTab] = useState<SetupTabKey>(normalizedInitialTab);
@@ -479,7 +481,14 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
   const handleManualCloudRefresh = async () => {
     setIsRefreshingCloud(true);
     try {
-      await refreshDatabaseData();
+      await triggerRefresh(
+        async () => {
+          await refreshDatabaseData();
+        },
+        'Refreshing System Configuration...',
+        'Menyegarkan status konfigurasi & database dari Supabase PostgreSQL',
+        { mode: 'banner' }
+      );
       toast.success('Status konfigurasi & database berhasil disegarkan dari Supabase PostgreSQL.');
     } finally {
       setIsRefreshingCloud(false);

@@ -42,6 +42,7 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
+import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, User, WOKpiFilterKey } from '../../types/index.ts';
 import { getTicketAppointmentDate, formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
@@ -291,6 +292,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
   const { toast } = useToast();
   const { isCompactUI } = useResponsiveViewport();
+  const { triggerRefresh } = useAnimation();
 
   const leaderContractor = currentUser?.contractor || '';
   const leaderArea = currentUser?.area || '';
@@ -872,7 +874,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     if (isRefreshingNow) return;
     setIsRefreshingNow(true);
     try {
-      await refreshDatabaseData();
+      await triggerRefresh(
+        async () => {
+          await refreshDatabaseData();
+        },
+        'Refreshing Sector Telemetry...',
+        'Menyinkronkan kapasitas teknisi dan antrean sektor',
+        { mode: 'banner' }
+      );
       toast.success('Telemetri sektor & data Work Order berhasil disinkronkan.', 'Sinkronisasi Sukses');
     } catch {
       toast.error('Gagal menyinkronkan data ke cloud.', 'Sync Error');

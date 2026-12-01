@@ -46,6 +46,7 @@ import {
   Zap
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { DispatchApprovalWoAgentStatus, TechnicalPhotoSlot, Ticket, WOKpiSummary } from '../../types/index.ts';
 import {
   DISPATCH_APPROVAL_OPTIONS,
@@ -239,6 +240,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
+  const { triggerRefresh } = useAnimation();
 
   const [queueFilter, setQueueFilter] = useState<QueueFilterTab>('all');
   const [criticalOnlyToggle, setCriticalOnlyToggle] = useState(false);
@@ -303,7 +305,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     if (isRefreshingNow) return;
     setIsRefreshingNow(true);
     try {
-      await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+      await triggerRefresh(
+        async () => {
+          await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
+        },
+        'Refreshing Verification Queue...',
+        'Menyelaraskan antrean verifikasi dan bukti foto teknis',
+        { mode: 'banner' }
+      );
     } finally {
       setIsRefreshingNow(false);
     }
