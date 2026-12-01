@@ -7,9 +7,9 @@ import {
 } from '../types/index.ts';
 import {
   processRawImportWithEngine,
-  MASTER_CANONICAL_FIELDS,
-  parseExcelWorkbook
+  MASTER_CANONICAL_FIELDS
 } from './woFieldMappingEngine.ts';
+import { parseExcelWorkbook } from './excelWorkbookParser.ts';
 import {
   analyzeImportHeaders,
   isEmptyImportValue

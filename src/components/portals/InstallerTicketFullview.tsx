@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Ticket,
@@ -39,10 +39,16 @@ import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import { acquireCurrentDeviceGps } from '../../services/geolocationService';
 import { GeoTagCameraModal, CapturedPhotoPayload } from '../camera/GeoTagCameraModal';
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
-import { BarcodeScannerModal, ParsedBarcodePayload } from '../camera/BarcodeScannerModal';
+import type { ParsedBarcodePayload } from '../camera/BarcodeScannerModal';
+import { lazyWithChunkRetry } from '../../utils/lazyChunkRecovery';
 import { WorkOrderAddressBlock } from './WorkOrderAddressBlock';
 import { QuickCopyWoPanel } from '../tickets/QuickCopyWoPanel';
 import { formatWorkOrderAddress } from '../../utils/addressFormatter';
+
+const BarcodeScannerModal = lazyWithChunkRetry(
+  () => import('../camera/BarcodeScannerModal').then(m => ({ default: m.BarcodeScannerModal })),
+  'BarcodeScannerModal'
+);
 import {
   ArrowLeft,
   ArrowRight,
@@ -3407,26 +3413,30 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       )}
 
       {/* Barcode / QR Scanner Modal for ONT & Wi-Fi Device SN */}
-      <BarcodeScannerModal
-        isOpen={showBarcodeScannerModal}
-        onClose={() => {
-          setShowBarcodeScannerModal(false);
-          setBarcodeScannerSlot(null);
-        }}
-        title={
-          barcodeScannerSlot
-            ? 'Scan Barcode SN & MAC ONT (Slot 06)'
-            : 'Scan Barcode SN ONT / Perangkat Wi-Fi'
-        }
-        subtitle={
-          barcodeScannerSlot
-            ? 'Arahkan kamera barcode ke stiker SN & MAC ONT — otomatis mengisi SN dan foto bukti'
-            : 'Arahkan kamera ke stiker barcode atau QR Code Serial Number perangkat'
-        }
-        woNumber={activeTicket.woNumber}
-        initialSerialNumber={ontSerialNumber}
-        onConfirmSerialNumber={handleConfirmBarcodeSn}
-      />
+      {showBarcodeScannerModal && (
+        <Suspense fallback={null}>
+          <BarcodeScannerModal
+            isOpen={showBarcodeScannerModal}
+            onClose={() => {
+              setShowBarcodeScannerModal(false);
+              setBarcodeScannerSlot(null);
+            }}
+            title={
+              barcodeScannerSlot
+                ? 'Scan Barcode SN & MAC ONT (Slot 06)'
+                : 'Scan Barcode SN ONT / Perangkat Wi-Fi'
+            }
+            subtitle={
+              barcodeScannerSlot
+                ? 'Arahkan kamera barcode ke stiker SN & MAC ONT — otomatis mengisi SN dan foto bukti'
+                : 'Arahkan kamera ke stiker barcode atau QR Code Serial Number perangkat'
+            }
+            woNumber={activeTicket.woNumber}
+            initialSerialNumber={ontSerialNumber}
+            onConfirmSerialNumber={handleConfirmBarcodeSn}
+          />
+        </Suspense>
+      )}
 
       {/* Photo Lightbox Modal */}
       <PhotoLightboxModal

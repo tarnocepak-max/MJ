@@ -1107,3 +1107,52 @@ export function isTicketVisibleToInstallerToday(
   return isInstallerActiveCheckedInUnfinished(ticket);
 }
 
+export type InstallerWoBucket = 'tugas_baru' | 'dalam_proses' | 'selesai';
+
+export type StatusFilterCategory =
+  | InstallerWoBucket
+  | 'all'
+  | 'pending'
+  | 'butuh_approval'
+  | 'revision'
+  | 'done'
+  | 'reschedule'
+  | 'cancel';
+
+export const classifyInstallerStatus = (ticket: Ticket): 'done' | 'pending' | 'reschedule' | 'cancel' => {
+  const isCancel =
+    ticket.statusWOInstaller === 'Failed / Cancelled' ||
+    ticket.statusWOAgent === 'Cancelled' ||
+    ticket.statusWhatsApp === 'cancelled' ||
+    (ticket as any).statusWOInstaller === 'Cancel' ||
+    (ticket as any).statusWOAgent === 'Cancel';
+
+  if (isCancel) return 'cancel';
+
+  const remarksInst = String(ticket.remarksWOInstaller ?? '').toLowerCase();
+  const remarksAg = String(ticket.remarksAgent ?? '').toLowerCase();
+  const appType = String(ticket.appointmentType ?? '').toLowerCase();
+  const ticketCat = String(ticket.ticketCategory ?? '').toLowerCase();
+  const isReschedule =
+    ticket.statusWhatsApp === 'reschedule_requested' ||
+    (ticket.statusWOInstaller === 'Pending Technical' &&
+      (remarksInst.includes('reschedule') || remarksAg.includes('reschedule'))) ||
+    remarksAg.includes('reschedule') ||
+    remarksInst.includes('reschedule') ||
+    appType.includes('reschedule') ||
+    ticketCat.includes('reschedule') ||
+    (ticket as any).statusWOInstaller === 'Reschedule';
+
+  if (isReschedule) return 'reschedule';
+
+  const isDone =
+    ticket.statusWOInstaller === 'Completed' ||
+    ticket.statusWOInstaller === 'Installed' ||
+    ticket.statusWOAgent === 'Resolved' ||
+    ticket.statusWOAgent === 'Closed' ||
+    ticket.approvalStatus === 'APPROVED';
+
+  if (isDone) return 'done';
+
+  return 'pending';
+};

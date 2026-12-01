@@ -14,18 +14,6 @@ import { AndroidBottomNav } from './components/layout/AndroidBottomNav';
 import { LeaderBottomNav, LeaderTabType } from './components/layout/LeaderBottomNav';
 import { InstallerBottomNav } from './components/layout/InstallerBottomNav';
 
-import { DashboardOverview } from './components/dashboard/DashboardOverview';
-import { DispatchVerificationDesk } from './components/dashboard/DispatchVerificationDesk';
-import { TicketsTable } from './components/tickets/TicketsTable';
-import { OverdueWorkOrdersView } from './components/tickets/OverdueWorkOrdersView';
-import { FormSamedayView } from './components/sameday/FormSamedayView';
-
-import { LeaderPortal } from './components/portals/LeaderPortal';
-import { LeaderProgressDashboardView } from './components/portals/LeaderProgressDashboardView';
-import { InstallerPortal, classifyInstallerStatus, StatusFilterCategory } from './components/portals/InstallerPortal';
-import { InstallerDashboardView } from './components/portals/InstallerDashboardView';
-import { InstallerWhatsAppCenter } from './components/whatsapp/InstallerWhatsAppCenter';
-import { ManagementDataPortal } from './components/portals/ManagementDataPortal';
 import { InstallerGpsGate } from './components/maps/InstallerGpsGate';
 import {
   installerGpsTracker,
@@ -38,8 +26,6 @@ import { ForcePasswordChangeModal } from './components/auth/ForcePasswordChangeM
 import { ChangePasswordModal } from './components/auth/ChangePasswordModal';
 import { SessionManagementModal } from './components/settings/SessionManagementModal';
 import { OfflineBanner } from './components/offline/OfflineBanner';
-import { TicketDetailModal } from './components/tickets/TicketDetailModal';
-import { WhatsAppSendModal } from './components/whatsapp/WhatsAppSendModal';
 
 import { Ticket } from './types';
 import { Menu } from 'lucide-react';
@@ -47,11 +33,68 @@ import { MoraJawsErrorBoundary } from './components/common/MoraJawsErrorBoundary
 import { LazyModuleErrorBoundary } from './components/common/LazyModuleErrorBoundary';
 import { lazyWithChunkRetry } from './utils/lazyChunkRecovery';
 import { getTicketAppointmentDate } from './services/appointmentDateParser';
-import { isTicketVisibleToInstallerToday } from './services/woLifecycleService';
+import {
+  isTicketVisibleToInstallerToday,
+  classifyInstallerStatus,
+  type StatusFilterCategory
+} from './services/woLifecycleService';
 import { ThemeBrandBackground } from './components/common/MoraRepublicBrandVisuals';
 import { safeLocalStorageGet, safeLocalStorageSet } from './utils/safeStorage';
 import { useBottomNavVisibility } from './hooks/useModalLayer';
 import type { DeletionNavContext } from './services/deletionManagementService';
+
+const DashboardOverview = lazyWithChunkRetry(
+  () => import('./components/dashboard/DashboardOverview').then(m => ({ default: m.DashboardOverview })),
+  'DashboardOverview'
+);
+const DispatchVerificationDesk = lazyWithChunkRetry(
+  () => import('./components/dashboard/DispatchVerificationDesk').then(m => ({ default: m.DispatchVerificationDesk })),
+  'DispatchVerificationDesk'
+);
+const TicketsTable = lazyWithChunkRetry(
+  () => import('./components/tickets/TicketsTable').then(m => ({ default: m.TicketsTable })),
+  'TicketsTable'
+);
+const OverdueWorkOrdersView = lazyWithChunkRetry(
+  () => import('./components/tickets/OverdueWorkOrdersView').then(m => ({ default: m.OverdueWorkOrdersView })),
+  'OverdueWorkOrdersView'
+);
+const FormSamedayView = lazyWithChunkRetry(
+  () => import('./components/sameday/FormSamedayView').then(m => ({ default: m.FormSamedayView })),
+  'FormSamedayView'
+);
+const LeaderPortal = lazyWithChunkRetry(
+  () => import('./components/portals/LeaderPortal').then(m => ({ default: m.LeaderPortal })),
+  'LeaderPortal'
+);
+const LeaderProgressDashboardView = lazyWithChunkRetry(
+  () => import('./components/portals/LeaderProgressDashboardView').then(m => ({ default: m.LeaderProgressDashboardView })),
+  'LeaderProgressDashboardView'
+);
+const InstallerPortal = lazyWithChunkRetry(
+  () => import('./components/portals/InstallerPortal').then(m => ({ default: m.InstallerPortal })),
+  'InstallerPortal'
+);
+const InstallerDashboardView = lazyWithChunkRetry(
+  () => import('./components/portals/InstallerDashboardView').then(m => ({ default: m.InstallerDashboardView })),
+  'InstallerDashboardView'
+);
+const InstallerWhatsAppCenter = lazyWithChunkRetry(
+  () => import('./components/whatsapp/InstallerWhatsAppCenter').then(m => ({ default: m.InstallerWhatsAppCenter })),
+  'InstallerWhatsAppCenter'
+);
+const ManagementDataPortal = lazyWithChunkRetry(
+  () => import('./components/portals/ManagementDataPortal').then(m => ({ default: m.ManagementDataPortal })),
+  'ManagementDataPortal'
+);
+const TicketDetailModal = lazyWithChunkRetry(
+  () => import('./components/tickets/TicketDetailModal').then(m => ({ default: m.TicketDetailModal })),
+  'TicketDetailModal'
+);
+const WhatsAppSendModal = lazyWithChunkRetry(
+  () => import('./components/whatsapp/WhatsAppSendModal').then(m => ({ default: m.WhatsAppSendModal })),
+  'WhatsAppSendModal'
+);
 
 const SetupHubView = lazyWithChunkRetry(
   () => import('./components/setup/SetupHubView').then(m => ({ default: m.SetupHubView })),
@@ -1506,42 +1549,54 @@ const MainLayout: React.FC = () => {
         }}
       />
 
-      <TicketDetailModal
-        ticket={liveSelectedTicket}
-        isOpen={isDetailModalOpen}
-        defaultTab={detailDefaultTab}
-        onClose={() => {
-          setIsDetailModalOpen(false);
-          setSelectedTicket(null);
-        }}
-        onApprovedAndClosed={() => {
-          setIsDetailModalOpen(false);
-          setSelectedTicket(null);
-          if (currentUser.role === 'dispatch') {
-            navigateTo('dashboard');
-          }
-        }}
-        onOpenWhatsApp={ticket => {
-          setIsDetailModalOpen(false);
-          handleOpenWhatsAppModal(ticket);
-        }}
-      />
+      {isDetailModalOpen && liveSelectedTicket && (
+        <Suspense fallback={null}>
+          <TicketDetailModal
+            ticket={liveSelectedTicket}
+            isOpen={isDetailModalOpen}
+            defaultTab={detailDefaultTab}
+            onClose={() => {
+              setIsDetailModalOpen(false);
+              setSelectedTicket(null);
+            }}
+            onApprovedAndClosed={() => {
+              setIsDetailModalOpen(false);
+              setSelectedTicket(null);
+              if (currentUser.role === 'dispatch') {
+                navigateTo('dashboard');
+              }
+            }}
+            onOpenWhatsApp={ticket => {
+              setIsDetailModalOpen(false);
+              handleOpenWhatsAppModal(ticket);
+            }}
+          />
+        </Suspense>
+      )}
 
-      {whatsAppTicket && (
-        <WhatsAppSendModal
-          ticket={whatsAppTicket}
-          isOpen={isWhatsAppModalOpen}
-          onClose={() => {
-            setIsWhatsAppModalOpen(false);
-            setWhatsAppTicket(null);
-          }}
-        />
+      {isWhatsAppModalOpen && whatsAppTicket && (
+        <Suspense fallback={null}>
+          <WhatsAppSendModal
+            ticket={whatsAppTicket}
+            isOpen={isWhatsAppModalOpen}
+            onClose={() => {
+              setIsWhatsAppModalOpen(false);
+              setWhatsAppTicket(null);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );
 };
 
 export default function App() {
+  useEffect(() => {
+    try {
+      (window as any).__MORAJAWS_MARK_BOOTED__?.();
+    } catch {}
+  }, []);
+
   return (
     <ToastProvider>
       <AnimationProvider>
