@@ -57,6 +57,7 @@ import {
 } from '../services/assignmentClientHelpers';
 import {
   dedupedFetch,
+  clearInFlightFetch,
   getWoCache,
   setWoCache,
   invalidateWoCache,
@@ -70,8 +71,10 @@ import {
 import {
   DebouncedDomainSyncCoordinator,
   deriveGlobalSyncStatus,
+  GLOBAL_AUTO_SYNC_INTERVAL_MS,
   GlobalSyncVisualStatus,
-  SequenceGuard
+  SequenceGuard,
+  shouldAdvanceWatermark
 } from '../services/globalRealtimeSyncService';
 
 import {
@@ -777,6 +780,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deltaSyncAbortRef = useRef<AbortController | null>(null);
   const deltaSyncRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phase3IdleTimerRef = useRef<number | null>(null);
+  const syncSeqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
 
   const cancelPendingDeltaRetry = () => {
     if (deltaSyncRetryTimerRef.current) {
@@ -1194,8 +1198,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  // Supabase Express SSE Subscriptions & Master Sync
+  // Supabase Express SSE Subscriptions & Master Global Sync (10s auto-sync for all active roles)
   useEffect(() => {
+    if (!isLoggedIn || !currentUser?.id || !hasActiveAuthSession()) {
+      return;
+    }
+
     let unsubWorkOrders: (() => void) | null = null;
     let unsubMessages: (() => void) | null = null;
     let unsubPresence: (() => void) | null = null;
@@ -1211,6 +1219,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleOnline = () => {
       setIsBrowserOnline(true);
+      if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession()) return;
       cancelPendingDeltaRetry();
       setSyncStatus('SYNCING');
       setDatabaseStatus('connecting');
@@ -1236,9 +1245,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cancelPendingDeltaRetry();
         return;
       }
-      if (isCancelled || !navigator.onLine) return;
+      if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession() || !navigator.onLine) return;
       if (currentUserRef.current?.mustChangePassword) return;
-      if (shouldThrottleViewRevalidation('window:focus', 10_000)) return;
+      if (shouldThrottleViewRevalidation('window:focus', GLOBAL_AUTO_SYNC_INTERVAL_MS)) return;
       if (ticketsRef.current.length > 0) {
         runDeltaSync().catch(() => {});
         scheduleKpiRefreshRef.current?.();
@@ -1748,21 +1757,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    // Adaptive Delta Sync Coordinator:
-    // - Uses live recommendedPollMs (15s on Vercel/serverless Delta Polling, 30s safety catch-up when SSE isn't connected).
-    // - Applies bounded exponential backoff even past 5 consecutive failures so background polling never loops aggressively.
-    // - Pauses automatically when offline or tab is hidden, and restarts cleanly on online/visible events.
+    // Global Auto-Sync Coordinator (10-second base interval):
+    // - Keeps SSE as primary realtime push and runs lightweight incremental Delta Sync every 10s as periodic catch-up & fallback.
+    // - Applies bounded exponential backoff on failures so background polling never loops aggressively.
+    // - Pauses automatically when offline, hidden, or logged out, and cleans up on unmount/logout.
     let deltaPollTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleNextDeltaPoll = () => {
-      if (isCancelled) return;
+      if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession()) return;
       if (deltaPollTimer) {
         clearTimeout(deltaPollTimer);
         deltaPollTimer = null;
       }
       const rtStatus = supabaseDb.getRealtimeStatus();
       const baseMs = rtStatus.transport === 'delta_polling'
-        ? Math.max(5_000, rtStatus.recommendedPollMs || 15_000)
-        : 30_000;
+        ? Math.max(5_000, rtStatus.recommendedPollMs || GLOBAL_AUTO_SYNC_INTERVAL_MS)
+        : GLOBAL_AUTO_SYNC_INTERVAL_MS;
       const errStreak = syncRetryCountRef.current;
       const delayMs = errStreak > 0
         ? Math.min(120_000, baseMs * Math.pow(2, Math.min(errStreak - 1, 3))) + Math.floor(Math.random() * 1500)
@@ -1770,7 +1779,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       deltaPollTimer = setTimeout(async () => {
         deltaPollTimer = null;
-        if (isCancelled) return;
+        if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession()) return;
         const canPoll =
           (typeof navigator === 'undefined' || navigator.onLine) &&
           (typeof document === 'undefined' || document.visibilityState === 'visible') &&
@@ -1778,17 +1787,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           !deltaSyncRetryTimerRef.current;
 
         if (canPoll) {
-          const liveRt = supabaseDb.getRealtimeStatus();
-          const isDeltaTransport = liveRt.transport === 'delta_polling';
-          if (isDeltaTransport || liveRt.state !== 'connected') {
-            try {
-              if (ticketsRef.current.length > 0) {
-                await runDeltaSync();
-              } else {
-                await loadCentralData();
-              }
-            } catch {}
-          }
+          try {
+            if (ticketsRef.current.length > 0) {
+              await runDeltaSync();
+            } else {
+              await loadCentralData();
+            }
+          } catch {}
         }
         scheduleNextDeltaPoll();
       }, delayMs);
@@ -2019,12 +2024,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
-    if (data.serverTime) {
+    if (data.serverTime && shouldAdvanceWatermark(lastDeltaWatermarkRef.current, data.serverTime)) {
       lastDeltaWatermarkRef.current = data.serverTime;
     }
 
     if (data.realtimeTransport || data.sseSupported === false) {
-      supabaseDb.setTransportHintFromServer(data.realtimeTransport, data.sseSupported, 15000);
+      supabaseDb.setTransportHintFromServer(
+        data.realtimeTransport,
+        data.sseSupported,
+        Number(data.recommendedPollMs) || GLOBAL_AUTO_SYNC_INTERVAL_MS
+      );
     }
 
     setDatabaseStatus('connected');
@@ -2038,8 +2047,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const runDeltaSync = async (options?: { force?: boolean }): Promise<void> => {
-    if (!hasActiveAuthSession()) return;
-    const headers = getAuthHeaders();
+    if (!isLoggedInRef.current || !hasActiveAuthSession()) return;
+    getAuthHeaders();
     if (currentUserRef.current?.mustChangePassword) return;
     if (!navigator.onLine) {
       cancelPendingDeltaRetry();
@@ -2048,12 +2057,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    if (options?.force && deltaSyncAbortRef.current) {
-      deltaSyncAbortRef.current.abort();
-      deltaSyncAbortRef.current = null;
+    if (options?.force) {
+      if (deltaSyncAbortRef.current) {
+        deltaSyncAbortRef.current.abort();
+        deltaSyncAbortRef.current = null;
+      }
+      clearInFlightFetch('sync:delta');
     }
 
     return dedupedFetch('sync:delta', async () => {
+      const seq = syncSeqGuardRef.current.next('sync:delta');
+      const sessionUserId = currentUserRef.current?.id;
       const controller = new AbortController();
       deltaSyncAbortRef.current = controller;
       try {
@@ -2071,6 +2085,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           { timeoutMs: 18_000 }
         );
         const parsedDelta = await parseSafeApiResponse<any>(res, '/api/sync/delta');
+        if (
+          controller.signal.aborted ||
+          !isLoggedInRef.current ||
+          !hasActiveAuthSession() ||
+          currentUserRef.current?.id !== sessionUserId ||
+          !syncSeqGuardRef.current.isLatest('sync:delta', seq)
+        ) {
+          return;
+        }
         if (!res.ok) {
           if (res.status === 401) {
             return;
@@ -2085,7 +2108,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!data?.success) throw new Error(parsedDelta.error || data?.error || 'Delta sync gagal');
 
         if (data.realtimeTransport || data.sseSupported === false) {
-          supabaseDb.setTransportHintFromServer(data.realtimeTransport, data.sseSupported, 15000);
+          supabaseDb.setTransportHintFromServer(
+            data.realtimeTransport,
+            data.sseSupported,
+            Number(data.recommendedPollMs) || GLOBAL_AUTO_SYNC_INTERVAL_MS
+          );
         }
 
         const activeRole = currentUserRef.current?.role;
@@ -2234,7 +2261,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setTodayWIB(data.operationalDateWIB);
           setOperationalDateState(data.operationalDateWIB);
         }
-        if (data.serverTime) {
+        if (
+          data.serverTime &&
+          shouldAdvanceWatermark(lastDeltaWatermarkRef.current, data.serverTime)
+        ) {
           lastDeltaWatermarkRef.current = data.serverTime;
         }
         supabaseDb.setDeltaPollingSyncOutcome(true, { eventAt: data.serverTime });
@@ -2590,6 +2620,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
+        // Invalidate any older in-flight delta sync started before Phase 2 snapshot completed
+        syncSeqGuardRef.current.next('sync:delta');
+
         // Advance watermark conservatively to earliest timestamp from Phase 2 start so concurrent updates are caught by next delta
         const candidateWatermarks = [
           phase2StartIso,
@@ -2598,7 +2631,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ]
           .filter((w): w is string => Boolean(w) && Number.isFinite(Date.parse(w!)))
           .sort((a, b) => Date.parse(a) - Date.parse(b));
-        if (candidateWatermarks.length > 0) {
+        if (candidateWatermarks.length > 0 && shouldAdvanceWatermark(lastDeltaWatermarkRef.current, candidateWatermarks[0])) {
           lastDeltaWatermarkRef.current = candidateWatermarks[0];
         }
 
@@ -3335,7 +3368,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const kpiRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const kpiAbortRef = useRef<AbortController | null>(null);
-  const syncSeqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
 
   const refreshKpiSummary = React.useCallback(
     async (opts?: { date?: string; contractor?: string; area?: string; silent?: boolean }) => {
@@ -3711,6 +3743,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addAuditLog('User Logout', 'auth', currentUser.id, `Pengguna ${currentUser.name} (${currentUser.role}) logout dari sistem`);
     installerGpsTracker.stopTracking();
     cancelPendingDeltaRetry();
+    syncSeqGuardRef.current.reset();
+    clearInFlightFetch('sync:delta');
+    clearInFlightFetch('central:bootstrap');
+    lastDeltaWatermarkRef.current = '';
+    syncRetryCountRef.current = 0;
+    protectedEditNotifiedRef.current.clear();
     if (centralBootAbortRef.current) {
       centralBootAbortRef.current.abort();
       centralBootAbortRef.current = null;
@@ -3718,6 +3756,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (deltaSyncAbortRef.current) {
       deltaSyncAbortRef.current.abort();
       deltaSyncAbortRef.current = null;
+    }
+    if (kpiAbortRef.current) {
+      kpiAbortRef.current.abort();
+      kpiAbortRef.current = null;
+    }
+    if (kpiRefreshTimerRef.current) {
+      clearTimeout(kpiRefreshTimerRef.current);
+      kpiRefreshTimerRef.current = null;
     }
     if (phase3IdleTimerRef.current !== null) {
       clearTimeout(phase3IdleTimerRef.current);
@@ -3729,6 +3775,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(UNAUTHENTICATED_USER);
     setTicketMessages([]);
     setTickets([]);
+    setLastSyncTime(null);
+    setSyncError(null);
     deliveredTriggeredRef.current.clear();
     notifiedChatSoundIdsRef.current.clear();
     notifiedWoEventKeysRef.current.clear();

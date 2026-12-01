@@ -44,6 +44,7 @@ import { ResponsiveModal } from '../common/ResponsiveModal';
 import { DataDeletionManagementView } from './DataDeletionManagementView';
 import { DeletionNavContext } from '../../services/deletionManagementService';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
+import { RealtimeSyncIndicator } from '../common/RealtimeSyncIndicator';
 
 export type DatabaseSubmenu =
   | 'overview'
@@ -75,7 +76,9 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
     hasPermission,
     archiveTicket,
     restoreTicket,
-    updateTicket
+    updateTicket,
+    globalSyncStatus,
+    lastSyncTime
   } = useApp();
   const { toast } = useToast();
   const { withFloatingLoading } = useAnimation();
@@ -449,9 +452,22 @@ export const DatabaseManagementView: React.FC<DatabaseManagementViewProps> = ({
       {/* Top Banner Header */}
       <div className="p-6 rounded-2xl bg-gradient-to-br from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[var(--theme-text-primary)] shadow-lg dark:from-[#160D29] dark:via-[#27104A] dark:to-[#1A0D36] dark:border-[#4A2580] dark:text-white dark:shadow-[0_14px_32px_-8px_rgba(22,13,41,0.55)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:border-[#FBCFE8]/25 dark:text-white text-[10.5px] font-extrabold uppercase tracking-wider mb-2 shadow-xs">
-            <Server className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#FBCFE8]" />
-            <span>Pusat Kontrol Database &amp; Data Integrity</span>
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:border-[#FBCFE8]/25 dark:text-white text-[10.5px] font-extrabold uppercase tracking-wider shadow-xs">
+              <Server className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#FBCFE8]" />
+              <span>Pusat Kontrol Database &amp; Data Integrity</span>
+            </div>
+            <RealtimeSyncIndicator
+              state={globalSyncStatus.state}
+              lastUpdatedAt={lastSyncTime}
+              showTime
+              variant="pill"
+              title={globalSyncStatus.detailLabel}
+              labels={{
+                polling: globalSyncStatus.label,
+                reconnecting: globalSyncStatus.label
+              }}
+            />
           </div>
           <h1 className="text-2xl font-display font-black tracking-tight text-[var(--theme-text-primary)] dark:text-white">Database Management</h1>
           <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#D9CCF2] mt-1 max-w-xl leading-relaxed">

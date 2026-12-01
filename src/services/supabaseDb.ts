@@ -1925,7 +1925,7 @@ export class SupabaseRepository {
   private sseReconnectSubscribers = new Set<() => void>();
   private sseBrowserListenersAttached = false;
   private realtimeTransport: 'sse' | 'delta_polling' = 'sse';
-  private recommendedPollMs = 15000;
+  private recommendedPollMs = 10000;
   private capabilityCheckedToken: string | null = null;
   private capabilityCheckPromise: Promise<'sse' | 'delta_polling'> | null = null;
 
@@ -2327,7 +2327,7 @@ export class SupabaseRepository {
                 this.setTransportHintFromServer(
                   'delta_polling',
                   false,
-                  Number(eventPayload.recommendedPollMs) || 15000
+                  Number(eventPayload.recommendedPollMs) || 10000
                 );
                 return;
               }
@@ -2406,7 +2406,7 @@ export class SupabaseRepository {
 
           // On gateway 502/504/404 or after 2 failed SSE attempts, switch immediately to adaptive Delta Polling
           if (immediateServerlessFallback || this.sseReconnectAttempt >= 2) {
-            this.setTransportHintFromServer('delta_polling', false, 15000);
+            this.setTransportHintFromServer('delta_polling', false, 10000);
             this.addRealtimeLog(
               'info',
               'SSE_FALLBACK_DELTA_POLLING',

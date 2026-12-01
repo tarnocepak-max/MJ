@@ -278,11 +278,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     areasList,
     kpiSummary,
     isKpiLoading,
-    syncStatus,
     isDataLoading,
-    lastSyncTime,
-    realtimeConnectionState,
-    globalSyncStatus,
     refreshActiveTickets,
     refreshDatabaseData,
     assignTicketPersonnel,
@@ -305,7 +301,6 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     ...DEFAULT_LEADER_QUOTA_CONFIG,
     contractorName: displayContractor
   }));
-  const [autoRefresh15s, setAutoRefresh15s] = useState(false);
   const [isRefreshingNow, setIsRefreshingNow] = useState(false);
   const [feedFilter, setFeedFilter] = useState<'all' | 'checkin' | 'issue' | 'complete'>('all');
 
@@ -335,27 +330,6 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       active = false;
     };
   }, [currentUser.role, leaderContractor, displayContractor]);
-
-  const isPollingFeedRef = useRef(false);
-
-  // Fallback 15-second Live Feed polling ONLY when SSE is not connected and tab is visible
-  useEffect(() => {
-    if (!autoRefresh15s || realtimeConnectionState === 'connected') return;
-    const id = window.setInterval(async () => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      if (isPollingFeedRef.current) return;
-      isPollingFeedRef.current = true;
-      try {
-        await refreshActiveTickets();
-      } catch {
-        // Handled silently by AppContext
-      } finally {
-        isPollingFeedRef.current = false;
-      }
-    }, 15000);
-    return () => window.clearInterval(id);
-  }, [autoRefresh15s, realtimeConnectionState, refreshActiveTickets]);
 
   // Scoped active tickets (today WIB)
   const sectorTicketsAll = useMemo(() => {
@@ -1061,11 +1035,6 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     return { grade: 'GRADE C', cls: 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300' };
   }, [metrics.slaPct, metrics.total]);
 
-  const lastSyncDisplay = useMemo(() => {
-    if (!lastSyncTime) return 'BELUM SINKRON';
-    return `SYNC: ${formatJakartaTimeOnly(lastSyncTime)}`;
-  }, [lastSyncTime]);
-
   const topTechRows = richTechRows.slice(0, 5);
   const compactTechRows = richTechRows.slice(5);
 
@@ -1090,10 +1059,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           metrics.clusterNames.length > 0 ? metrics.clusterNames.slice(0, 3).join(', ') : null,
           `RBAC Leader ${displayArea}`
         ]}
-        syncStatus={globalSyncStatus}
         isSyncing={isRefreshingNow}
         onSyncClick={handleManualSync}
-        syncActionLabel={isRefreshingNow ? 'Menyinkronkan...' : lastSyncDisplay}
         primaryAction={{
           id: 'leader_quick_assign',
           label: 'Disposisi Instan WO',
@@ -1858,25 +1825,6 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                   Work order aktif sektor {displayArea} ({todayTickets.length} WO hari ini).
                 </p>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setAutoRefresh15s(prev => !prev)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
-                    autoRefresh15s
-                      ? 'bg-[var(--theme-secondary-soft)] dark:bg-[#2E1B59] border-[var(--theme-primary-border)] dark:border-[#7135B5] text-[#2E7D8B] dark:text-[#dab9ff]'
-                      : 'bg-[var(--theme-bg)] dark:bg-[#22123F] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
-                  }`}
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      autoRefresh15s ? 'bg-[#2E7D8B] dark:bg-[#dab9ff] animate-pulse' : 'bg-[var(--theme-text-muted)]'
-                    }`}
-                  />
-                  <span>Auto-Refresh 15s</span>
-                </button>
               </div>
             </div>
 

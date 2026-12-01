@@ -120,7 +120,6 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     isKpiLoading,
     isDataLoading,
     kpiError,
-    globalSyncStatus,
     refreshDatabaseData,
     refreshKpiSummary,
     setActiveKpiDrilldown,
@@ -504,7 +503,6 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
           derivedArea,
           currentUser.contractor || null
         ]}
-        syncStatus={globalSyncStatus}
         isSyncing={isSyncingNow}
         onSyncClick={handleInstallerSync}
         utilitySlot={
@@ -809,42 +807,6 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
               <h2 className="font-display font-extrabold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-tight">
                 Field Dispatch
               </h2>
-              {(() => {
-                const effectiveTone = !isOnline
-                  ? 'offline'
-                  : isKpiLoading
-                  ? 'syncing'
-                  : globalSyncStatus.state;
-                const effectiveLabel = !isOnline
-                  ? 'Offline'
-                  : isKpiLoading
-                  ? 'Syncing'
-                  : globalSyncStatus.label;
-
-                return (
-                  <span
-                    title={globalSyncStatus.detailLabel}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wider border ${
-                      effectiveTone === 'offline' || effectiveTone === 'error'
-                        ? 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700/60'
-                        : effectiveTone === 'syncing' || effectiveTone === 'polling' || effectiveTone === 'reconnecting'
-                        ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#4B386B]'
-                        : 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        effectiveTone === 'offline' || effectiveTone === 'error'
-                          ? 'bg-[#D4933E] dark:bg-[#B45309]'
-                          : effectiveTone === 'syncing' || effectiveTone === 'polling' || effectiveTone === 'reconnecting'
-                          ? 'bg-[var(--theme-primary)] dark:bg-[#DAB9FF] animate-pulse'
-                          : 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
-                      }`}
-                    />
-                    <span>{effectiveLabel}</span>
-                  </span>
-                );
-              })()}
             </div>
             <p className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-0.5">
               Matriks 6 Status Work Order · {shortTodayLabel}

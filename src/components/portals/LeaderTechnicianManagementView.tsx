@@ -327,7 +327,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
             }`}
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>Live Sync</span>
+            <span>Refresh</span>
           </button>
 
           {isLeaderRole && (

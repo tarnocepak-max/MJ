@@ -47,7 +47,6 @@ import {
 import { PaginationBar } from '../common/PaginationBar';
 import { LoadingSkeleton } from '../common/LoadingSkeleton';
 import { AnimatedCount } from '../common/AnimatedCount';
-import { RealtimeSyncIndicator } from '../common/RealtimeSyncIndicator';
 import { DispatchApprovalReviewModal } from './DispatchApprovalReviewModal';
 import { ReopenTicketModal } from './ReopenTicketModal';
 import { WoAssignedTabView } from './WoAssignedTabView';
@@ -107,9 +106,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
     reopenTicket,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
-    isProgressiveHydrating,
-    globalSyncStatus,
-    lastSyncTime
+    isProgressiveHydrating
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
 
@@ -519,13 +516,6 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
                   Total Assigned: <AnimatedCount value={woAssignedCount} isLoading={isWoAssignedCountLoading} /> WO
                 </span>
               )}
-              <RealtimeSyncIndicator
-                state={globalSyncStatus.state}
-                lastUpdatedAt={lastSyncTime}
-                showTime
-                variant="pill"
-                title={globalSyncStatus.detailLabel}
-              />
             </div>
 
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

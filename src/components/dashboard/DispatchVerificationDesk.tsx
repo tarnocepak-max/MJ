@@ -224,7 +224,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     kpiSummary,
     isKpiLoading,
     todayWIB,
-    globalSyncStatus,
     isDataLoading,
     refreshDatabaseData,
     refreshKpiSummary,
@@ -249,7 +248,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   const hotDeskDialogRef = useRef<HTMLDivElement | null>(null);
   const hotDeskViewport = useVisualViewportModal(hotDeskModalOpen, hotDeskDialogRef);
   const hotDeskLayerZ = useModalLayer(hotDeskModalOpen, { tier: 'modal' });
-  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
   const [isRefreshingNow, setIsRefreshingNow] = useState(false);
   const [decisionNotes, setDecisionNotes] = useState('');
   const [selectedWoAgentStatus, setSelectedWoAgentStatus] = useState<DispatchApprovalWoAgentStatus>('Done');
@@ -300,27 +298,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     );
     return Array.from(new Set([...defaults, ...dynamic]));
   }, [scopedTickets]);
-
-  const isAutoRefreshingRef = useRef(false);
-
-  // Real 10-second auto-refresh interval when toggled on (visibility + online + overlap guarded)
-  useEffect(() => {
-    if (!autoRefreshEnabled) return;
-    const timer = window.setInterval(async () => {
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      if (isAutoRefreshingRef.current) return;
-      isAutoRefreshingRef.current = true;
-      try {
-        await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
-      } catch {
-        // Handled silently by AppContext sync state
-      } finally {
-        isAutoRefreshingRef.current = false;
-      }
-    }, 10000);
-    return () => window.clearInterval(timer);
-  }, [autoRefreshEnabled, refreshDatabaseData, refreshKpiSummary]);
 
   const handleManualRefresh = async () => {
     if (isRefreshingNow) return;
@@ -1075,27 +1052,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#7135b5]/30 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] border border-[var(--theme-border)] dark:border-transparent font-mono text-[11px] uppercase tracking-wider font-bold">
               QC Audit Desk • Stage 04
             </span>
-            <span
-              title={globalSyncStatus.detailLabel}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                globalSyncStatus.state === 'connected'
-                  ? 'bg-[#E4F5EC] dark:bg-emerald-500/10 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent'
-                  : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                  ? 'bg-[#FFF2D9] dark:bg-amber-500/15 text-[#9D661F] dark:text-amber-300 border border-[#F2CF95] dark:border-transparent'
-                  : 'bg-[#FCE9EB] dark:bg-rose-500/15 text-[#9B2C37] dark:text-rose-300 border border-[#F3C5CA] dark:border-transparent'
-              }`}
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  globalSyncStatus.state === 'connected'
-                    ? 'bg-[#218A63] dark:bg-emerald-500 animate-pulse'
-                    : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                    ? 'bg-[#C88735] dark:bg-amber-500 animate-pulse'
-                    : 'bg-[#D45B66] dark:bg-rose-500'
-                }`}
-              />
-              <span>{globalSyncStatus.label}</span>
-            </span>
             <span className="px-2 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#261447] text-[#2E7D8B] dark:text-[#dab9ff] border border-[var(--theme-primary-border)] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
               WIB: {todayWIB}
             </span>
@@ -1113,24 +1069,17 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
         <div className="flex items-center gap-2.5 flex-wrap shrink-0">
           <button
             type="button"
-            onClick={() => {
-              const next = !autoRefreshEnabled;
-              setAutoRefreshEnabled(next);
-              if (next) void handleManualRefresh();
-            }}
-            className={`px-3.5 py-2.5 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-2 cursor-pointer ${
-              autoRefreshEnabled
-                ? 'btn-3d-lilac ring-1 ring-[var(--theme-primary)]/40 dark:bg-none dark:bg-[#35105e] dark:text-[#dab9ff] dark:border-[#7135b5]'
-                : 'btn-3d-lilac dark:bg-none dark:bg-[#1e1238] dark:text-white dark:border-[#3b1d78]'
-            }`}
-            title="Aktifkan/nonaktifkan Auto-Refresh tiap 10 detik atau klik Refresh manual"
+            onClick={() => void handleManualRefresh()}
+            disabled={isRefreshingNow}
+            className="btn-3d-lilac dark:bg-none dark:bg-[#1e1238] dark:text-white dark:border-[#3b1d78] px-3.5 py-2.5 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+            title="Muat ulang data antrean verifikasi secara manual"
           >
             <RefreshCw
               className={`w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] ${
-                isRefreshingNow || isDataLoading || autoRefreshEnabled ? 'animate-spin' : ''
+                isRefreshingNow || isDataLoading ? 'animate-spin' : ''
               }`}
             />
-            <span>{autoRefreshEnabled ? 'Auto-Refresh ON (10s)' : 'Auto-Refresh (10s)'}</span>
+            <span>{isRefreshingNow ? 'Memuat...' : 'Refresh Data'}</span>
           </button>
 
           <button
@@ -2637,19 +2586,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 </div>
               </div>
 
-              <div className="pt-1 flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                <span className="flex items-center gap-1.5" title={globalSyncStatus.detailLabel}>
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      globalSyncStatus.state === 'connected'
-                        ? 'bg-[#218A63] dark:bg-emerald-500'
-                        : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                        ? 'bg-[#C88735] dark:bg-amber-500'
-                        : 'bg-[#D45B66] dark:bg-rose-500'
-                    }`}
-                  />
-                  <span>Sync: {globalSyncStatus.label}</span>
-                </span>
+              <div className="pt-1 flex items-center justify-end text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                 <span className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-semibold">
                   {counts.totalToday} WO Today
                 </span>

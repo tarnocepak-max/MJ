@@ -150,26 +150,10 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
     refreshKpiSummary,
     refreshDatabaseData,
     databaseStatus,
-    syncStatus,
-    globalSyncStatus,
-    lastKpiUpdatedAt,
     toast
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
-
-  const lastKpiWib = useMemo(() => {
-    if (!lastKpiUpdatedAt) return '';
-    const d = new Date(lastKpiUpdatedAt);
-    if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleTimeString('id-ID', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-      timeZone: 'Asia/Jakarta'
-    });
-  }, [lastKpiUpdatedAt]);
   const { pendingCount } = useOfflineSync();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -738,11 +722,6 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
           <h2 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
             Filter Leader &amp; Export Matriks
           </h2>
-          {lastKpiWib && (
-            <span className="text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#cabde8] tabular-nums">
-              Update: {lastKpiWib} WIB
-            </span>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1212,22 +1191,6 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
 
           <div className="space-y-2.5">
             <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] text-xs">
-              <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Transport Sync</span>
-              <span className="inline-flex items-center gap-1.5 font-bold text-[var(--theme-text-primary)] dark:text-white" title={globalSyncStatus.detailLabel}>
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    globalSyncStatus.state === 'connected'
-                      ? 'bg-[#218A63] dark:bg-emerald-500 animate-pulse'
-                      : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                      ? 'bg-[#C88735] dark:bg-amber-500 animate-pulse'
-                      : 'bg-[#D45B66] dark:bg-rose-500'
-                  }`}
-                />
-                <span>{globalSyncStatus.label}</span>
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] text-xs">
               <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Offline Sync</span>
               <span className="font-bold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
                 {pendingCount === 0 ? 'Ready (IndexedDB)' : <><AnimatedCount value={pendingCount} /> Pending</>}
@@ -1242,8 +1205,7 @@ export const StitchOpsCommandCenter: React.FC<StitchOpsCommandCenterProps> = ({
             </div>
           </div>
 
-          <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-between text-[11px]">
-            <span className="font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">Sync: {syncStatus}</span>
+          <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105e] flex items-center justify-end text-[11px]">
             <button
               type="button"
               onClick={() =>

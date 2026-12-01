@@ -64,7 +64,7 @@ interface AreaGroupData {
 type PeriodPreset = 'today' | 'week' | 'month' | 'custom';
 
 export const ContractorAreaRecapView: React.FC = () => {
-  const { tickets, contractorsList, areasList, currentUser, databaseStatus, todayWIB: contextTodayWIB } = useApp();
+  const { tickets, contractorsList, areasList, currentUser, todayWIB: contextTodayWIB } = useApp();
   const { isCompactUI } = useResponsiveViewport();
   const { toast } = useToast();
 
@@ -85,18 +85,6 @@ export const ContractorAreaRecapView: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortState, setSortState] = useState<SortState>({ column: null, direction: null });
   const [detailScope, setDetailScope] = useState<{ areaName: string; contractorName?: string } | null>(null);
-
-  const wibTimeLabel = useMemo(() => {
-    try {
-      return new Date().toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: 'Asia/Jakarta'
-      });
-    } catch {
-      return 'WIB';
-    }
-  }, [tickets.length, startDate, endDate]);
 
   const handleSelectPeriod = (preset: 'today' | 'week' | 'month') => {
     setPeriodPreset(preset);
@@ -615,11 +603,6 @@ export const ContractorAreaRecapView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="tactile-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-[#D8B4FE]">
-              <span className={`w-2 h-2 rounded-full ${databaseStatus === 'offline' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-              <span>Sinkron {wibTimeLabel} WIB</span>
-            </span>
-
             <HeaderDateSortFilterPopover
               label={periodPreset === 'custom' ? `${startDate || '?'}..${endDate || '?'}` : 'Rentang Tanggal'}
               sortActive={false}

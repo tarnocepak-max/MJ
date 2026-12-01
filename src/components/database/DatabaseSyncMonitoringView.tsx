@@ -25,9 +25,10 @@ import { getAuthHeaders } from '../../services/authService';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
+import { RealtimeSyncIndicator } from '../common/RealtimeSyncIndicator';
 
 export const DatabaseSyncMonitoringView: React.FC = () => {
-  const { currentUser, googleSheetsConfig } = useApp();
+  const { currentUser, googleSheetsConfig, globalSyncStatus, lastSyncTime } = useApp();
   const { toast } = useToast();
 
   const [monitoringStatus, setMonitoringStatus] = useState<SyncMonitoringStatus>({
@@ -244,9 +245,22 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
       {/* Top Banner & Title */}
       <div className="card-3d-lavender rounded-2xl p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:border-[#FBCFE8]/25 dark:text-white rounded-full text-[10.5px] font-extrabold uppercase tracking-wider mb-2 shadow-xs">
-            <Radio className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#FBCFE8]" />
-            <span>MoraJaws Sync Engine &amp; Pipeline Health</span>
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 bg-[var(--theme-secondary-soft)] border border-[var(--theme-primary-border)] text-[#2E7D8B] dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:border-[#FBCFE8]/25 dark:text-white rounded-full text-[10.5px] font-extrabold uppercase tracking-wider shadow-xs">
+              <Radio className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#FBCFE8]" />
+              <span>MoraJaws Sync Engine &amp; Pipeline Health</span>
+            </div>
+            <RealtimeSyncIndicator
+              state={globalSyncStatus.state}
+              lastUpdatedAt={lastSyncTime}
+              showTime
+              variant="pill"
+              title={globalSyncStatus.detailLabel}
+              labels={{
+                polling: globalSyncStatus.label,
+                reconnecting: globalSyncStatus.label
+              }}
+            />
           </div>
           <h2 className="text-xl sm:text-2xl font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight flex items-center gap-2.5">
             <Database className="w-6 h-6 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
@@ -394,7 +408,13 @@ export const DatabaseSyncMonitoringView: React.FC = () => {
           </div>
           <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] pt-1 font-mono tabular-nums">
             {monitoringStatus.lastSyncAt
-              ? `Waktu: ${new Date(monitoringStatus.lastSyncAt).toLocaleTimeString('id-ID')} WIB`
+              ? `Waktu: ${new Date(monitoringStatus.lastSyncAt).toLocaleTimeString('id-ID', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                  hour12: false,
+                  timeZone: 'Asia/Jakarta'
+                })} WIB`
               : 'Belum pernah disinkronkan'}
           </p>
         </div>

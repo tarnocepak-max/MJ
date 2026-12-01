@@ -113,7 +113,6 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const {
     currentUser,
     users,
-    syncStatus,
     isDataLoading,
     updateTicket,
     assignTicketPersonnel,
@@ -595,25 +594,10 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
           isCompactUI ? 'h-dvh rounded-none max-w-full' : 'max-w-7xl max-h-[94dvh] rounded-2xl'
         }`}
       >
-        {/* TOP SYSTEM & SYNC STRIP */}
+        {/* TOP WORK DURATION & SESSION STRIP */}
         <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] px-4 sm:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-b border-[var(--theme-border)] dark:border-[#35105E] shrink-0">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <div className="flex items-center gap-1.5">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  syncStatus === 'SAVED'
-                    ? 'bg-[#218A63] dark:bg-[#16A36A]'
-                    : syncStatus === 'SYNCING' || syncStatus === 'LOADING'
-                    ? 'bg-[#C88735] dark:bg-[#D97706] animate-pulse'
-                    : 'bg-[#D45B66] dark:bg-[#DC4C5A]'
-                }`}
-              />
-              <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-white uppercase">
-                SUPABASE SYNC: {syncStatus}
-              </span>
-            </div>
-            <span className="hidden sm:inline text-[var(--theme-border-strong)] dark:text-[#4B386B]">|</span>
-            <span className="hidden sm:inline font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+            <span className="font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
               Durasi Kerja: {ticket.workDurationFormatted || (ticket.checkInAt ? 'Sedang Dikerjakan' : 'Belum Check-in')}
             </span>
           </div>

@@ -50,6 +50,7 @@ import { EmailNotificationCenterView } from '../settings/EmailNotificationCenter
 import { OfflineSyncCenterView } from '../offline/OfflineSyncCenterView';
 import { AppSettingNavDropdown, AppSettingNavItem } from './AppSettingNavDropdown';
 import { buildAppSettingCategories } from '../../utils/uiLayoutHelpers';
+import { RealtimeSyncIndicator } from '../common/RealtimeSyncIndicator';
 
 export type SetupTabKey =
   | 'app_config'
@@ -173,13 +174,12 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
     headerMappings,
     rootCauseCategories,
     databaseStatus,
-    syncStatus,
+    globalSyncStatus,
+    lastSyncTime,
     refreshDatabaseData
   } = useApp();
   const {
     config,
-    cloudSyncStatus,
-    isCloudSyncing,
     lastCloudSyncTime,
     standaloneMenus,
     submenuItems
@@ -511,7 +511,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
           </span>
           <span className="text-[var(--theme-border-strong)] dark:text-[#4B386B]">·</span>
           <span className="font-mono font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
-            {isCloudSyncing || isRefreshingCloud ? 'Syncing...' : cloudSyncStatus === 'synced' ? 'SSE Active' : 'Lokal'}
+            {isRefreshingCloud ? 'Syncing...' : globalSyncStatus.label}
           </span>
         </div>
 
@@ -534,28 +534,17 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
               <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white dark:shadow-[0_2px_0_#260112] whitespace-nowrap">
                 {currentUser?.role?.replace('_', ' ')} · {accessibleTabs.length} MODUL
               </span>
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border whitespace-nowrap ${
-                  isCloudSyncing || isRefreshingCloud
-                    ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-[#2E1459] dark:text-[#DAB9FF] dark:border-[#5B35B1]'
-                    : cloudSyncStatus === 'synced'
-                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
-                    : cloudSyncStatus === 'error'
-                    ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800'
-                    : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
-                }`}
-              >
-                {(isCloudSyncing || isRefreshingCloud) && <RefreshCw className="w-3 h-3 animate-spin" />}
-                <span>
-                  {isCloudSyncing || isRefreshingCloud
-                    ? 'Sinkronisasi SSE...'
-                    : cloudSyncStatus === 'synced'
-                    ? 'SSE Live Sync Active'
-                    : cloudSyncStatus === 'error'
-                    ? 'SSE Sync Error'
-                    : 'Mode Lokal'}
-                </span>
-              </span>
+              <RealtimeSyncIndicator
+                state={isRefreshingCloud ? 'syncing' : globalSyncStatus.state}
+                lastUpdatedAt={lastSyncTime}
+                showTime
+                variant="pill"
+                title={globalSyncStatus.detailLabel}
+                labels={{
+                  polling: globalSyncStatus.label,
+                  reconnecting: globalSyncStatus.label
+                }}
+              />
 
               {activeCategoryMeta && (
                 <span className="hidden sm:inline-flex items-center gap-1 text-[10.5px] font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] bg-[var(--theme-primary-soft)] dark:bg-[#2A164F] px-2.5 py-0.5 rounded-md border border-[var(--theme-primary-border)] dark:border-[#4A258D]">
@@ -578,11 +567,6 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
                   {databaseStatus === 'connected' ? 'Terhubung' : 'Mode Lokal'}
                 </strong>
                 <span>)</span>
-              </span>
-              <span className="text-[var(--theme-border-strong)] dark:text-[#4B386B]">·</span>
-              <span className="inline-flex items-center gap-1.5">
-                <Sliders className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Sync {syncStatus}</span>
               </span>
               <span className="text-[var(--theme-border-strong)] dark:text-[#4B386B]">·</span>
               <span className="inline-flex items-center gap-1.5">

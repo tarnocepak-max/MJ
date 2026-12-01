@@ -183,7 +183,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     areasList,
     kpiSummary,
     isKpiLoading,
-    globalSyncStatus,
     databaseStatus,
     syncStatus,
     isDataLoading,
@@ -2543,11 +2542,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     );
   }, [todayContractorTickets]);
 
-  const realtimeBadgeLabel =
-    globalSyncStatus.state === 'connected'
-      ? `${globalSyncStatus.label}${quotaApiLatencyMs ? ` (${quotaApiLatencyMs}ms)` : ''}`
-      : globalSyncStatus.label;
-
   const isStandaloneFocusedTab =
     activeTab === 'dashboard' ||
     activeTab === 'installer_mgmt' ||
@@ -2567,27 +2561,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                   ANTREAN LAPANGAN
-                </span>
-                <span
-                  title={globalSyncStatus.detailLabel}
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    globalSyncStatus.state === 'connected'
-                      ? 'bg-[#dcfce7] dark:bg-emerald-950/60 text-[#15803d] dark:text-emerald-300'
-                      : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                      ? 'bg-[#fef3c7] dark:bg-amber-950/60 text-[#b45309] dark:text-amber-300'
-                      : 'bg-[#fee2e2] dark:bg-rose-950/60 text-[#b91c1c] dark:text-rose-300'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      globalSyncStatus.state === 'connected'
-                        ? 'bg-[#16A36A] animate-pulse'
-                        : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                        ? 'bg-[#d97706] animate-pulse'
-                        : 'bg-[#dc2626]'
-                    }`}
-                  />
-                  <span>{realtimeBadgeLabel}</span>
                 </span>
               </div>
 

@@ -8,11 +8,9 @@ import {
   Building2,
   Wrench,
   Shield,
-  WifiOff,
   RefreshCw,
   LogOut,
   Calendar,
-  Cloud,
   Zap,
   PanelLeft,
   Monitor,
@@ -20,7 +18,6 @@ import {
   Search,
   X,
   Loader2,
-  Radio,
   Network,
   BadgeCheck,
   KeyRound
@@ -34,7 +31,7 @@ import { useMoraJawsSound } from '../../context/SoundContext';
 import { formatIndonesianWODate } from '../../services/woDateFilterEngine';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { getAuthHeaders } from '../../services/authService';
-import { deriveGlobalSyncStatus } from '../../services/globalRealtimeSyncService';
+import { isSyncIndicatorAllowedOnTab } from '../../services/globalRealtimeSyncService';
 import { canAccessOfflineSyncCenter } from '../../services/offlineSyncEngineHelpers';
 import { CompactSyncIndicator } from '../offline/CompactSyncIndicator';
 import { AnimatedCount } from '../common/AnimatedCount';
@@ -94,26 +91,15 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
     logout,
     contractorsList,
     areasList,
-    databaseStatus,
     syncStatus,
-    syncStage,
-    isProgressiveHydrating,
-    syncError,
-    lastSyncTime,
     refreshDatabaseData,
     setIsChangePasswordModalOpen,
     tickets,
-    scopedTickets,
-    realtimeConnectionState,
-    realtimeStatusInfo,
-    reconnectRealtimeNow,
-    lastKpiUpdatedAt
+    scopedTickets
   } = useApp();
   const { config, setSidebarState, displayMode, canSwitchDisplayMode, setDisplayMode, isMobileView } = useUIConfig();
   const {
     isOnline,
-    isSimulatedOffline,
-    isSyncing,
     activePendingCount,
     failedCount,
     retryFailed,
@@ -123,7 +109,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
   const { toast } = useToast();
   const { playSyncSound } = useMoraJawsSound();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [connectionMonitorOpen, setConnectionMonitorOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [quickSearch, setQuickSearch] = useState('');
   const [quickResults, setQuickResults] = useState<Ticket[]>([]);
@@ -131,7 +116,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const quickSearchRef = useRef<HTMLDivElement>(null);
   const quickSearchInputRef = useRef<HTMLInputElement>(null);
-  const connectionMonitorRef = useRef<HTMLDivElement>(null);
 
   const canCrossDateSearch = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
 
@@ -197,14 +181,10 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
       if (quickSearchRef.current && !quickSearchRef.current.contains(e.target as Node)) {
         setQuickSearchOpen(false);
       }
-      if (connectionMonitorRef.current && !connectionMonitorRef.current.contains(e.target as Node)) {
-        setConnectionMonitorOpen(false);
-      }
     };
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setQuickSearchOpen(false);
-        setConnectionMonitorOpen(false);
       }
       if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const target = e.target as HTMLElement | null;
@@ -294,207 +274,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
       .join('');
   };
 
-  const formattedLastSyncWIB = useMemo(() => {
-    if (!lastSyncTime) return '';
-    const d = new Date(lastSyncTime);
-    if (Number.isNaN(d.getTime())) return '';
-    return (
-      d.toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-        timeZone: 'Asia/Jakarta'
-      }) + ' WIB'
-    );
-  }, [lastSyncTime]);
-
-  const formatWibTimestamp = (iso?: string | null) => {
-    if (!iso) return '-';
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return '-';
-    return (
-      d.toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-        timeZone: 'Asia/Jakarta'
-      }) + ' WIB'
-    );
-  };
-
-  const sseVisualState = useMemo(() => {
-    return deriveGlobalSyncStatus({
-      isOnline,
-      isSimulatedOffline,
-      syncStatus,
-      isRefreshing: isRefreshing || isSyncing,
-      isProgressiveHydrating,
-      realtimeConnectionState,
-      realtimeStatusInfo,
-      lastSyncTime,
-      lastKpiUpdatedAt,
-      syncError
-    });
-  }, [
-    isOnline,
-    isSimulatedOffline,
-    syncStatus,
-    isRefreshing,
-    isSyncing,
-    isProgressiveHydrating,
-    realtimeConnectionState,
-    realtimeStatusInfo,
-    lastSyncTime,
-    lastKpiUpdatedAt,
-    syncError
-  ]);
-
-  const renderConnectionMonitorPopover = () => (
-    <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 max-w-[calc(100vw-1.5rem)] bg-white/95 dark:bg-[#1A0E2E]/95 backdrop-blur-2xl rounded-2xl shadow-2xl border border-[var(--theme-border)] dark:border-white/15 p-3.5 z-50 text-xs space-y-3 pointer-events-auto">
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-white/10">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${sseVisualState.dotClass}`} />
-          <div className="min-w-0">
-            <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">Realtime Connection Monitor</div>
-            <div className="text-[10.5px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
-              State: {realtimeConnectionState} · Bridge: {realtimeStatusInfo.bridgeStatus || 'standby'}
-            </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => setConnectionMonitorOpen(false)}
-          className="p-1 rounded-lg text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
-          aria-label="Tutup Connection Monitor"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 text-[11px] bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl p-2.5 border border-[var(--theme-border)] dark:border-white/10">
-        <div>
-          <div className="text-[var(--theme-text-muted)] dark:text-[#A493C2] text-[10px] uppercase font-bold">Last Connected</div>
-          <div className="font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-            {formatWibTimestamp(realtimeStatusInfo.lastConnectedAt)}
-          </div>
-        </div>
-        <div>
-          <div className="text-[var(--theme-text-muted)] dark:text-[#A493C2] text-[10px] uppercase font-bold">Last Event</div>
-          <div className="font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-            {formatWibTimestamp(realtimeStatusInfo.lastEventAt)}
-          </div>
-        </div>
-        <div>
-          <div className="text-[var(--theme-text-muted)] dark:text-[#A493C2] text-[10px] uppercase font-bold">Last KPI Sync</div>
-          <div className="font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-            {formatWibTimestamp(lastKpiUpdatedAt)}
-          </div>
-        </div>
-        <div>
-          <div className="text-[var(--theme-text-muted)] dark:text-[#A493C2] text-[10px] uppercase font-bold">Event Cursor / Retry</div>
-          <div className="font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums truncate">
-            #{realtimeStatusInfo.lastEventId || '0'} · Retry {realtimeStatusInfo.reconnectAttempt}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            reconnectRealtimeNow();
-            toast.info('Menghubungkan ulang stream SSE real-time...');
-          }}
-          className="flex-1 py-2 px-3 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#35105E] hover:brightness-95 text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <Radio className="w-3.5 h-3.5" />
-          <span>Reconnect Now</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setConnectionMonitorOpen(false);
-            handleGlobalRefresh();
-          }}
-          disabled={isRefreshing}
-          className="flex-1 py-2 px-3 rounded-xl bg-[#E4F5EC] dark:bg-emerald-500/20 hover:brightness-95 text-[#218A63] dark:text-emerald-300 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
-          <span>Sync Sekarang</span>
-        </button>
-      </div>
-
-      <div className="space-y-1">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A493C2]">
-          Log Diagnostik Terbaru ({Math.min(realtimeStatusInfo.logs.length, 12)})
-        </div>
-        <div className="max-h-36 overflow-y-auto space-y-1 pr-1 font-mono text-[10px]">
-          {realtimeStatusInfo.logs.length === 0 ? (
-            <div className="text-[var(--theme-text-muted)] dark:text-[#A493C2] py-2 text-center">Belum ada aktivitas stream.</div>
-          ) : (
-            realtimeStatusInfo.logs.slice(0, 12).map(log => (
-              <div
-                key={log.id}
-                className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#140827] border border-[var(--theme-border)] dark:border-white/10 flex items-start gap-1.5"
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full mt-1 shrink-0 ${
-                    log.level === 'error'
-                      ? 'bg-[#D45B66]'
-                      : log.level === 'warn'
-                      ? 'bg-[#C88735]'
-                      : 'bg-[#218A63]'
-                  }`}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-1 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-bold">
-                    <span className="truncate">{log.event}</span>
-                    <span className="text-[9.5px] text-[var(--theme-text-muted)] shrink-0 tabular-nums">
-                      {formatWibTimestamp(log.timestamp).replace(' WIB', '')}
-                    </span>
-                  </div>
-                  <div className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] break-words">{log.detail}</div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    </div>
-  );
-
   if (currentUser.role === 'installer') {
-    const liveBadge = !isOnline || syncStatus === 'OFFLINE'
-      ? {
-          label: isSimulatedOffline ? 'SIMULASI OFFLINE' : 'OFFLINE',
-          pillClass: 'bg-[#FFF2D9] text-[#C88735] dark:bg-amber-500/15 dark:text-amber-300 border border-[#C88735]/30 dark:border-amber-500/25',
-          dotClass: 'bg-[#C88735] dark:bg-amber-500'
-        }
-      : isSyncing || isRefreshing || syncStatus === 'SYNCING' || syncStatus === 'LOADING' || isProgressiveHydrating
-      ? {
-          label: 'SYNCING',
-          pillClass: 'bg-[var(--theme-primary-softer)] text-[var(--theme-primary-deep)] dark:bg-[#7135b5]/12 dark:text-[#DAB9FF] border border-[rgba(var(--theme-primary-rgb),0.25)] dark:border-[#7135b5]/25',
-          dotClass: 'bg-[var(--theme-primary)] dark:bg-[#7135b5] animate-pulse'
-        }
-      : syncStatus === 'ERROR'
-      ? {
-          label: 'SYNC FAILED',
-          pillClass: 'bg-[#FCE9EB] text-[#D45B66] dark:bg-rose-500/15 dark:text-rose-300 border border-[#D45B66]/30 dark:border-rose-500/25',
-          dotClass: 'bg-[#D45B66] dark:bg-rose-500'
-        }
-      : realtimeConnectionState === 'connected'
-      ? {
-          label: formattedLastSyncWIB ? `LIVE · ${formattedLastSyncWIB}` : 'LIVE SSE',
-          pillClass: 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-500/12 dark:text-emerald-300 border border-[#218A63]/25 dark:border-emerald-500/20',
-          dotClass: 'bg-[#218A63] dark:bg-emerald-500 animate-pulse'
-        }
-      : {
-          label: sseVisualState.shortLabel,
-          pillClass: sseVisualState.pillClass,
-          dotClass: sseVisualState.dotClass
-        };
-
     const subtitleText = [
       'TECH',
       activeArea || activeContractor || formattedToday
@@ -508,7 +288,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
           data-testid="floating-topbar"
           className="pointer-events-auto max-w-lg md:max-w-3xl lg:max-w-6xl mx-auto h-14 sm:h-[60px] px-3 sm:px-4 rounded-full mj-glass-capsule flex items-center justify-between gap-2 transition-all"
         >
-          {/* Left: 3D Crystal Hub + Field Dispatch + Live Telemetry */}
+          {/* Left: 3D Crystal Hub + Field Dispatch */}
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -531,18 +311,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                 >
                   {activeTab === 'installer_dashboard' ? 'Field Dispatch' : activePageTitle}
                 </button>
-                <div className="relative" ref={connectionMonitorRef}>
-                  <button
-                    type="button"
-                    onClick={() => setConnectionMonitorOpen(prev => !prev)}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold tracking-wider uppercase leading-none shrink-0 cursor-pointer ${liveBadge.pillClass}`}
-                    title="Lihat status koneksi real-time SSE"
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full ${liveBadge.dotClass} mj-glow-dot`} />
-                    <span>{liveBadge.label}</span>
-                  </button>
-                  {connectionMonitorOpen && renderConnectionMonitorPopover()}
-                </div>
               </div>
               <span className="text-[10px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-1 mt-0.5 truncate uppercase tracking-wide">
                 <BadgeCheck className="w-3 h-3 text-[var(--theme-primary)] dark:text-[#C77BE9] shrink-0" />
@@ -551,22 +319,8 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             </div>
           </div>
 
-          {/* Right: Compact 5-state Background Sync Indicator, Quick Sync, & Circular User Avatar */}
+          {/* Right: Quick Sync, Notifications, & Circular User Avatar */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <CompactSyncIndicator
-              compact
-              hideOnSyncedMobile
-              testId="installer-compact-sync-indicator"
-              onClick={
-                failedCount > 0 || (activePendingCount > 0 && isOnline)
-                  ? () => {
-                      if (failedCount > 0) void retryFailed();
-                      else void syncNow('manual');
-                    }
-                  : undefined
-              }
-            />
-
             <button
               type="button"
               onClick={handleGlobalRefresh}
@@ -729,7 +483,6 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                   />
                 </div>
                 <div className="flex items-center gap-1 mt-0.5 min-w-0">
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 mj-glow-dot ${isOnline ? 'bg-[#218A63] dark:bg-emerald-500' : 'bg-[#C88735] dark:bg-amber-500'}`} />
                   <span className="text-[10px] font-semibold text-[var(--theme-primary)] dark:text-[#CEC0E8] truncate">
                     {activePageTitle}
                     {currentUser.role === 'leader' && (activeArea || activeContractor)
@@ -771,36 +524,22 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                 {activePageTitle}
               </span>
 
-              {/* Floating Cluster & SSE Live Sync Pill with Connection Monitor Popover */}
-              <div className="relative hidden lg:block shrink-0" ref={connectionMonitorRef}>
-                <button
-                  type="button"
-                  onClick={() => setConnectionMonitorOpen(prev => !prev)}
-                  className="flex items-center gap-2 px-3 py-1 bg-[var(--theme-bg-secondary)]/95 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] border border-[var(--theme-border)] dark:border-white/[0.14] rounded-full text-[var(--theme-text-primary)] dark:text-[#E9D5FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-none shrink-0 cursor-pointer transition-colors"
-                  title="Klik untuk membuka Realtime Connection Monitor & Log Diagnostik"
-                >
-                  <span className={`w-2 h-2 rounded-full shrink-0 mj-glow-dot ${sseVisualState.dotClass}`} />
-                  <span className="text-[11px] font-bold tracking-wide uppercase whitespace-nowrap">
-                    {currentUser.role === 'dispatch'
-                      ? 'Dispatch Ops'
-                      : currentUser.role === 'super_admin'
-                      ? 'Superadmin'
-                      : currentUser.role === 'leader'
-                      ? 'Leader Console'
-                      : 'Ops Console'}
-                  </span>
-                  <span className="text-[var(--theme-border-strong)] dark:text-white/25">•</span>
-                  <span className={`inline-flex items-center gap-1 text-[10.5px] font-bold whitespace-nowrap ${sseVisualState.textClass}`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${sseVisualState.dotClass}`} />
-                    <span>{sseVisualState.label}</span>
-                  </span>
-                  <span className="hidden 2xl:inline text-[var(--theme-border-strong)] dark:text-white/25">•</span>
-                  <Calendar className="hidden 2xl:inline w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#A7A1F0] shrink-0" />
-                  <span className="hidden 2xl:inline text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tracking-tight whitespace-nowrap tabular-nums">
-                    {activeArea ? `${activeArea} · ${formattedToday}` : formattedToday}
-                  </span>
-                </button>
-                {connectionMonitorOpen && renderConnectionMonitorPopover()}
+              {/* Role & Operational Date Capsule */}
+              <div className="hidden lg:flex items-center gap-2 px-3 py-1 bg-[var(--theme-bg-secondary)]/95 dark:bg-white/[0.06] border border-[var(--theme-border)] dark:border-white/[0.14] rounded-full text-[var(--theme-text-primary)] dark:text-[#E9D5FF] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-none shrink-0">
+                <span className="text-[11px] font-bold tracking-wide uppercase whitespace-nowrap">
+                  {currentUser.role === 'dispatch'
+                    ? 'Dispatch Ops'
+                    : currentUser.role === 'super_admin'
+                    ? 'Superadmin'
+                    : currentUser.role === 'leader'
+                    ? 'Leader Console'
+                    : 'Ops Console'}
+                </span>
+                <span className="hidden 2xl:inline text-[var(--theme-border-strong)] dark:text-white/25">•</span>
+                <Calendar className="hidden 2xl:inline w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#A7A1F0] shrink-0" />
+                <span className="hidden 2xl:inline text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tracking-tight whitespace-nowrap tabular-nums">
+                  {activeArea ? `${activeArea} · ${formattedToday}` : formattedToday}
+                </span>
               </div>
 
               {/* Live Telemetry Counters on 2xl */}
@@ -980,41 +719,16 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             </div>
           )}
 
-          {/* Cloud Live Pill & Trigger Refresh */}
+          {/* Manual Cloud Refresh Action (shown below 2xl where full Sync Cloud button is hidden) */}
           <button
             type="button"
             onClick={handleGlobalRefresh}
             disabled={isRefreshing}
-            data-testid="cloud-sync-indicator"
-            className={`${isMobileView ? 'hidden sm:flex' : 'hidden md:flex'} items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded-full border transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60 ${
-              !isOnline || syncStatus === 'OFFLINE'
-                ? 'bg-[#FFF2D9] border-[#C88735]/35 text-[#C88735] dark:bg-amber-500/20 dark:border-amber-400/35 dark:text-amber-200'
-                : syncStatus === 'ERROR'
-                ? 'bg-[#FCE9EB] border-[#D45B66]/35 text-[#D45B66] dark:bg-rose-500/20 dark:border-rose-400/35 dark:text-rose-200'
-                : isRefreshing || syncStatus === 'SYNCING' || syncStatus === 'LOADING' || isProgressiveHydrating
-                ? 'bg-[var(--theme-primary-softer)] border-[rgba(var(--theme-primary-rgb),0.30)] text-[var(--theme-primary-deep)] dark:bg-purple-500/20 dark:border-purple-400/35 dark:text-[#D8B4FE]'
-                : 'bg-[#E4F5EC] hover:bg-[#D5EFE1] border-[#218A63]/25 text-[#218A63] dark:bg-emerald-500/15 dark:hover:bg-emerald-500/25 dark:border-emerald-400/30 dark:text-emerald-300'
-            }`}
-            title={`Supabase PostgreSQL: ${databaseStatus} / ${syncStatus} (${syncStage})${
-              formattedLastSyncWIB ? ` | Terakhir sinkron: ${formattedLastSyncWIB}` : ''
-            }${syncError ? ` | Error: ${syncError}` : ''} — Klik untuk Sinkronisasi Ulang`}
+            aria-label="Sinkronisasi data cloud"
+            title="Sinkronisasi ulang data cloud"
+            className={`${isMobileView ? 'flex' : 'flex 2xl:hidden'} w-9 h-9 items-center justify-center rounded-full mj-floating-nav-pill-idle cursor-pointer disabled:opacity-50 shrink-0`}
           >
-            {isRefreshing || syncStatus === 'SYNCING' || syncStatus === 'LOADING' || isProgressiveHydrating ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
-            ) : !isOnline || syncStatus === 'OFFLINE' ? (
-              <WifiOff className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <Cloud className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>
-              {!isOnline || syncStatus === 'OFFLINE'
-                ? `Offline${formattedLastSyncWIB ? ` · ${formattedLastSyncWIB}` : ''}`
-                : syncStatus === 'ERROR'
-                ? 'Sync Error'
-                : isRefreshing || syncStatus === 'SYNCING' || syncStatus === 'LOADING' || isProgressiveHydrating
-                ? `Syncing${isProgressiveHydrating && syncStage !== 'complete' ? '...' : ''}`
-                : `Synced${formattedLastSyncWIB ? ` · ${formattedLastSyncWIB}` : ''}`}
-            </span>
+            <RefreshCw className={`w-4 h-4 text-[var(--theme-primary)] dark:text-[#D8B4FE] ${isRefreshing ? 'animate-spin' : ''}`} />
           </button>
 
           {/* Exclusive Dispatch Sameday Express + Sync Cloud Quick Actions on 2xl */}
@@ -1148,20 +862,24 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             )}
           </div>
 
-          {/* Compact Background Sync Indicator (No intrusive modal; Superadmin routes to Sync Center) */}
-          <CompactSyncIndicator
-            compact
-            testId="header-compact-sync-indicator"
-            onClick={() => {
-              if (canAccessOfflineSyncCenter(currentUser.role)) {
-                onNavigate('offline_sync');
-              } else if (failedCount > 0) {
-                void retryFailed();
-              } else if (activePendingCount > 0 && isOnline) {
-                void syncNow('manual');
-              }
-            }}
-          />
+          {/* Compact Background Sync Indicator — Centralized strictly to allowed Database/Setup menus */}
+          {isSyncIndicatorAllowedOnTab(activeTab) &&
+            activeTab !== 'offline_sync' &&
+            (failedCount > 0 || activePendingCount > 0 || !isOnline) && (
+              <CompactSyncIndicator
+                compact
+                testId="header-compact-sync-indicator"
+                onClick={() => {
+                  if (canAccessOfflineSyncCenter(currentUser.role)) {
+                    onNavigate('offline_sync');
+                  } else if (failedCount > 0) {
+                    void retryFailed();
+                  } else if (activePendingCount > 0 && isOnline) {
+                    void syncNow('manual');
+                  }
+                }}
+              />
+            )}
         </div>
       </header>
     </div>

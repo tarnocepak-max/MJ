@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Activity, AlertTriangle, ChevronDown, Database, ShieldCheck } from 'lucide-react';
-import { useApp } from '../../context/AppContext';
 import { Ticket } from '../../types';
 import {
   SlaTelemetryDashboardView,
@@ -23,22 +22,7 @@ export const SlaAnalyticsAccordion: React.FC<SlaAnalyticsAccordionProps> = ({
   onNavigate,
   onSelectTicket
 }) => {
-  const { globalSyncStatus } = useApp();
   const [meta, setMeta] = useState<SlaTelemetryMetaSummary | null>(null);
-
-  const statusTone = !meta?.autoSync && meta !== null
-    ? 'bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60'
-    : globalSyncStatus.pillClass;
-
-  const dotTone = !meta?.autoSync && meta !== null
-    ? 'bg-[#C88735]'
-    : globalSyncStatus.dotClass;
-
-  const statusLabel = !meta?.autoSync && meta !== null
-    ? 'Auto-Sync Paused'
-    : globalSyncStatus.isLiveSse
-    ? 'Live Telemetry'
-    : globalSyncStatus.label;
 
   return (
     <section
@@ -62,12 +46,6 @@ export const SlaAnalyticsAccordion: React.FC<SlaAnalyticsAccordionProps> = ({
               <h2 className="font-display text-sm sm:text-base font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white leading-snug">
                 SLA Analytics &amp; Vendor Telemetry
               </h2>
-              <span
-                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wide whitespace-nowrap ${statusTone}`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${dotTone}`} />
-                <span>{statusLabel}</span>
-              </span>
             </div>
             <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5 leading-snug">
               Monitoring performa SLA, risiko keterlambatan, dan telemetry vendor

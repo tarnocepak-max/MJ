@@ -95,7 +95,6 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     kpiSummary,
     isKpiLoading,
     isDataLoading,
-    globalSyncStatus,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
     refreshDatabaseData
@@ -597,21 +596,10 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             className={`mj-btn-leader-neutral inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[var(--theme-text-primary)] dark:text-purple-100 cursor-pointer ${
               isSyncing ? 'mj-btn-loading' : ''
             }`}
-            title={`Sinkronkan progres lapangan terbaru dari server (${globalSyncStatus.label})`}
+            title="Muat ulang progres lapangan terbaru dari server"
           >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                isSyncing || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
-                  ? 'bg-amber-500 animate-ping'
-                  : globalSyncStatus.state === 'connected'
-                  ? 'bg-emerald-500 animate-pulse'
-                  : globalSyncStatus.state === 'polling'
-                  ? 'bg-amber-500'
-                  : 'bg-rose-500'
-              }`}
-            />
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#d0bcff] ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Sinkron...' : globalSyncStatus.label}</span>
+            <span>{isSyncing ? 'Memuat...' : 'Refresh Data'}</span>
           </button>
 
           <button

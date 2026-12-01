@@ -28,10 +28,16 @@ export function dedupedFetch<T>(key: string, fetcher: () => Promise<T>): Promise
   const promise = Promise.resolve()
     .then(fetcher)
     .finally(() => {
-      inFlightRequests.delete(key);
+      if (inFlightRequests.get(key) === promise) {
+        inFlightRequests.delete(key);
+      }
     });
   inFlightRequests.set(key, promise);
   return promise;
+}
+
+export function clearInFlightFetch(key: string): void {
+  inFlightRequests.delete(key);
 }
 
 export function getWoCache<T = any>(key: string): WoCacheEntry<T> | null {

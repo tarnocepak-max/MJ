@@ -26,7 +26,6 @@ import {
   getMasterCacheValue,
   deleteMasterCacheValue
 } from '../../services/offlineDb';
-import { CompactSyncIndicator } from '../offline/CompactSyncIndicator';
 import {
   safeLocalStorageGet,
   safeLocalStorageSet,
@@ -1843,16 +1842,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <CompactSyncIndicator
-              compact
-              testId="fullview-compact-sync-indicator"
-              onClick={
-                failedCount > 0 || (pendingCount > 0 && isOnline)
-                  ? () => void (failedCount > 0 ? retryFailed() : syncNow('manual'))
-                  : undefined
-              }
-            />
-
             <div className="relative">
               <button
                 type="button"

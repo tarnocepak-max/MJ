@@ -384,8 +384,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     users,
     todayWIB,
     ticketActivities,
-    refreshActiveTickets,
-    lastSyncTime
+    refreshActiveTickets
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
   const { toast } = useToast();
@@ -2461,7 +2460,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   Status Legend
                 </span>
                 <span className="text-[9.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-                  {lastSyncTime ? `Sync ${formatJakartaTimeOnly(lastSyncTime)}` : 'Live GIS'}
+                  Live GIS
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
