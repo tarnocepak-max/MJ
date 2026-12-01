@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { UIConfigProvider, useUIConfig } from './context/UIConfigContext';
 import { ToastProvider, useToast } from './context/ToastContext';
-import { AnimationProvider } from './context/AnimationContext';
+import { AnimationProvider, useAnimation } from './context/AnimationContext';
 import { OfflineSyncProvider } from './context/OfflineSyncContext';
 import { MoraJawsSoundProvider, useMoraJawsSound } from './context/SoundContext';
 import { ConfigConflictModal } from './components/common/ConfigConflictModal';
@@ -230,11 +230,29 @@ const MainLayout: React.FC = () => {
     setIsChangePasswordModalOpen,
     applyRotatedPasswordSession,
     completeMandatoryPasswordChange,
-    logout
+    logout,
+    databaseLoading,
+    isDataLoading
   } = useApp();
   const { config, setSidebarState, isMobileView, uiConflict, resolveUiConflict, clearUiConflict } = useUIConfig();
   const { soundConflict, resolveSoundConflict, clearSoundConflict } = useMoraJawsSound();
   const { toast } = useToast();
+  const { isLoading, loadingConfig, stopLoading } = useAnimation();
+
+  useEffect(() => {
+    if (!isLoading || loadingConfig.fullScreen !== true) return;
+    if (!isLoggedIn || currentUser?.mustChangePassword || (!databaseLoading && !isDataLoading)) {
+      stopLoading();
+    }
+  }, [
+    isLoading,
+    loadingConfig.fullScreen,
+    isLoggedIn,
+    currentUser?.mustChangePassword,
+    databaseLoading,
+    isDataLoading,
+    stopLoading
+  ]);
 
   const { isHidden: isBottomNavHidden } = useBottomNavVisibility();
   const isInstaller = Boolean(isLoggedIn && currentUser?.role === 'installer');

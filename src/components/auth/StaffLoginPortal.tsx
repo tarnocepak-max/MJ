@@ -3,7 +3,8 @@ import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { MoraJawsLogo } from '../common/MoraJawsLogo';
-import { MoraRepublicRocket, ThemeBrandBackground } from '../common/MoraRepublicBrandVisuals';
+import { ThemeBrandBackground } from '../common/MoraRepublicBrandVisuals';
+import { MoraRocketMark } from '../common/branding/MoraRocketMark';
 import { UserRole } from '../../types/index.ts';
 import {
   Lock,
@@ -111,16 +112,27 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
 
     setLoading(true);
     startLoading({
-      title: 'MENGOTENTIKASI AKUN...',
-      subtitle: 'Memverifikasi kredensial staf dan hak akses MoraJaws'
+      fullScreen: true,
+      title: 'Initializing Account',
+      subtitle: 'Synchronizing Session & Staff Credentials'
     });
 
     try {
       const res = await login(cleanUser, password);
       if (res.success && res.user) {
+        if (res.user.mustChangePassword) {
+          stopLoading();
+        } else {
+          startLoading({
+            fullScreen: true,
+            title: 'Preparing Workspace',
+            subtitle: 'Synchronizing Session & Operational Data'
+          });
+        }
         toast.success(`Selamat datang kembali, ${res.user.name}!`, 'LOGIN BERHASIL');
         onLoginSuccess?.(res.user.role);
       } else {
+        stopLoading();
         const errorMsg = res.error || 'Kredensial login tidak valid. Pastikan nama pengguna dan kata sandi benar.';
         setError(errorMsg);
 
@@ -242,6 +254,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         }
       }
     } catch (err: any) {
+      stopLoading();
       const errTxt = err?.message || 'Terjadi gangguan saat menghubungkan ke server autentikasi.';
       setError(errTxt);
       showGlobalError({
@@ -256,7 +269,6 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       });
     } finally {
       setLoading(false);
-      stopLoading();
     }
   };
 
@@ -265,12 +277,12 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       {/* Dual-Theme Official Visual Identity Background (Light Crystal Sky / Dark Deep Space + Neon Fiber Optic) */}
       <ThemeBrandBackground variant="login" />
 
-      {/* Subtle Floating MoraRepublic Rocket Emblem on Desktop Horizon */}
+      {/* Subtle Floating MoraJaws Rocket Emblem on Desktop Horizon */}
       <div
         aria-hidden="true"
-        className="hidden lg:block fixed bottom-10 right-10 z-[1] pointer-events-none opacity-90 drop-shadow-[0_12px_28px_rgba(109,40,217,0.32)]"
+        className="hidden lg:block fixed bottom-10 right-10 z-[1] pointer-events-none opacity-90 drop-shadow-[0_12px_28px_rgba(113,53,181,0.32)]"
       >
-        <MoraRepublicRocket size="lg" withTrail={true} />
+        <MoraRocketMark size={74} orientation="angled" withTrail={true} showEngineFlame={true} engineState="idle" />
       </div>
 
       <div className="relative z-10 w-full max-w-md flex flex-col items-center">
@@ -299,7 +311,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
 
         {/* Login Card: Dual-Theme Frosted Crystal Glass (Light Mist Pearl / Dark Midnight Aurora) */}
         <div className="w-full bg-white/85 dark:bg-[#0D0A28]/78 border border-white/95 dark:border-white/[0.16] rounded-2xl shadow-[0_24px_60px_-14px_rgba(67,56,202,0.18),0_0_0_1px_rgba(216,204,243,0.7)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.2)] p-5 sm:p-8 backdrop-blur-2xl relative overflow-hidden">
-          <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#22D3EE]/70 via-[#8B5CF6]/85 to-[#EC4899]/70" />
+          <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#7135B5]/80 via-[#A380FE] to-[#DAB9FF]/80" />
           {error && (
             <div className="mb-5 p-3.5 bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 rounded-xl flex items-start gap-3 text-xs text-rose-800 dark:text-rose-200 animate-in fade-in duration-200">
               <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
@@ -310,14 +322,14 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           {/* Supabase Auth Gateway Notice */}
           <div className="mb-5 p-3.5 bg-[#F4F1FF]/85 dark:bg-white/[0.06] border border-[#DDD6FE] dark:border-white/[0.12] rounded-xl flex items-center justify-between gap-3 text-xs text-[var(--theme-text-primary)] dark:text-white/90 backdrop-blur-md">
             <div className="flex items-center gap-3 min-w-0">
-              <ShieldCheck className="w-5 h-5 text-[#6D28D9] dark:text-[#5de6ff] shrink-0" />
+              <ShieldCheck className="w-5 h-5 text-[#6D28D9] dark:text-[#DAB9FF] shrink-0" />
               <div className="leading-snug min-w-0">
                 <span className="font-bold text-[#1E1B3A] dark:text-white block truncate">Portal Autentikasi Staf MoraJaws</span>
                 <span className="text-[var(--theme-text-secondary)] dark:text-white/60 text-[11px] block truncate">MoraJaws Custom Authentication &amp; Supabase PostgreSQL</span>
               </div>
             </div>
             <div className="hidden sm:block shrink-0 opacity-90">
-              <MoraRepublicRocket size="xs" withTrail={false} />
+              <MoraRocketMark size={24} orientation="angled" withTrail={true} showEngineFlame={false} engineState="off" />
             </div>
           </div>
 

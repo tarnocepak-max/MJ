@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
-import { Loader2 } from 'lucide-react';
 import { ErrorDetails, logSystemError } from '../services/errorSystem';
 import { GlobalErrorAlert } from '../components/common/GlobalErrorAlert';
 import { GlobalLoadingAnimation } from '../components/common/GlobalLoadingAnimation';
+import { RocketLoadingToast } from '../components/common/animations/RocketLoadingToast';
 import { useBottomNavVisibility } from '../hooks/useModalLayer';
 
 export interface LoadingConfig {
@@ -162,8 +162,8 @@ const FloatingLoadingIndicator: React.FC<{
       className={`fixed left-1/2 -translate-x-1/2 z-[11000] pointer-events-none select-none transition-[top,bottom,opacity,transform] duration-200 ease-out animate-in fade-in slide-in-from-bottom-2 ${positionClass}`}
     >
       <div className="mj-ios-toast rounded-full px-3.5 py-2 flex items-center gap-2.5 max-w-[min(calc(100vw-2rem),320px)]">
-        <span className="w-5 h-5 rounded-full bg-[rgba(var(--theme-primary-rgb),0.12)] dark:bg-[#7135B5]/30 flex items-center justify-center shrink-0">
-          <Loader2 className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#E8DDFF] animate-spin" />
+        <span className="w-5 h-5 rounded-full bg-[#261442]/12 dark:bg-[#261442]/90 border border-[#A380FE]/25 dark:border-[#A380FE]/40 flex items-center justify-center shrink-0">
+          <RocketLoadingToast size="pill" />
         </span>
         <span className="text-[11.5px] font-semibold text-[var(--theme-text-primary)] dark:text-[#F3EAFF] truncate tracking-tight">
           {activeAction.label}

@@ -18,12 +18,11 @@ import {
   Search,
   X,
   Loader2,
-  Network,
   BadgeCheck,
   KeyRound
 } from 'lucide-react';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
-import { MoraJawsLogo } from '../common/MoraJawsLogo';
+import { MoraRocketMark } from '../common/branding/MoraRocketMark';
 import { NotificationBell } from '../notification/NotificationBell';
 import { useAnimation } from '../../context/AnimationContext';
 import { useToast } from '../../context/ToastContext';
@@ -295,10 +294,13 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
               onClick={() => onNavigate('installer_dashboard')}
               title="Kembali ke Dashboard Field Dispatch"
               aria-label="Kembali ke Dashboard Field Dispatch"
-              className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#8b5cf6] dark:via-[#6d28d9] dark:to-[#35105e] p-0.5 shrink-0 shadow-[0_4px_12px_rgba(var(--theme-primary-rgb),0.28),inset_0_1px_1px_rgba(255,255,255,0.65)] dark:shadow-[0_4px_12px_rgba(88,20,156,0.35),inset_0_1px_1px_rgba(255,255,255,0.45)] active:scale-95 transition-transform cursor-pointer"
+              className="relative w-9 h-9 rounded-full bg-gradient-to-br from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#7135B5] dark:via-[#58149C] dark:to-[#261442] p-0.5 shrink-0 shadow-[0_4px_12px_rgba(var(--theme-primary-rgb),0.28),inset_0_1px_1px_rgba(255,255,255,0.65)] dark:shadow-[0_4px_12px_rgba(88,20,156,0.35),inset_0_1px_1px_rgba(218,185,255,0.28)] active:scale-95 transition-transform cursor-pointer overflow-hidden"
             >
-              <span className="w-full h-full rounded-full bg-[var(--theme-primary)]/95 dark:bg-[#160d33] flex items-center justify-center border border-white/40 dark:border-white/25">
-                <Network className="w-4 h-4 text-white dark:text-[#e9d5ff]" strokeWidth={2.2} />
+              <span className="relative w-full h-full rounded-full bg-[var(--theme-primary)]/95 dark:bg-[#160D29] flex items-center justify-center border border-white/40 dark:border-[#A380FE]/35">
+                <svg aria-hidden="true" viewBox="0 0 36 36" className="absolute inset-0 w-full h-full pointer-events-none">
+                  <path d="M 3 27 Q 11 23 18 18" stroke="#DAB9FF" strokeWidth="1.2" strokeOpacity="0.65" strokeLinecap="round" fill="none" />
+                </svg>
+                <MoraRocketMark size={20} orientation="angled" withTrail={true} showEngineFlame={true} engineState="idle" />
               </span>
             </button>
 
@@ -457,16 +459,42 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
             <PanelLeft className="w-4 h-4" />
           </button>
 
-          {/* Compact identity in Mobile Mode; full Breadcrumb trail + Engine Status in Desktop Mode */}
+          {/* Left Rocket Symbol + Thin Fiber Trail (No Brand Text in Top Bar) */}
+          <button
+            type="button"
+            onClick={() =>
+              onNavigate(
+                currentUser.role === 'dispatch'
+                  ? 'tickets'
+                  : currentUser.role === 'leader'
+                  ? 'wo_assignment'
+                  : 'dashboard'
+              )
+            }
+            aria-label="Beranda Operasional"
+            title="Beranda Operasional"
+            className="relative w-8 h-8 rounded-full bg-[#261442]/90 dark:bg-[#160D29] border border-[#A380FE]/45 dark:border-[#A380FE]/40 flex items-center justify-center shadow-[0_2px_8px_rgba(88,20,156,0.28)] shrink-0 overflow-hidden cursor-pointer active:scale-95 transition-transform"
+          >
+            <svg aria-hidden="true" viewBox="0 0 32 32" className="absolute inset-0 w-full h-full pointer-events-none">
+              <path
+                d="M 2 25 C 8 22, 12 19, 17 15"
+                stroke="#DAB9FF"
+                strokeWidth="1.2"
+                strokeOpacity="0.6"
+                strokeLinecap="round"
+                fill="none"
+              />
+            </svg>
+            <MoraRocketMark size={20} orientation="angled" withTrail={true} showEngineFlame={true} engineState="idle" />
+          </button>
+
+          {/* Compact page title in Mobile Mode; Page Title + Role/Telemetry Capsule in Desktop Mode */}
           {isMobileView ? (
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-white/95 dark:bg-[#140D33]/90 border border-[var(--theme-primary-border)] dark:border-purple-400/35 flex items-center justify-center shadow-sm shrink-0">
-                <MoraJawsLogo variant="symbol" size={24} animated={false} withGlow={false} />
-              </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-display font-extrabold text-[13px] sm:text-[14px] text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-none truncate">
-                    {config.global.appName || 'MoraJaws'} Ops
+                    {activePageTitle}
                   </span>
                   <RoleBadge
                     role={currentUser.role}
@@ -482,45 +510,18 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, onNavigate, onSelectT
                     }
                   />
                 </div>
-                <div className="flex items-center gap-1 mt-0.5 min-w-0">
-                  <span className="text-[10px] font-semibold text-[var(--theme-primary)] dark:text-[#CEC0E8] truncate">
-                    {activePageTitle}
-                    {currentUser.role === 'leader' && (activeArea || activeContractor)
-                      ? ` · ${activeArea || activeContractor}`
-                      : ''}
-                  </span>
-                </div>
+                {currentUser.role === 'leader' && (activeArea || activeContractor) && (
+                  <div className="flex items-center gap-1 mt-0.5 min-w-0">
+                    <span className="text-[10px] font-semibold text-[var(--theme-primary)] dark:text-[#CEC0E8] truncate">
+                      {activeArea || activeContractor}
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           ) : (
             <>
-              <nav
-                aria-label="Breadcrumb"
-                className="hidden xl:flex items-center gap-1.5 text-xs text-[var(--theme-text-muted)] dark:text-[#CEC0E8]/75 truncate max-w-[230px]"
-              >
-                <button
-                  type="button"
-                  onClick={() =>
-                    onNavigate(
-                      currentUser.role === 'dispatch'
-                        ? 'tickets'
-                        : currentUser.role === 'leader'
-                        ? 'wo_assignment'
-                        : 'dashboard'
-                    )
-                  }
-                  className="hover:text-[var(--theme-primary-deep)] dark:hover:text-white transition-colors cursor-pointer whitespace-nowrap font-semibold"
-                >
-                  {config.global.appName || 'MoraJaws'}
-                </button>
-                <span aria-hidden="true">/</span>
-                <span className="text-[var(--theme-primary-deep)] dark:text-[#C77BE9] font-bold truncate">
-                  {activePageTitle}
-                </span>
-              </nav>
-
-              {/* Page title shown cleanly on Tablet / Small Desktop (<1280px) where full breadcrumb is hidden */}
-              <span className="xl:hidden text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+              <span className="text-xs sm:text-sm font-bold text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] truncate max-w-[230px]">
                 {activePageTitle}
               </span>
 

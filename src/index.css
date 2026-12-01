@@ -3866,3 +3866,174 @@ html.dark .mj-neon-nav-item-active {
   color: #ffffff;
   box-shadow: 0 3px 0 #260747, inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
+
+/* ============================================================================
+ * MORAJAWS 2.0 — ROCKET LANDING & LOADING TOAST MOTION SYSTEM
+ * Lightweight GPU-only transform & opacity animations with reduced-motion guard
+ * ============================================================================ */
+@keyframes morajaws-rocket-descent {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -28px, 0) scale(0.92);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, -18px, 0) scale(0.96);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(0, 1px, 0) scale(1);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes morajaws-rocket-idle-hover {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0);
+  }
+}
+
+@keyframes morajaws-pad-pulse {
+  0%, 100% {
+    opacity: 0.65;
+    transform: translateX(-50%) scaleX(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1.06);
+  }
+}
+
+@keyframes morajaws-mist-left {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(-6px, 0, 0) scale(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-22px, -5px, 0) scale(1.45);
+  }
+}
+
+@keyframes morajaws-mist-right {
+  0% {
+    opacity: 0.72;
+    transform: translate3d(6px, 0, 0) scale(0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(22px, -5px, 0) scale(1.45);
+  }
+}
+
+@keyframes morajaws-flame-flicker {
+  0%, 100% {
+    opacity: 0.88;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes morajaws-mini-rocket-land {
+  0% {
+    opacity: 0.55;
+    transform: translate3d(0, -7px, 0) scale(0.9);
+  }
+  65% {
+    opacity: 1;
+    transform: translate3d(0, 1px, 0) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes morajaws-mini-pad-pulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: translateX(-50%) scaleX(0.9);
+  }
+  50% {
+    opacity: 0.95;
+    transform: translateX(-50%) scaleX(1.1);
+  }
+}
+
+.mj-rocket-landing-descent {
+  animation: morajaws-rocket-descent 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.mj-rocket-landed-idle {
+  animation: morajaws-rocket-idle-hover 2.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mj-rocket-pad-pulse {
+  animation: morajaws-pad-pulse 2.4s ease-in-out infinite;
+}
+
+.mj-rocket-mist-left {
+  animation: morajaws-mist-left 0.65s ease-out forwards;
+}
+
+.mj-rocket-mist-right {
+  animation: morajaws-mist-right 0.65s ease-out forwards;
+}
+
+.mj-rocket-flame-active {
+  animation: morajaws-flame-flicker 0.35s ease-in-out infinite;
+}
+
+.mj-rocket-flame-landing {
+  animation: morajaws-flame-flicker 0.55s ease-in-out infinite;
+}
+
+.mj-rocket-flame-idle {
+  animation: morajaws-flame-flicker 1.4s ease-in-out infinite;
+}
+
+.mj-fiber-orbit-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: morajaws-spin-clockwise 5.2s linear infinite;
+}
+
+.mj-mini-rocket-landing {
+  animation: morajaws-mini-rocket-land 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.mj-mini-pad-glow {
+  animation: morajaws-mini-pad-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mj-rocket-landing-descent,
+  .mj-rocket-landed-idle,
+  .mj-rocket-pad-pulse,
+  .mj-rocket-mist-left,
+  .mj-rocket-mist-right,
+  .mj-rocket-flame-active,
+  .mj-rocket-flame-landing,
+  .mj-rocket-flame-idle,
+  .mj-fiber-orbit-spin,
+  .mj-mini-rocket-landing,
+  .mj-mini-pad-glow {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+

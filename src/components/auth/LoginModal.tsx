@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext';
 import { UserRole } from '../../types';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import { MoraRocketMark } from '../common/branding/MoraRocketMark';
 import {
   ShieldCheck,
   Shield,
@@ -106,8 +107,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         <div className="px-5 sm:px-6 py-4 sm:py-5 bg-gradient-to-r from-indigo-900 via-slate-900 to-indigo-950 text-white relative shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center font-bold text-lg text-white shadow-md shrink-0">
-                M
+              <div className="w-10 h-10 rounded-xl bg-[#261442] border border-[#A380FE]/40 flex items-center justify-center shadow-md shrink-0">
+                <MoraRocketMark size={24} orientation="angled" withTrail={true} showEngineFlame={true} engineState="idle" />
               </div>
               <div className="min-w-0">
                 <h3 className="font-bold text-sm sm:text-base tracking-tight truncate">MoraJaws Security Portal</h3>

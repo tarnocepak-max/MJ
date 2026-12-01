@@ -4,12 +4,12 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Info,
-  Loader2,
   MessageCircle,
   Settings,
   X,
   XCircle
 } from 'lucide-react';
+import { RocketLoadingToast } from '../common/animations/RocketLoadingToast';
 import type { ToastItem } from '../../context/ToastContext';
 
 interface NotificationToastProps {
@@ -143,8 +143,8 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
     },
     loading: {
       boxClass:
-        'bg-[var(--theme-primary-softer)] dark:bg-[#8648F5]/25 text-[var(--theme-primary)] dark:text-[#D9C7FF] border border-[var(--theme-border)] dark:border-[#8648F5]/25',
-      icon: <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
+        'bg-[#261442]/10 dark:bg-[#261442]/85 text-[var(--theme-primary)] dark:text-[#DAB9FF] border border-[#A380FE]/30 dark:border-[#A380FE]/40',
+      icon: <RocketLoadingToast size="toast" />
     }
   };
 

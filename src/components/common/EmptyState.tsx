@@ -1,6 +1,6 @@
 import React from 'react';
 import { Inbox } from 'lucide-react';
-import { MoraRepublicRocket } from './MoraRepublicBrandVisuals';
+import { MoraRocketMark } from './branding/MoraRocketMark';
 
 export interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -32,8 +32,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
       } ${className}`}
     >
       {illustration === 'rocket' && !icon ? (
-        <div className="mb-3 flex items-center justify-center p-2 rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[#E4F0F8] to-[var(--theme-primary-soft)] dark:from-[#1B1242] dark:to-[#271554] border border-[var(--theme-border-strong)] dark:border-purple-400/25 shadow-xs">
-          <MoraRepublicRocket size="sm" withTrail={true} />
+        <div className="mb-3 flex items-center justify-center p-2.5 rounded-2xl bg-gradient-to-br from-[#F8F1FF] via-[#F3EAFF] to-[#E8DDFF] dark:from-[#261442] dark:to-[#160D29] border border-[var(--theme-border-strong)] dark:border-[#A380FE]/25 shadow-xs">
+          <MoraRocketMark size={36} orientation="angled" withTrail={true} showEngineFlame={true} engineState="idle" />
         </div>
       ) : (
         <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--theme-secondary-soft)] to-[var(--theme-primary-soft)] dark:from-[#261942] dark:to-[#261942] border border-[var(--theme-border-strong)] dark:border-[#4B386B] text-[var(--theme-primary)] dark:text-[#DAB9FF] flex items-center justify-center mb-3 shadow-xs">
