@@ -145,6 +145,8 @@ import { validateHierarchicalDroplistSelection } from './src/utils/hierarchicalV
 import { INITIAL_HIERARCHICAL_DROPLISTS } from './src/constants/hierarchicalDroplists.ts';
 import {
   extractMandatoryRemarksFromBody,
+  hasExplicitRemarksInBody,
+  resolvePersistedWoRemarks,
   validateMandatoryRemarks
 } from './src/utils/verificationRemarksHelpers.ts';
 import {
@@ -10117,11 +10119,19 @@ export async function createExpressApp(options?: {
     };
   };
 
+  const approveInFlightTicketIds = new Set<string>();
+
   const executeSingleApproveWorkOrder = async (
     rawTicketId: string,
     user: NonNullable<AuthenticatedRequest['user']>,
-    remarks: string,
-    options?: { rawWoAgentStatus?: unknown; remarksAgentInput?: string }
+    remarksInput: string | null,
+    options?: {
+      rawWoAgentStatus?: unknown;
+      remarksAgentInput?: string;
+      remarksSource?: string;
+      referencedHistoryId?: string;
+      reusedExistingRemarks?: boolean;
+    }
   ): Promise<ActionResult> => {
     const cleanId = String(rawTicketId || '').trim();
     if (!cleanId) {
@@ -10135,57 +10145,119 @@ export async function createExpressApp(options?: {
         error: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah.'
       };
     }
-
-    const ticket = await resolveWorkOrderByIdOrWo(cleanId);
-    if (!ticket) {
-      return { ok: false, status: 404, code: 'NOT_FOUND', error: `Work Order ${cleanId} tidak ditemukan.` };
-    }
-    if (PROTECTED_PRODUCTION_WO_IDS.has(ticket.id) || PROTECTED_PRODUCTION_WO_IDS.has(ticket.woNumber)) {
-      return {
-        ok: false,
-        status: 403,
-        code: 'PROTECTED_RECORD',
-        error: 'Record WO produksi yang telah di-soft-delete dilindungi secara mutlak.'
-      };
-    }
-    if (ticket.isDeleted) {
+    if (approveInFlightTicketIds.has(cleanId)) {
       return {
         ok: false,
         status: 409,
-        code: 'WO_SOFT_DELETED',
-        error: `WO ${ticket.woNumber} berstatus soft-deleted dan tidak dapat disetujui.`
+        code: 'APPROVAL_IN_PROGRESS',
+        error: 'Proses approval untuk Work Order ini sedang berlangsung. Mohon tunggu hingga selesai.'
       };
     }
 
-    const currentApproval = getTicketCanonicalApprovalStatus(ticket);
-    if (currentApproval === 'APPROVED') {
-      return {
-        ok: false,
-        status: 409,
-        code: 'ALREADY_APPROVED',
-        error: `WO ${ticket.woNumber} sudah selesai diverifikasi (${ticket.dispatchApprovalStatus || 'APPROVED'}) dengan hasil Ticket Closed. Approval ganda dicegah.`
-      };
-    }
-    if (currentApproval !== 'BUTUH APPROVAL') {
-      return {
-        ok: false,
-        status: 400,
-        code: 'APPROVAL_STATE_INVALID',
-        error: `Validasi Gagal: Dispatch Approval untuk WO ${ticket.woNumber} hanya dapat diproses ketika laporan berstatus BUTUH APPROVAL / WAITING APPROVAL.`
-      };
-    }
+    approveInFlightTicketIds.add(cleanId);
+    let resolvedTicketId = '';
 
-    const hasReport =
-      (Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0) ||
-      Boolean(ticket.technicalReport);
-    if (!hasReport) {
-      return {
-        ok: false,
-        status: 400,
-        code: 'REPORT_NOT_FOUND',
-        error: `Laporan pengerjaan teknisi belum tersedia pada WO ${ticket.woNumber}.`
-      };
-    }
+    try {
+      const ticket = await resolveWorkOrderByIdOrWo(cleanId);
+      if (!ticket) {
+        return { ok: false, status: 404, code: 'NOT_FOUND', error: `Work Order ${cleanId} tidak ditemukan.` };
+      }
+      resolvedTicketId = ticket.id;
+      if (resolvedTicketId !== cleanId) {
+        if (approveInFlightTicketIds.has(resolvedTicketId)) {
+          return {
+            ok: false,
+            status: 409,
+            code: 'APPROVAL_IN_PROGRESS',
+            error: `Proses approval untuk WO ${ticket.woNumber} sedang berlangsung. Mohon tunggu hingga selesai.`
+          };
+        }
+        approveInFlightTicketIds.add(resolvedTicketId);
+      }
+
+      if (PROTECTED_PRODUCTION_WO_IDS.has(ticket.id) || PROTECTED_PRODUCTION_WO_IDS.has(ticket.woNumber)) {
+        return {
+          ok: false,
+          status: 403,
+          code: 'PROTECTED_RECORD',
+          error: 'Record WO produksi yang telah di-soft-delete dilindungi secara mutlak.'
+        };
+      }
+      if (ticket.isDeleted) {
+        return {
+          ok: false,
+          status: 409,
+          code: 'WO_SOFT_DELETED',
+          error: `WO ${ticket.woNumber} berstatus soft-deleted dan tidak dapat disetujui.`
+        };
+      }
+
+      const currentApproval = getTicketCanonicalApprovalStatus(ticket);
+      if (currentApproval === 'APPROVED') {
+        return {
+          ok: false,
+          status: 409,
+          code: 'ALREADY_APPROVED',
+          error: `WO ${ticket.woNumber} sudah selesai diverifikasi (${ticket.dispatchApprovalStatus || 'APPROVED'}) dengan hasil Ticket Closed. Approval ganda dicegah.`
+        };
+      }
+      if (currentApproval !== 'BUTUH APPROVAL') {
+        return {
+          ok: false,
+          status: 400,
+          code: 'APPROVAL_STATE_INVALID',
+          error: `Validasi Gagal: Dispatch Approval untuk WO ${ticket.woNumber} hanya dapat diproses ketika laporan berstatus BUTUH APPROVAL / WAITING APPROVAL.`
+        };
+      }
+
+      const hasReport =
+        (Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0) ||
+        Boolean(ticket.technicalReport);
+      if (!hasReport) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'REPORT_NOT_FOUND',
+          error: `Laporan pengerjaan teknisi belum tersedia pada WO ${ticket.woNumber}.`
+        };
+      }
+
+      const persistedResolution = resolvePersistedWoRemarks(ticket, ticket.id);
+      let remarks = '';
+      let resolvedRemarksSource = 'MANUAL_MODAL_INPUT';
+      let resolvedReferencedHistoryId: string | undefined;
+      let reusedExistingRemarks = false;
+
+      if (remarksInput === null) {
+        if (!persistedResolution.found) {
+          return {
+            ok: false,
+            status: 400,
+            code: 'MANDATORY_REMARKS_REQUIRED',
+            error: `Remarks verifikasi wajib diisi (min. 3 karakter) untuk menyetujui WO ${ticket.woNumber}.`
+          };
+        }
+        remarks = persistedResolution.remarks;
+        resolvedRemarksSource = persistedResolution.source || 'dispatch_verification_remarks';
+        resolvedReferencedHistoryId = persistedResolution.historyId;
+        reusedExistingRemarks = true;
+      } else {
+        const remarksValidation = validateMandatoryRemarks(remarksInput);
+        if (!remarksValidation.valid) {
+          return {
+            ok: false,
+            status: 400,
+            code: 'MANDATORY_REMARKS_REQUIRED',
+            error: remarksValidation.error
+          };
+        }
+        remarks = remarksValidation.trimmed;
+        if (persistedResolution.found && persistedResolution.remarks === remarks) {
+          resolvedRemarksSource = persistedResolution.source || 'dispatch_verification_remarks';
+          resolvedReferencedHistoryId = persistedResolution.historyId;
+          reusedExistingRemarks = true;
+        }
+      }
 
     const now = new Date().toISOString();
     const existingReports = Array.isArray(ticket.progressReports) ? [...ticket.progressReports] : [];
@@ -10253,6 +10325,9 @@ export async function createExpressApp(options?: {
       woAgentStatus: resolvedWoAgentStatus,
       ticketResult: 'Closed',
       approvalNotes: remarks,
+      remarksSource: resolvedRemarksSource,
+      reusedExistingRemarks,
+      ...(resolvedReferencedHistoryId ? { referencedHistoryId: resolvedReferencedHistoryId } : {}),
       reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
       reportVersionNumber: existingReports.length || 1,
       actionType: 'APPROVED',
@@ -10263,6 +10338,13 @@ export async function createExpressApp(options?: {
       actorRole: user.role
     };
 
+    const effectiveRemarksAgent =
+      options?.remarksAgentInput !== undefined
+        ? options.remarksAgentInput
+        : ticket.remarksAgent && String(ticket.remarksAgent).trim() !== '' && String(ticket.remarksAgent).trim() !== '-'
+        ? ticket.remarksAgent
+        : remarks;
+
     const approvalUpdates: Record<string, any> = {
       approvalStatus: 'APPROVED',
       dispatchApprovalStatus: dispatchApprovalLabel,
@@ -10272,7 +10354,7 @@ export async function createExpressApp(options?: {
       approvedBy: user.name,
       approvedById: user.id,
       approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
-      ...(options?.remarksAgentInput !== undefined ? { remarksAgent: options.remarksAgentInput } : {}),
+      remarksAgent: effectiveRemarksAgent,
       progressReports: updatedReports,
       reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
       statusWOAgent: resolvedWoAgentStatus,
@@ -10342,6 +10424,9 @@ export async function createExpressApp(options?: {
           previousStatus,
           newStatus,
           remarks,
+          remarksSource: resolvedRemarksSource,
+          reusedExistingRemarks,
+          ...(resolvedReferencedHistoryId ? { referencedHistoryId: resolvedReferencedHistoryId } : {}),
           actorUserId: user.id,
           actorUsername: user.username,
           actorName: user.name,
@@ -10400,7 +10485,7 @@ export async function createExpressApp(options?: {
       'Dispatch Approval & Ticket Closed',
       'work_order',
       ticket.woNumber,
-      `User ${user.name} (${user.username} / ${user.role}) menyetujui WO ${ticket.woNumber}: ${dispatchApprovalLabel} (WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed). Remarks: "${remarks}"`,
+      `User ${user.name} (${user.username} / ${user.role}) menyetujui WO ${ticket.woNumber}: ${dispatchApprovalLabel} (WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed). Remarks [${resolvedRemarksSource}]: "${remarks}"`,
       user,
       { level: 'critical' }
     );
@@ -10411,6 +10496,12 @@ export async function createExpressApp(options?: {
       historyEntryId,
       message: `${dispatchApprovalLabel} tersimpan untuk WO ${ticket.woNumber}. Status WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed.`
     };
+    } finally {
+      approveInFlightTicketIds.delete(cleanId);
+      if (resolvedTicketId && resolvedTicketId !== cleanId) {
+        approveInFlightTicketIds.delete(resolvedTicketId);
+      }
+    }
   };
 
   const executeSingleRevisionWorkOrder = async (
@@ -10827,23 +10918,35 @@ export async function createExpressApp(options?: {
       });
     }
 
-    const remarksCheck = extractMandatoryRemarksFromBody(req.body);
-    if (!remarksCheck.valid) {
-      return res.status(400).json({
-        success: false,
-        code: 'MANDATORY_REMARKS_REQUIRED',
-        error: remarksCheck.error
-      });
+    let remarksToUse: string | null = null;
+    if (hasExplicitRemarksInBody(req.body)) {
+      const remarksCheck = extractMandatoryRemarksFromBody(req.body);
+      if (!remarksCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          code: 'MANDATORY_REMARKS_REQUIRED',
+          error: remarksCheck.error
+        });
+      }
+      remarksToUse = remarksCheck.trimmed;
     }
 
     const remarksAgentInput =
-      typeof req.body?.remarksAgent === 'string' ? req.body.remarksAgent.trim() : remarksCheck.trimmed;
+      typeof req.body?.remarksAgent === 'string'
+        ? req.body.remarksAgent.trim()
+        : remarksToUse !== null
+        ? remarksToUse
+        : undefined;
     const rawWoAgentStatus =
       req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
 
-    const result = await executeSingleApproveWorkOrder(req.params.id, user, remarksCheck.trimmed, {
+    const result = await executeSingleApproveWorkOrder(req.params.id, user, remarksToUse, {
       rawWoAgentStatus,
-      remarksAgentInput
+      remarksAgentInput,
+      remarksSource: typeof req.body?.remarksSource === 'string' ? req.body.remarksSource : undefined,
+      referencedHistoryId:
+        typeof req.body?.referencedHistoryId === 'string' ? req.body.referencedHistoryId : undefined,
+      reusedExistingRemarks: req.body?.reusedExistingRemarks === true
     });
     if (result.ok === false) {
       return res.status(result.status).json({

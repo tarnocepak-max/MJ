@@ -417,8 +417,14 @@ interface AppContextType {
   approveProgressReport: (
     ticketId: string,
     notes: string,
-    options?: { woAgentStatus?: DispatchApprovalWoAgentStatus; remarksAgent?: string }
-  ) => Promise<{ success: boolean; error?: string }>;
+    options?: {
+      woAgentStatus?: DispatchApprovalWoAgentStatus;
+      remarksAgent?: string;
+      remarksSource?: string;
+      referencedHistoryId?: string;
+      reusedExistingRemarks?: boolean;
+    }
+  ) => Promise<{ success: boolean; error?: string; code?: string; ticket?: Ticket }>;
   bulkApproveProgressReports: (
     ticketIds: string[],
     remarks: string,
@@ -453,6 +459,7 @@ interface AppContextType {
   classificationSummary: WoClassificationSummary;
   refreshOverdueTickets: () => Promise<void>;
   refreshActiveTickets: () => Promise<void>;
+  refreshTicketById: (ticketId: string) => Promise<Ticket | null>;
   getTicketById: (id: string) => Ticket | undefined;
   createTicket: (ticket: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>) => Ticket;
   updateTicket: (
@@ -5836,31 +5843,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     options?: {
       woAgentStatus?: DispatchApprovalWoAgentStatus;
       remarksAgent?: string;
+      remarksSource?: string;
+      referencedHistoryId?: string;
+      reusedExistingRemarks?: boolean;
     }
-  ): Promise<{ success: boolean; error?: string }> => {
+  ): Promise<{ success: boolean; error?: string; code?: string; ticket?: Ticket }> => {
     if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
-      return { success: false, error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang menyetujui laporan.' };
+      return { success: false, code: 'REQUIRE_DISPATCH_ROLE', error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang menyetujui laporan.' };
     }
 
     const remarksCheck = validateMandatoryRemarks(notes);
     if (!remarksCheck.valid) {
-      return { success: false, error: remarksCheck.error || 'Remarks wajib diisi sebelum approve WO.' };
+      return { success: false, code: 'MANDATORY_REMARKS_REQUIRED', error: remarksCheck.error || 'Remarks wajib diisi sebelum approve WO.' };
     }
     const cleanRemarks = remarksCheck.trimmed;
 
     const ticket = getTicketById(ticketId);
-    if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
+    if (!ticket) return { success: false, code: 'NOT_FOUND', error: 'Tiket tidak ditemukan.' };
 
     // 1. Validasi: Dispatch Approval hanya dapat diproses jika WO benar-benar dalam status BUTUH APPROVAL
     if (ticket.approvalStatus === 'APPROVED') {
       return {
         success: false,
+        code: 'ALREADY_APPROVED',
         error: `WO ${ticket.woNumber} sudah diverifikasi (${ticket.dispatchApprovalStatus || 'APPROVED'}) dengan hasil Ticket Closed.`
       };
     }
     if (ticket.approvalStatus !== 'BUTUH APPROVAL') {
       return {
         success: false,
+        code: 'APPROVAL_STATE_INVALID',
         error: 'Validasi Gagal: Dispatch Approval hanya dapat diproses jika tiket berstatus BUTUH APPROVAL.'
       };
     }
@@ -5870,6 +5882,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!hasReport) {
       return {
         success: false,
+        code: 'REPORT_NOT_FOUND',
         error: 'Validasi Gagal: Laporan pengerjaan teknisi tidak ditemukan pada tiket ini.'
       };
     }
@@ -5880,6 +5893,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (explicitRaw !== undefined && String(explicitRaw).trim() !== '' && !finalWoAgentStatus) {
       return {
         success: false,
+        code: 'INVALID_WO_AGENT_STATUS',
         error: 'Status WO Agent wajib dipilih dari: Done, Pending, Reschedule, atau Cancel.'
       };
     }
@@ -5891,7 +5905,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const now = new Date().toISOString();
     const dispatchUid = currentUser.id || (currentUser as any).userId || '';
 
-    // Perbarui status approval pada progress report terakhir tanpa merusak histori
     const updatedReports = (ticket.progressReports || []).map((p, idx) =>
       idx === 0
         ? {
@@ -5919,6 +5932,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       woAgentStatus: finalWoAgentStatus,
       ticketResult: 'Closed',
       approvalNotes: cleanRemarks,
+      remarksSource: options?.remarksSource,
+      reusedExistingRemarks: options?.reusedExistingRemarks,
+      ...(options?.referencedHistoryId ? { referencedHistoryId: options.referencedHistoryId } : {}),
       reportStatusLabel: ticket.reportStatusLabel,
       actionType: 'APPROVED' as const,
       previousStatus: ticket.approvalStatus || 'BUTUH APPROVAL',
@@ -5928,8 +5944,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       actorRole: currentUser.role
     };
 
-    // Update atomik: Dispatch Approval -> Status WO Agent final + Ticket Result Closed
-    const updatedTicket: Ticket = {
+    const fallbackUpdatedTicket: Ticket = {
       ...ticket,
       approvalStatus: 'APPROVED',
       dispatchApprovalStatus: dispatchApprovalLabel,
@@ -5967,40 +5982,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedBy: currentUser.name
     };
 
-    setTickets(prev => prev.map(t => (t.id === ticketId ? updatedTicket : t)));
-
-    const activity: TicketActivity = {
-      id: 'act-' + Date.now(),
-      ticketId,
-      woNumber: ticket.woNumber,
-      action: `${dispatchApprovalLabel} (Ticket Closed)`,
-      description: `${currentUser.name} menyelesaikan verifikasi WO Agent -> ${finalWoAgentStatus} & Ticket Result -> Closed. Remarks: ${cleanRemarks}`,
-      performedBy: currentUser.name,
-      userRole: currentUser.role,
-      timestamp: now
-    };
-    setTicketActivities(prev => [activity, ...prev]);
-
-    addAuditLog(
-      'Dispatch Approval & Ticket Closed',
-      'ticket',
-      ticketId,
-      `Dispatch ${currentUser.name} menetapkan ${dispatchApprovalLabel} untuk WO ${ticket.woNumber} (WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed). Remarks: ${cleanRemarks}`
-    );
-
-    // Persist ke Backend Transactional Approve Endpoint
+    // Persist ke Backend Transactional Approve Endpoint TERLEBIH DAHULU (tanpa mutasi status prematur)
     try {
       setSyncStatus('SYNCING');
-      const res = await supabaseDb.approveWorkOrderReport(updatedTicket.id, cleanRemarks, {
+      const res = await supabaseDb.approveWorkOrderReport(ticket.id, cleanRemarks, {
         woAgentStatus: finalWoAgentStatus,
-        remarksAgent: options?.remarksAgent?.trim() || cleanRemarks
+        remarksAgent: options?.remarksAgent?.trim() || cleanRemarks,
+        remarksSource: options?.remarksSource,
+        referencedHistoryId: options?.referencedHistoryId,
+        reusedExistingRemarks: options?.reusedExistingRemarks
       });
       if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.');
+        const errCode = res.error?.code;
+        const errMsg = res.error?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.';
+        if (errCode === 'ALREADY_APPROVED' || res.error?.httpStatus === 409) {
+          void refreshTicketById(ticketId);
+        }
+        setSyncStatus('ERROR');
+        return { success: false, code: errCode, error: errMsg };
       }
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
-      }
+
+      const confirmedTicket: Ticket =
+        res.data && res.data.id ? { ...ticket, ...res.data } : fallbackUpdatedTicket;
+      setTickets(prev => prev.map(t => (t.id === ticketId ? confirmedTicket : t)));
+
+      const activity: TicketActivity = {
+        id: 'act-' + Date.now(),
+        ticketId,
+        woNumber: ticket.woNumber,
+        action: `${dispatchApprovalLabel} (Ticket Closed)`,
+        description: `${currentUser.name} menyelesaikan verifikasi WO Agent -> ${finalWoAgentStatus} & Ticket Result -> Closed. Remarks: ${cleanRemarks}`,
+        performedBy: currentUser.name,
+        userRole: currentUser.role,
+        timestamp: confirmedTicket.approvedAt || now
+      };
+      setTicketActivities(prev => [activity, ...prev]);
+
+      addAuditLog(
+        'Dispatch Approval & Ticket Closed',
+        'ticket',
+        ticketId,
+        `Dispatch ${currentUser.name} menetapkan ${dispatchApprovalLabel} untuk WO ${ticket.woNumber} (WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed). Remarks: ${cleanRemarks}`
+      );
+
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
       scheduleKpiRefreshRef.current?.();
@@ -6008,15 +6032,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         `${dispatchApprovalLabel} tersimpan. Status WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed.`,
         'Verifikasi Dispatch Selesai'
       );
+      return { success: true, ticket: confirmedTicket };
     } catch (err: any) {
       console.error('[Supabase] Error saving approved report:', err);
-      // Rollback local state jika gagal
-      setTickets(prev => prev.map(t => (t.id === ticketId ? ticket : t)));
       setSyncStatus('ERROR');
-      return { success: false, error: err?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.' };
+      return {
+        success: false,
+        code: err?.code,
+        error: err?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.'
+      };
     }
-
-    return { success: true };
   };
 
   const bulkApproveProgressReports = async (
@@ -6959,6 +6984,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Ticket CRUD
   const getTicketById = (id: string) => {
     return tickets.find(t => t.id === id);
+  };
+
+  const refreshTicketById = async (ticketId: string): Promise<Ticket | null> => {
+    const cleanId = String(ticketId || '').trim();
+    if (!cleanId) return null;
+    try {
+      const res = await supabaseDb.getWorkOrderById(cleanId);
+      if (!res.success || !res.data || !res.data.id) {
+        return null;
+      }
+      const freshTicket = res.data;
+      setTickets(prev => {
+        const exists = prev.some(t => t.id === freshTicket.id);
+        return exists
+          ? prev.map(t => (t.id === freshTicket.id ? { ...t, ...freshTicket } : t))
+          : [freshTicket, ...prev];
+      });
+      return freshTicket;
+    } catch (err) {
+      console.error('[Supabase] Error refreshing single ticket:', err);
+      return null;
+    }
   };
 
   const createTicket = (data: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>): Ticket => {
@@ -9828,6 +9875,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         classificationSummary,
         refreshOverdueTickets,
         refreshActiveTickets,
+        refreshTicketById,
         getTicketById,
         createTicket,
         updateTicket,

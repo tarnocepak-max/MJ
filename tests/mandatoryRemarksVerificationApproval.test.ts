@@ -785,3 +785,386 @@ test('All 12 Mandatory Remarks Verification, Approval, Revision, Bulk, RBAC, Rol
     resetSupabaseBackendClientForTesting();
   }
 });
+
+test('Smart Approval Conditions A-D, Status Report Teknisi Badge Mapping, Concurrency & UI Contracts', async () => {
+  const { resolvePersistedWoRemarks, hasExplicitRemarksInBody } = await import(
+    '../src/utils/verificationRemarksHelpers.ts'
+  );
+  const { resolveTechnicianReportStatus } = await import('../src/services/woLifecycleService.ts');
+
+  const today = getJakartaDateStringServer();
+
+  // 1. STATUS REPORT TEKNISI mapping strictly from actual Supabase/WO fields
+  assert.equal(resolveTechnicianReportStatus(null).key, 'NOT_SUBMITTED');
+  assert.equal(
+    resolveTechnicianReportStatus({
+      id: 't_none',
+      woNumber: 'WO-0',
+      approvalStatus: 'BELUM SUBMIT',
+      statusWOInstaller: 'Assigned'
+    } as any).key,
+    'NOT_SUBMITTED'
+  );
+  assert.equal(
+    resolveTechnicianReportStatus({
+      id: 't_sub',
+      woNumber: 'WO-1',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'COMPLETE',
+      progressReports: [{ id: 'pr1', reportStatus: 'COMPLETE', timestamp: '2026-11-23T08:00:00Z' }]
+    } as any).label,
+    'Report Submitted'
+  );
+  assert.equal(
+    resolveTechnicianReportStatus({
+      id: 't_pend',
+      woNumber: 'WO-2',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'PENDING',
+      kendalaReports: [{ id: 'k1', reasonLabel: 'Tiang Penuh', description: 'ODP penuh' }]
+    } as any).label,
+    'Report Pending'
+  );
+  assert.equal(
+    resolveTechnicianReportStatus({
+      id: 't_resch',
+      woNumber: 'WO-3',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'RESCHEDULE'
+    } as any).label,
+    'Report Reschedule'
+  );
+  assert.equal(
+    resolveTechnicianReportStatus({
+      id: 't_cancel',
+      woNumber: 'WO-4',
+      approvalStatus: 'BUTUH APPROVAL',
+      reportStatusLabel: 'CANCEL'
+    } as any).label,
+    'Report Unsuccess'
+  );
+  assert.equal(
+    resolveTechnicianReportStatus({
+      id: 't_rev',
+      woNumber: 'WO-5',
+      approvalStatus: 'REVISION',
+      reportStatusLabel: 'COMPLETE'
+    } as any).label,
+    'Report Revision'
+  );
+
+  // 2. Cross-WO isolation & empty/unsaved draft rejection in resolvePersistedWoRemarks
+  assert.equal(hasExplicitRemarksInBody({}), false);
+  assert.equal(hasExplicitRemarksInBody({ remarks: '' }), true);
+  assert.equal(
+    resolvePersistedWoRemarks(
+      {
+        id: 'wo_B',
+        woNumber: 'WO-B',
+        verificationNotes: 'Milik WO B'
+      },
+      'wo_A'
+    ).found,
+    false,
+    'Must reject remarks if ticket.id does not match expectedTicketId'
+  );
+  assert.equal(
+    resolvePersistedWoRemarks({
+      id: 'wo_blank',
+      woNumber: 'WO-BLANK',
+      verificationNotes: '   ',
+      approvalNotes: '-',
+      remarksAgent: 'Draft agent note only'
+    }).found,
+    false,
+    'Whitespace, dash, and remarksAgent-only fields must never count as persisted QC remarks'
+  );
+
+  // 3. Backend Smart Approval integration scenarios (Conditions A, B, C, D & Concurrent double-click)
+  const users = [
+    {
+      ...DISPATCH_USER,
+      id: 'u_dispatch_sa',
+      username: 'rays_sa',
+      name: 'Rays Smart',
+      is_deleted: false,
+      session_version: 1
+    }
+  ];
+
+  const workOrders = [
+    makeWorkOrderRow('wo_cond_a', 'WO-COND-A', today, {
+      technical_report: {
+        submittedAt: `${today}T05:00:00.000Z`,
+        workResult: 'COMPLETE',
+        verifiedByDispatch: true,
+        verificationNotes: 'Dispatch verification valid dan lengkap'
+      },
+      payload: {
+        id: 'wo_cond_a',
+        woNumber: 'WO-COND-A',
+        idCustomer: '7100001',
+        customerName: 'Pelanggan Kondisi A',
+        area: 'Jakarta Selatan',
+        appointmentDate: today,
+        contactorName: 'PT Mora',
+        approvalStatus: 'BUTUH APPROVAL',
+        reportStatusLabel: 'COMPLETE',
+        verificationNotes: 'Dispatch verification valid dan lengkap',
+        verificationHistory: [
+          {
+            id: 'vh_cond_a_1',
+            actionType: 'VERIFIED',
+            remarks: 'Dispatch verification valid dan lengkap',
+            ticketId: 'wo_cond_a',
+            woNumber: 'WO-COND-A'
+          }
+        ],
+        technicalReport: {
+          submittedAt: `${today}T05:00:00.000Z`,
+          workResult: 'COMPLETE',
+          verifiedByDispatch: true,
+          verificationNotes: 'Dispatch verification valid dan lengkap'
+        },
+        progressReports: [{ id: 'pr_a', reportStatus: 'COMPLETE', timestamp: `${today}T05:05:00.000Z` }]
+      }
+    }),
+    makeWorkOrderRow('wo_cond_b', 'WO-COND-B', today, {
+      payload: {
+        id: 'wo_cond_b',
+        woNumber: 'WO-COND-B',
+        idCustomer: '7100002',
+        customerName: 'Pelanggan Kondisi B',
+        area: 'Jakarta Pusat',
+        appointmentDate: today,
+        contactorName: 'PT Mora',
+        approvalStatus: 'BUTUH APPROVAL',
+        reportStatusLabel: 'COMPLETE',
+        approvalNotes: 'Approval remarks sebelumnya valid',
+        approvalHistory: [
+          {
+            id: 'ah_prev_b',
+            approvalStatus: 'APPROVED',
+            approvalNotes: 'Approval remarks sebelumnya valid',
+            timestamp: `${today}T04:00:00.000Z`
+          }
+        ],
+        technicalReport: { submittedAt: `${today}T05:00:00.000Z`, workResult: 'COMPLETE' },
+        progressReports: [{ id: 'pr_b', reportStatus: 'COMPLETE', timestamp: `${today}T05:05:00.000Z` }]
+      }
+    }),
+    makeWorkOrderRow('wo_cond_c', 'WO-COND-C', today, {
+      payload: {
+        id: 'wo_cond_c',
+        woNumber: 'WO-COND-C',
+        idCustomer: '7100003',
+        customerName: 'Pelanggan Kondisi C',
+        area: 'Jakarta Timur',
+        appointmentDate: today,
+        contactorName: 'PT Mora',
+        approvalStatus: 'BUTUH APPROVAL',
+        reportStatusLabel: 'COMPLETE',
+        technicalReport: { submittedAt: `${today}T05:00:00.000Z`, workResult: 'COMPLETE' },
+        progressReports: [{ id: 'pr_c', reportStatus: 'COMPLETE', timestamp: `${today}T05:05:00.000Z` }]
+      }
+    }),
+    makeWorkOrderRow('wo_cond_d', 'WO-COND-D', today, {
+      status_wo_agent: 'Done',
+      payload: {
+        id: 'wo_cond_d',
+        woNumber: 'WO-COND-D',
+        idCustomer: '7100004',
+        customerName: 'Pelanggan Kondisi D',
+        area: 'Jakarta Barat',
+        appointmentDate: today,
+        contactorName: 'PT Mora',
+        approvalStatus: 'APPROVED',
+        dispatchApprovalStatus: 'Approved - Done',
+        ticketResult: 'Closed',
+        approvalNotes: 'Sudah diapprove sebelumnya',
+        approvalHistory: [
+          { id: 'ah_d_1', approvalStatus: 'APPROVED', approvalNotes: 'Sudah diapprove sebelumnya' }
+        ],
+        technicalReport: { submittedAt: `${today}T05:00:00.000Z`, workResult: 'COMPLETE' },
+        progressReports: [{ id: 'pr_d', reportStatus: 'COMPLETE', timestamp: `${today}T05:05:00.000Z` }]
+      }
+    }),
+    makeWorkOrderRow('wo_concurrent', 'WO-CONCURRENT', today, {
+      technical_report: {
+        submittedAt: `${today}T05:00:00.000Z`,
+        workResult: 'COMPLETE',
+        verificationNotes: 'Persisted notes for concurrency test'
+      },
+      payload: {
+        id: 'wo_concurrent',
+        woNumber: 'WO-CONCURRENT',
+        idCustomer: '7100005',
+        customerName: 'Pelanggan Concurrent',
+        area: 'Jakarta Utara',
+        appointmentDate: today,
+        contactorName: 'PT Mora',
+        approvalStatus: 'BUTUH APPROVAL',
+        verificationNotes: 'Persisted notes for concurrency test',
+        technicalReport: {
+          submittedAt: `${today}T05:00:00.000Z`,
+          workResult: 'COMPLETE',
+          verificationNotes: 'Persisted notes for concurrency test'
+        },
+        progressReports: [{ id: 'pr_cc', reportStatus: 'COMPLETE', timestamp: `${today}T05:05:00.000Z` }]
+      }
+    })
+  ];
+
+  const mock = createVerificationMockSupabase({ workOrders, users });
+  // Inject a slight delay on work_orders update to test server approveInFlightTicketIds lock
+  const origFrom = mock.client.from.bind(mock.client);
+  const delayedClient: any = {
+    ...mock.client,
+    from: (table: string) => {
+      const base = origFrom(table);
+      if (table === 'work_orders') {
+        const origUpdate = base.update.bind(base);
+        return {
+          ...base,
+          update: (updates: Record<string, any>) => {
+            const chain = origUpdate(updates);
+            return {
+              eq: (col: string, val: any) => {
+                const sub = chain.eq(col, val);
+                return {
+                  select: () => ({
+                    single: async () => {
+                      await new Promise(r => setTimeout(r, 40));
+                      return sub.select().single();
+                    }
+                  })
+                };
+              }
+            };
+          }
+        };
+      }
+      return base;
+    }
+  };
+
+  setSupabaseBackendClientForTesting(delayedClient);
+
+  const savedSessions = [...SERVER_SESSIONS];
+  SERVER_SESSIONS.length = 0;
+  const nowIso = new Date().toISOString();
+  const futureIso = new Date(Date.now() + 3600_000).toISOString();
+  SERVER_SESSIONS.push({
+    sessionId: 'sess_tok_dispatch_sa',
+    token: 'tok_dispatch_sa',
+    userId: 'u_dispatch_sa',
+    username: 'rays_sa',
+    name: 'Rays Smart',
+    role: 'dispatch',
+    contractor: '',
+    contractorId: '',
+    area: '',
+    sessionVersion: 1,
+    loginAt: nowIso,
+    lastActivityAt: nowIso,
+    expiresAt: futureIso,
+    status: 'active',
+    ipAddress: '127.0.0.1',
+    userAgent: 'SmartApprovalTest',
+    deviceType: 'desktop'
+  });
+
+  const app = await createExpressApp({ skipVite: true, apiOnly: true });
+  const server = http.createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  const reqJson = async (method: string, urlPath: string, body?: any) => {
+    const res = await fetch(`${baseUrl}${urlPath}`, {
+      method,
+      headers: {
+        Authorization: 'Bearer tok_dispatch_sa',
+        'Content-Type': 'application/json'
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined
+    });
+    const json = await res.json().catch(() => null);
+    return { status: res.status, json };
+  };
+
+  try {
+    // Condition A: Omitting body remarks auto-resolves persisted Dispatch Verification Remarks
+    const resA = await reqJson('POST', '/api/work-orders/wo_cond_a/approve-report', { woAgentStatus: 'Done' });
+    assert.equal(resA.status, 200);
+    assert.equal(resA.json.success, true);
+    assert.equal(resA.json.ticket.approvalNotes, 'Dispatch verification valid dan lengkap');
+    assert.equal(resA.json.ticket.approvalHistory[0].remarksSource, 'dispatch_verification_remarks');
+    assert.equal(resA.json.ticket.approvalHistory[0].reusedExistingRemarks, true);
+    assert.equal(resA.json.ticket.approvalHistory[0].referencedHistoryId, 'vh_cond_a_1');
+
+    // Condition B: Omitting body remarks auto-resolves persisted Approval Remarks & preserves prior history
+    const resB = await reqJson('POST', '/api/work-orders/wo_cond_b/approve-report', { woAgentStatus: 'Done' });
+    assert.equal(resB.status, 200);
+    assert.equal(resB.json.ticket.approvalNotes, 'Approval remarks sebelumnya valid');
+    assert.equal(resB.json.ticket.approvalHistory[0].remarksSource, 'existing_approval_remarks');
+    assert.equal(resB.json.ticket.approvalHistory[0].referencedHistoryId, 'ah_prev_b');
+    assert.equal(resB.json.ticket.approvalHistory.length, 2, 'Must preserve old approval history without erasing it');
+
+    // Condition C: No persisted remarks -> omitted body returns 400 MANDATORY_REMARKS_REQUIRED; valid body succeeds
+    const resCEmpty = await reqJson('POST', '/api/work-orders/wo_cond_c/approve-report', { woAgentStatus: 'Done' });
+    assert.equal(resCEmpty.status, 400);
+    assert.equal(resCEmpty.json.code, 'MANDATORY_REMARKS_REQUIRED');
+
+    const resCOk = await reqJson('POST', '/api/work-orders/wo_cond_c/approve-report', {
+      woAgentStatus: 'Done',
+      remarks: 'Diinput lewat modal wajib'
+    });
+    assert.equal(resCOk.status, 200);
+    assert.equal(resCOk.json.ticket.approvalHistory[0].remarksSource, 'MANUAL_MODAL_INPUT');
+    assert.equal(resCOk.json.ticket.approvalHistory[0].reusedExistingRemarks, false);
+
+    // Condition D: Already approved -> blocked with 409 ALREADY_APPROVED & zero duplicate history entries
+    const beforeDCount = mock.getProgressHistoryRows().filter(r => r.ticket_id === 'wo_cond_d').length;
+    const resD = await reqJson('POST', '/api/work-orders/wo_cond_d/approve-report', {});
+    assert.equal(resD.status, 409);
+    assert.equal(resD.json.code, 'ALREADY_APPROVED');
+    assert.equal(mock.getProgressHistoryRows().filter(r => r.ticket_id === 'wo_cond_d').length, beforeDCount);
+
+    // Concurrent double-click prevention on server
+    const [cc1, cc2] = await Promise.all([
+      reqJson('POST', '/api/work-orders/wo_concurrent/approve-report', {}),
+      reqJson('POST', '/api/work-orders/wo_concurrent/approve-report', {})
+    ]);
+    const statuses = [cc1.status, cc2.status].sort();
+    assert.deepEqual(statuses, [200, 409], 'One concurrent request succeeds and the duplicate is rejected with 409');
+    const ccHistRows = mock.getProgressHistoryRows().filter(r => r.ticket_id === 'wo_concurrent');
+    assert.equal(ccHistRows.length, 1, 'Concurrent double-click must produce exactly 1 history entry');
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    SERVER_SESSIONS.length = 0;
+    SERVER_SESSIONS.push(...savedSessions);
+    resetSupabaseBackendClientForTesting();
+  }
+
+  // 4. Static UI, Non-Optimistic State, Dark Mode & Mobile Layout Audit
+  const deskSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/dashboard/DispatchVerificationDesk.tsx'), 'utf8');
+  const appCtxSrc = fs.readFileSync(path.join(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+
+  assert.ok(deskSrc.includes('StatusReportTeknisiBadge'), 'DispatchVerificationDesk must render StatusReportTeknisiBadge');
+  assert.ok(deskSrc.includes('resolvePersistedWoRemarks'), 'DispatchVerificationDesk must use resolvePersistedWoRemarks');
+  assert.ok(deskSrc.includes('refreshTicketById'), 'DispatchVerificationDesk must fetch latest WO state before approve');
+  assert.ok(deskSrc.includes('approveInFlightRef'), 'DispatchVerificationDesk must have synchronous double-click guard');
+  assert.ok(deskSrc.includes('Check-out'), 'DispatchVerificationDesk must display check-out timestamp when available');
+  assert.ok(deskSrc.includes('min-h-[44px]'), 'Mobile footer buttons must maintain >=44px touch targets');
+  assert.ok(deskSrc.includes('dark:bg-[#1e1238]'), 'Night Mode classes must remain intact');
+  assert.equal(deskSrc.includes('Waiting Verification'), false, 'Forbidden label Waiting Verification must remain absent');
+
+  const approveStart = appCtxSrc.indexOf('const approveProgressReport = async');
+  const approveEnd = appCtxSrc.indexOf('const bulkApproveProgressReports = async');
+  const approveFnBody = appCtxSrc.slice(approveStart, approveEnd);
+  const apiCallPos = approveFnBody.indexOf('await supabaseDb.approveWorkOrderReport');
+  const stateUpdatePos = approveFnBody.indexOf('setTickets(prev => prev.map');
+  assert.ok(apiCallPos > 0 && stateUpdatePos > apiCallPos, 'AppContext must only update ticket state AFTER backend confirm');
+});
+

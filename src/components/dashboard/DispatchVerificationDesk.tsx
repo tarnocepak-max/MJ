@@ -61,13 +61,13 @@ import { buildGoogleMapsCoordinateUrl, buildGoogleMapsSearchUrl, formatCoordinat
 import { getSafePreviewUrl } from '../../services/storageCompatibility';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import { isEligibleForVerificationQueue } from '../../services/ticketMyRepublicHelpers';
-import { StatusAgentBadge, StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
+import { StatusAgentBadge, StatusApprovalBadge, StatusInstallerBadge, StatusReportTeknisiBadge } from '../common/Badge';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { computeHotdeskModalViewportStyle } from '../../utils/uiLayoutHelpers';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { WoVerificationRemarksModal } from '../tickets/WoVerificationRemarksModal';
-import type { WoVerificationActionType } from '../../utils/verificationRemarksHelpers';
+import { resolvePersistedWoRemarks, type WoVerificationActionType } from '../../utils/verificationRemarksHelpers';
 
 interface DispatchVerificationDeskProps {
   onNavigate: (tab: string) => void;
@@ -217,6 +217,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     isDataLoading,
     refreshDatabaseData,
     refreshKpiSummary,
+    refreshTicketById,
     verifyTechnicalReport,
     bulkVerifyTechnicalReports,
     approveProgressReport,
@@ -290,6 +291,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   const studioRef = useRef<HTMLDivElement>(null);
   const notesInputRef = useRef<HTMLTextAreaElement>(null);
   const modalNotesInputRef = useRef<HTMLTextAreaElement>(null);
+  const approveInFlightRef = useRef(false);
 
   const canManageApproval = currentUser.role === 'dispatch' || currentUser.role === 'super_admin';
 
@@ -563,7 +565,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       hasText(selectedTicket.oltCode);
 
     setDecisionError(null);
-    setDecisionNotes(selectedTicket.remarksAgent || '');
+    setDecisionNotes('');
     setSelectedWoAgentStatus(getRecommendedDispatchWoAgentStatus(selectedTicket));
     setFailedImages({});
     setShowReschedulePanel(false);
@@ -762,19 +764,83 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     }
   };
 
-  const handleOpenSingleApproveConfirm = () => {
-    if (!selectedTicket || !canManageApproval || isApproving || isRejecting || isRescheduling) return;
-    if (selectedTicket.approvalStatus !== 'BUTUH APPROVAL') {
-      setDecisionError('Tiket ini tidak berstatus BUTUH APPROVAL untuk disetujui.');
+  const handleOpenSingleApproveConfirm = async () => {
+    if (
+      !selectedTicket ||
+      !canManageApproval ||
+      approveInFlightRef.current ||
+      isApproving ||
+      isRejecting ||
+      isRescheduling
+    ) {
       return;
     }
+
+    approveInFlightRef.current = true;
+    setIsApproving(true);
     setDecisionError(null);
     setConfirmModalError(null);
-    setConfirmModalState({
-      mode: 'single',
-      actionType: 'APPROVED',
-      targetTickets: [selectedTicket]
-    });
+
+    try {
+      // Ambil status WO terbaru dari backend sebelum memutuskan jalur Smart Approval
+      const freshTicket = await refreshTicketById(selectedTicket.id);
+      if (!freshTicket || freshTicket.id !== selectedTicket.id) {
+        const msg = `Gagal memuat status terbaru WO ${selectedTicket.woNumber} dari server. Silakan coba lagi.`;
+        setDecisionError(msg);
+        toast.error(msg, 'Sinkronisasi Status Gagal');
+        return;
+      }
+
+      const freshApproval = getTicketCanonicalApprovalStatus(freshTicket);
+      if (freshApproval === 'APPROVED') {
+        const msg = `WO ${freshTicket.woNumber} sudah berstatus Approved (${freshTicket.dispatchApprovalStatus || 'Closed'}). Status disinkronkan.`;
+        setDecisionError(msg);
+        toast.info(msg, 'WO Sudah Disetujui');
+        return;
+      }
+
+      if (freshApproval !== 'BUTUH APPROVAL') {
+        setDecisionError('Tiket ini tidak berstatus BUTUH APPROVAL untuk disetujui.');
+        return;
+      }
+
+      // Kondisi A & B: Gunakan Remarks persisten jika sudah tersimpan di WO / History tanpa dialog berulang
+      const persistedRemarks = resolvePersistedWoRemarks(freshTicket, freshTicket.id);
+      if (persistedRemarks.found) {
+        const res = await approveProgressReport(freshTicket.id, persistedRemarks.remarks, {
+          woAgentStatus: selectedWoAgentStatus,
+          remarksAgent: freshTicket.remarksAgent?.trim() || persistedRemarks.remarks,
+          remarksSource: persistedRemarks.source || undefined,
+          referencedHistoryId: persistedRemarks.historyId,
+          reusedExistingRemarks: true
+        });
+
+        if (res.success) {
+          setConfirmModalState(null);
+          setDecisionNotes('');
+          const nextPending = queueBuckets.pendingList.find(t => t.id !== freshTicket.id);
+          setSelectedTicketId(nextPending ? nextPending.id : null);
+          if (!nextPending && hotDeskModalOpen) {
+            setHotDeskModalOpen(false);
+          }
+        } else {
+          const errMsg = res.error || 'Gagal menyetujui WO.';
+          setDecisionError(errMsg);
+          toast.error(errMsg, 'Approval Gagal');
+        }
+        return;
+      }
+
+      // Kondisi C: Belum ada Remarks persisten -> tampilkan modal input Remarks wajib
+      setConfirmModalState({
+        mode: 'single',
+        actionType: 'APPROVED',
+        targetTickets: [freshTicket]
+      });
+    } finally {
+      approveInFlightRef.current = false;
+      setIsApproving(false);
+    }
   };
 
   const handleOpenSingleRevisionConfirm = () => {
@@ -827,24 +893,32 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       const currentId = target.id;
 
       if (actionType === 'APPROVED') {
+        if (approveInFlightRef.current || isApproving) return;
+        approveInFlightRef.current = true;
         setIsApproving(true);
-        const res = await approveProgressReport(currentId, trimmedRemarks, {
-          woAgentStatus: selectedWoAgentStatus,
-          remarksAgent: trimmedRemarks
-        });
-        setIsApproving(false);
+        try {
+          const res = await approveProgressReport(currentId, trimmedRemarks, {
+            woAgentStatus: selectedWoAgentStatus,
+            remarksAgent: trimmedRemarks,
+            remarksSource: 'MANUAL_MODAL_INPUT',
+            reusedExistingRemarks: false
+          });
 
-        if (res.success) {
-          setConfirmModalState(null);
-          setDecisionNotes('');
-          const nextPending = queueBuckets.pendingList.find(t => t.id !== currentId);
-          setSelectedTicketId(nextPending ? nextPending.id : null);
-          if (!nextPending && hotDeskModalOpen) {
-            setHotDeskModalOpen(false);
+          if (res.success) {
+            setConfirmModalState(null);
+            setDecisionNotes('');
+            const nextPending = queueBuckets.pendingList.find(t => t.id !== currentId);
+            setSelectedTicketId(nextPending ? nextPending.id : null);
+            if (!nextPending && hotDeskModalOpen) {
+              setHotDeskModalOpen(false);
+            }
+          } else if (res.error) {
+            setConfirmModalError(res.error);
+            setDecisionError(res.error);
           }
-        } else if (res.error) {
-          setConfirmModalError(res.error);
-          setDecisionError(res.error);
+        } finally {
+          approveInFlightRef.current = false;
+          setIsApproving(false);
         }
         return;
       }
@@ -981,6 +1055,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   const selectedWaitMin = getWaitingMinutes(selectedSubmittedAt);
   const checkedQcCount = Object.values(qcChecklist).filter(Boolean).length;
   const slaRemainingMins = selectedWaitMin !== null ? 30 - selectedWaitMin : 30;
+  const selectedPersistedRemarks = useMemo(
+    () => (selectedTicket ? resolvePersistedWoRemarks(selectedTicket, selectedTicket.id) : { found: false as const }),
+    [selectedTicket]
+  );
+  const selectedCheckInTime = selectedTicket
+    ? formatJakartaTimeOnly(selectedTicket.checkInAt || selectedTicket.workStartedAt)
+    : '-';
+  const selectedCheckOutIso = selectedTicket
+    ? selectedTicket.checkOutAt ||
+      selectedTicket.workSessions?.[selectedTicket.workSessions.length - 1]?.checkOutAt
+    : undefined;
+  const selectedCheckOutTime = selectedCheckOutIso ? formatJakartaTimeOnly(selectedCheckOutIso) : null;
 
   return (
     <section aria-label="Dispatch Verification Operations & QC Desk" className="space-y-6">
@@ -1730,6 +1816,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       woAgentStatus={selectedTicket.statusWOAgent}
                       reportStatus={selectedTicket.reportStatusLabel}
                     />
+                    <StatusReportTeknisiBadge ticket={selectedTicket} size="sm" />
                     <StatusInstallerBadge status={selectedTicket.statusWOInstaller} />
                     <StatusAgentBadge status={selectedTicket.statusWOAgent} />
                     {String(selectedTicket.ticketResult || '').trim().toLowerCase() === 'closed' &&
@@ -1896,12 +1983,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </span>
                     </div>
 
-                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
-                      {selectedTicket.technicalReport?.technicalDescription ||
-                        selectedTicket.remarksWOInstaller ||
-                        selectedTicket.houseLocation?.fieldNotes ||
-                        'Foto tampak depan rumah pelanggan beserta titik koordinat GPS lapangan.'}
-                    </p>
+                    {(selectedTicket.technicalReport?.technicalDescription ||
+                      selectedTicket.remarksWOInstaller ||
+                      selectedTicket.houseLocation?.fieldNotes) && (
+                      <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
+                        {selectedTicket.technicalReport?.technicalDescription ||
+                          selectedTicket.remarksWOInstaller ||
+                          selectedTicket.houseLocation?.fieldNotes}
+                      </p>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] font-mono">
                       <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[var(--theme-border)] dark:border-[#3b1d78]">
@@ -2107,12 +2197,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       </span>
                     </div>
 
-                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
-                      {selectedTicket.technicalReport?.correctiveAction ||
-                        (selectedProof.fatLabel
-                          ? `ODP/FAT ${selectedProof.fatLabel}${selectedTicket.fatPort ? ` Port #${selectedTicket.fatPort}` : ''} tercatat dengan perangkat ONT ${selectedProof.ontSerial || '-'}.`
-                          : 'Dokumentasi ODP/FAT, port dropcore, dan barcode Serial Number ONT.')}
-                    </p>
+                    {selectedTicket.technicalReport?.correctiveAction && (
+                      <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] leading-relaxed">
+                        {selectedTicket.technicalReport.correctiveAction}
+                      </p>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8] font-mono">
                       <span className="inline-flex items-center gap-1 bg-white dark:bg-[#22123f] px-2 py-0.5 rounded border border-[var(--theme-border)] dark:border-[#3b1d78]">
@@ -2176,14 +2265,15 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   <div className="flex items-center gap-1.5">
                     <Clock className="w-4 h-4 text-[#218A63] dark:text-emerald-600" />
                     <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                      Check-in: {formatJakartaTimeOnly(selectedTicket.checkInAt || selectedTicket.workStartedAt)}
+                      Check-in: {selectedCheckInTime}
+                      {selectedCheckOutTime && selectedCheckOutTime !== '-' ? ` · Check-out: ${selectedCheckOutTime}` : ''}
                     </span>
                   </div>
                   {typeof selectedTicket.workDurationMinutes === 'number' && selectedTicket.workDurationMinutes > 0 && (
                     <div className="flex items-center gap-1.5">
                       <Activity className="w-4 h-4 text-[#218A63] dark:text-emerald-600" />
                       <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                        Durasi: {selectedTicket.workDurationMinutes}m
+                        Durasi: {selectedTicket.workDurationFormatted || `${selectedTicket.workDurationMinutes}m`}
                       </span>
                     </div>
                   )}
@@ -2200,10 +2290,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105e] space-y-3">
                 {/* Ringkasan Laporan Installer & Agent untuk Verifikasi */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 p-3 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] text-xs">
-                  <div className="space-y-0.5 min-w-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
-                      Laporan Installer
-                    </span>
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                        Laporan Installer
+                      </span>
+                      <StatusReportTeknisiBadge ticket={selectedTicket} size="sm" />
+                    </div>
                     <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
                       {selectedTicket.progressReports?.[0]?.reportStatus ||
                         selectedTicket.technicalReport?.workResult ||
@@ -2377,7 +2470,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         disabled={
                           isApproving ||
                           isRejecting ||
-                          selectedTicket.approvalStatus !== 'BUTUH APPROVAL'
+                          getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
                         }
                         className="btn-3d-primary px-5 py-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
@@ -2387,9 +2480,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-soft)] dark:text-[#eedbff]" />
                         )}
                         <span>
-                          {selectedTicket.approvalStatus === 'BUTUH APPROVAL'
+                          {isApproving
+                            ? 'Menyimpan Approval...'
+                            : getTicketCanonicalApprovalStatus(selectedTicket) === 'BUTUH APPROVAL'
                             ? `Approve (${selectedWoAgentStatus}) & Close Ticket`
-                            : selectedTicket.approvalStatus === 'APPROVED'
+                            : getTicketCanonicalApprovalStatus(selectedTicket) === 'APPROVED'
                             ? `${selectedTicket.dispatchApprovalStatus || getDispatchApprovalOutcomeLabel(getRecommendedDispatchWoAgentStatus(selectedTicket))} (Closed)`
                             : `STATUS: ${selectedTicket.approvalStatus || 'BELUM SUBMIT'}`}
                         </span>
@@ -2568,8 +2663,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
             <div className="h-[2px] w-full bg-gradient-to-r from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-cyan-400 dark:via-[#7135b5] dark:to-[#a380fe] opacity-95 shrink-0" />
 
             {/* MODAL HEADER */}
-            <div className="px-4 sm:px-6 lg:px-8 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3.5 sm:py-4 bg-white dark:bg-[#1e1238] flex flex-col lg:flex-row lg:items-start justify-between gap-3 relative border-b border-[var(--theme-border)] dark:border-[#35105e] shrink-0">
-              <div className="flex flex-col gap-1.5 min-w-0">
+            <div className="px-4 sm:px-6 lg:px-8 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 sm:py-3.5 bg-white dark:bg-[#1e1238] flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 relative border-b border-[var(--theme-border)] dark:border-[#35105e] shrink-0">
+              <div className="flex flex-col gap-1 min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-cyan-500/10 text-[#2E7D8B] dark:text-cyan-300 border border-[var(--theme-primary-border)] dark:border-transparent text-[11px] font-bold tracking-wide uppercase shadow-[inset_0_1px_0_0_rgba(255,255,255,0.8)] dark:shadow-none">
                     <span className="w-2 h-2 rounded-full bg-[#2E7D8B] dark:bg-cyan-500 animate-ping" />
@@ -2582,23 +2677,21 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     title="Klik untuk menyalin ID WO"
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105e] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] border border-[var(--theme-border)] dark:border-transparent font-mono text-[11px] font-bold hover:bg-[var(--theme-primary-softer)] cursor-pointer transition-colors"
                   >
-                    <span>ID: {selectedTicket.woNumber}</span>
+                    <span>{selectedTicket.woNumber}</span>
                     <Copy className="w-3 h-3 opacity-75" />
                   </button>
 
                   <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8] truncate">
-                    • {selectedTicket.clusterName || selectedTicket.oltCode || 'Cluster FTTH'} / {selectedTicket.area || '-'}
+                    {selectedTicket.clusterName || selectedTicket.oltCode || 'Cluster FTTH'} / {selectedTicket.area || '-'}
                   </span>
                 </div>
 
-                <h2 className="font-display text-lg sm:text-[22px] font-bold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-snug">
-                  Review &amp; Validasi Tiket Selesai Lapangan (Dispatch Verification)
+                <h2 className="font-display text-base sm:text-xl font-bold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-snug">
+                  Review &amp; Validasi Tiket Selesai Lapangan
                 </h2>
 
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                  Pelanggan: <strong className="text-[var(--theme-text-primary)] dark:text-white font-semibold">{selectedTicket.customerName}</strong> •{' '}
-                  {selectedTicket.serviceType || selectedTicket.plan || selectedTicket.ticketCategory || 'FTTH Installation'}
-                  {selectedTicket.idCustomer ? ` • ID ${selectedTicket.idCustomer}` : ''}
+                <p className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
+                  {selectedTicket.customerName}
                 </p>
               </div>
 
@@ -2626,10 +2719,10 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <span className="text-[10px] font-bold uppercase tracking-wider">SLA REMAINING</span>
                     <span className="text-xs font-semibold tracking-tight tabular-nums">
                       {getTicketCanonicalApprovalStatus(selectedTicket) === 'APPROVED'
-                        ? 'Terverifikasi / Selesai'
+                        ? 'Terverifikasi'
                         : slaRemainingMins > 0
-                        ? `${slaRemainingMins}m sebelum SLA Alert`
-                        : `SLA Alert +${Math.abs(slaRemainingMins)}m`}
+                        ? `${slaRemainingMins}m tersisa`
+                        : `SLA +${Math.abs(slaRemainingMins)}m`}
                     </span>
                   </div>
                 </div>
@@ -2684,14 +2777,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
                 {/* LEFT COLUMN: FIELD EVIDENCE & TECHNICAL DATA AUDIT (7 Cols) */}
                 <div className="lg:col-span-7 flex flex-col gap-4">
-                  {/* Context 1: Customer & Technician Spec Card */}
+                  {/* Context 1: Installation & Technician Summary Card */}
                   <div className="p-4 bg-[var(--theme-surface-soft)] dark:bg-[#160d29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105e] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.9)] dark:shadow-none flex flex-col gap-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0">
                         <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#a78bfa]">
-                          Alamat Lengkap Instalasi Fisik
+                          Alamat Instalasi
                         </div>
-                        <div className="text-sm font-semibold text-[var(--theme-text-primary)] dark:text-white leading-relaxed">
+                        <div className="text-sm font-semibold text-[var(--theme-text-primary)] dark:text-white leading-snug">
                           {selectedTicket.address || selectedTicket.streetName || '-'}
                           {selectedTicket.city ? `, ${selectedTicket.city}` : ''}
                           {selectedTicket.postalCode ? ` ${selectedTicket.postalCode}` : ''}
@@ -2722,17 +2815,18 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                       <div className="space-y-0.5">
                         <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                          Paket Layanan ONT
+                          Paket Layanan
                         </div>
                         <div className="text-xs text-[var(--theme-text-primary)] dark:text-white font-medium">
-                          {selectedTicket.serviceType || selectedTicket.plan || selectedTicket.ticketCategory || 'FTTH'} (
-                          {selectedTicket.ontModel || selectedTicket.ontBrand || selectedTicket.router || 'ONT FTTH'})
+                          {selectedTicket.serviceType || selectedTicket.plan || selectedTicket.ticketCategory || 'FTTH'}
+                          {(selectedTicket.ontModel || selectedTicket.ontBrand || selectedTicket.router) &&
+                            ` (${selectedTicket.ontModel || selectedTicket.ontBrand || selectedTicket.router})`}
                         </div>
                       </div>
 
                       <div className="space-y-0.5">
                         <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                          Teknisi Lapangan
+                          Teknisi
                         </div>
                         <div className="text-xs text-[var(--theme-text-primary)] dark:text-white font-medium flex items-center gap-1.5">
                           <span
@@ -2742,58 +2836,66 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           />
                           <span className="truncate">
                             {selectedTicket.installerName || 'Belum Assign'}
-                            {selectedTicket.contactorName ? ` (${selectedTicket.contactorName})` : ''}
+                            {selectedTicket.contactorName ? ` · ${selectedTicket.contactorName}` : ''}
                           </span>
                         </div>
                       </div>
 
                       <div className="space-y-0.5">
                         <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                          Check-in Teknisi API
+                          Check-in &amp; Check-out Teknisi
                         </div>
-                        <div className="text-xs text-[var(--theme-text-primary)] dark:text-white font-mono font-medium">
-                          {formatJakartaTimeOnly(selectedTicket.checkInAt || selectedTicket.workStartedAt)} •{' '}
-                          {selectedTicket.houseLocation?.locationSource || 'Field PWA'}
+                        <div className="text-xs text-[var(--theme-text-primary)] dark:text-white font-mono font-medium tabular-nums">
+                          {selectedCheckInTime !== '-' ? `In ${selectedCheckInTime}` : 'Belum Check-in'}
+                          {selectedCheckOutTime && selectedCheckOutTime !== '-' ? ` · Out ${selectedCheckOutTime}` : ''}
+                          {typeof selectedTicket.workDurationMinutes === 'number' && selectedTicket.workDurationMinutes > 0
+                            ? ` (${selectedTicket.workDurationFormatted || `${selectedTicket.workDurationMinutes}m`})`
+                            : ''}
                         </div>
                       </div>
 
                       <div className="space-y-0.5">
                         <div className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                          Node OLT / FDT &amp; Material
+                          Node OLT / FAT
                         </div>
                         <div className="text-xs text-[var(--theme-text-primary)] dark:text-white font-medium truncate">
                           {selectedTicket.oltCode
-                            ? `OLT ${selectedTicket.oltCode}${selectedTicket.fdtCode ? ` · FDT ${selectedTicket.fdtCode}` : ''}`
-                            : selectedTicket.technicalReport?.usedMaterials || 'Dropcore & Terminal FTTH'}
+                            ? `OLT ${selectedTicket.oltCode}${selectedProof.fatLabel ? ` · FAT ${selectedProof.fatLabel}` : ''}`
+                            : selectedProof.fatLabel
+                            ? `FAT ${selectedProof.fatLabel}`
+                            : selectedTicket.technicalReport?.usedMaterials || '-'}
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      {selectedMapsUrl && (
-                        <a
-                          href={selectedMapsUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn-3d-ceramic inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          <span>Buka Google Maps</span>
-                        </a>
-                      )}
-                      {onSelectTicket && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHotDeskModalOpen(false);
-                            onSelectTicket(selectedTicket, 'overview');
-                          }}
-                          className="btn-3d-lilac inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer"
-                        >
-                          <Eye className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
-                          <span>Detail 17-Section</span>
-                        </button>
-                      )}
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-[var(--theme-border)]/70 dark:border-[#35105e]">
+                      <StatusReportTeknisiBadge ticket={selectedTicket} size="sm" />
+                      <div className="flex flex-wrap items-center gap-2">
+                        {selectedMapsUrl && (
+                          <a
+                            href={selectedMapsUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn-3d-ceramic inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            <span>Buka Google Maps</span>
+                          </a>
+                        )}
+                        {onSelectTicket && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHotDeskModalOpen(false);
+                              onSelectTicket(selectedTicket, 'overview');
+                            }}
+                            className="btn-3d-lilac inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer"
+                          >
+                            <Eye className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                            <span>Detail WO</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -2870,11 +2972,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             {selectedProof.hasHouseValid ? 'PASS QC' : 'MENUNGGU'}
                           </span>
                         </div>
-                        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-2 leading-relaxed">
-                          {selectedTicket.technicalReport?.technicalDescription ||
-                            selectedTicket.houseLocation?.fieldNotes ||
-                            'Foto gerbang fasad dan jalur tarikan dropcore masuk ke dalam rumah.'}
-                        </p>
+                        {(selectedTicket.technicalReport?.technicalDescription ||
+                          selectedTicket.houseLocation?.fieldNotes) && (
+                          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-2 leading-relaxed">
+                            {selectedTicket.technicalReport?.technicalDescription ||
+                              selectedTicket.houseLocation?.fieldNotes}
+                          </p>
+                        )}
                         <div className="space-y-1.5 text-xs">
                           <div className="flex items-center justify-between py-1 px-2.5 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#22123f]">
                             <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
@@ -2970,7 +3074,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                     <div className="flex-1 w-full flex flex-col justify-between min-w-0">
                       <div>
-                        <div className="flex items-center justify-between gap-2 mb-1">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
                           <span className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
                             Bukti 2: Redaman Optik (Roset)
                           </span>
@@ -2990,9 +3094,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                               : 'BELUM DIUKUR'}
                           </span>
                         </div>
-                        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-2">
-                          Hasil ukur daya sinyal optik pada roset indoor sebelum masuk port optical ONT.
-                        </p>
                         <div className="grid grid-cols-2 gap-2 text-xs">
                           <div className="p-2 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#22123f]">
                             <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">Ambang Batas SOP:</div>
@@ -3086,10 +3187,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             {selectedProof.hasFatOrOntProof ? 'VERIFIED' : 'MENUNGGU'}
                           </span>
                         </div>
-                        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-2">
-                          {selectedTicket.technicalReport?.correctiveAction ||
-                            'Validasi penomoran port ODP/FAT fisik dan barcode serial number perangkat pelanggan.'}
-                        </p>
+                        {selectedTicket.technicalReport?.correctiveAction && (
+                          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] mb-2">
+                            {selectedTicket.technicalReport.correctiveAction}
+                          </p>
+                        )}
                         <div className="grid grid-cols-2 gap-2 text-xs">
                           <div className="p-2 rounded bg-[var(--theme-bg-secondary)] dark:bg-[#22123f]">
                             <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">ODP/FAT Induk &amp; Port:</div>
@@ -3107,14 +3209,13 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         </div>
                       </div>
 
-                      <div className="pt-2 flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#a78bfa]">
-                          Cluster: {selectedTicket.clusterName || selectedTicket.area || '-'}
-                        </span>
-                        <span className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold">
-                          {selectedTicket.fatPort ? `Port ${selectedTicket.fatPort} Tagged` : 'Port Info'}
-                        </span>
-                      </div>
+                      {selectedTicket.fatPort && (
+                        <div className="pt-2 flex items-center justify-end gap-2">
+                          <span className="text-[11px] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold">
+                            Port {selectedTicket.fatPort} Tagged
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -3225,9 +3326,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         {checkedQcCount}/4 Item Checked
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#cabde8] -mt-1.5">
-                      Konfirmasi fisik sebelum menyetujui aktivasi final di sistem operasional.
-                    </p>
 
                     <label className="flex items-start gap-3 p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#22123f] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2a1650] cursor-pointer transition-colors">
                       <input
@@ -3336,6 +3434,20 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       <p className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
                         Agent Note: {selectedTicket.remarksAgent || '-'}
                       </p>
+                      {selectedPersistedRemarks.found && (
+                        <div
+                          data-testid="persisted-wo-remarks-indicator"
+                          className="mt-1.5 p-2 rounded-lg bg-[#E4F5EC] border border-[#B7E4CC] dark:bg-emerald-500/10 dark:border-emerald-700/40 text-[11px] text-[#218A63] dark:text-emerald-300"
+                        >
+                          <div className="font-bold flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Remarks Tersimpan (Otomatis dipakai saat Approve)</span>
+                          </div>
+                          <div className="mt-0.5 text-[var(--theme-text-primary)] dark:text-white line-clamp-2">
+                            {selectedPersistedRemarks.remarks}
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <label
@@ -3550,7 +3662,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         isApproving ||
                         isRejecting ||
                         isRescheduling ||
-                        selectedTicket.approvalStatus !== 'BUTUH APPROVAL'
+                        getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
                       }
                       className="btn-3d-emerald w-full sm:w-auto min-h-[44px] sm:min-h-[38px] px-6 py-2.5 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
@@ -3560,9 +3672,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         <CheckCircle2 className="w-4 h-4" />
                       )}
                       <span>
-                        {selectedTicket.approvalStatus === 'BUTUH APPROVAL'
+                        {isApproving
+                          ? 'Menyimpan Approval...'
+                          : getTicketCanonicalApprovalStatus(selectedTicket) === 'BUTUH APPROVAL'
                           ? `Approve (${selectedWoAgentStatus}) & Close Ticket`
-                          : selectedTicket.approvalStatus === 'APPROVED'
+                          : getTicketCanonicalApprovalStatus(selectedTicket) === 'APPROVED'
                           ? `${selectedTicket.dispatchApprovalStatus || getDispatchApprovalOutcomeLabel(getRecommendedDispatchWoAgentStatus(selectedTicket))} (Closed)`
                           : `STATUS: ${selectedTicket.approvalStatus || 'BELUM SUBMIT'}`}
                       </span>

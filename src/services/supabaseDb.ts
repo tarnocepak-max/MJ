@@ -1443,6 +1443,9 @@ export class SupabaseRepository {
     options?: {
       woAgentStatus?: 'Done' | 'Pending' | 'Reschedule' | 'Cancel';
       remarksAgent?: string;
+      remarksSource?: string;
+      referencedHistoryId?: string;
+      reusedExistingRemarks?: boolean;
     }
   ): Promise<SupabaseResponse<Ticket> & { historyEntryId?: string }> {
     const check = validateMandatoryRemarks(notes);
@@ -1462,6 +1465,15 @@ export class SupabaseRepository {
     }
     if (options?.remarksAgent !== undefined) {
       payload.remarksAgent = options.remarksAgent.trim();
+    }
+    if (options?.remarksSource) {
+      payload.remarksSource = options.remarksSource;
+    }
+    if (options?.referencedHistoryId) {
+      payload.referencedHistoryId = options.referencedHistoryId;
+    }
+    if (options?.reusedExistingRemarks !== undefined) {
+      payload.reusedExistingRemarks = options.reusedExistingRemarks;
     }
     const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
       `/api/work-orders/${encodeURIComponent(ticketId)}/approve-report`,

@@ -212,6 +212,156 @@ export function getTicketCanonicalApprovalStatus(ticket: Ticket): CanonicalAppro
   return 'NONE';
 }
 
+export type TechnicianReportStatusKey =
+  | 'REPORT_SUBMITTED'
+  | 'REPORT_PENDING'
+  | 'REPORT_RESCHEDULE'
+  | 'REPORT_UNSUCCESS'
+  | 'REPORT_REVISION'
+  | 'NOT_SUBMITTED';
+
+export interface TechnicianReportStatusResolution {
+  key: TechnicianReportStatusKey;
+  label: string;
+  tone: 'emerald_neon' | 'amber_neon' | 'blue_neon' | 'crimson_neon' | 'violet_glass' | 'slate_neutral';
+  hasReport: boolean;
+  rawStatus?: string;
+  submittedAt?: string;
+  detail: string;
+}
+
+/**
+ * Resolves the Technician Report Status badge strictly from authoritative WO & report
+ * fields persisted in Supabase (progressReports, technicalReport, reportStatusLabel,
+ * kendalaReports, and approvalStatus). Never fabricates dummy statuses.
+ */
+export function resolveTechnicianReportStatus(
+  ticket: Ticket | null | undefined
+): TechnicianReportStatusResolution {
+  if (!ticket) {
+    return {
+      key: 'NOT_SUBMITTED',
+      label: 'Belum Ada Report',
+      tone: 'slate_neutral',
+      hasReport: false,
+      detail: 'Data Work Order belum tersedia.'
+    };
+  }
+
+  const latestReport =
+    Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0
+      ? ticket.progressReports[0]
+      : null;
+  const tr = ticket.technicalReport;
+  const hasActualTechReport = Boolean(
+    tr &&
+      (String(tr.submittedAt || '').trim() ||
+        String(tr.mainCategory || '').trim() ||
+        String(tr.workResult || '').trim() ||
+        tr.verifiedByDispatch)
+  );
+  const rawReportLabel = String(
+    latestReport?.reportStatusLabel ||
+      latestReport?.reportStatus ||
+      ticket.reportStatusLabel ||
+      tr?.mainCategory ||
+      tr?.workResult ||
+      ''
+  ).trim();
+  const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
+  const hasSubmittedReport = Boolean(
+    latestReport ||
+      hasActualTechReport ||
+      rawReportLabel ||
+      canonicalApproval !== 'NONE'
+  );
+  const submittedAt = latestReport?.timestamp || tr?.submittedAt || undefined;
+  const kendalaCount = Array.isArray(ticket.kendalaReports) ? ticket.kendalaReports.length : 0;
+
+  if (canonicalApproval === 'REVISION') {
+    return {
+      key: 'REPORT_REVISION',
+      label: 'Report Revision',
+      tone: 'violet_glass',
+      hasReport: true,
+      rawStatus: rawReportLabel || ticket.approvalStatus,
+      submittedAt,
+      detail: ticket.rejectionReason
+        ? `Laporan dikembalikan untuk revisi: ${ticket.rejectionReason}`
+        : 'Laporan dikembalikan oleh Dispatch untuk revisi teknisi.'
+    };
+  }
+
+  if (!hasSubmittedReport) {
+    if (kendalaCount > 0) {
+      return {
+        key: 'REPORT_PENDING',
+        label: 'Report Pending',
+        tone: 'amber_neon',
+        hasReport: true,
+        rawStatus: 'KENDALA',
+        detail: `Terdapat ${kendalaCount} laporan kendala lapangan dari teknisi.`
+      };
+    }
+    return {
+      key: 'NOT_SUBMITTED',
+      label: 'Belum Ada Report',
+      tone: 'slate_neutral',
+      hasReport: false,
+      detail: 'Teknisi belum mengirim laporan pekerjaan ke database.'
+    };
+  }
+
+  const upperRaw = rawReportLabel.toUpperCase();
+  const canonicalReport = getTicketCanonicalReportStatus(ticket);
+
+  if (upperRaw.includes('UNSUCCESS') || canonicalReport === 'CANCEL') {
+    return {
+      key: 'REPORT_UNSUCCESS',
+      label: 'Report Unsuccess',
+      tone: 'crimson_neon',
+      hasReport: true,
+      rawStatus: rawReportLabel || canonicalReport,
+      submittedAt,
+      detail: `Laporan teknisi berstatus ${rawReportLabel || 'UNSUCCESS / CANCEL'}.`
+    };
+  }
+
+  if (canonicalReport === 'PENDING') {
+    return {
+      key: 'REPORT_PENDING',
+      label: 'Report Pending',
+      tone: 'amber_neon',
+      hasReport: true,
+      rawStatus: rawReportLabel || 'PENDING',
+      submittedAt,
+      detail: `Laporan teknisi berstatus ${rawReportLabel || 'PENDING'}.`
+    };
+  }
+
+  if (canonicalReport === 'RESCHEDULE') {
+    return {
+      key: 'REPORT_RESCHEDULE',
+      label: 'Report Reschedule',
+      tone: 'blue_neon',
+      hasReport: true,
+      rawStatus: rawReportLabel || 'RESCHEDULE',
+      submittedAt,
+      detail: `Laporan teknisi berstatus ${rawReportLabel || 'RESCHEDULE'}.`
+    };
+  }
+
+  return {
+    key: 'REPORT_SUBMITTED',
+    label: 'Report Submitted',
+    tone: 'emerald_neon',
+    hasReport: true,
+    rawStatus: rawReportLabel || 'COMPLETE',
+    submittedAt,
+    detail: `Laporan teknisi telah dikirim (${rawReportLabel || 'COMPLETE'}).`
+  };
+}
+
 export function getTicketDispatchWoAgentOutcome(ticket: Ticket): DispatchApprovalWoAgentStatus | null {
   if (!ticket) return null;
   if (getTicketCanonicalApprovalStatus(ticket) !== 'APPROVED') return null;
