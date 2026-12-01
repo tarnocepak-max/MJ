@@ -10341,9 +10341,7 @@ export async function createExpressApp(options?: {
     const effectiveRemarksAgent =
       options?.remarksAgentInput !== undefined
         ? options.remarksAgentInput
-        : ticket.remarksAgent && String(ticket.remarksAgent).trim() !== '' && String(ticket.remarksAgent).trim() !== '-'
-        ? ticket.remarksAgent
-        : remarks;
+        : ticket.remarksAgent;
 
     const approvalUpdates: Record<string, any> = {
       approvalStatus: 'APPROVED',
@@ -10354,7 +10352,7 @@ export async function createExpressApp(options?: {
       approvedBy: user.name,
       approvedById: user.id,
       approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
-      remarksAgent: effectiveRemarksAgent,
+      ...(effectiveRemarksAgent !== undefined ? { remarksAgent: effectiveRemarksAgent } : {}),
       progressReports: updatedReports,
       reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
       statusWOAgent: resolvedWoAgentStatus,
@@ -10860,7 +10858,9 @@ export async function createExpressApp(options?: {
     const rawWoAgentStatus =
       req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
     const remarksAgentInput =
-      typeof req.body?.remarksAgent === 'string' ? req.body.remarksAgent.trim() : remarksCheck.trimmed;
+      typeof req.body?.remarksAgent === 'string' && req.body.remarksAgent.trim() !== ''
+        ? req.body.remarksAgent.trim()
+        : undefined;
 
     const updatedTickets: any[] = [];
     const results: Array<{ ticketId: string; success: boolean; historyEntryId?: string; error?: string; code?: string }> = [];
@@ -10932,10 +10932,8 @@ export async function createExpressApp(options?: {
     }
 
     const remarksAgentInput =
-      typeof req.body?.remarksAgent === 'string'
+      typeof req.body?.remarksAgent === 'string' && req.body.remarksAgent.trim() !== ''
         ? req.body.remarksAgent.trim()
-        : remarksToUse !== null
-        ? remarksToUse
         : undefined;
     const rawWoAgentStatus =
       req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;

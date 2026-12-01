@@ -5954,7 +5954,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       approvedBy: currentUser.name,
       approvedById: dispatchUid,
       approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
-      ...(options?.remarksAgent !== undefined ? { remarksAgent: options.remarksAgent.trim() || cleanRemarks } : {}),
+      ...(options?.remarksAgent !== undefined && options.remarksAgent.trim()
+        ? { remarksAgent: options.remarksAgent.trim() }
+        : {}),
       progressReports: updatedReports,
       technicalReport: ticket.technicalReport
         ? {
@@ -5987,7 +5989,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatus('SYNCING');
       const res = await supabaseDb.approveWorkOrderReport(ticket.id, cleanRemarks, {
         woAgentStatus: finalWoAgentStatus,
-        remarksAgent: options?.remarksAgent?.trim() || cleanRemarks,
+        ...(options?.remarksAgent !== undefined && options.remarksAgent.trim()
+          ? { remarksAgent: options.remarksAgent.trim() }
+          : {}),
         remarksSource: options?.remarksSource,
         referencedHistoryId: options?.referencedHistoryId,
         reusedExistingRemarks: options?.reusedExistingRemarks
@@ -6097,7 +6101,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatus('SYNCING');
       const res = await supabaseDb.bulkApproveWorkOrderReports(ticketIds, remarksCheck.trimmed, {
         woAgentStatus: options?.woAgentStatus,
-        remarksAgent: options?.remarksAgent || remarksCheck.trimmed
+        ...(options?.remarksAgent !== undefined && options.remarksAgent.trim()
+          ? { remarksAgent: options.remarksAgent.trim() }
+          : {})
       });
       const updatedList = Array.isArray(res.data) ? res.data : [];
       if (updatedList.length > 0) {

@@ -50,24 +50,38 @@ import { DispatchApprovalWoAgentStatus, TechnicalPhotoSlot, Ticket, WOKpiSummary
 import {
   DISPATCH_APPROVAL_OPTIONS,
   computeClientKpiSummary,
+  computeHotDeskReportStatusCounts,
+  dedupeTicketsByCanonicalId,
   getDispatchApprovalOutcomeLabel,
   getRecommendedDispatchWoAgentStatus,
   getTicketCanonicalApprovalStatus,
   isTicketCheckedIn,
-  isTicketClosed
+  isTicketClosed,
+  normalizeDispatchWoAgentStatus
 } from '../../services/woLifecycleService';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { buildGoogleMapsCoordinateUrl, buildGoogleMapsSearchUrl, formatCoordinates, isValidCoordinatePair } from '../../services/mapsService';
 import { getSafePreviewUrl } from '../../services/storageCompatibility';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
-import { isEligibleForVerificationQueue } from '../../services/ticketMyRepublicHelpers';
-import { StatusAgentBadge, StatusApprovalBadge, StatusInstallerBadge, StatusReportTeknisiBadge } from '../common/Badge';
+import { isEligibleForVerificationQueue, isTimestampInWibDate } from '../../services/ticketMyRepublicHelpers';
+import {
+  StatusAgentBadge,
+  StatusApprovalBadge,
+  StatusInstallerBadge,
+  StatusReportTeknisiBadge,
+  UNIFIED_BADGE_BASE_CLASS,
+  UNIFIED_NEON_TONES
+} from '../common/Badge';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { computeHotdeskModalViewportStyle } from '../../utils/uiLayoutHelpers';
 import { AnimatedCount } from '../common/AnimatedCount';
 import { WoVerificationRemarksModal } from '../tickets/WoVerificationRemarksModal';
-import { resolvePersistedWoRemarks, type WoVerificationActionType } from '../../utils/verificationRemarksHelpers';
+import {
+  resolvePersistedWoRemarks,
+  validateMandatoryRemarks,
+  type WoVerificationActionType
+} from '../../utils/verificationRemarksHelpers';
 
 interface DispatchVerificationDeskProps {
   onNavigate: (tab: string) => void;
@@ -274,24 +288,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   const [confirmModalError, setConfirmModalError] = useState<string | null>(null);
   const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (!hotDeskModalOpen && !zoomPhoto) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (zoomPhoto) {
-        setZoomPhoto(null);
-      } else if (hotDeskModalOpen) {
-        setHotDeskModalOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hotDeskModalOpen, zoomPhoto]);
-
   const studioRef = useRef<HTMLDivElement>(null);
   const notesInputRef = useRef<HTMLTextAreaElement>(null);
   const modalNotesInputRef = useRef<HTMLTextAreaElement>(null);
   const approveInFlightRef = useRef(false);
+  const prevSelectedTicketIdRef = useRef<string | null>(null);
 
   const canManageApproval = currentUser.role === 'dispatch' || currentUser.role === 'super_admin';
 
@@ -421,6 +422,29 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       allQueue
     };
   }, [activeOperationalTickets, todayWIB]);
+
+  // Real-time deduplicated 4-status counts (DONE, PENDING, RESCHEDULE, CANCEL) for Hot Desk QC
+  const hotDeskReportCounts = useMemo(() => {
+    const todayApprovedTickets = activeOperationalTickets.filter(t =>
+      isTimestampInWibDate(t.approvedAt, todayWIB)
+    );
+    const pool = dedupeTicketsByCanonicalId([
+      ...todayTickets,
+      ...queueBuckets.allQueue,
+      ...todayApprovedTickets
+    ]);
+    return computeHotDeskReportStatusCounts(pool);
+  }, [activeOperationalTickets, todayTickets, queueBuckets.allQueue, todayWIB]);
+
+  const hotDeskStatusBadgeItems = useMemo(
+    () => [
+      { key: 'DONE' as const, label: 'DONE', count: hotDeskReportCounts.done, tone: UNIFIED_NEON_TONES.emerald_neon },
+      { key: 'PENDING' as const, label: 'PENDING', count: hotDeskReportCounts.pending, tone: UNIFIED_NEON_TONES.amber_neon },
+      { key: 'RESCHEDULE' as const, label: 'RESCHEDULE', count: hotDeskReportCounts.reschedule, tone: UNIFIED_NEON_TONES.blue_neon },
+      { key: 'CANCEL' as const, label: 'CANCEL', count: hotDeskReportCounts.cancel, tone: UNIFIED_NEON_TONES.crimson_neon }
+    ],
+    [hotDeskReportCounts]
+  );
 
   // Aging distribution & KPI secondary calculations from real ticket timestamps
   const telemetryStats = useMemo(() => {
@@ -555,9 +579,17 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     return displayedQueue[0] || queueBuckets.pendingList[0] || null;
   }, [selectedTicketId, displayedQueue, queueBuckets.pendingList, activeOperationalTickets]);
 
-  // Sync decision notes, reschedule form & QC checklist when switching ticket
+  // Sync decision notes, reschedule form & QC checklist ONLY when switching to a different ticket
   useEffect(() => {
-    if (!selectedTicket) return;
+    if (!selectedTicket) {
+      prevSelectedTicketIdRef.current = null;
+      return;
+    }
+    if (prevSelectedTicketIdRef.current === selectedTicket.id) {
+      return;
+    }
+    prevSelectedTicketIdRef.current = selectedTicket.id;
+
     const proof = getTicketProofStats(selectedTicket);
     const hasOntSync =
       hasText(selectedTicket.oltRegistrationStatus) ||
@@ -578,7 +610,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       dropcoreBarcodeAndFat: proof.hasFatOrOntProof,
       ontOnlineProvisioned: hasOntSync
     });
-  }, [selectedTicket?.id, todayWIB, slotTimeOptions]);
+  }, [selectedTicket, todayWIB, slotTimeOptions]);
 
   // Escape handler for Hot Desk QC modal & Photo Lightbox
   useEffect(() => {
@@ -764,7 +796,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     }
   };
 
-  const handleOpenSingleApproveConfirm = async () => {
+  const handleDirectHotDeskApprove = async () => {
     if (
       !selectedTicket ||
       !canManageApproval ||
@@ -776,13 +808,21 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       return;
     }
 
+    const validStatus = normalizeDispatchWoAgentStatus(selectedWoAgentStatus);
+    if (!validStatus) {
+      const errMsg = 'Status WO Agent wajib dipilih dari: Done, Pending, Reschedule, atau Cancel.';
+      setDecisionError(errMsg);
+      toast.warning(errMsg, 'Status WO Agent Tidak Valid');
+      return;
+    }
+
     approveInFlightRef.current = true;
     setIsApproving(true);
     setDecisionError(null);
     setConfirmModalError(null);
 
     try {
-      // Ambil status WO terbaru dari backend sebelum memutuskan jalur Smart Approval
+      // Ambil status WO terbaru dari backend sebelum eksekusi Direct Approval
       const freshTicket = await refreshTicketById(selectedTicket.id);
       if (!freshTicket || freshTicket.id !== selectedTicket.id) {
         const msg = `Gagal memuat status terbaru WO ${selectedTicket.woNumber} dari server. Silakan coba lagi.`;
@@ -800,43 +840,56 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       }
 
       if (freshApproval !== 'BUTUH APPROVAL') {
-        setDecisionError('Tiket ini tidak berstatus BUTUH APPROVAL untuk disetujui.');
+        const msg = 'Tiket ini tidak berstatus BUTUH APPROVAL untuk disetujui.';
+        setDecisionError(msg);
+        toast.warning(msg, 'Status Tidak Memenuhi Syarat');
         return;
       }
 
-      // Kondisi A & B: Gunakan Remarks persisten jika sudah tersimpan di WO / History tanpa dialog berulang
+      const typedRemarks = decisionNotes.trim();
       const persistedRemarks = resolvePersistedWoRemarks(freshTicket, freshTicket.id);
-      if (persistedRemarks.found) {
-        const res = await approveProgressReport(freshTicket.id, persistedRemarks.remarks, {
-          woAgentStatus: selectedWoAgentStatus,
-          remarksAgent: freshTicket.remarksAgent?.trim() || persistedRemarks.remarks,
-          remarksSource: persistedRemarks.source || undefined,
-          referencedHistoryId: persistedRemarks.historyId,
-          reusedExistingRemarks: true
-        });
+      const rawRemarksToSubmit = typedRemarks || (persistedRemarks.found ? persistedRemarks.remarks : '');
+      const remarksValidation = validateMandatoryRemarks(rawRemarksToSubmit);
 
-        if (res.success) {
-          setConfirmModalState(null);
-          setDecisionNotes('');
-          const nextPending = queueBuckets.pendingList.find(t => t.id !== freshTicket.id);
-          setSelectedTicketId(nextPending ? nextPending.id : null);
-          if (!nextPending && hotDeskModalOpen) {
-            setHotDeskModalOpen(false);
-          }
-        } else {
-          const errMsg = res.error || 'Gagal menyetujui WO.';
-          setDecisionError(errMsg);
-          toast.error(errMsg, 'Approval Gagal');
-        }
+      if (!remarksValidation.valid) {
+        const errMsg = remarksValidation.error || 'Remarks Dispatch wajib diisi sebelum approve WO.';
+        setDecisionError(errMsg);
+        toast.warning(errMsg, 'Remarks Wajib Diisi');
+        const targetTextarea = hotDeskModalOpen ? modalNotesInputRef.current : notesInputRef.current;
+        targetTextarea?.focus();
         return;
       }
 
-      // Kondisi C: Belum ada Remarks persisten -> tampilkan modal input Remarks wajib
-      setConfirmModalState({
-        mode: 'single',
-        actionType: 'APPROVED',
-        targetTickets: [freshTicket]
+      // Direct Submit tanpa membuka modal konfirmasi tambahan; jangan campurkan Remarks Dispatch ke Agent Note
+      const res = await approveProgressReport(freshTicket.id, remarksValidation.trimmed, {
+        woAgentStatus: validStatus,
+        remarksSource: typedRemarks
+          ? 'HOT_DESK_DIRECT_INPUT'
+          : persistedRemarks.source || 'dispatch_verification_remarks',
+        ...(!typedRemarks && persistedRemarks.found
+          ? {
+              referencedHistoryId: persistedRemarks.historyId,
+              reusedExistingRemarks: true
+            }
+          : {})
       });
+
+      if (res.success) {
+        setConfirmModalState(null);
+        setDecisionNotes('');
+        setDecisionError(null);
+        setSelectedBulkIds(prev => prev.filter(id => id !== freshTicket.id));
+        const nextPending = queueBuckets.pendingList.find(t => t.id !== freshTicket.id);
+        setSelectedTicketId(nextPending ? nextPending.id : null);
+        if (!nextPending && hotDeskModalOpen) {
+          setHotDeskModalOpen(false);
+        }
+        void refreshKpiSummary({ silent: true });
+      } else {
+        const errMsg = res.error || 'Gagal menyetujui WO.';
+        setDecisionError(errMsg);
+        toast.error(errMsg, 'Approval Gagal');
+      }
     } finally {
       approveInFlightRef.current = false;
       setIsApproving(false);
@@ -845,7 +898,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
   const handleOpenSingleRevisionConfirm = () => {
     if (!selectedTicket || !canManageApproval || isRejecting || isApproving || isRescheduling) return;
-    if (selectedTicket.approvalStatus !== 'BUTUH APPROVAL') {
+    if (getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL') {
       setDecisionError('Tiket ini tidak berstatus BUTUH APPROVAL untuk diminta revisi.');
       return;
     }
@@ -862,7 +915,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     if (!canManageApproval || selectedBulkTickets.length === 0) return;
     const eligible =
       actionType === 'APPROVED'
-        ? selectedBulkTickets.filter(t => t.approvalStatus === 'BUTUH APPROVAL')
+        ? selectedBulkTickets.filter(t => getTicketCanonicalApprovalStatus(t) === 'BUTUH APPROVAL')
         : selectedBulkTickets.filter(t => Boolean(t.technicalReport || t.progressReports?.length));
 
     if (eligible.length === 0) {
@@ -892,37 +945,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       if (!target) return;
       const currentId = target.id;
 
-      if (actionType === 'APPROVED') {
-        if (approveInFlightRef.current || isApproving) return;
-        approveInFlightRef.current = true;
-        setIsApproving(true);
-        try {
-          const res = await approveProgressReport(currentId, trimmedRemarks, {
-            woAgentStatus: selectedWoAgentStatus,
-            remarksAgent: trimmedRemarks,
-            remarksSource: 'MANUAL_MODAL_INPUT',
-            reusedExistingRemarks: false
-          });
-
-          if (res.success) {
-            setConfirmModalState(null);
-            setDecisionNotes('');
-            const nextPending = queueBuckets.pendingList.find(t => t.id !== currentId);
-            setSelectedTicketId(nextPending ? nextPending.id : null);
-            if (!nextPending && hotDeskModalOpen) {
-              setHotDeskModalOpen(false);
-            }
-          } else if (res.error) {
-            setConfirmModalError(res.error);
-            setDecisionError(res.error);
-          }
-        } finally {
-          approveInFlightRef.current = false;
-          setIsApproving(false);
-        }
-        return;
-      }
-
       if (actionType === 'REVISION_REQUESTED') {
         setIsRejecting(true);
         const res = await rejectProgressReport(currentId, trimmedRemarks);
@@ -951,7 +973,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       return;
     }
 
-    // Bulk mode
+    // Bulk mode (pertahankan modal konfirmasi untuk Bulk Verify & Bulk Approve)
     const ids = targetTickets.map(t => t.id);
     setIsBulkSubmitting(true);
     try {
@@ -975,8 +997,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
       if (actionType === 'APPROVED') {
         const res = await bulkApproveProgressReports(ids, trimmedRemarks, {
-          woAgentStatus: selectedWoAgentStatus,
-          remarksAgent: trimmedRemarks
+          woAgentStatus: selectedWoAgentStatus
         });
         if (res.success || res.succeededIds.length > 0) {
           const doneSet = new Set(res.succeededIds);
@@ -1468,7 +1489,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       onClick={() => handleOpenBulkActionConfirm('APPROVED')}
                       className="btn-3d-emerald px-2.5 py-1 rounded-md text-[10.5px] font-bold cursor-pointer"
                     >
-                      Approve ({selectedBulkTickets.filter(t => t.approvalStatus === 'BUTUH APPROVAL').length})
+                      Approve ({selectedBulkTickets.filter(t => getTicketCanonicalApprovalStatus(t) === 'BUTUH APPROVAL').length})
                     </button>
                     <button
                       type="button"
@@ -2339,7 +2360,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                           <select
                             id="qc-desk-wo-agent-status"
                             value={selectedWoAgentStatus}
-                            disabled={selectedTicket.approvalStatus !== 'BUTUH APPROVAL'}
+                            disabled={
+                              !canManageApproval ||
+                              isApproving ||
+                              getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                            }
                             onChange={e => {
                               setSelectedWoAgentStatus(e.target.value as DispatchApprovalWoAgentStatus);
                               if (decisionError) setDecisionError(null);
@@ -2378,7 +2403,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         >
                           Catatan Pemeriksaan Dispatch{' '}
                           <span className="font-normal text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-                            (Wajib min. 3 karakter jika minta revisi)
+                            (Wajib diisi sebelum Approve / Revisi)
                           </span>
                         </label>
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -2441,7 +2466,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         <button
                           type="button"
                           onClick={handleOpenSingleRevisionConfirm}
-                          disabled={isRejecting || isApproving || selectedTicket.approvalStatus !== 'BUTUH APPROVAL'}
+                          disabled={
+                            isRejecting ||
+                            isApproving ||
+                            getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                          }
                           className="btn-3d-amber flex-1 sm:flex-initial px-4 py-2.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                         >
                           {isRejecting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Edit3 className="w-4 h-4" />}
@@ -2466,7 +2495,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                       <button
                         type="button"
-                        onClick={handleOpenSingleApproveConfirm}
+                        onClick={handleDirectHotDeskApprove}
                         disabled={
                           isApproving ||
                           isRejecting ||
@@ -2769,6 +2798,31 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   <span>Tiket Berikutnya</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
+              </div>
+            </div>
+
+            {/* HASIL REPORT TEKNISI HEADER STRIP (4 Real-Time Status Badges) */}
+            <div
+              data-testid="hotdesk-hasil-report-header"
+              className="px-4 sm:px-6 lg:px-8 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1a0f33] border-b border-[var(--theme-border)] dark:border-[#35105e] flex flex-wrap items-center justify-between gap-2 shrink-0"
+            >
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                HASIL REPORT TEKNISI
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {hotDeskStatusBadgeItems.map(item => (
+                  <span
+                    key={item.key}
+                    data-testid={`hotdesk-header-badge-${item.key.toLowerCase()}`}
+                    className={`${UNIFIED_BADGE_BASE_CLASS} px-2.5 py-0.5 text-[10px] leading-[14px] ${item.tone.container}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${item.tone.dot}`} />
+                    <span>{item.label}</span>
+                    <span className="font-mono font-extrabold tabular-nums">
+                      (<AnimatedCount value={item.count} isLoading={showLoadingPlaceholder} />)
+                    </span>
+                  </span>
+                ))}
               </div>
             </div>
 
@@ -3410,7 +3464,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         htmlFor="hotdesk-wo-agent-status"
                         className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center justify-between gap-2"
                       >
-                        <span>Status Akhir WO Agent (Dispatch Approval)</span>
+                        <span>STATUS WO AGENT (DISPATCH)</span>
                         <span className="text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                           Ticket → Closed
                         </span>
@@ -3418,7 +3472,11 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       <select
                         id="hotdesk-wo-agent-status"
                         value={selectedWoAgentStatus}
-                        disabled={!canManageApproval || selectedTicket.approvalStatus !== 'BUTUH APPROVAL'}
+                        disabled={
+                          !canManageApproval ||
+                          isApproving ||
+                          getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                        }
                         onChange={e => {
                           setSelectedWoAgentStatus(e.target.value as DispatchApprovalWoAgentStatus);
                           if (decisionError) setDecisionError(null);
@@ -3441,7 +3499,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         >
                           <div className="font-bold flex items-center gap-1">
                             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>Remarks Tersimpan (Otomatis dipakai saat Approve)</span>
+                            <span>Remarks Tersimpan (Otomatis dipakai saat Approve jika kosong)</span>
                           </div>
                           <div className="mt-0.5 text-[var(--theme-text-primary)] dark:text-white line-clamp-2">
                             {selectedPersistedRemarks.remarks}
@@ -3454,9 +3512,9 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       htmlFor="hotdesk-dispatcher-notes"
                       className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center justify-between gap-2"
                     >
-                      <span>Catatan Dispatcher QC</span>
+                      <span>REMARKS DISPATCH / CATATAN DISPATCH QC</span>
                       <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#cabde8] font-normal">
-                        Wajib jika Minta Revisi
+                        Wajib diisi sebelum Approve / Revisi
                       </span>
                     </label>
 
@@ -3622,6 +3680,31 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   )}
                 </div>
               </div>
+
+              {/* RINGKASAN STATUS HASIL REPORT TEKNISI (BAGIAN PALING BAWAH HOT DESK) */}
+              <div
+                data-testid="hotdesk-hasil-report-footer-summary"
+                className="mt-5 p-3.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] flex flex-wrap items-center justify-between gap-3"
+              >
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
+                  RINGKASAN HASIL REPORT TEKNISI
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {hotDeskStatusBadgeItems.map(item => (
+                    <span
+                      key={`footer-${item.key}`}
+                      data-testid={`hotdesk-footer-badge-${item.key.toLowerCase()}`}
+                      className={`${UNIFIED_BADGE_BASE_CLASS} px-2.5 py-1 text-[10.5px] leading-[15px] ${item.tone.container}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${item.tone.dot}`} />
+                      <span>{item.label}</span>
+                      <span className="font-mono font-extrabold tabular-nums">
+                        (<AnimatedCount value={item.count} isLoading={showLoadingPlaceholder} />)
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {/* MODAL FOOTER: 3D TACTILE DECISION ACTION BUTTONS */}
@@ -3632,7 +3715,12 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <button
                       type="button"
                       onClick={handleOpenSingleRevisionConfirm}
-                      disabled={isRejecting || isApproving || isRescheduling}
+                      disabled={
+                        isRejecting ||
+                        isApproving ||
+                        isRescheduling ||
+                        getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                      }
                       className="btn-3d-amber flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
                       {isRejecting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Edit3 className="w-4 h-4" />}
@@ -3657,7 +3745,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   <div className="flex items-center gap-3 w-full sm:w-auto">
                     <button
                       type="button"
-                      onClick={handleOpenSingleApproveConfirm}
+                      onClick={handleDirectHotDeskApprove}
                       disabled={
                         isApproving ||
                         isRejecting ||

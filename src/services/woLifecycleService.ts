@@ -457,6 +457,79 @@ export function computeFieldDispatchCounts(tickets: Ticket[]): FieldDispatchKpiC
   return result;
 }
 
+export interface HotDeskReportStatusCounts {
+  done: number;
+  pending: number;
+  reschedule: number;
+  cancel: number;
+  total: number;
+}
+
+/**
+ * Classifies a single Work Order into at most one canonical report/outcome bucket
+ * (Done | Pending | Reschedule | Cancel | null) so there is never double counting:
+ * 1. Authoritative Dispatch-approved WO Agent outcome (`APPROVED`) or explicit final
+ *    `statusWOAgent` (`Done`, `Pending`, `Reschedule`, `Cancel`) takes precedence.
+ * 2. Otherwise falls back to the technician's submitted report status (`COMPLETE` -> `Done`,
+ *    `PENDING` -> `Pending`, `RESCHEDULE` -> `Reschedule`, `CANCEL` -> `Cancel`).
+ */
+export function resolveHotDeskWoReportCategory(
+  ticket: Ticket | null | undefined
+): DispatchApprovalWoAgentStatus | null {
+  if (!ticket || ticket.isDeleted || ticket.isArchived) return null;
+
+  const approvedOutcome = getTicketDispatchWoAgentOutcome(ticket);
+  if (approvedOutcome) return approvedOutcome;
+
+  const canonicalReport = getTicketCanonicalReportStatus(ticket);
+  switch (canonicalReport) {
+    case 'COMPLETE':
+      return 'Done';
+    case 'PENDING':
+      return 'Pending';
+    case 'RESCHEDULE':
+      return 'Reschedule';
+    case 'CANCEL':
+      return 'Cancel';
+    default:
+      break;
+  }
+
+  if (
+    ticket.statusWhatsApp === 'reschedule_requested' ||
+    String(ticket.approvalStatus || '').trim().toUpperCase() === 'APPROVED'
+  ) {
+    return normalizeDispatchWoAgentStatus(ticket.statusWOAgent);
+  }
+
+  return null;
+}
+
+export function computeHotDeskReportStatusCounts(
+  tickets: Ticket[]
+): HotDeskReportStatusCounts {
+  const deduped = dedupeTicketsByCanonicalId(tickets || []);
+  const counts: HotDeskReportStatusCounts = {
+    done: 0,
+    pending: 0,
+    reschedule: 0,
+    cancel: 0,
+    total: 0
+  };
+
+  for (const t of deduped) {
+    const category = resolveHotDeskWoReportCategory(t);
+    if (!category) continue;
+    counts.total++;
+    if (category === 'Done') counts.done++;
+    else if (category === 'Pending') counts.pending++;
+    else if (category === 'Reschedule') counts.reschedule++;
+    else if (category === 'Cancel') counts.cancel++;
+  }
+
+  return counts;
+}
+
 export function matchesKpiFilter(ticket: Ticket, filterKey: WOKpiFilterKey): boolean {
   const assigned = isTicketAssigned(ticket);
   const checkedIn = isTicketCheckedIn(ticket);
