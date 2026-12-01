@@ -222,6 +222,8 @@ function createHotDeskMockSupabase(opts: { workOrders: any[]; users: any[] }) {
             or: () => builder,
             order: () => builder,
             limit: () => builder,
+            single: async () => ({ data: null, error: { code: 'PGRST116', message: 'Not found' } }),
+            maybeSingle: async () => ({ data: null, error: null }),
             then: (resolve: (v: any) => any) => Promise.resolve({ data: [], error: null }).then(resolve)
           };
           return builder;
@@ -497,6 +499,24 @@ test('Backend /api/work-orders/:id/approve-report: preserves remarksAgent strict
     assert.equal(res2.json.ticket.approvalNotes, 'Pelanggan tidak ada di lokasi, dijadwalkan ulang besok.');
     assert.equal(res2.json.ticket.remarksAgent ?? '', '');
     assert.equal(resolveHotDeskWoReportCategory(res2.json.ticket), 'Reschedule');
+
+    // 4. Duplicate approval on already-approved WO returns 409 ALREADY_APPROVED
+    const dupRes = await reqJson('tok_hd_dispatch', '/api/work-orders/wo_sep_existing_agent/approve-report', {
+      woAgentStatus: 'Done',
+      remarks: 'Duplikat approve harus ditolak'
+    });
+    assert.equal(dupRes.status, 409);
+    assert.equal(dupRes.json.code, 'ALREADY_APPROVED');
+
+    // 5. Post-approval counts sync cleanly across all 4 badges (Done: 1, Reschedule: 1, Pending: 0, Cancel: 0)
+    const updatedCounts = computeHotDeskReportStatusCounts([res1.json.ticket, res2.json.ticket]);
+    assert.deepEqual(updatedCounts, {
+      done: 1,
+      pending: 0,
+      reschedule: 1,
+      cancel: 0,
+      total: 2
+    });
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     SERVER_SESSIONS.length = 0;
@@ -514,6 +534,7 @@ test('Hot Desk QC Verification UI & Context Contracts: direct approve without mo
 
   // 1. Individual Hot Desk approval uses handleDirectHotDeskApprove and never opens single-approve confirmation modal
   assert.ok(deskSrc.includes('const handleDirectHotDeskApprove = async ()'), 'Direct approve handler must exist');
+  assert.ok(deskSrc.includes('ticketSnapshot: freshTicket'), 'Direct approve must pass fresh ticketSnapshot');
   assert.equal(
     deskSrc.includes("actionType: 'APPROVED'") &&
       deskSrc.includes("mode: 'single'") &&
@@ -535,7 +556,7 @@ test('Hot Desk QC Verification UI & Context Contracts: direct approve without mo
   const summaryOccurrences = deskSrc.match(/RINGKASAN HASIL REPORT TEKNISI/g) || [];
   assert.equal(summaryOccurrences.length, 1, 'Bottom summary must appear exactly once in Hot Desk modal');
 
-  // 4. Quick Remarks templates preserved
+  // 4. Quick Remarks templates preserved and guarded
   assert.ok(deskSrc.includes('+ Instalasi Sangat Rapi'));
   assert.ok(deskSrc.includes('+ Redaman Kurang Bagus'));
   assert.ok(deskSrc.includes('+ Foto Rumah Buram'));
@@ -544,10 +565,11 @@ test('Hot Desk QC Verification UI & Context Contracts: direct approve without mo
   // 5. Draft & selectedWoAgentStatus preservation across same-ticket background refresh
   assert.ok(deskSrc.includes('prevSelectedTicketIdRef.current === selectedTicket.id'));
 
-  // 6. AppContext no longer mixes approval remarks into remarksAgent fallback
+  // 6. AppContext supports ticketSnapshot and never mixes approval remarks into remarksAgent fallback
   const approveStart = appCtxSrc.indexOf('const approveProgressReport = async');
   const approveEnd = appCtxSrc.indexOf('const bulkApproveProgressReports = async');
   const approveFnBody = appCtxSrc.slice(approveStart, approveEnd);
+  assert.ok(approveFnBody.includes('options?.ticketSnapshot || getTicketById(ticketId)'));
   assert.equal(
     approveFnBody.includes('remarksAgent: options?.remarksAgent || cleanRemarks'),
     false,

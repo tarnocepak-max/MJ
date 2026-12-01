@@ -809,7 +809,10 @@ export function postgresRowToTicket(row: any): any {
     statusWOInstaller: row.status_wo_installer || 'Unassigned',
     statusWhatsApp: row.status_whatsapp || 'not_prepared',
     remarksWOInstaller: row.remarks_wo_installer || undefined,
-    remarksAgent: row.remarks_agent || undefined,
+    remarksAgent:
+      row.remarks_agent !== undefined && row.remarks_agent !== null
+        ? row.remarks_agent || undefined
+        : payload.remarksAgent || undefined,
     remarks: row.remarks || undefined,
 
     // Payload restored fields
@@ -3128,6 +3131,9 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
     if (updates.distributedAt !== undefined) mergedPayload.distributedAt = updates.distributedAt;
     if (updates.distributedBy !== undefined) mergedPayload.distributedBy = updates.distributedBy;
     if (updates.closedById !== undefined) mergedPayload.closedById = updates.closedById;
+    if (updates.remarksAgent !== undefined || updates.remarks_agent !== undefined) {
+      mergedPayload.remarksAgent = updates.remarksAgent !== undefined ? updates.remarksAgent : updates.remarks_agent;
+    }
     if (updates.approvalHistory !== undefined) mergedPayload.approvalHistory = updates.approvalHistory;
     if (updates.verificationHistory !== undefined) mergedPayload.verificationHistory = updates.verificationHistory;
     if (updates.reopenReason !== undefined) mergedPayload.reopenReason = updates.reopenReason;

@@ -1526,6 +1526,43 @@ export class SupabaseRepository {
     return { success: true, data: json.ticket || json.data, historyEntryId: json.historyEntryId };
   }
 
+  async submitKendalaReport(
+    ticketId: string,
+    payload: {
+      reasonId?: string;
+      reasonLabel: string;
+      description: string;
+      fileData: string;
+      fileName: string;
+      mimeType: string;
+      targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
+    }
+  ): Promise<SupabaseResponse<Ticket> & { kendalaReport?: any; messageEntry?: any }> {
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/tickets/${encodeURIComponent(ticketId)}/kendala-report`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      35_000
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'KENDALA_REPORT', 'work_orders', 'Gagal mengirim laporan kendala')
+      };
+    }
+    return {
+      success: true,
+      data: json.ticket || json.data,
+      kendalaReport: json.kendalaReport,
+      messageEntry: json.message
+    };
+  }
+
   async reopenWorkOrderTicket(
     ticketId: string,
     reason: string

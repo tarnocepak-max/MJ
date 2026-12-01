@@ -423,6 +423,7 @@ interface AppContextType {
       remarksSource?: string;
       referencedHistoryId?: string;
       reusedExistingRemarks?: boolean;
+      ticketSnapshot?: Ticket;
     }
   ) => Promise<{ success: boolean; error?: string; code?: string; ticket?: Ticket }>;
   bulkApproveProgressReports: (
@@ -438,6 +439,18 @@ interface AppContextType {
     error?: string;
   }>;
   rejectProgressReport: (ticketId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+  submitKendalaReport: (
+    ticketId: string,
+    payload: {
+      reasonId?: string;
+      reasonLabel: string;
+      description: string;
+      fileData: string;
+      fileName: string;
+      mimeType: string;
+      targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
+    }
+  ) => Promise<{ success: boolean; error?: string; ticket?: Ticket }>;
 
   // Report Dropdown Categories (Report Status, Reason Report, Rootcause)
   reportDropdownCategories: ReportDropdownCategory[];
@@ -5846,6 +5859,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       remarksSource?: string;
       referencedHistoryId?: string;
       reusedExistingRemarks?: boolean;
+      ticketSnapshot?: Ticket;
     }
   ): Promise<{ success: boolean; error?: string; code?: string; ticket?: Ticket }> => {
     if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
@@ -5858,7 +5872,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const cleanRemarks = remarksCheck.trimmed;
 
-    const ticket = getTicketById(ticketId);
+    const ticket = options?.ticketSnapshot || getTicketById(ticketId);
     if (!ticket) return { success: false, code: 'NOT_FOUND', error: 'Tiket tidak ditemukan.' };
 
     // 1. Validasi: Dispatch Approval hanya dapat diproses jika WO benar-benar dalam status BUTUH APPROVAL
@@ -6226,6 +6240,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     return { success: true };
+  };
+
+  const submitKendalaReport = async (
+    ticketId: string,
+    payload: {
+      reasonId?: string;
+      reasonLabel: string;
+      description: string;
+      fileData: string;
+      fileName: string;
+      mimeType: string;
+      targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
+    }
+  ): Promise<{ success: boolean; error?: string; ticket?: Ticket }> => {
+    try {
+      setSyncStatus('SYNCING');
+      const res = await supabaseDb.submitKendalaReport(ticketId, payload);
+      if (!res.success) {
+        setSyncStatus('ERROR');
+        const msg = res.error?.message || 'Gagal mengirim laporan kendala ke server.';
+        return { success: false, error: msg };
+      }
+      if (res.data && res.data.id) {
+        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
+      }
+      if (res.messageEntry && res.messageEntry.id) {
+        setTicketMessages(prev =>
+          prev.some(m => m.id === res.messageEntry.id) ? prev : [...prev, res.messageEntry]
+        );
+      }
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      scheduleKpiRefreshRef.current?.();
+      toast.warning(`Laporan kendala (${payload.reasonLabel}) telah dikirim.`, 'Kendala Dilaporkan');
+      return { success: true, ticket: res.data || undefined };
+    } catch (err: any) {
+      setSyncStatus('ERROR');
+      return { success: false, error: err?.message || 'Gagal mengirim laporan kendala.' };
+    }
   };
 
   // -------------------------------------------------------------
@@ -9871,6 +9924,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         approveProgressReport,
         bulkApproveProgressReports,
         rejectProgressReport,
+        submitKendalaReport,
         tickets,
         scopedTickets,
         activeTodayTickets,

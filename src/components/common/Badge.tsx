@@ -310,7 +310,7 @@ export function resolveUnifiedStatusVisual(
   return buildVisual(u, 'slate_neutral', false);
 }
 
-const UNIFIED_BADGE_BASE_CLASS =
+export const UNIFIED_BADGE_BASE_CLASS =
   'inline-flex items-center gap-1 sm:gap-1.5 font-bold uppercase tracking-wide tabular-nums border rounded-full whitespace-nowrap max-w-full min-w-0 shrink-0 transition-all duration-200 backdrop-blur-sm';
 
 interface StatusBadgeProps {

@@ -426,7 +426,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   // Real-time deduplicated 4-status counts (DONE, PENDING, RESCHEDULE, CANCEL) for Hot Desk QC
   const hotDeskReportCounts = useMemo(() => {
     const todayApprovedTickets = activeOperationalTickets.filter(t =>
-      isTimestampInWibDate(t.approvedAt, todayWIB)
+      isTimestampInWibDate(t.approvedAt || t.closedAt, todayWIB)
     );
     const pool = dedupeTicketsByCanonicalId([
       ...todayTickets,
@@ -835,6 +835,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       if (freshApproval === 'APPROVED') {
         const msg = `WO ${freshTicket.woNumber} sudah berstatus Approved (${freshTicket.dispatchApprovalStatus || 'Closed'}). Status disinkronkan.`;
         setDecisionError(msg);
+        setSelectedBulkIds(prev => prev.filter(id => id !== freshTicket.id));
+        void refreshKpiSummary({ silent: true });
         toast.info(msg, 'WO Sudah Disetujui');
         return;
       }
@@ -863,6 +865,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       // Direct Submit tanpa membuka modal konfirmasi tambahan; jangan campurkan Remarks Dispatch ke Agent Note
       const res = await approveProgressReport(freshTicket.id, remarksValidation.trimmed, {
         woAgentStatus: validStatus,
+        ticketSnapshot: freshTicket,
         remarksSource: typedRemarks
           ? 'HOT_DESK_DIRECT_INPUT'
           : persistedRemarks.source || 'dispatch_verification_remarks',
@@ -2363,6 +2366,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                             disabled={
                               !canManageApproval ||
                               isApproving ||
+                              isRejecting ||
+                              isRescheduling ||
                               getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
                             }
                             onChange={e => {
@@ -2409,31 +2414,52 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         <div className="flex flex-wrap items-center gap-1.5">
                           <button
                             type="button"
+                            disabled={
+                              !canManageApproval ||
+                              isApproving ||
+                              isRejecting ||
+                              isRescheduling ||
+                              getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                            }
                             onClick={() => {
                               setDecisionNotes('Redaman optik sesuai standar, foto bukti lengkap dan sesuai SOP. Disetujui.');
                               setDecisionError(null);
                             }}
-                            className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[var(--theme-border)] cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[var(--theme-border)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Acc Redaman Normal
                           </button>
                           <button
                             type="button"
+                            disabled={
+                              !canManageApproval ||
+                              isApproving ||
+                              isRejecting ||
+                              isRescheduling ||
+                              getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                            }
                             onClick={() => {
                               setDecisionNotes('Foto rumah/OPM/barcode belum jelas, mohon unggah ulang.');
                               setDecisionError(null);
                             }}
-                            className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[var(--theme-border)] cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[var(--theme-border)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             Kirim Ulang Foto
                           </button>
                           <button
                             type="button"
+                            disabled={
+                              !canManageApproval ||
+                              isApproving ||
+                              isRejecting ||
+                              isRescheduling ||
+                              getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                            }
                             onClick={() => {
                               setDecisionNotes('SOP lengkap, geotag valid, status koneksi pelanggan normal.');
                               setDecisionError(null);
                             }}
-                            className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[var(--theme-border)] cursor-pointer"
+                            className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-bold hover:bg-[var(--theme-border)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             SOP Lengkap
                           </button>
@@ -2444,13 +2470,20 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         id="qc-desk-decision-notes"
                         ref={notesInputRef}
                         rows={2}
+                        disabled={
+                          !canManageApproval ||
+                          isApproving ||
+                          isRejecting ||
+                          isRescheduling ||
+                          getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                        }
                         value={decisionNotes}
                         onChange={e => {
                           setDecisionNotes(e.target.value);
                           if (decisionError) setDecisionError(null);
                         }}
                         placeholder="Tuliskan catatan verifikasi atau alasan revisi teknis untuk teknisi..."
-                        className="w-full p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/30"
+                        className="w-full p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)]/30 disabled:opacity-60"
                       />
                     </div>
 
@@ -3475,6 +3508,8 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                         disabled={
                           !canManageApproval ||
                           isApproving ||
+                          isRejecting ||
+                          isRescheduling ||
                           getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
                         }
                         onChange={e => {
@@ -3521,41 +3556,69 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
+                        disabled={
+                          !canManageApproval ||
+                          isApproving ||
+                          isRejecting ||
+                          isRescheduling ||
+                          getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                        }
                         onClick={() => {
                           setDecisionNotes(prev => `${prev ? `${prev.trim()} ` : ''}Instalasi sangat rapi, redaman prima.`);
                           setDecisionError(null);
                         }}
-                        className="px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] hover:bg-[var(--theme-primary)] hover:text-white text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer"
+                        className="px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2e1459] hover:bg-[var(--theme-primary)] hover:text-white text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         + Instalasi Sangat Rapi
                       </button>
                       <button
                         type="button"
+                        disabled={
+                          !canManageApproval ||
+                          isApproving ||
+                          isRejecting ||
+                          isRescheduling ||
+                          getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                        }
                         onClick={() => {
                           setDecisionNotes(prev => `${prev ? `${prev.trim()} ` : ''}Redaman dropcore perlu kalibrasi ulang.`);
                           setDecisionError(null);
                         }}
-                        className="px-2.5 py-0.5 rounded-full bg-[#FFF2D9] dark:bg-[#2e1459] hover:bg-[#C88735] hover:text-white text-[#9D661F] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer"
+                        className="px-2.5 py-0.5 rounded-full bg-[#FFF2D9] dark:bg-[#2e1459] hover:bg-[#C88735] hover:text-white text-[#9D661F] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         + Redaman Kurang Bagus
                       </button>
                       <button
                         type="button"
+                        disabled={
+                          !canManageApproval ||
+                          isApproving ||
+                          isRejecting ||
+                          isRescheduling ||
+                          getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                        }
                         onClick={() => {
                           setDecisionNotes(prev => `${prev ? `${prev.trim()} ` : ''}Foto rumah buram, upload ulang plang nomor.`);
                           setDecisionError(null);
                         }}
-                        className="px-2.5 py-0.5 rounded-full bg-[#FFF2D9] dark:bg-[#2e1459] hover:bg-[#C88735] hover:text-white text-[#9D661F] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer"
+                        className="px-2.5 py-0.5 rounded-full bg-[#FFF2D9] dark:bg-[#2e1459] hover:bg-[#C88735] hover:text-white text-[#9D661F] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         + Foto Rumah Buram
                       </button>
                       <button
                         type="button"
+                        disabled={
+                          !canManageApproval ||
+                          isApproving ||
+                          isRejecting ||
+                          isRescheduling ||
+                          getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                        }
                         onClick={() => {
                           setDecisionNotes(prev => `${prev ? `${prev.trim()} ` : ''}Labeling port ODP belum terpasang jelas.`);
                           setDecisionError(null);
                         }}
-                        className="px-2.5 py-0.5 rounded-full bg-[#FFF2D9] dark:bg-[#2e1459] hover:bg-[#C88735] hover:text-white text-[#9D661F] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer"
+                        className="px-2.5 py-0.5 rounded-full bg-[#FFF2D9] dark:bg-[#2e1459] hover:bg-[#C88735] hover:text-white text-[#9D661F] dark:text-[#dab9ff] text-[10.5px] font-medium transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         + Labeling Belum Terbaca
                       </button>
@@ -3565,13 +3628,20 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       id="hotdesk-dispatcher-notes"
                       ref={modalNotesInputRef}
                       rows={3}
+                      disabled={
+                        !canManageApproval ||
+                        isApproving ||
+                        isRejecting ||
+                        isRescheduling ||
+                        getTicketCanonicalApprovalStatus(selectedTicket) !== 'BUTUH APPROVAL'
+                      }
                       value={decisionNotes}
                       onChange={e => {
                         setDecisionNotes(e.target.value);
                         if (decisionError) setDecisionError(null);
                       }}
                       placeholder="Tulis instruksi perbaikan jika tiket diminta revisi, atau catatan kelayakan teknis lapangan..."
-                      className="tactile-debossed-input w-full p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] resize-none"
+                      className="tactile-debossed-input w-full p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#1e1238] border border-[var(--theme-border)] dark:border-[#3b1d78] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] resize-none disabled:opacity-60"
                     />
                   </div>
 
