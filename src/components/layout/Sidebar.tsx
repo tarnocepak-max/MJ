@@ -5,6 +5,11 @@ import { useOfflineSync } from '../../context/OfflineSyncContext';
 import { Ticket, StandaloneMenuItem as StandaloneMenuConfig } from '../../types/index.ts';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { evaluateTicketMyRepublicStatus } from '../../services/ticketMyRepublicHelpers';
+import {
+  countLeaderUnsignWorkOrders,
+  formatLeaderUnsignBadge
+} from '../../services/assignmentClientHelpers';
+import { canAccessVerificationDesk } from '../../services/authService';
 import { buildFloatingSidebarWorkspace } from '../../utils/uiLayoutHelpers';
 import { SidebarBrand } from './sidebar/SidebarBrand';
 import { StandaloneMenuItem } from './sidebar/StandaloneMenuItem';
@@ -219,6 +224,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (menuId === 'tickets') {
       return ['super_admin', 'dispatch'].includes(userRole);
     }
+    if (menuId === 'verification_desk') {
+      return canAccessVerificationDesk(userRole, hasPermission);
+    }
     if (menuId === 'overdue_wo') {
       return ['super_admin', 'dispatch', 'leader'].includes(userRole);
     }
@@ -253,7 +261,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
     });
   }, [scopedTickets, todayWIB]);
 
-  const unassignedCount = todayActiveTickets.filter(t => !t.installerName).length;
+  const unassignedCount = useMemo(
+    () => countLeaderUnsignWorkOrders(tickets, currentUser, todayWIB),
+    [tickets, currentUser, todayWIB]
+  );
   const myRepublicTicketsCount = useMemo(() => {
     if (userRole !== 'super_admin' && userRole !== 'dispatch') return 0;
     return tickets.filter(
@@ -638,8 +649,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'rose'
         };
       }
-      if (itemId === 'wo_assignment' && unassignedCount > 0) {
-        return { text: `${unassignedCount} Belum`, color: 'amber' };
+      if ((itemId === 'wo_assignment' || itemId === 'leader_portal') && unassignedCount > 0) {
+        const badgeText = formatLeaderUnsignBadge(unassignedCount);
+        if (badgeText) {
+          return { text: badgeText, color: 'amber' };
+        }
       }
       if (itemId === 'overdue_wo' && overdueSummary.totalOverdue > 0) {
         return {

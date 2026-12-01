@@ -3550,7 +3550,7 @@ async function getTicketMyRepublicAssignedCandidatesFromSupabase(options = {}) {
   }
   try {
     const CHUNK_SIZE = 1e3;
-    const MAX_CHUNKS = 20;
+    const MAX_CHUNKS = 50;
     const allRows = [];
     let forceWildcardSelect = false;
     for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {

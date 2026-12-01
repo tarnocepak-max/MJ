@@ -1,5 +1,6 @@
 import type { Ticket, User, WOAssignmentHistory } from '../types/index';
 import { parseSafeApiResponse } from '../utils/apiClient';
+import { getTicketAppointmentDate } from './appointmentDateParser';
 
 export interface AssignmentActionResult {
   success: boolean;
@@ -152,6 +153,123 @@ export function isTicketUnassignedForInitialAssign(
   }
 
   return { unassigned: true };
+}
+
+const UNASSIGNED_LEGACY_PLACEHOLDERS = new Set([
+  '-',
+  'null',
+  'undefined',
+  'unassigned',
+  'belum assign',
+  'belum ditentukan',
+  'none',
+  'n/a',
+  'na'
+]);
+
+export function isTicketCancelledOrExcludedForAssign(
+  ticket: Pick<
+    Ticket,
+    'statusWOAgent' | 'statusWOInstaller' | 'statusWhatsApp' | 'ticketResult' | 'isDeleted' | 'isArchived'
+  > | null | undefined
+): boolean {
+  if (!ticket) return true;
+  if (ticket.isDeleted || ticket.isArchived) return true;
+
+  const agentStatus = String(ticket.statusWOAgent || '').trim().toLowerCase();
+  if (
+    agentStatus === 'cancelled' ||
+    agentStatus === 'canceled' ||
+    agentStatus === 'cancel' ||
+    agentStatus === 'closed' ||
+    agentStatus === 'done' ||
+    agentStatus === 'resolved'
+  ) {
+    return true;
+  }
+
+  const instStatus = String(ticket.statusWOInstaller || '').trim().toLowerCase();
+  if (
+    instStatus === 'failed / cancelled' ||
+    instStatus === 'cancelled' ||
+    instStatus === 'canceled' ||
+    instStatus === 'cancel' ||
+    instStatus === 'completed' ||
+    instStatus === 'installed'
+  ) {
+    return true;
+  }
+
+  const waStatus = String(ticket.statusWhatsApp || '').trim().toLowerCase();
+  if (waStatus === 'cancelled' || waStatus === 'canceled') {
+    return true;
+  }
+
+  const resultStatus = String(ticket.ticketResult || '').trim().toLowerCase();
+  if (
+    resultStatus === 'closed' ||
+    resultStatus === 'cancelled' ||
+    resultStatus === 'canceled' ||
+    resultStatus === 'cancel'
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Returns deduplicated, active, eligible Unsign (unassigned) Work Orders
+ * scoped strictly to the Leader's contractor & area (and optional todayWIB).
+ */
+export function filterLeaderUnsignWorkOrders(
+  tickets: Ticket[],
+  leader: Pick<User, 'role' | 'contractorId' | 'contractor' | 'area'> | null | undefined,
+  todayWIB?: string
+): Ticket[] {
+  if (!leader || !Array.isArray(tickets) || tickets.length === 0) return [];
+
+  const deduped: Ticket[] = [];
+  const seenIds = new Set<string>();
+
+  for (const ticket of tickets) {
+    if (!ticket) continue;
+    const uniqueKey = String(ticket.id || ticket.woNumber || '').trim();
+    if (!uniqueKey || seenIds.has(uniqueKey)) continue;
+
+    if (!isTicketInLeaderScope(ticket, leader)) continue;
+    if (todayWIB && getTicketAppointmentDate(ticket) !== todayWIB) continue;
+    if (isTicketCancelledOrExcludedForAssign(ticket)) continue;
+
+    const unassignedCheck = isTicketUnassignedForInitialAssign(ticket);
+    if (!unassignedCheck.unassigned) continue;
+
+    const assignedToClean = String(ticket.assignedTo || '').trim().toLowerCase();
+    if (assignedToClean && !UNASSIGNED_LEGACY_PLACEHOLDERS.has(assignedToClean)) {
+      continue;
+    }
+
+    seenIds.add(uniqueKey);
+    deduped.push(ticket);
+  }
+
+  return deduped;
+}
+
+export function countLeaderUnsignWorkOrders(
+  tickets: Ticket[],
+  leader: Pick<User, 'role' | 'contractorId' | 'contractor' | 'area'> | null | undefined,
+  todayWIB?: string
+): number {
+  return filterLeaderUnsignWorkOrders(tickets, leader, todayWIB).length;
+}
+
+/**
+ * Formats Leader Assign WO Unsign badge using the exact full integer (never "99+" or rounded).
+ */
+export function formatLeaderUnsignBadge(count: number): string | undefined {
+  if (!Number.isFinite(count) || count <= 0) return undefined;
+  return `${Math.floor(count)} Unsign`;
 }
 
 export interface BulkAssignSelectionValidationResult {

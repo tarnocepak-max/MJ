@@ -106,9 +106,12 @@ import { LeaderReassignView } from './LeaderReassignView';
 import { LeaderTwoStepReassignModal } from './LeaderTwoStepReassignModal';
 import { StitchLeaderCommandHub } from './StitchLeaderCommandHub';
 import {
+  countLeaderUnsignWorkOrders,
   isContractorScopeMatchClient,
   isTicketAssignedName,
+  isTicketCancelledOrExcludedForAssign,
   isTicketInLeaderScope,
+  isTicketUnassignedForInitialAssign,
   validateBulkAssignSelection
 } from '../../services/assignmentClientHelpers';
 import {
@@ -695,18 +698,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     progressPercent: number;
     color: string;
   } => {
-    // 1. Unassigned
-    if (!isTicketAssigned(t)) {
-      return { category: 'unassigned', label: 'Belum Di-assign', progressPercent: 0, color: 'text-slate-500' };
-    }
-
-    // 2. Problem / Cancelled
+    // 1. Problem / Cancelled (checked before unassigned so cancelled WOs are never miscounted as Unsign)
     if (
       t.statusWOInstaller === 'Failed / Cancelled' ||
       t.statusWOAgent === 'Cancelled' ||
       t.statusWhatsApp === 'cancelled'
     ) {
       return { category: 'problem', label: 'Bermasalah / Batal', progressPercent: 10, color: 'text-rose-600' };
+    }
+
+    // 2. Unassigned
+    if (!isTicketAssigned(t)) {
+      return { category: 'unassigned', label: 'Belum Di-assign', progressPercent: 0, color: 'text-slate-500' };
     }
 
     // 3. Completed
@@ -772,12 +775,11 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     let problem = 0;
 
     const todayContractorTickets = contractorTickets.filter(t => getTicketAppointmentDate(t) === todayWIB);
+    unassigned = countLeaderUnsignWorkOrders(contractorTickets, currentUser, todayWIB);
 
     todayContractorTickets.forEach(t => {
       const { category } = classifyTicketOperational(t);
-      if (category === 'unassigned') {
-        unassigned++;
-      } else {
+      if (category !== 'unassigned') {
         assigned++;
         if (category === 'waiting') waiting++;
         else if (category === 'in_progress') inProgress++;
@@ -815,7 +817,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       activeInstallers,
       idleInstallers
     };
-  }, [contractorTickets, myInstallers, todayWIB]);
+  }, [contractorTickets, currentUser, myInstallers, todayWIB]);
 
   // INSTALLER PROGRESS MONITORING ROWS (Section 4 & 5 - strictly counts appointment date today)
   const installerProgressRows = useMemo(() => {
@@ -1018,10 +1020,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         }
         if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
       } else if (activeTab === 'wo_assignment') {
-        // Default Assign WO view strictly displays unassigned WOs (!isTicketAssigned(t))
-        if (isTicketAssigned(t)) return false;
+        // Default Assign WO view strictly displays eligible unassigned WOs
+        if (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned) {
+          return false;
+        }
       } else {
-        if (statusFilter === 'unassigned' && isTicketAssigned(t)) return false;
+        if (statusFilter === 'unassigned' && (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned)) return false;
         if (statusFilter === 'assigned' && !isTicketAssigned(t)) return false;
         if (statusFilter === 'waiting' && category !== 'waiting') return false;
         if (statusFilter === 'in_progress' && category !== 'in_progress') return false;

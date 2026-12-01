@@ -1109,4 +1109,56 @@ export function buildTicketMyRepublicWoAssignedPayload(
   };
 }
 
+function fnv1aHashUpdate(hash: number, str: string): number {
+  let h = hash >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
 
+/**
+ * Computes a fast O(N) deterministic sync signature across ALL tickets in memory
+ * (without slicing/capping at 60/80 items) so WO Assigned aggregate counts always
+ * revalidate when any WO assignment, unassignment, archive, or deletion occurs.
+ */
+export function computeWoAssignedSyncSignature(tickets: Ticket[]): string {
+  if (!Array.isArray(tickets) || tickets.length === 0) {
+    return '0:0:0';
+  }
+  let assignedActiveCount = 0;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < tickets.length; i++) {
+    const t = tickets[i];
+    if (!t) continue;
+    const assigned = isTicketAssignedToTechnician(t);
+    if (assigned) {
+      assignedActiveCount++;
+    }
+    const piece = `${t.id || ''}:${t.updatedAt || ''}:${t.isDeleted ? 1 : 0}:${t.isArchived ? 1 : 0}:${t.installerId || ''}:${t.installerName || ''}:${t.assignedTo || ''}:${t.statusWOAgent || ''}:${t.statusWOInstaller || ''}:${t.approvalStatus || ''}|`;
+    hash = fnv1aHashUpdate(hash, piece);
+  }
+  return `${tickets.length}:${assignedActiveCount}:${hash.toString(16)}`;
+}
+
+/**
+ * Computes a fast O(N) deterministic sync signature across ALL tickets for Approval Today updates.
+ */
+export function computeApprovalTodaySyncSignature(tickets: Ticket[]): string {
+  if (!Array.isArray(tickets) || tickets.length === 0) {
+    return '0:0:0';
+  }
+  let approvedOrReopenedCount = 0;
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < tickets.length; i++) {
+    const t = tickets[i];
+    if (!t) continue;
+    if (t.approvedAt || t.reopenedAt || t.approvalStatus === 'APPROVED') {
+      approvedOrReopenedCount++;
+      const piece = `${t.id || ''}:${t.updatedAt || ''}:${t.approvalStatus || ''}:${t.approvedAt || ''}:${t.reopenedAt || ''}:${t.isDeleted ? 1 : 0}:${t.isArchived ? 1 : 0}|`;
+      hash = fnv1aHashUpdate(hash, piece);
+    }
+  }
+  return `${tickets.length}:${approvedOrReopenedCount}:${hash.toString(16)}`;
+}

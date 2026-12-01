@@ -136,6 +136,30 @@ export function hasPermission(role: UserRole, permission: Permission): boolean {
   return Array.isArray(permissions) ? permissions.includes(permission) : false;
 }
 
+export function canAccessVerificationDesk(
+  role?: UserRole | string | null,
+  permissionChecker?: (permission: Permission) => boolean,
+  navMenuItem?: { visible?: boolean; roles?: string[] } | null
+): boolean {
+  const normRole = String(role || '').trim().toLowerCase() as UserRole;
+  if (normRole !== 'super_admin' && normRole !== 'dispatch') {
+    return false;
+  }
+  if (navMenuItem) {
+    if (navMenuItem.visible === false) return false;
+    if (Array.isArray(navMenuItem.roles) && navMenuItem.roles.length > 0 && !navMenuItem.roles.includes(normRole)) {
+      return false;
+    }
+  }
+  if (normRole === 'super_admin') {
+    return true;
+  }
+  if (permissionChecker) {
+    return permissionChecker('view_all_wo') && permissionChecker('edit_technical_report');
+  }
+  return hasPermission('dispatch', 'view_all_wo') && hasPermission('dispatch', 'edit_technical_report');
+}
+
 // SHA-256 password hash generator with salt
 export async function hashPassword(password: string, salt: string = 'morajaws_secure_salt_2026'): Promise<string> {
   const enc = new TextEncoder();

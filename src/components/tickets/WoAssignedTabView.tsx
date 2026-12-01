@@ -26,6 +26,7 @@ import {
   WoAssignedRowItem,
   WoAssignedSortDirection,
   WoAssignedSortKey,
+  computeWoAssignedSyncSignature,
   toWoAssignedRow
 } from '../../services/ticketMyRepublicHelpers';
 import {
@@ -137,21 +138,10 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
   ]);
 
   // Auto-revalidate debounced when realtime assignment/progress updates arrive in AppContext
-  const assignmentFingerprint = useMemo(() => {
-    return contextTickets
-      .filter(
-        t =>
-          !t.isDeleted &&
-          !t.isArchived &&
-          (t.installerId || t.installerName || t.assignedTo || t.statusWOInstaller !== 'Unassigned')
-      )
-      .slice(0, 80)
-      .map(
-        t =>
-          `${t.id}:${t.updatedAt || ''}:${t.installerId || ''}:${t.installerName || ''}:${t.statusWOAgent || ''}:${t.statusWOInstaller || ''}:${t.approvalStatus || ''}`
-      )
-      .join('|');
-  }, [contextTickets]);
+  const assignmentFingerprint = useMemo(
+    () => computeWoAssignedSyncSignature(contextTickets),
+    [contextTickets]
+  );
 
   const firstFingerprintRef = useRef<string | null>(null);
   useEffect(() => {

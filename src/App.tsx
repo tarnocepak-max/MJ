@@ -42,6 +42,8 @@ import { ThemeBrandBackground } from './components/common/MoraRepublicBrandVisua
 import { safeLocalStorageGet, safeLocalStorageSet } from './utils/safeStorage';
 import { useBottomNavVisibility } from './hooks/useModalLayer';
 import type { DeletionNavContext } from './services/deletionManagementService';
+import { canAccessVerificationDesk } from './services/authService';
+import { countLeaderUnsignWorkOrders } from './services/assignmentClientHelpers';
 
 const DashboardOverview = lazyWithChunkRetry(
   () => import('./components/dashboard/DashboardOverview').then(m => ({ default: m.DashboardOverview })),
@@ -439,6 +441,22 @@ const MainLayout: React.FC = () => {
       setting_droplist: 'setting_droplist',
       system_health: 'system_health'
     };
+    if (activeTab === 'verification_desk' && !canAccessVerificationDesk(currentUser.role, hasPermission)) {
+      const safeHome =
+        currentUser.role === 'installer'
+          ? 'installer_dashboard'
+          : currentUser.role === 'leader'
+          ? 'wo_assignment'
+          : currentUser.role === 'dispatch'
+          ? 'tickets'
+          : 'dashboard';
+      setActiveTab(safeHome);
+      toast.warning(
+        'Hak akses untuk Antrean Verifikasi tidak tersedia untuk akun Anda.',
+        'Hak Akses Diperbarui'
+      );
+      return;
+    }
     const reqPerm = tabPermMap[activeTab];
     if (reqPerm && !hasPermission(reqPerm)) {
       const safeHome =
@@ -495,6 +513,9 @@ const MainLayout: React.FC = () => {
     if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
       targetTab = getRoleSafeDefaultTab(currentUser?.role);
     }
+    if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
+      targetTab = getRoleSafeDefaultTab(currentUser?.role);
+    }
     if (targetTab === 'database_management') {
       setDataDeletionNavContext(null);
     }
@@ -533,6 +554,9 @@ const MainLayout: React.FC = () => {
         if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
           targetTab = getRoleSafeDefaultTab(currentUser?.role);
         }
+        if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
+          targetTab = getRoleSafeDefaultTab(currentUser?.role);
+        }
         setActiveTab(targetTab);
         if (
           ['progress_dashboard', 'wo_assignment', 'reassign_wo', 'contractor_recap', 'monitoring_maps'].includes(
@@ -566,18 +590,10 @@ const MainLayout: React.FC = () => {
     return 'wo_assignment';
   }, [activeTab, leaderSubTab]);
 
-  // Scoped unassigned tickets count for Leader's contractor (strictly today WIB)
+  // Scoped unassigned (Unsign) tickets count for Leader's contractor & area (strictly today WIB)
   const leaderUnassignedCount = useMemo(() => {
     if (!isLoggedIn || currentUser?.role !== 'leader') return 0;
-    const myContractor = String(currentUser?.contractor || '').toLowerCase().trim();
-    return tickets.filter(t => {
-      if (t.isArchived || t.isDeleted) return false;
-      if (getTicketAppointmentDate(t) !== todayWIB) return false;
-      if (t.installerName) return false;
-      if (!myContractor) return true;
-      const tContractor = String(t.contactorName || t.contractorName || '').toLowerCase().trim();
-      return (tContractor && myContractor && (tContractor.includes(myContractor) || myContractor.includes(tContractor)));
-    }).length;
+    return countLeaderUnsignWorkOrders(tickets, currentUser, todayWIB);
   }, [isLoggedIn, tickets, currentUser, todayWIB]);
 
   // Helper matching for logged-in technician
@@ -911,11 +927,14 @@ const MainLayout: React.FC = () => {
           />
         );
       case 'verification_desk': {
-        const canAccessVerification =
-          currentUser.role === 'super_admin' ||
-          currentUser.role === 'dispatch';
+        const canAccessVerification = canAccessVerificationDesk(currentUser.role, hasPermission);
         if (!canAccessVerification) {
-          const redirectTarget = currentUser.role === 'leader' ? 'leader_portal' : 'dashboard';
+          const redirectTarget =
+            currentUser.role === 'leader'
+              ? 'leader_portal'
+              : currentUser.role === 'dispatch'
+              ? 'tickets'
+              : 'dashboard';
           return (
             <AccessDeniedRedirectView
               title="Akses Ditolak: Dispatch Verification & QC Desk"

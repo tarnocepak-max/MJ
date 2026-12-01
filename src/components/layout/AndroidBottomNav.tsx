@@ -3,9 +3,11 @@ import { useApp } from '../../context/AppContext';
 import { useUIConfig } from '../../context/UIConfigContext';
 import { useBottomNavVisibility } from '../../hooks/useModalLayer';
 import { DynamicCurvedBottomNav, DynamicCurvedNavItem } from './DynamicCurvedBottomNav';
+import { canAccessVerificationDesk, type Permission } from '../../services/authService';
 import {
   LayoutDashboard,
   Ticket as TicketIcon,
+  Inbox,
   FileSpreadsheet,
   MessageCircle,
   Menu
@@ -18,15 +20,117 @@ interface AndroidBottomNavProps {
   isMenuOpen: boolean;
 }
 
+export interface BuildAndroidBottomNavItemsParams {
+  role?: string | null;
+  hasPermission?: (permission: Permission) => boolean;
+  verifNavMenuItem?: { visible?: boolean; roles?: string[] } | null;
+  totalActiveTickets: number;
+  butuhApprovalCount: number;
+  unreadMessages: number;
+  isMenuOpen: boolean;
+  onNavigate: (tab: string) => void;
+  onToggleMenu: () => void;
+}
+
+export function buildAndroidBottomNavItems(
+  params: BuildAndroidBottomNavItemsParams
+): DynamicCurvedNavItem[] {
+  const {
+    role,
+    hasPermission,
+    verifNavMenuItem,
+    totalActiveTickets,
+    butuhApprovalCount,
+    unreadMessages,
+    isMenuOpen,
+    onNavigate,
+    onToggleMenu
+  } = params;
+
+  const isSuperOrDispatch = role === 'super_admin' || role === 'dispatch';
+  const canImportWO = role === 'super_admin';
+  const canSeeVerification = canAccessVerificationDesk(role, hasPermission, verifNavMenuItem);
+
+  const list: DynamicCurvedNavItem[] = [
+    {
+      id: 'dashboard',
+      label: 'Dashboard',
+      mobileLabel: 'Home',
+      icon: LayoutDashboard,
+      onClick: () => onNavigate('dashboard')
+    },
+    {
+      id: 'tickets',
+      label: 'Tiket WO',
+      icon: TicketIcon,
+      onClick: () => onNavigate('tickets'),
+      badge: totalActiveTickets > 0 ? totalActiveTickets : undefined,
+      badgeToneClass: 'bg-[#D45B66] dark:bg-rose-500 text-white font-bold'
+    }
+  ];
+
+  if (canSeeVerification) {
+    list.push({
+      id: 'verification_desk',
+      label: 'Verifikasi',
+      icon: Inbox,
+      onClick: () => onNavigate('verification_desk'),
+      badge: butuhApprovalCount > 0 ? butuhApprovalCount : undefined,
+      badgeToneClass: 'bg-[#D45B66] dark:bg-rose-500 text-white font-bold',
+      testId: 'android-bottom-nav-verifikasi'
+    });
+  }
+
+  if (canImportWO) {
+    list.push({
+      id: 'import',
+      label: 'Import WO',
+      mobileLabel: 'Import',
+      icon: FileSpreadsheet,
+      onClick: () => onNavigate('import')
+    });
+  } else if (isSuperOrDispatch) {
+    list.push({
+      id: 'report_data_wo',
+      label: 'Report WO',
+      mobileLabel: 'Report',
+      icon: FileSpreadsheet,
+      onClick: () => onNavigate('report_data_wo')
+    });
+  }
+
+  list.push(
+    {
+      id: 'contact_centre',
+      label: 'LiveChat',
+      icon: MessageCircle,
+      onClick: () => onNavigate('contact_centre'),
+      badge: unreadMessages > 0 ? unreadMessages : undefined,
+      badgeToneClass: 'bg-[#218A63] dark:bg-emerald-500 text-white font-bold'
+    },
+    {
+      id: '__menu__',
+      label: 'Menu',
+      icon: Menu,
+      onClick: onToggleMenu,
+      ariaCurrent: undefined,
+      ariaExpanded: isMenuOpen,
+      testId: 'mobile-bottom-menu-toggle'
+    }
+  );
+
+  return list;
+}
+
 export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
   activeTab,
   onNavigate,
   onToggleMenu,
   isMenuOpen
 }) => {
-  const { scopedTickets, currentUser, totalLiveChatUnreadCount } = useApp();
+  const { scopedTickets, currentUser, totalLiveChatUnreadCount, hasPermission } = useApp();
   const unreadMessages = totalLiveChatUnreadCount;
-  const { config } = useUIConfig();
+  const { config, standaloneMenus } = useUIConfig();
   const { isHidden } = useBottomNavVisibility();
   const navRef = useRef<HTMLElement | null>(null);
 
@@ -37,8 +141,18 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
   }, [isHidden]);
 
   const totalActiveTickets = scopedTickets.filter((t) => !t.isArchived && !t.isDeleted).length;
-  const isSuperOrDispatch = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
-  const canImportWO = currentUser.role === 'super_admin';
+  const butuhApprovalCount = useMemo(
+    () =>
+      scopedTickets.filter(
+        (t) => !t.isArchived && !t.isDeleted && t.approvalStatus === 'BUTUH APPROVAL'
+      ).length,
+    [scopedTickets]
+  );
+
+  const verifNavMenuItem = useMemo(
+    () => standaloneMenus.find((m) => m && m.id === 'verification_desk') || null,
+    [standaloneMenus]
+  );
 
   const touchSize =
     config.device?.android?.touchTargetSize === 'large'
@@ -47,62 +161,31 @@ export const AndroidBottomNav: React.FC<AndroidBottomNavProps> = ({
       ? 'compact'
       : 'default';
 
-  const items: DynamicCurvedNavItem[] = useMemo(() => {
-    const list: DynamicCurvedNavItem[] = [
-      {
-        id: 'dashboard',
-        label: 'Dashboard',
-        icon: LayoutDashboard,
-        onClick: () => onNavigate('dashboard')
-      },
-      {
-        id: 'tickets',
-        label: 'Tiket WO',
-        icon: TicketIcon,
-        onClick: () => onNavigate('tickets'),
-        badge: totalActiveTickets > 0 ? totalActiveTickets : undefined,
-        badgeToneClass: 'bg-[#D45B66] dark:bg-rose-500 text-white font-bold'
-      }
-    ];
-
-    if (canImportWO) {
-      list.push({
-        id: 'import',
-        label: 'Import WO',
-        icon: FileSpreadsheet,
-        onClick: () => onNavigate('import')
-      });
-    } else if (isSuperOrDispatch) {
-      list.push({
-        id: 'report_data_wo',
-        label: 'Report WO',
-        icon: FileSpreadsheet,
-        onClick: () => onNavigate('report_data_wo')
-      });
-    }
-
-    list.push(
-      {
-        id: 'contact_centre',
-        label: 'LiveChat',
-        icon: MessageCircle,
-        onClick: () => onNavigate('contact_centre'),
-        badge: unreadMessages > 0 ? unreadMessages : undefined,
-        badgeToneClass: 'bg-[#218A63] dark:bg-emerald-500 text-white font-bold'
-      },
-      {
-        id: '__menu__',
-        label: 'Menu',
-        icon: Menu,
-        onClick: onToggleMenu,
-        ariaCurrent: undefined,
-        ariaExpanded: isMenuOpen,
-        testId: 'mobile-bottom-menu-toggle'
-      }
-    );
-
-    return list;
-  }, [canImportWO, isSuperOrDispatch, totalActiveTickets, unreadMessages, isMenuOpen, onNavigate, onToggleMenu]);
+  const items: DynamicCurvedNavItem[] = useMemo(
+    () =>
+      buildAndroidBottomNavItems({
+        role: currentUser.role,
+        hasPermission,
+        verifNavMenuItem,
+        totalActiveTickets,
+        butuhApprovalCount,
+        unreadMessages,
+        isMenuOpen,
+        onNavigate,
+        onToggleMenu
+      }),
+    [
+      currentUser.role,
+      hasPermission,
+      verifNavMenuItem,
+      totalActiveTickets,
+      butuhApprovalCount,
+      unreadMessages,
+      isMenuOpen,
+      onNavigate,
+      onToggleMenu
+    ]
+  );
 
   const resolvedActiveId = useMemo(() => {
     if (isMenuOpen) return '__menu__';

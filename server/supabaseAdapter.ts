@@ -2404,7 +2404,7 @@ export async function getTicketMyRepublicAssignedCandidatesFromSupabase(options:
 
   try {
     const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 20;
+    const MAX_CHUNKS = 50;
     const allRows: any[] = [];
     let forceWildcardSelect = false;
 

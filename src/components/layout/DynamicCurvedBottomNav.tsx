@@ -151,6 +151,10 @@ export const DynamicCurvedBottomNav: React.FC<DynamicCurvedBottomNavProps> = ({
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = hasActive && item.id === activeId;
+          const isWideTextBadge =
+            typeof item.badge === 'string' && item.badge.trim().length > 4;
+          const renderedBadge =
+            typeof item.badge === 'number' && item.badge > 99 ? '99+' : item.badge;
 
           return (
             <button
@@ -176,9 +180,13 @@ export const DynamicCurvedBottomNav: React.FC<DynamicCurvedBottomNavProps> = ({
                   className="w-[19px] h-[19px] shrink-0 transition-transform duration-150 group-active:scale-90"
                 />
 
-                {item.badge !== undefined && (
+                {renderedBadge !== undefined && (
                   <span
-                    className={`absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 flex items-center justify-center rounded-full text-[8.5px] font-mono font-extrabold leading-none ring-2 tabular-nums ${
+                    className={`absolute flex items-center justify-center rounded-full font-mono font-extrabold leading-none ring-2 tabular-nums whitespace-nowrap ${
+                      isWideTextBadge
+                        ? '-top-3.5 left-1/2 -translate-x-1/2 w-auto px-1.5 h-[15px] text-[7.5px] sm:text-[8.5px] tracking-tight shadow-xs'
+                        : '-top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 text-[8.5px]'
+                    } ${
                       isActive
                         ? 'ring-[#7135B5] dark:ring-[#8B5CF6]'
                         : 'ring-[#F5EEFF] dark:ring-[#1E123B]'
@@ -186,7 +194,7 @@ export const DynamicCurvedBottomNav: React.FC<DynamicCurvedBottomNavProps> = ({
                       item.badgeToneClass || 'bg-[#D45B66] dark:bg-rose-500 text-white'
                     }`}
                   >
-                    {typeof item.badge === 'number' && item.badge > 99 ? '99+' : item.badge}
+                    {renderedBadge}
                   </span>
                 )}
 
@@ -203,8 +211,12 @@ export const DynamicCurvedBottomNav: React.FC<DynamicCurvedBottomNavProps> = ({
               </span>
 
               <span
-                className={`relative z-10 px-1 max-w-full truncate leading-none tracking-tight text-center transition-colors duration-200 ${
-                  touchSize === 'large' ? 'text-[10.5px]' : 'text-[9.5px]'
+                className={`relative z-10 px-0.5 max-w-full truncate leading-none tracking-tight text-center transition-colors duration-200 ${
+                  touchSize === 'large'
+                    ? 'text-[10px] sm:text-[10.5px]'
+                    : tabCount >= 6
+                    ? 'text-[8.5px] sm:text-[9.5px]'
+                    : 'text-[9.5px]'
                 } ${isActive ? 'mj-curved-nav-label-active' : 'mj-curved-nav-label-idle'}`}
               >
                 {item.mobileLabel ? (

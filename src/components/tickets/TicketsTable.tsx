@@ -31,6 +31,8 @@ import {
   TicketMyRepublicEvaluation,
   TicketMyRepublicSortKey,
   TicketMyRepublicSummary,
+  computeApprovalTodaySyncSignature,
+  computeWoAssignedSyncSignature,
   evaluateTicketMyRepublicStatus,
   getTicketCustomerAddressText,
   getTicketRemarksDispatchText,
@@ -156,13 +158,10 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   }, [debouncedSearch, sortKey, sortDir, pageSize, activeKpiDrilldown]);
 
   // Revalidate debounced when realtime context tickets update (approval/reopen/SSE)
-  const approvalFingerprint = useMemo(() => {
-    return contextTickets
-      .filter(t => t.approvedAt || t.reopenedAt || t.approvalStatus === 'APPROVED')
-      .slice(0, 60)
-      .map(t => `${t.id}:${t.updatedAt || ''}:${t.approvalStatus || ''}:${t.reopenedAt || ''}`)
-      .join('|');
-  }, [contextTickets]);
+  const approvalFingerprint = useMemo(
+    () => computeApprovalTodaySyncSignature(contextTickets),
+    [contextTickets]
+  );
 
   const firstFingerprintRef = useRef<string | null>(null);
   useEffect(() => {
@@ -244,21 +243,10 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
   }, [fetchDailyMonitoring, todayWIB, reloadNonce]);
 
   // Keep WO Assigned tab badge count synced from authoritative backend even while viewing Approval Today
-  const assignmentCountFingerprint = useMemo(() => {
-    return contextTickets
-      .filter(
-        t =>
-          !t.isDeleted &&
-          !t.isArchived &&
-          (t.installerId || t.installerName || t.assignedTo || t.statusWOInstaller !== 'Unassigned')
-      )
-      .slice(0, 60)
-      .map(
-        t =>
-          `${t.id}:${t.updatedAt || ''}:${t.installerId || ''}:${t.installerName || ''}:${t.statusWOInstaller || ''}`
-      )
-      .join('|');
-  }, [contextTickets]);
+  const assignmentCountFingerprint = useMemo(
+    () => computeWoAssignedSyncSignature(contextTickets),
+    [contextTickets]
+  );
 
   const fetchWoAssignedBadgeCount = useCallback(async () => {
     if (woAssignedCountAbortRef.current) {
@@ -292,7 +280,7 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
       window.clearTimeout(timer);
       woAssignedCountAbortRef.current?.abort();
     };
-  }, [activeSubTab, assignmentCountFingerprint, reloadNonce, fetchWoAssignedBadgeCount]);
+  }, [activeSubTab, assignmentCountFingerprint, reloadNonce, todayWIB, fetchWoAssignedBadgeCount]);
 
   const handleWoAssignedCountSync = useCallback((nextTotalAssigned: number) => {
     setWoAssignedCount(nextTotalAssigned);
@@ -374,7 +362,10 @@ export const TicketsTable: React.FC<TicketsTableProps> = ({ onSelectTicket }) =>
 
   const handleRefresh = async () => {
     if (isRefreshing) return;
-    await fetchDailyMonitoring('manual');
+    await Promise.all([
+      fetchDailyMonitoring('manual'),
+      fetchWoAssignedBadgeCount()
+    ]);
   };
 
   const renderSortIcon = (key: SortKey) => {

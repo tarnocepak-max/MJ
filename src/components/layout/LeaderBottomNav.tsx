@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { BarChart3, UserCheck, ArrowRightLeft, FileText, MapPin } from 'lucide-react';
 import { useBottomNavVisibility } from '../../hooks/useModalLayer';
 import { DynamicCurvedBottomNav, DynamicCurvedNavItem } from './DynamicCurvedBottomNav';
+import { formatLeaderUnsignBadge } from '../../services/assignmentClientHelpers';
 
 export type LeaderTabType =
   | 'progress_dashboard'
@@ -48,7 +49,7 @@ export const LeaderBottomNav: React.FC<LeaderBottomNavProps> = ({
         mobileLabel: 'Assign',
         icon: UserCheck,
         onClick: () => onTabChange('wo_assignment'),
-        badge: unassignedCount > 0 ? unassignedCount : undefined,
+        badge: formatLeaderUnsignBadge(unassignedCount),
         badgeToneClass: 'bg-[#D45B66] dark:bg-[#ba1a1a] text-white'
       },
       {
