@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 
 import {
   computeHotDeskReportStatusCounts,
-  resolveHotDeskWoReportCategory
+  resolveHotDeskWoReportCategory,
+  resolveTechnicianReportStatus
 } from '../src/services/woLifecycleService.ts';
 import { isEligibleForVerificationQueue } from '../src/services/ticketMyRepublicHelpers.ts';
 import {
@@ -525,7 +526,7 @@ test('Backend /api/work-orders/:id/approve-report: preserves remarksAgent strict
   }
 });
 
-test('Hot Desk QC Verification UI & Context Contracts: direct approve without modal, single bottom summary, 4 quick remarks, draft preservation & remarks separation', () => {
+test('Hot Desk QC Verification UI & Context Contracts: direct approve without modal, single per-WO status badge, 4 quick remarks, draft preservation & remarks separation', () => {
   const deskSrc = fs.readFileSync(
     path.join(process.cwd(), 'src/components/dashboard/DispatchVerificationDesk.tsx'),
     'utf8'
@@ -548,24 +549,61 @@ test('Hot Desk QC Verification UI & Context Contracts: direct approve without mo
   assert.ok(deskSrc.includes("handleOpenBulkActionConfirm('VERIFIED')"), 'Bulk Verify modal trigger must remain');
   assert.ok(deskSrc.includes("actionType: 'REVISION_REQUESTED'"), 'Revision modal trigger must remain');
 
-  // 3. Header and single bottom summary both render 4 badges from hotDeskStatusBadgeItems
-  assert.ok(deskSrc.includes('data-testid="hotdesk-hasil-report-header"'));
-  assert.ok(deskSrc.includes('HASIL REPORT TEKNISI'));
-  assert.ok(deskSrc.includes('data-testid="hotdesk-hasil-report-footer-summary"'));
-  assert.ok(deskSrc.includes('RINGKASAN HASIL REPORT TEKNISI'));
-  const summaryOccurrences = deskSrc.match(/RINGKASAN HASIL REPORT TEKNISI/g) || [];
-  assert.equal(summaryOccurrences.length, 1, 'Bottom summary must appear exactly once in Hot Desk modal');
+  // 3. No 4-badge recapitulation strips in Hot Desk QC Verifikasi; single per-WO StatusReportTeknisiBadge in modal
+  assert.equal(deskSrc.includes('data-testid="hotdesk-hasil-report-header"'), false, '4-badge header recapitulation strip must be removed');
+  assert.equal(deskSrc.includes('data-testid="hotdesk-hasil-report-footer-summary"'), false, '4-badge footer recapitulation strip must be removed');
+  assert.equal(deskSrc.includes('RINGKASAN HASIL REPORT TEKNISI'), false, 'Recapitulation summary label must be removed');
+  assert.equal(deskSrc.includes('hotDeskStatusBadgeItems'), false, '4-badge recapitulation array must be removed');
+  const modalStart = deskSrc.indexOf('role="dialog"');
+  const modalBody = modalStart > -1 ? deskSrc.slice(modalStart) : '';
+  const modalBadgeOccurrences = modalBody.match(/<StatusReportTeknisiBadge/g) || [];
+  assert.equal(modalBadgeOccurrences.length, 1, 'Hot Desk modal must render exactly 1 StatusReportTeknisiBadge for the active WO');
 
-  // 4. Quick Remarks templates preserved and guarded
+  // 4. Technician report badge mapping & strict separation from Dispatch approval/WO Agent decision
+  const pendThenApprovedReschedule = makeBaseTicket('sep_badge_1', {
+    approvalStatus: 'APPROVED',
+    dispatchApprovalStatus: 'Approved - Reschedule',
+    statusWOAgent: 'Reschedule',
+    reportStatusLabel: 'Pending',
+    progressReports: [{ id: 'pr_sep', reportStatus: 'Pending', timestamp: '2026-12-01T03:00:00.000Z' } as any],
+    technicalReport: { submittedAt: '2026-12-01T03:00:00.000Z', mainCategory: 'Pending', workResult: 'Tiang Penuh' } as any
+  });
+  const badgeBeforeAndAfterApprove = resolveTechnicianReportStatus(pendThenApprovedReschedule);
+  assert.equal(badgeBeforeAndAfterApprove.label, 'PENDING');
+  assert.equal(badgeBeforeAndAfterApprove.tone, 'amber_neon');
+
+  const doneTechReport = makeBaseTicket('sep_badge_2', {
+    approvalStatus: 'BUTUH APPROVAL',
+    reportStatusLabel: 'Done',
+    progressReports: [{ id: 'pr_done', reportStatus: 'Done', timestamp: '2026-12-01T04:00:00.000Z' } as any]
+  });
+  assert.equal(resolveTechnicianReportStatus(doneTechReport).label, 'DONE');
+  assert.equal(resolveTechnicianReportStatus(doneTechReport).tone, 'emerald_neon');
+
+  const reschTechReport = makeBaseTicket('sep_badge_3', {
+    approvalStatus: 'BUTUH APPROVAL',
+    reportStatusLabel: 'Reschedule'
+  });
+  assert.equal(resolveTechnicianReportStatus(reschTechReport).label, 'RESCHEDULE');
+  assert.equal(resolveTechnicianReportStatus(reschTechReport).tone, 'blue_neon');
+
+  const cancelTechReport = makeBaseTicket('sep_badge_4', {
+    approvalStatus: 'BUTUH APPROVAL',
+    reportStatusLabel: 'Cancel'
+  });
+  assert.equal(resolveTechnicianReportStatus(cancelTechReport).label, 'CANCEL');
+  assert.equal(resolveTechnicianReportStatus(cancelTechReport).tone, 'crimson_neon');
+
+  // 5. Quick Remarks templates preserved and guarded
   assert.ok(deskSrc.includes('+ Instalasi Sangat Rapi'));
   assert.ok(deskSrc.includes('+ Redaman Kurang Bagus'));
   assert.ok(deskSrc.includes('+ Foto Rumah Buram'));
   assert.ok(deskSrc.includes('+ Labeling Belum Terbaca'));
 
-  // 5. Draft & selectedWoAgentStatus preservation across same-ticket background refresh
+  // 6. Draft & selectedWoAgentStatus preservation across same-ticket background refresh
   assert.ok(deskSrc.includes('prevSelectedTicketIdRef.current === selectedTicket.id'));
 
-  // 6. AppContext supports ticketSnapshot and never mixes approval remarks into remarksAgent fallback
+  // 7. AppContext supports ticketSnapshot and never mixes approval remarks into remarksAgent fallback
   const approveStart = appCtxSrc.indexOf('const approveProgressReport = async');
   const approveEnd = appCtxSrc.indexOf('const bulkApproveProgressReports = async');
   const approveFnBody = appCtxSrc.slice(approveStart, approveEnd);

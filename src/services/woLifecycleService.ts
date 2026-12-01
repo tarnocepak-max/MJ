@@ -231,9 +231,11 @@ export interface TechnicianReportStatusResolution {
 }
 
 /**
- * Resolves the Technician Report Status badge strictly from authoritative WO & report
- * fields persisted in Supabase (progressReports, technicalReport, reportStatusLabel,
- * kendalaReports, and approvalStatus). Never fabricates dummy statuses.
+ * Resolves the Technician Report Status badge strictly from authoritative technician
+ * report fields persisted in Supabase (progressReports, technicalReport,
+ * reportStatusLabel, kendalaReports, and technician statusWOInstaller fallback
+ * when a report exists). Never reads or overrides with Dispatch approvalStatus,
+ * dispatchApprovalStatus, or statusWOAgent.
  */
 export function resolveTechnicianReportStatus(
   ticket: Ticket | null | undefined
@@ -257,8 +259,7 @@ export function resolveTechnicianReportStatus(
     tr &&
       (String(tr.submittedAt || '').trim() ||
         String(tr.mainCategory || '').trim() ||
-        String(tr.workResult || '').trim() ||
-        tr.verifiedByDispatch)
+        String(tr.workResult || '').trim())
   );
   const rawReportLabel = String(
     latestReport?.reportStatusLabel ||
@@ -268,35 +269,19 @@ export function resolveTechnicianReportStatus(
       tr?.workResult ||
       ''
   ).trim();
-  const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
   const hasSubmittedReport = Boolean(
     latestReport ||
       hasActualTechReport ||
-      rawReportLabel ||
-      canonicalApproval !== 'NONE'
+      rawReportLabel
   );
   const submittedAt = latestReport?.timestamp || tr?.submittedAt || undefined;
   const kendalaCount = Array.isArray(ticket.kendalaReports) ? ticket.kendalaReports.length : 0;
-
-  if (canonicalApproval === 'REVISION') {
-    return {
-      key: 'REPORT_REVISION',
-      label: 'Report Revision',
-      tone: 'violet_glass',
-      hasReport: true,
-      rawStatus: rawReportLabel || ticket.approvalStatus,
-      submittedAt,
-      detail: ticket.rejectionReason
-        ? `Laporan dikembalikan untuk revisi: ${ticket.rejectionReason}`
-        : 'Laporan dikembalikan oleh Dispatch untuk revisi teknisi.'
-    };
-  }
 
   if (!hasSubmittedReport) {
     if (kendalaCount > 0) {
       return {
         key: 'REPORT_PENDING',
-        label: 'Report Pending',
+        label: 'PENDING',
         tone: 'amber_neon',
         hasReport: true,
         rawStatus: 'KENDALA',
@@ -312,53 +297,100 @@ export function resolveTechnicianReportStatus(
     };
   }
 
-  const upperRaw = rawReportLabel.toUpperCase();
-  const canonicalReport = getTicketCanonicalReportStatus(ticket);
+  const technicianCandidates = [
+    latestReport?.reportStatusLabel,
+    latestReport?.reportStatus,
+    ticket.reportStatusLabel,
+    tr?.mainCategory,
+    tr?.workResult,
+    ticket.statusWOInstaller
+  ];
 
-  if (upperRaw.includes('UNSUCCESS') || canonicalReport === 'CANCEL') {
+  let canonicalTechnicianStatus: CanonicalReportStatus = 'NONE';
+  let matchedRaw = rawReportLabel;
+  for (const candidate of technicianCandidates) {
+    const trimmed = String(candidate || '').trim();
+    if (!trimmed) continue;
+    const upperCandidate = trimmed.toUpperCase();
+    if (upperCandidate.includes('UNSUCCESS')) {
+      canonicalTechnicianStatus = 'CANCEL';
+      matchedRaw = trimmed;
+      break;
+    }
+    const normalized = normalizeCanonicalReportStatus(trimmed);
+    if (normalized !== 'NONE') {
+      canonicalTechnicianStatus = normalized;
+      if (!matchedRaw) matchedRaw = trimmed;
+      break;
+    }
+  }
+
+  if (canonicalTechnicianStatus === 'CANCEL') {
     return {
       key: 'REPORT_UNSUCCESS',
-      label: 'Report Unsuccess',
+      label: 'CANCEL',
       tone: 'crimson_neon',
       hasReport: true,
-      rawStatus: rawReportLabel || canonicalReport,
+      rawStatus: matchedRaw || 'CANCEL',
       submittedAt,
-      detail: `Laporan teknisi berstatus ${rawReportLabel || 'UNSUCCESS / CANCEL'}.`
+      detail: `Laporan teknisi berstatus ${matchedRaw || 'CANCEL'}.`
     };
   }
 
-  if (canonicalReport === 'PENDING') {
+  if (canonicalTechnicianStatus === 'PENDING') {
     return {
       key: 'REPORT_PENDING',
-      label: 'Report Pending',
+      label: 'PENDING',
       tone: 'amber_neon',
       hasReport: true,
-      rawStatus: rawReportLabel || 'PENDING',
+      rawStatus: matchedRaw || 'PENDING',
       submittedAt,
-      detail: `Laporan teknisi berstatus ${rawReportLabel || 'PENDING'}.`
+      detail: `Laporan teknisi berstatus ${matchedRaw || 'PENDING'}.`
     };
   }
 
-  if (canonicalReport === 'RESCHEDULE') {
+  if (canonicalTechnicianStatus === 'RESCHEDULE') {
     return {
       key: 'REPORT_RESCHEDULE',
-      label: 'Report Reschedule',
+      label: 'RESCHEDULE',
       tone: 'blue_neon',
       hasReport: true,
-      rawStatus: rawReportLabel || 'RESCHEDULE',
+      rawStatus: matchedRaw || 'RESCHEDULE',
       submittedAt,
-      detail: `Laporan teknisi berstatus ${rawReportLabel || 'RESCHEDULE'}.`
+      detail: `Laporan teknisi berstatus ${matchedRaw || 'RESCHEDULE'}.`
+    };
+  }
+
+  if (canonicalTechnicianStatus === 'COMPLETE') {
+    return {
+      key: 'REPORT_SUBMITTED',
+      label: 'DONE',
+      tone: 'emerald_neon',
+      hasReport: true,
+      rawStatus: matchedRaw || 'COMPLETE',
+      submittedAt,
+      detail: `Laporan teknisi berstatus ${matchedRaw || 'DONE'}.`
+    };
+  }
+
+  if (kendalaCount > 0) {
+    return {
+      key: 'REPORT_PENDING',
+      label: 'PENDING',
+      tone: 'amber_neon',
+      hasReport: true,
+      rawStatus: matchedRaw || 'KENDALA',
+      submittedAt,
+      detail: `Terdapat ${kendalaCount} laporan kendala lapangan dari teknisi.`
     };
   }
 
   return {
-    key: 'REPORT_SUBMITTED',
-    label: 'Report Submitted',
-    tone: 'emerald_neon',
-    hasReport: true,
-    rawStatus: rawReportLabel || 'COMPLETE',
-    submittedAt,
-    detail: `Laporan teknisi telah dikirim (${rawReportLabel || 'COMPLETE'}).`
+    key: 'NOT_SUBMITTED',
+    label: 'Belum Ada Report',
+    tone: 'slate_neutral',
+    hasReport: false,
+    detail: 'Status laporan teknisi belum tersedia.'
   };
 }
 

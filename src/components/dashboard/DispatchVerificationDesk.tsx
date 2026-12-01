@@ -50,7 +50,6 @@ import { DispatchApprovalWoAgentStatus, TechnicalPhotoSlot, Ticket, WOKpiSummary
 import {
   DISPATCH_APPROVAL_OPTIONS,
   computeClientKpiSummary,
-  computeHotDeskReportStatusCounts,
   dedupeTicketsByCanonicalId,
   getDispatchApprovalOutcomeLabel,
   getRecommendedDispatchWoAgentStatus,
@@ -63,14 +62,12 @@ import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { buildGoogleMapsCoordinateUrl, buildGoogleMapsSearchUrl, formatCoordinates, isValidCoordinatePair } from '../../services/mapsService';
 import { getSafePreviewUrl } from '../../services/storageCompatibility';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
-import { isEligibleForVerificationQueue, isTimestampInWibDate } from '../../services/ticketMyRepublicHelpers';
+import { isEligibleForVerificationQueue } from '../../services/ticketMyRepublicHelpers';
 import {
   StatusAgentBadge,
   StatusApprovalBadge,
   StatusInstallerBadge,
-  StatusReportTeknisiBadge,
-  UNIFIED_BADGE_BASE_CLASS,
-  UNIFIED_NEON_TONES
+  StatusReportTeknisiBadge
 } from '../common/Badge';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
@@ -422,29 +419,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
       allQueue
     };
   }, [activeOperationalTickets, todayWIB]);
-
-  // Real-time deduplicated 4-status counts (DONE, PENDING, RESCHEDULE, CANCEL) for Hot Desk QC
-  const hotDeskReportCounts = useMemo(() => {
-    const todayApprovedTickets = activeOperationalTickets.filter(t =>
-      isTimestampInWibDate(t.approvedAt || t.closedAt, todayWIB)
-    );
-    const pool = dedupeTicketsByCanonicalId([
-      ...todayTickets,
-      ...queueBuckets.allQueue,
-      ...todayApprovedTickets
-    ]);
-    return computeHotDeskReportStatusCounts(pool);
-  }, [activeOperationalTickets, todayTickets, queueBuckets.allQueue, todayWIB]);
-
-  const hotDeskStatusBadgeItems = useMemo(
-    () => [
-      { key: 'DONE' as const, label: 'DONE', count: hotDeskReportCounts.done, tone: UNIFIED_NEON_TONES.emerald_neon },
-      { key: 'PENDING' as const, label: 'PENDING', count: hotDeskReportCounts.pending, tone: UNIFIED_NEON_TONES.amber_neon },
-      { key: 'RESCHEDULE' as const, label: 'RESCHEDULE', count: hotDeskReportCounts.reschedule, tone: UNIFIED_NEON_TONES.blue_neon },
-      { key: 'CANCEL' as const, label: 'CANCEL', count: hotDeskReportCounts.cancel, tone: UNIFIED_NEON_TONES.crimson_neon }
-    ],
-    [hotDeskReportCounts]
-  );
 
   // Aging distribution & KPI secondary calculations from real ticket timestamps
   const telemetryStats = useMemo(() => {
@@ -2834,31 +2808,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
               </div>
             </div>
 
-            {/* HASIL REPORT TEKNISI HEADER STRIP (4 Real-Time Status Badges) */}
-            <div
-              data-testid="hotdesk-hasil-report-header"
-              className="px-4 sm:px-6 lg:px-8 py-2 bg-[var(--theme-surface-soft)] dark:bg-[#1a0f33] border-b border-[var(--theme-border)] dark:border-[#35105e] flex flex-wrap items-center justify-between gap-2 shrink-0"
-            >
-              <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                HASIL REPORT TEKNISI
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {hotDeskStatusBadgeItems.map(item => (
-                  <span
-                    key={item.key}
-                    data-testid={`hotdesk-header-badge-${item.key.toLowerCase()}`}
-                    className={`${UNIFIED_BADGE_BASE_CLASS} px-2.5 py-0.5 text-[10px] leading-[14px] ${item.tone.container}`}
-                  >
-                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${item.tone.dot}`} />
-                    <span>{item.label}</span>
-                    <span className="font-mono font-extrabold tabular-nums">
-                      (<AnimatedCount value={item.count} isLoading={showLoadingPlaceholder} />)
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-
             {/* MODAL BODY: TWO-COLUMN MASTER INSPECTION LAYOUT */}
             <div className="p-4 sm:p-6 lg:px-8 lg:py-6 min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain">
               <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
@@ -3748,31 +3697,6 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       <span>{decisionError}</span>
                     </div>
                   )}
-                </div>
-              </div>
-
-              {/* RINGKASAN STATUS HASIL REPORT TEKNISI (BAGIAN PALING BAWAH HOT DESK) */}
-              <div
-                data-testid="hotdesk-hasil-report-footer-summary"
-                className="mt-5 p-3.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#35105e] flex flex-wrap items-center justify-between gap-3"
-              >
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#cabde8]">
-                  RINGKASAN HASIL REPORT TEKNISI
-                </span>
-                <div className="flex flex-wrap items-center gap-2">
-                  {hotDeskStatusBadgeItems.map(item => (
-                    <span
-                      key={`footer-${item.key}`}
-                      data-testid={`hotdesk-footer-badge-${item.key.toLowerCase()}`}
-                      className={`${UNIFIED_BADGE_BASE_CLASS} px-2.5 py-1 text-[10.5px] leading-[15px] ${item.tone.container}`}
-                    >
-                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${item.tone.dot}`} />
-                      <span>{item.label}</span>
-                      <span className="font-mono font-extrabold tabular-nums">
-                        (<AnimatedCount value={item.count} isLoading={showLoadingPlaceholder} />)
-                      </span>
-                    </span>
-                  ))}
                 </div>
               </div>
             </div>

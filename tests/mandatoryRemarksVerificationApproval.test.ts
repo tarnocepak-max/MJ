@@ -794,7 +794,7 @@ test('Smart Approval Conditions A-D, Status Report Teknisi Badge Mapping, Concur
 
   const today = getJakartaDateStringServer();
 
-  // 1. STATUS REPORT TEKNISI mapping strictly from actual Supabase/WO fields
+  // 1. STATUS REPORT TEKNISI mapping strictly from actual Supabase/WO technician report fields (never approvalStatus / statusWOAgent)
   assert.equal(resolveTechnicianReportStatus(null).key, 'NOT_SUBMITTED');
   assert.equal(
     resolveTechnicianReportStatus({
@@ -807,13 +807,24 @@ test('Smart Approval Conditions A-D, Status Report Teknisi Badge Mapping, Concur
   );
   assert.equal(
     resolveTechnicianReportStatus({
+      id: 't_approved_no_report',
+      woNumber: 'WO-0B',
+      approvalStatus: 'APPROVED',
+      statusWOAgent: 'Done',
+      dispatchApprovalStatus: 'Approved - Done'
+    } as any).key,
+    'NOT_SUBMITTED',
+    'Approval or WO Agent status alone must never fabricate a technician report badge'
+  );
+  assert.equal(
+    resolveTechnicianReportStatus({
       id: 't_sub',
       woNumber: 'WO-1',
       approvalStatus: 'BUTUH APPROVAL',
       reportStatusLabel: 'COMPLETE',
       progressReports: [{ id: 'pr1', reportStatus: 'COMPLETE', timestamp: '2026-11-23T08:00:00Z' }]
     } as any).label,
-    'Report Submitted'
+    'DONE'
   );
   assert.equal(
     resolveTechnicianReportStatus({
@@ -823,7 +834,7 @@ test('Smart Approval Conditions A-D, Status Report Teknisi Badge Mapping, Concur
       reportStatusLabel: 'PENDING',
       kendalaReports: [{ id: 'k1', reasonLabel: 'Tiang Penuh', description: 'ODP penuh' }]
     } as any).label,
-    'Report Pending'
+    'PENDING'
   );
   assert.equal(
     resolveTechnicianReportStatus({
@@ -832,7 +843,7 @@ test('Smart Approval Conditions A-D, Status Report Teknisi Badge Mapping, Concur
       approvalStatus: 'BUTUH APPROVAL',
       reportStatusLabel: 'RESCHEDULE'
     } as any).label,
-    'Report Reschedule'
+    'RESCHEDULE'
   );
   assert.equal(
     resolveTechnicianReportStatus({
@@ -841,16 +852,18 @@ test('Smart Approval Conditions A-D, Status Report Teknisi Badge Mapping, Concur
       approvalStatus: 'BUTUH APPROVAL',
       reportStatusLabel: 'CANCEL'
     } as any).label,
-    'Report Unsuccess'
+    'CANCEL'
   );
   assert.equal(
     resolveTechnicianReportStatus({
       id: 't_rev',
       woNumber: 'WO-5',
       approvalStatus: 'REVISION',
+      statusWOAgent: 'Pending',
       reportStatusLabel: 'COMPLETE'
     } as any).label,
-    'Report Revision'
+    'DONE',
+    'Dispatch REVISION or statusWOAgent must never overwrite technician report status'
   );
 
   // 2. Cross-WO isolation & empty/unsaved draft rejection in resolvePersistedWoRemarks
