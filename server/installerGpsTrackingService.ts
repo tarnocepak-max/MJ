@@ -197,13 +197,15 @@ export async function getEffectiveGpsTrackingConfig(): Promise<GpsTrackingConfig
     if (isSupabaseMode()) {
       const client = getSupabaseBackendClient();
       if (client) {
-        const { data } = await client
+        const { data, error } = await client
           .from('app_settings')
-          .select('value')
-          .eq('key', 'gps_tracking_config')
+          .select('setting_value')
+          .eq('setting_key', 'gps_tracking_config')
           .maybeSingle();
-        if (data?.value) {
-          return normalizeGpsTrackingConfig(data.value);
+        if (error) {
+          console.warn('[InstallerGPS] Failed loading gps_tracking_config from app_settings:', error.message);
+        } else if (data?.setting_value) {
+          return normalizeGpsTrackingConfig(data.setting_value);
         }
       }
     }
@@ -864,7 +866,7 @@ export async function recordInstallerLocationStatusUpdate(params: {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
-        await client
+        const { error: sessErr } = await client
           .from('installer_sessions')
           .update({
             last_heartbeat_at: nowIso,
@@ -874,9 +876,12 @@ export async function recordInstallerLocationStatusUpdate(params: {
           })
           .eq('session_id', params.sessionId)
           .eq('installer_id', params.installer.id);
+        if (sessErr) {
+          console.warn('[InstallerGPS] Failed updating installer_sessions fault status:', sessErr.message);
+        }
 
         if (EXPLICIT_FAULT_LOCATION_STATUSES.has(params.locationStatus)) {
-          await client
+          const { error: locErr } = await client
             .from('installer_current_locations')
             .update({
               location_status: params.locationStatus,
@@ -884,8 +889,13 @@ export async function recordInstallerLocationStatusUpdate(params: {
               updated_at: nowIso
             })
             .eq('installer_id', params.installer.id);
+          if (locErr) {
+            console.warn('[InstallerGPS] Failed updating installer_current_locations fault status:', locErr.message);
+          }
         }
-      } catch {}
+      } catch (err: any) {
+        console.warn('[InstallerGPS] recordLocationStatusFault Supabase error:', err?.message || err);
+      }
     }
   }
 
@@ -997,7 +1007,7 @@ export async function recordInstallerHeartbeat(params: {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
-        await client
+        const { error: hbErr } = await client
           .from('installer_sessions')
           .update({
             last_heartbeat_at: nowIso,
@@ -1007,7 +1017,12 @@ export async function recordInstallerHeartbeat(params: {
           })
           .eq('session_id', params.sessionId)
           .eq('installer_id', params.installer.id);
-      } catch {}
+        if (hbErr) {
+          console.warn('[InstallerGPS] Failed updating heartbeat in installer_sessions:', hbErr.message);
+        }
+      } catch (err: any) {
+        console.warn('[InstallerGPS] recordInstallerHeartbeat Supabase error:', err?.message || err);
+      }
     }
   }
 
@@ -1238,12 +1253,24 @@ export async function recordInstallerLocationUpdate(params: {
         }
       }
 
-      // Opportunistic retention cleanup
-      Promise.resolve(
+      // Opportunistic retention cleanup (await in serverless so invocation never freezes mid-RPC)
+      const isServerless = Boolean(
+        process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+      );
+      const cleanupPromise = Promise.resolve(
         client.rpc('cleanup_expired_installer_location_history', {
           p_retention_days: config.historyRetentionDays
         })
-      ).catch(() => {});
+      ).then(({ error: cleanupErr }) => {
+        if (cleanupErr) {
+          console.warn('[InstallerGPS] Location history retention cleanup warning:', cleanupErr.message);
+        }
+      }).catch((err: any) => {
+        console.warn('[InstallerGPS] Location history retention cleanup exception:', err?.message || err);
+      });
+      if (isServerless) {
+        await cleanupPromise;
+      }
     }
   }
 

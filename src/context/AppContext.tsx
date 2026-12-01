@@ -552,7 +552,7 @@ interface AppContextType {
   updateChatCategory: (id: string, updates: Partial<ChatCategoryConfig>, options?: { forceOverwrite?: boolean }) => Promise<{ success: boolean; error?: string }>;
   deleteChatCategory: (id: string, options?: { forceOverwrite?: boolean }) => Promise<{ success: boolean; error?: string }>;
   toggleChatCategoryActive: (id: string, options?: { forceOverwrite?: boolean }) => Promise<{ success: boolean; error?: string }>;
-  setTicketChatCategory: (ticketId: string, category: string) => Promise<void>;
+  setTicketChatCategory: (ticketId: string, category: string) => Promise<boolean>;
 
   // Hierarchical Droplist Management (Level 1: Status WO -> Level 2: Reason WO -> Level 3: Remarks)
   hierarchicalStatuses: HierarchicalStatus[];
@@ -4209,7 +4209,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUsers(prev => [...prev, newUser]);
     addAuditLog('Dispatch Account Registered', 'auth', newUser.id, `Super Admin registered Dispatch account: ${newUser.name} (@${newUser.username})`);
 
-    supabaseDb.createUser(newUser).catch(e => console.warn('[Supabase] Error saving dispatch account:', e));
+    void supabaseDb
+      .createUser(newUser)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal menyimpan akun Dispatch ke Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error saving dispatch account:', e);
+        setUsers(prev => prev.filter(u => u.id !== newUser.id));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal menyimpan akun Dispatch ke database.', 'Sinkronisasi Gagal');
+      });
 
     toast.success(`Akun Dispatch ${newUser.name} berhasil didaftarkan! Terbitkan token reset sekali pakai di Manajemen User untuk aktivasi aman.`, 'Registrasi Sukses');
     return { success: true, user: newUser };
@@ -4261,7 +4273,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: new Date().toISOString()
       };
       setContractors(prev => [...prev, matchedContractor!]);
-      supabaseDb.createContractor(matchedContractor).catch(e => console.warn('[Supabase] Error saving contractor:', e));
+      const createdContractorId = matchedContractor.id;
+      void supabaseDb
+        .createContractor(matchedContractor)
+        .then(res => {
+          if (!res.success) {
+            throw new Error(res.error?.message || 'Gagal menyimpan kontraktor baru ke Supabase.');
+          }
+        })
+        .catch(e => {
+          console.warn('[Supabase] Error saving contractor:', e);
+          setContractors(prev => prev.filter(c => c.id !== createdContractorId));
+          setSyncStatus('ERROR');
+          toast.error(e?.message || 'Gagal menyimpan kontraktor baru ke database.', 'Sinkronisasi Gagal');
+        });
       addAuditLog(
         'Contractor Auto-Registered with Leader',
         'ui_config',
@@ -4271,12 +4296,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       // Ensure area is added to contractor coverage if not already there
       if (data.area && !matchedContractor.coverageAreas.some(a => a.toLowerCase() === data.area.toLowerCase())) {
+        const previousContractorObj = { ...matchedContractor };
         const updatedAreas = [...matchedContractor.coverageAreas, data.area];
         const updatedContractorObj = { ...matchedContractor, coverageAreas: updatedAreas, leaderName: matchedContractor.leaderName || cleanName };
         setContractors(prev =>
           prev.map(c => c.id === matchedContractor!.id ? updatedContractorObj : c)
         );
-        supabaseDb.updateContractor(matchedContractor.id, updatedContractorObj).catch(e => console.warn('[Supabase] Error updating contractor:', e));
+        void supabaseDb
+          .updateContractor(matchedContractor.id, updatedContractorObj)
+          .then(res => {
+            if (!res.success) {
+              throw new Error(res.error?.message || 'Gagal memperbarui area cakupan kontraktor di Supabase.');
+            }
+          })
+          .catch(e => {
+            console.warn('[Supabase] Error updating contractor:', e);
+            setContractors(prev => prev.map(c => (c.id === previousContractorObj.id ? previousContractorObj : c)));
+            setSyncStatus('ERROR');
+            toast.error(e?.message || 'Gagal memperbarui area kontraktor ke database.', 'Sinkronisasi Gagal');
+          });
       }
     }
 
@@ -4296,7 +4334,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setUsers(prev => [...prev, newUser]);
-    supabaseDb.createUser(newUser).catch(e => console.warn('[Supabase] Error saving leader user:', e));
+    void supabaseDb
+      .createUser(newUser)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal menyimpan akun Leader ke Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error saving leader user:', e);
+        setUsers(prev => prev.filter(u => u.id !== newUser.id));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal menyimpan akun Leader ke database.', 'Sinkronisasi Gagal');
+      });
 
     // Update contractor's leader if empty
     setContractors(prev =>
@@ -4357,7 +4407,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setUsers(prev => [...prev, newUser]);
-    supabaseDb.createUser(newUser).catch(e => console.warn('[Supabase] Error saving installer user:', e));
+    void supabaseDb
+      .createUser(newUser)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal menyimpan akun Installer ke Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error saving installer user:', e);
+        setUsers(prev => prev.filter(u => u.id !== newUser.id));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal menyimpan akun Installer ke database.', 'Sinkronisasi Gagal');
+      });
     addAuditLog('Installer Account Registered', 'auth', newUser.id, `${currentUser.name} registered Installer: ${newUser.name} under ${contractorName} (${assignedArea})`);
 
     toast.success('BERHASIL – Akun Installer berhasil dibuat.', 'Registrasi Sukses');
@@ -4370,13 +4432,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: 'Akses Ditolak: Hanya Super Admin yang berwenang mengubah status aktif akun pengguna.' };
     }
     const targetUser = users.find(u => u.id === userId);
-    if (targetUser) {
-      supabaseDb.updateUser(targetUser.id, { active: !targetUser.active }).catch(e => console.warn('[Supabase] Error toggling user status:', e));
+    if (!targetUser) {
+      return { success: false, error: 'Akun pengguna tidak ditemukan.' };
     }
+    const previousActive = Boolean(targetUser.active);
+    const nextActive = !previousActive;
+    void supabaseDb
+      .updateUser(targetUser.id, { active: nextActive })
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal mengubah status akun di Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error toggling user status:', e);
+        setUsers(prev => prev.map(u => (u.id === targetUser.id ? { ...u, active: previousActive } : u)));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal memperbarui status akun di database.', 'Sinkronisasi Gagal');
+      });
     setUsers(prev =>
       prev.map(u => {
         if (u.id !== userId) return u;
-        const nextActive = !u.active;
         addAuditLog('User Status Changed', 'auth', u.id, `Status akun ${u.name} diubah menjadi ${nextActive ? 'Aktif' : 'Nonaktif'}`);
         toast.info(`Status akun ${u.name} diubah menjadi ${nextActive ? 'Aktif' : 'Nonaktif'}.`, 'Status Akun Diubah');
         return { ...u, active: nextActive };
@@ -4392,9 +4468,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: 'Akses Ditolak: Hanya Super Admin yang berwenang mereset kata sandi akun pengguna.' };
     }
     const targetUser = users.find(u => u.id === userId);
-    if (targetUser) {
-      supabaseDb.resetUserPassword(targetUser.id).catch(e => console.warn('[Supabase] Error resetting user password:', e));
+    if (!targetUser) {
+      return { success: false, error: 'Akun pengguna tidak ditemukan.' };
     }
+    const previousMustChange = Boolean(targetUser.mustChangePassword);
+    void supabaseDb
+      .resetUserPassword(targetUser.id)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal mereset kata sandi pengguna di Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error resetting user password:', e);
+        setUsers(prev => prev.map(u => (u.id === targetUser.id ? { ...u, mustChangePassword: previousMustChange } : u)));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal mencabut sesi / reset sandi pengguna di database.', 'Sinkronisasi Gagal');
+      });
     setUsers(prev =>
       prev.map(u => {
         if (u.id !== userId) return u;
@@ -8688,7 +8778,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lastUpdated: new Date().toISOString()
     };
     setTemplates(prev => [newTpl, ...prev]);
-    supabaseDb.saveWaTemplate(newTpl).catch(e => console.warn('[Supabase] Error saving template:', e));
+    void supabaseDb
+      .saveWaTemplate(newTpl)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal menyimpan template WhatsApp ke Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error saving template:', e);
+        setTemplates(prev => prev.filter(t => t.id !== newTpl.id));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal menyimpan template WhatsApp ke database.', 'Sinkronisasi Gagal');
+      });
     addAuditLog('Template Created', 'template', newTpl.id, `Created WhatsApp template: ${newTpl.name}`);
     return newTpl;
   };
@@ -8699,16 +8801,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toast.error(errMsg, 'Akses Ditolak');
       return;
     }
-    setTemplates(prev =>
-      prev.map(t => {
-        if (t.id === id) {
-          const updated = { ...t, ...updates, version: t.version + 1, lastUpdated: new Date().toISOString(), updatedBy: currentUser.name };
-          supabaseDb.saveWaTemplate(updated).catch(e => console.warn('[Supabase] Error updating template:', e));
-          return updated;
+    const previousTpl = templates.find(t => t.id === id);
+    if (!previousTpl) return;
+    const updatedTpl: WhatsAppTemplate = {
+      ...previousTpl,
+      ...updates,
+      version: previousTpl.version + 1,
+      lastUpdated: new Date().toISOString(),
+      updatedBy: currentUser.name
+    };
+    setTemplates(prev => prev.map(t => (t.id === id ? updatedTpl : t)));
+    void supabaseDb
+      .saveWaTemplate(updatedTpl)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal memperbarui template WhatsApp di Supabase.');
         }
-        return t;
       })
-    );
+      .catch(e => {
+        console.warn('[Supabase] Error updating template:', e);
+        setTemplates(prev => prev.map(t => (t.id === id ? previousTpl : t)));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal memperbarui template WhatsApp di database.', 'Sinkronisasi Gagal');
+      });
     addAuditLog('Template Updated', 'template', id, `Updated WhatsApp template: ${updates.name || id}`);
   };
 
@@ -8718,8 +8833,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toast.error(errMsg, 'Akses Ditolak');
       return;
     }
+    const previousTpl = templates.find(t => t.id === id);
     setTemplates(prev => prev.filter(t => t.id !== id));
-    supabaseDb.deleteWaTemplate(id).catch(e => console.warn('[Supabase] Error deleting template:', e));
+    void supabaseDb
+      .deleteWaTemplate(id)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal menghapus template WhatsApp di Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error deleting template:', e);
+        if (previousTpl) {
+          setTemplates(prev => [previousTpl, ...prev]);
+        }
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal menghapus template WhatsApp di database.', 'Sinkronisasi Gagal');
+      });
     addAuditLog('Template Deleted', 'template', id, `Deleted template ${id}`);
   };
 
@@ -8825,18 +8955,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saveChatCategoriesDbFirst(updated, `Toggled chat category ${id}`, Boolean(options.forceOverwrite));
   };
 
-  const setTicketChatCategory = async (ticketId: string, category: string) => {
+  const setTicketChatCategory = async (ticketId: string, category: string): Promise<boolean> => {
     const target = getTicketById(ticketId);
-    if (!target) return;
+    if (!target) return false;
+    const prevCategory = target.chatCategory;
+    const prevUpdatedAt = target.updatedAt;
     const now = new Date().toISOString();
     setTickets(prev =>
       prev.map(t => (t.id === ticketId ? { ...t, chatCategory: category, updatedAt: now } : t))
     );
     try {
-      await supabaseDb.updateWorkOrder(target.id, { chatCategory: category, updatedAt: now });
+      const res = await supabaseDb.updateWorkOrder(target.id, { chatCategory: category, updatedAt: now });
+      if (!res.success) {
+        throw new Error(res.error?.message || 'Gagal menyimpan kategori chat ke database.');
+      }
       addAuditLog('Chat Category Assigned', 'ticket', ticketId, `Assigned category ${category} to WO ${target.woNumber}`);
-    } catch (e) {
+      return true;
+    } catch (e: any) {
       console.warn('[Supabase] Error saving ticket chat category:', e);
+      setTickets(prev =>
+        prev.map(t => (t.id === ticketId ? { ...t, chatCategory: prevCategory, updatedAt: prevUpdatedAt } : t))
+      );
+      setSyncStatus('ERROR');
+      toast.error(e?.message || 'Gagal menyimpan kategori chat ke database.', 'Sinkronisasi Gagal');
+      return false;
     }
   };
 

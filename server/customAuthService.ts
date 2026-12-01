@@ -13,6 +13,26 @@ import {
 import type { ServerUser, ServerSession } from '../server.ts';
 import { db, saveDatabaseToDisk, isLocalJsonModeAllowed, logServerAuditAsync, hashPasswordLegacy } from '../server.ts';
 
+function sanitizeAuthUserForClient(u: any): Omit<ServerUser, 'passwordHash'> {
+  if (!u || typeof u !== 'object') return u;
+  const {
+    passwordHash: _ph,
+    password_hash: _ph2,
+    resetTokenHash: _rth,
+    reset_token_hash: _rth2,
+    resetTokenExpiresAt: _rte,
+    reset_token_expires_at: _rte2,
+    resetTokenIssuedAt: _rti,
+    reset_token_issued_at: _rti2,
+    resetTokenUsedAt: _rtu,
+    reset_token_used_at: _rtu2,
+    passwordHistoryHashes: _phh,
+    password_history_hashes: _phh2,
+    ...safe
+  } = u;
+  return safe;
+}
+
 // ==============================================================================
 // MORAJAWS CUSTOM AUTHENTICATION SERVICE
 // Internal authentication engine for MoraJaws using Supabase PostgreSQL as MAIN DB.
@@ -481,8 +501,11 @@ export async function persistNewAuthSession(params: {
   ipAddress?: string;
   userAgent?: string;
   sessionVersion?: number;
+  role?: ServerUser['role'];
+  username?: string;
+  name?: string;
 }): Promise<{ sessionId: string; expiresAt: string }> {
-  const { userId, accessToken, refreshToken, ipAddress, userAgent, sessionVersion = 1 } = params;
+  const { userId, accessToken, refreshToken, ipAddress, userAgent, sessionVersion = 1, role, username, name } = params;
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const expiresAt = new Date(now + ACCESS_TOKEN_TTL_MS).toISOString();
@@ -522,68 +545,71 @@ export async function persistNewAuthSession(params: {
 
   const client = getSupabaseBackendClient();
   if (client) {
-    try {
-      const { error: sessErr } = await client.from('auth_sessions').insert([
-        {
-          id: sessionId,
-          user_id: userId,
-          session_id_hash: sessionHash,
-          token_hash: sessionHash,
-          expires_at: expiresAt,
-          last_activity_at: nowIso,
-          ip_address: ipAddress || null,
-          user_agent: userAgent || null,
-          device_type: sessionRecord.deviceType,
-          created_at: nowIso
-        }
-      ]);
-      if (sessErr) {
-        console.warn('[CustomAuth] Failed to insert into auth_sessions:', sessErr.message);
+    const { error: sessErr } = await client.from('auth_sessions').insert([
+      {
+        id: sessionId,
+        user_id: userId,
+        session_id_hash: sessionHash,
+        token_hash: sessionHash,
+        expires_at: expiresAt,
+        last_activity_at: nowIso,
+        ip_address: ipAddress || null,
+        user_agent: userAgent || null,
+        device_type: sessionRecord.deviceType,
+        created_at: nowIso
       }
+    ]);
+    if (sessErr) {
+      console.warn('[CustomAuth] Failed to insert into auth_sessions:', sessErr.message);
+      if (!isLocalJsonModeAllowed()) {
+        throw new Error(`Gagal menyimpan sesi autentikasi ke database: ${sessErr.message}`);
+      }
+    }
 
-      const { error: rtErr } = await client.from('refresh_tokens').insert([
-        {
-          id: rtId,
-          user_id: userId,
-          session_id: sessionId,
-          token_hash: rtHash,
-          expires_at: refreshExpiresAt,
-          created_at: nowIso
-        }
-      ]);
-      if (rtErr) {
-        console.warn('[CustomAuth] Failed to insert into refresh_tokens:', rtErr.message);
+    const { error: rtErr } = await client.from('refresh_tokens').insert([
+      {
+        id: rtId,
+        user_id: userId,
+        session_id: sessionId,
+        token_hash: rtHash,
+        expires_at: refreshExpiresAt,
+        created_at: nowIso
       }
-    } catch (err: any) {
-      console.warn('[CustomAuth] Session insert exception:', err?.message || err);
+    ]);
+    if (rtErr) {
+      console.warn('[CustomAuth] Failed to insert into refresh_tokens:', rtErr.message);
+      if (!isLocalJsonModeAllowed()) {
+        throw new Error(`Gagal menyimpan refresh token ke database: ${rtErr.message}`);
+      }
     }
   }
 
-  // Always store in memory / local store for immediate access and fallback
-  LOCAL_AUTH_SESSIONS.push(sessionRecord);
-  LOCAL_REFRESH_TOKENS.push(rtRecord);
+  // Only populate in-memory fallback stores when local JSON mode is enabled or Supabase is unconfigured
+  if (!client || isLocalJsonModeAllowed()) {
+    LOCAL_AUTH_SESSIONS.push(sessionRecord);
+    LOCAL_REFRESH_TOKENS.push(rtRecord);
 
-  // Sync to server.ts SERVER_SESSIONS array so existing server checks seamlessly recognize it
-  const existingSessIdx = db.sessions ? db.sessions.findIndex((s: any) => s.sessionId === sessionId) : -1;
-  const serverSess: ServerSession = {
-    sessionId,
-    token: accessToken,
-    userId,
-    username: '', // Populated by caller
-    name: '',     // Populated by caller
-    role: 'super_admin',
-    sessionVersion,
-    loginAt: nowIso,
-    lastActivityAt: nowIso,
-    expiresAt,
-    status: 'active',
-    ipAddress,
-    userAgent
-  };
-  if (existingSessIdx >= 0 && db.sessions) {
-    db.sessions[existingSessIdx] = serverSess;
-  } else if (db.sessions) {
-    db.sessions.push(serverSess);
+    const existingSessIdx = db.sessions ? db.sessions.findIndex((s: any) => s.sessionId === sessionId) : -1;
+    const serverSess: ServerSession = {
+      sessionId,
+      token: accessToken,
+      userId,
+      username: username || '',
+      name: name || '',
+      role: role || 'installer',
+      sessionVersion,
+      loginAt: nowIso,
+      lastActivityAt: nowIso,
+      expiresAt,
+      status: 'active',
+      ipAddress,
+      userAgent
+    };
+    if (existingSessIdx >= 0 && db.sessions) {
+      db.sessions[existingSessIdx] = serverSess;
+    } else if (db.sessions) {
+      db.sessions.push(serverSess);
+    }
   }
 
   return { sessionId, expiresAt };
@@ -760,12 +786,14 @@ export async function verifyAccessToken(
   ) {
     matchedSession.revokedAt = new Date().toISOString();
     if (client) {
-      Promise.resolve(
-        client
+      try {
+        await client
           .from('auth_sessions')
           .update({ revoked_at: new Date().toISOString() })
-          .eq('id', matchedSession.id)
-      ).catch(() => {});
+          .eq('id', matchedSession.id);
+      } catch (err: any) {
+        console.warn('[CustomAuth] Failed revoking stale session version:', err?.message || err);
+      }
     }
     return {
       success: false,
@@ -776,16 +804,25 @@ export async function verifyAccessToken(
     };
   }
 
-  // Extend last activity timestamp in database asynchronously
+  // Extend last activity timestamp in database
+  const activityIso = new Date().toISOString();
   if (client) {
-    Promise.resolve(
+    const isServerless = Boolean(
+      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    const activityPromise = Promise.resolve(
       client
         .from('auth_sessions')
-        .update({ last_activity_at: new Date().toISOString() })
+        .update({ last_activity_at: activityIso })
         .eq('id', matchedSession.id)
-    ).catch(() => {});
+    ).catch((err: any) => {
+      console.warn('[CustomAuth] Failed updating last_activity_at:', err?.message || err);
+    });
+    if (isServerless) {
+      await activityPromise;
+    }
   }
-  matchedSession.lastActivityAt = new Date().toISOString();
+  matchedSession.lastActivityAt = activityIso;
 
   return {
     success: true,
@@ -1020,7 +1057,7 @@ export async function rotateRefreshToken(
     localSess.lastActivityAt = nowIso;
   }
 
-  const { passwordHash: _, ...safeUser } = user;
+  const safeUser = sanitizeAuthUserForClient(user);
 
   return {
     success: true,
@@ -1384,9 +1421,11 @@ export async function loginWithCustomAuth(params: {
         updates.locked_until = new Date(Date.now() + LOCKOUT_DURATION_MS).toISOString();
         updates.account_status = 'locked';
       }
-      Promise.resolve(
-        client.from('users').update(updates).eq('id', user.id)
-      ).catch(() => {});
+      try {
+        await client.from('users').update(updates).eq('id', user.id);
+      } catch (err: any) {
+        console.warn('[CustomAuth] Failed updating failed_login_count:', err?.message || err);
+      }
     }
 
     return {
@@ -1431,14 +1470,31 @@ export async function loginWithCustomAuth(params: {
   const refreshToken = generateSecureRefreshToken(currentVersion);
 
   // 6. Persist Session into Supabase PostgreSQL
-  const { sessionId, expiresAt } = await persistNewAuthSession({
-    userId: user.id,
-    accessToken,
-    refreshToken,
-    ipAddress,
-    userAgent,
-    sessionVersion: currentVersion
-  });
+  let sessionId = '';
+  let expiresAt = '';
+  try {
+    const persisted = await persistNewAuthSession({
+      userId: user.id,
+      accessToken,
+      refreshToken,
+      ipAddress,
+      userAgent,
+      sessionVersion: currentVersion,
+      role: user.role,
+      username: user.username,
+      name: user.name
+    });
+    sessionId = persisted.sessionId;
+    expiresAt = persisted.expiresAt;
+  } catch (sessErr: any) {
+    return {
+      success: false,
+      error: {
+        code: 'SESSION_PERSIST_FAILED',
+        message: sessErr?.message || 'Gagal membuat sesi login di database authoritative.'
+      }
+    };
+  }
 
   // 7. Update User login stats & reset failed login count in Supabase PostgreSQL
   const nowIso = new Date().toISOString();
@@ -1455,7 +1511,9 @@ export async function loginWithCustomAuth(params: {
           updated_at: nowIso
         })
         .eq('id', user.id);
-    } catch {}
+    } catch (statErr: any) {
+      console.warn('[CustomAuth] Failed updating last_login_at stats:', statErr?.message || statErr);
+    }
   }
 
   if (isLocalJsonModeAllowed()) {
@@ -1484,7 +1542,7 @@ export async function loginWithCustomAuth(params: {
     { ipAddress, userAgent, level: 'informational' }
   );
 
-  const { passwordHash: _, ...safeUser } = user;
+  const safeUser = sanitizeAuthUserForClient(user);
 
   return {
     success: true,

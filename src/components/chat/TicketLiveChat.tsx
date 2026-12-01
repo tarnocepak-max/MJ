@@ -69,6 +69,7 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
 
   const isInstaller = currentUser.role === 'installer';
   const isLeader = currentUser.role === 'leader';
+  const isSuperAdminOrDispatch = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
 
   const activeCategories = useMemo(() => {
     const seen = new Set<string>();
@@ -353,8 +354,14 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
         realtimeConnectionState={realtimeConnectionState}
         counterpartPresence={counterpartPresence}
         activeTypers={activeTypers}
-        activeCategoryName={hasValidCategory ? selectedCategory : ticket.chatCategory}
-        activeCategoryColor={currentCategoryObj?.color}
+        activeCategoryName={
+          isSuperAdminOrDispatch
+            ? undefined
+            : hasValidCategory
+            ? selectedCategory
+            : ticket.chatCategory
+        }
+        activeCategoryColor={isSuperAdminOrDispatch ? undefined : currentCategoryObj?.color}
         showContextStrip={showContextSummary}
         onBack={onBack}
         onToggleDetail={() =>

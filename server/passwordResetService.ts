@@ -178,7 +178,12 @@ async function loadJobsStore(forceReload = false): Promise<void> {
         }
         return;
       }
-    } catch {}
+      if (!res.success && res.error && !res.error.isNotFound) {
+        console.warn('[PasswordResetService] Failed loading jobs store from Supabase:', res.error.message);
+      }
+    } catch (err: any) {
+      console.warn('[PasswordResetService] Exception loading jobs store from Supabase:', err?.message || err);
+    }
   }
 
   const localList = db.appSettings?.[APP_SETTING_JOBS_KEY];
@@ -206,13 +211,18 @@ async function persistJobsStore(): Promise<void> {
   }
 
   if (isSupabaseAvailable()) {
-    try {
-      await saveAppSettingToSupabase(
-        APP_SETTING_JOBS_KEY,
-        serialized,
-        'Mass password reset orchestration metadata (no plaintext passwords)'
-      );
-    } catch {}
+    const saveRes = await saveAppSettingToSupabase(
+      APP_SETTING_JOBS_KEY,
+      serialized,
+      'Mass password reset orchestration metadata (no plaintext passwords)'
+    );
+    if (!saveRes.success) {
+      const msg = saveRes.error?.message || 'Gagal menyimpan state mass password reset ke Supabase.';
+      console.warn('[PasswordResetService] persistJobsStore Supabase warning:', msg);
+      if (!isLocalJsonModeAllowed()) {
+        throw new Error(msg);
+      }
+    }
   }
 }
 

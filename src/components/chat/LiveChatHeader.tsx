@@ -89,6 +89,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
   }, [isMoreOpen]);
 
   const identity = resolveConversationIdentity(ticket, currentRole);
+  const hideChatCategory = currentRole === 'super_admin' || currentRole === 'dispatch';
   const isStreamLive = isOnline && realtimeConnectionState === 'connected';
   const isPeerOnline = counterpartPresence?.status === 'online';
   const hasCheckIn = Boolean(ticket.checkInAt);
@@ -292,7 +293,7 @@ export const LiveChatHeader: React.FC<LiveChatHeaderProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {activeCategoryName && activeCategoryName.toUpperCase() !== 'UNCLASSIFIED' && (
+            {!hideChatCategory && activeCategoryName && activeCategoryName.toUpperCase() !== 'UNCLASSIFIED' && (
               <span
                 className="px-1.5 py-0.5 rounded font-mono text-[9.5px] font-bold text-white uppercase tracking-wide"
                 style={{ backgroundColor: activeCategoryColor || '#4F46E5' }}

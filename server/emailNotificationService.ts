@@ -403,11 +403,11 @@ export async function getEmailNotificationConfig(): Promise<EmailNotificationCon
       // Fallback to app_settings if migration 019 table isn't initialized yet
       const { data: appSet } = await client
         .from('app_settings')
-        .select('value')
-        .eq('key', 'email_notification_settings')
+        .select('setting_value')
+        .eq('setting_key', 'email_notification_settings')
         .maybeSingle();
-      if (appSet?.value && typeof appSet.value === 'object') {
-        cachedConfig = normalizeEmailConfig(appSet.value);
+      if (appSet?.setting_value && typeof appSet.setting_value === 'object') {
+        cachedConfig = normalizeEmailConfig(appSet.setting_value);
         cachedConfigLoadedAt = Date.now();
         return cachedConfig;
       }
@@ -489,11 +489,15 @@ export async function saveEmailNotificationConfig(
       }
     }
     if (client && dedicatedTablesMissing) {
-      await client.from('app_settings').upsert({
-        key: 'email_notification_settings',
-        value: merged,
-        updated_at: merged.updatedAt
-      });
+      await client.from('app_settings').upsert(
+        {
+          setting_key: 'email_notification_settings',
+          setting_value: merged,
+          description: 'MoraJaws Email Notification global configuration',
+          updated_at: merged.updatedAt
+        },
+        { onConflict: 'setting_key' }
+      );
     }
   }
 
@@ -556,13 +560,13 @@ export async function getEmailTemplates(): Promise<Record<EmailTemplateKey, Emai
       if (dedicatedTablesMissing) {
         const { data: appSet } = await client
           .from('app_settings')
-          .select('value')
-          .eq('key', 'email_notification_templates')
+          .select('setting_value')
+          .eq('setting_key', 'email_notification_templates')
           .maybeSingle();
-        if (appSet?.value && typeof appSet.value === 'object') {
+        if (appSet?.setting_value && typeof appSet.setting_value === 'object') {
           const merged = { ...defaults };
           for (const key of Object.keys(defaults) as EmailTemplateKey[]) {
-            const override = appSet.value[key];
+            const override = (appSet.setting_value as Record<string, any>)[key];
             if (override && typeof override === 'object') {
               merged[key] = {
                 ...defaults[key],
@@ -659,11 +663,15 @@ export async function saveEmailTemplate(
       }
     }
     if (client && dedicatedTablesMissing) {
-      await client.from('app_settings').upsert({
-        key: 'email_notification_templates',
-        value: nextMap,
-        updated_at: updated.updatedAt
-      });
+      await client.from('app_settings').upsert(
+        {
+          setting_key: 'email_notification_templates',
+          setting_value: nextMap,
+          description: 'MoraJaws Email Notification templates',
+          updated_at: updated.updatedAt
+        },
+        { onConflict: 'setting_key' }
+      );
     }
   }
 
@@ -2046,7 +2054,14 @@ export async function triggerDailyResetNotifications(params: {
   }
 
   if (queued > 0) {
-    void processEmailQueueBatch(20).catch(() => {});
+    const isServerless = Boolean(
+      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(20).catch(() => {});
+    } else {
+      void processEmailQueueBatch(20).catch(() => {});
+    }
   }
   return { queued, deduped, skipped };
 }
@@ -2119,7 +2134,14 @@ export async function triggerNewWoLeaderNotifications(params: {
   }
 
   if (queued > 0) {
-    void processEmailQueueBatch(15).catch(() => {});
+    const isServerless = Boolean(
+      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(15).catch(() => {});
+    } else {
+      void processEmailQueueBatch(15).catch(() => {});
+    }
   }
   return { queued, deduped, skipped };
 }
@@ -2302,7 +2324,14 @@ export async function triggerWoAssignedInstallerNotification(params: {
   });
 
   if (res.enqueued) {
-    void processEmailQueueBatch(10).catch(() => {});
+    const isServerless = Boolean(
+      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(10).catch(() => {});
+    } else {
+      void processEmailQueueBatch(10).catch(() => {});
+    }
   }
   return res;
 }
@@ -2559,7 +2588,14 @@ export async function triggerWoReassignedNotifications(params: {
   }
 
   if (prevEnqueued || newEnqueued) {
-    void processEmailQueueBatch(10).catch(() => {});
+    const isServerless = Boolean(
+      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(10).catch(() => {});
+    } else {
+      void processEmailQueueBatch(10).catch(() => {});
+    }
   }
 
   return { prevEnqueued, newEnqueued, unchangedSkipped: false };
@@ -2731,7 +2767,14 @@ export async function triggerDailySummaryNotifications(params: {
   }
 
   if (queued > 0) {
-    void processEmailQueueBatch(20).catch(() => {});
+    const isServerless = Boolean(
+      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(20).catch(() => {});
+    } else {
+      void processEmailQueueBatch(20).catch(() => {});
+    }
   }
   return { queued, deduped, skipped };
 }

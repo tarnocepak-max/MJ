@@ -68,6 +68,7 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
   className = ''
 }) => {
   const [brokenImageIds, setBrokenImageIds] = useState<Record<string, boolean>>({});
+  const hideChatCategory = currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
 
   const hasRealTelemetry = Boolean(
     ticket.rosetRedamanDbm !== undefined ||
@@ -199,6 +200,7 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
               const isGroupedWithPrev = Boolean(prevMsg && prevSenderKey === curSenderKey && timeDiff < GROUP_WINDOW_MS);
 
               const hasCategory = Boolean(msg.category && String(msg.category).toUpperCase() !== 'UNCLASSIFIED');
+              const showCategoryBadge = !hideChatCategory && hasCategory;
               const timeCompact = formatChatTimeCompact(msg.timestamp);
 
               return (
@@ -250,7 +252,7 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
                             }`
                       }`}
                     >
-                      {(hasCategory || msg.isCheckIn) && (
+                      {(showCategoryBadge || msg.isCheckIn) && (
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-mono text-[9.5px] font-bold uppercase tracking-wide ${
@@ -261,7 +263,7 @@ export const LiveChatMessageStream: React.FC<LiveChatMessageStreamProps> = ({
                           >
                             <Tag className="w-2.5 h-2.5" />
                             <span>
-                              {hasCategory
+                              {showCategoryBadge
                                 ? `#${msg.category}${msg.isCheckIn ? ' · CHECK-IN' : ''}`
                                 : 'CHECK-IN'}
                             </span>

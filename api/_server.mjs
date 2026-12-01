@@ -527,8 +527,8 @@ import path from "path";
 import crypto from "crypto";
 import { Pool } from "pg";
 var FORWARD_MIGRATIONS = [
-  "007_phase16a2_staging_schema_initialization.sql",
   "006_custom_authentication_schema.sql",
+  "007_phase16a2_staging_schema_initialization.sql",
   "007_provision_primary_superadmin.sql",
   "008_phase1_custom_auth_session_version_alignment.sql",
   "009_pure_supabase_alignment.sql",
@@ -542,7 +542,10 @@ var FORWARD_MIGRATIONS = [
   "017_consolidate_roles_to_super_admin.sql",
   "018_kendala_reports_and_workflow_update.sql",
   "019_email_notification_system.sql",
-  "020_enterprise_import_architecture.sql"
+  "020_enterprise_import_architecture.sql",
+  "021_soft_delete_wo_number_partial_unique_index.sql",
+  "022_centralized_deletion_management.sql",
+  "022_customer_merge_non_destructive.sql"
 ];
 var lastMigrationStatus = {
   databaseUrlConfigured: false,
@@ -3503,6 +3506,58 @@ async function getTicketMyRepublicDailyCandidatesFromSupabase(options) {
     return { success: false, error: classifySupabaseError(err) };
   }
 }
+async function getTicketMyRepublicAssignedCandidatesFromSupabase(options = {}) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." } };
+  }
+  try {
+    const CHUNK_SIZE = 1e3;
+    const MAX_CHUNKS = 20;
+    const allRows = [];
+    let forceWildcardSelect = false;
+    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
+      const start = chunkIdx * CHUNK_SIZE;
+      const end = start + CHUNK_SIZE - 1;
+      let data = null;
+      let error = null;
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const selectCols = forceWildcardSelect ? "*" : getCompatWorkOrderListColumns();
+        let query = client.from("work_orders").select(selectCols);
+        if (!options.includeDeleted) {
+          query = query.eq("is_deleted", false);
+        }
+        if (!options.includeArchived) {
+          query = query.eq("is_archived", false);
+        }
+        query = query.or("status_wo_installer.is.null,status_wo_installer.neq.Unassigned");
+        const res = await query.order("updated_at", { ascending: false }).order("id", { ascending: true }).range(start, end);
+        data = res.data;
+        error = res.error;
+        if (!error || !isMissingSchemaObjectError(error) || forceWildcardSelect) {
+          break;
+        }
+        const recorded = recordMissingWorkOrderColumn(error);
+        if (!recorded) {
+          forceWildcardSelect = true;
+        }
+      }
+      if (error) {
+        const classified = classifySupabaseError(error);
+        console.error("[Supabase DAL] getTicketMyRepublicAssignedCandidates error:", classified.message);
+        return { success: false, error: classified };
+      }
+      const rows = Array.isArray(data) ? data : [];
+      allRows.push(...rows);
+      if (rows.length < CHUNK_SIZE) {
+        break;
+      }
+    }
+    return { success: true, data: allRows.map(postgresRowToTicket) };
+  } catch (err) {
+    return { success: false, error: classifySupabaseError(err) };
+  }
+}
 async function getWorkOrderByIdFromSupabase(id) {
   const client = getSupabaseBackendClient();
   if (!client) {
@@ -4282,6 +4337,9 @@ async function upsertWoPhotoEvidenceToSupabase(entry) {
   const client = getSupabaseBackendClient();
   if (!client) return { persisted: false, error: "Supabase client belum dikonfigurasi." };
   try {
+    if (entry.slotKey === "fat_port") {
+      return { persisted: false, skippedSchemaPending: true };
+    }
     const allowedSlots = /* @__PURE__ */ new Set([
       "opm",
       "barcode_sn",
@@ -7797,6 +7855,25 @@ async function findImportWorkOrdersByDateInSupabase(importDate) {
 }
 
 // server/customAuthService.ts
+function sanitizeAuthUserForClient(u) {
+  if (!u || typeof u !== "object") return u;
+  const {
+    passwordHash: _ph,
+    password_hash: _ph2,
+    resetTokenHash: _rth,
+    reset_token_hash: _rth2,
+    resetTokenExpiresAt: _rte,
+    reset_token_expires_at: _rte2,
+    resetTokenIssuedAt: _rti,
+    reset_token_issued_at: _rti2,
+    resetTokenUsedAt: _rtu,
+    reset_token_used_at: _rtu2,
+    passwordHistoryHashes: _phh,
+    password_history_hashes: _phh2,
+    ...safe
+  } = u;
+  return safe;
+}
 var LOCAL_AUTH_SESSIONS = [];
 var LOCAL_REFRESH_TOKENS = [];
 var LOCAL_LOGIN_ATTEMPTS = [];
@@ -8059,7 +8136,7 @@ async function recordLoginAttempt(params) {
   }
 }
 async function persistNewAuthSession(params) {
-  const { userId, accessToken, refreshToken, ipAddress, userAgent, sessionVersion = 1 } = params;
+  const { userId, accessToken, refreshToken, ipAddress, userAgent, sessionVersion = 1, role, username, name } = params;
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const expiresAt = new Date(now + ACCESS_TOKEN_TTL_MS).toISOString();
@@ -8094,65 +8171,67 @@ async function persistNewAuthSession(params) {
   };
   const client = getSupabaseBackendClient();
   if (client) {
-    try {
-      const { error: sessErr } = await client.from("auth_sessions").insert([
-        {
-          id: sessionId,
-          user_id: userId,
-          session_id_hash: sessionHash,
-          token_hash: sessionHash,
-          expires_at: expiresAt,
-          last_activity_at: nowIso,
-          ip_address: ipAddress || null,
-          user_agent: userAgent || null,
-          device_type: sessionRecord.deviceType,
-          created_at: nowIso
-        }
-      ]);
-      if (sessErr) {
-        console.warn("[CustomAuth] Failed to insert into auth_sessions:", sessErr.message);
+    const { error: sessErr } = await client.from("auth_sessions").insert([
+      {
+        id: sessionId,
+        user_id: userId,
+        session_id_hash: sessionHash,
+        token_hash: sessionHash,
+        expires_at: expiresAt,
+        last_activity_at: nowIso,
+        ip_address: ipAddress || null,
+        user_agent: userAgent || null,
+        device_type: sessionRecord.deviceType,
+        created_at: nowIso
       }
-      const { error: rtErr } = await client.from("refresh_tokens").insert([
-        {
-          id: rtId,
-          user_id: userId,
-          session_id: sessionId,
-          token_hash: rtHash,
-          expires_at: refreshExpiresAt,
-          created_at: nowIso
-        }
-      ]);
-      if (rtErr) {
-        console.warn("[CustomAuth] Failed to insert into refresh_tokens:", rtErr.message);
+    ]);
+    if (sessErr) {
+      console.warn("[CustomAuth] Failed to insert into auth_sessions:", sessErr.message);
+      if (!isLocalJsonModeAllowed()) {
+        throw new Error(`Gagal menyimpan sesi autentikasi ke database: ${sessErr.message}`);
       }
-    } catch (err) {
-      console.warn("[CustomAuth] Session insert exception:", err?.message || err);
+    }
+    const { error: rtErr } = await client.from("refresh_tokens").insert([
+      {
+        id: rtId,
+        user_id: userId,
+        session_id: sessionId,
+        token_hash: rtHash,
+        expires_at: refreshExpiresAt,
+        created_at: nowIso
+      }
+    ]);
+    if (rtErr) {
+      console.warn("[CustomAuth] Failed to insert into refresh_tokens:", rtErr.message);
+      if (!isLocalJsonModeAllowed()) {
+        throw new Error(`Gagal menyimpan refresh token ke database: ${rtErr.message}`);
+      }
     }
   }
-  LOCAL_AUTH_SESSIONS.push(sessionRecord);
-  LOCAL_REFRESH_TOKENS.push(rtRecord);
-  const existingSessIdx = db.sessions ? db.sessions.findIndex((s) => s.sessionId === sessionId) : -1;
-  const serverSess = {
-    sessionId,
-    token: accessToken,
-    userId,
-    username: "",
-    // Populated by caller
-    name: "",
-    // Populated by caller
-    role: "super_admin",
-    sessionVersion,
-    loginAt: nowIso,
-    lastActivityAt: nowIso,
-    expiresAt,
-    status: "active",
-    ipAddress,
-    userAgent
-  };
-  if (existingSessIdx >= 0 && db.sessions) {
-    db.sessions[existingSessIdx] = serverSess;
-  } else if (db.sessions) {
-    db.sessions.push(serverSess);
+  if (!client || isLocalJsonModeAllowed()) {
+    LOCAL_AUTH_SESSIONS.push(sessionRecord);
+    LOCAL_REFRESH_TOKENS.push(rtRecord);
+    const existingSessIdx = db.sessions ? db.sessions.findIndex((s) => s.sessionId === sessionId) : -1;
+    const serverSess = {
+      sessionId,
+      token: accessToken,
+      userId,
+      username: username || "",
+      name: name || "",
+      role: role || "installer",
+      sessionVersion,
+      loginAt: nowIso,
+      lastActivityAt: nowIso,
+      expiresAt,
+      status: "active",
+      ipAddress,
+      userAgent
+    };
+    if (existingSessIdx >= 0 && db.sessions) {
+      db.sessions[existingSessIdx] = serverSess;
+    } else if (db.sessions) {
+      db.sessions.push(serverSess);
+    }
   }
   return { sessionId, expiresAt };
 }
@@ -8285,10 +8364,11 @@ async function verifyAccessToken(token) {
   if (tokenSessionVersion !== void 0 && tokenSessionVersion !== authoritativeVersion || sessionStoredVersion !== void 0 && sessionStoredVersion !== authoritativeVersion) {
     matchedSession.revokedAt = (/* @__PURE__ */ new Date()).toISOString();
     if (client) {
-      Promise.resolve(
-        client.from("auth_sessions").update({ revoked_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", matchedSession.id)
-      ).catch(() => {
-      });
+      try {
+        await client.from("auth_sessions").update({ revoked_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", matchedSession.id);
+      } catch (err) {
+        console.warn("[CustomAuth] Failed revoking stale session version:", err?.message || err);
+      }
     }
     return {
       success: false,
@@ -8298,13 +8378,21 @@ async function verifyAccessToken(token) {
       }
     };
   }
+  const activityIso = (/* @__PURE__ */ new Date()).toISOString();
   if (client) {
-    Promise.resolve(
-      client.from("auth_sessions").update({ last_activity_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("id", matchedSession.id)
-    ).catch(() => {
+    const isServerless = Boolean(
+      process.env.VERCEL === "1" || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    const activityPromise = Promise.resolve(
+      client.from("auth_sessions").update({ last_activity_at: activityIso }).eq("id", matchedSession.id)
+    ).catch((err) => {
+      console.warn("[CustomAuth] Failed updating last_activity_at:", err?.message || err);
     });
+    if (isServerless) {
+      await activityPromise;
+    }
   }
-  matchedSession.lastActivityAt = (/* @__PURE__ */ new Date()).toISOString();
+  matchedSession.lastActivityAt = activityIso;
   return {
     success: true,
     data: {
@@ -8476,7 +8564,7 @@ async function rotateRefreshToken(rawRefreshToken, ipAddress, userAgent) {
     localSess.expiresAt = newExpiresAt;
     localSess.lastActivityAt = nowIso;
   }
-  const { passwordHash: _, ...safeUser } = user;
+  const safeUser = sanitizeAuthUserForClient(user);
   return {
     success: true,
     data: {
@@ -8723,10 +8811,11 @@ async function loginWithCustomAuth(params) {
         updates.locked_until = new Date(Date.now() + LOCKOUT_DURATION_MS).toISOString();
         updates.account_status = "locked";
       }
-      Promise.resolve(
-        client.from("users").update(updates).eq("id", user.id)
-      ).catch(() => {
-      });
+      try {
+        await client.from("users").update(updates).eq("id", user.id);
+      } catch (err) {
+        console.warn("[CustomAuth] Failed updating failed_login_count:", err?.message || err);
+      }
     }
     return {
       success: false,
@@ -8761,14 +8850,31 @@ async function loginWithCustomAuth(params) {
   const currentVersion = user.sessionVersion || 1;
   const accessToken = generateSecureAccessToken(currentVersion);
   const refreshToken = generateSecureRefreshToken(currentVersion);
-  const { sessionId, expiresAt } = await persistNewAuthSession({
-    userId: user.id,
-    accessToken,
-    refreshToken,
-    ipAddress,
-    userAgent,
-    sessionVersion: currentVersion
-  });
+  let sessionId = "";
+  let expiresAt = "";
+  try {
+    const persisted = await persistNewAuthSession({
+      userId: user.id,
+      accessToken,
+      refreshToken,
+      ipAddress,
+      userAgent,
+      sessionVersion: currentVersion,
+      role: user.role,
+      username: user.username,
+      name: user.name
+    });
+    sessionId = persisted.sessionId;
+    expiresAt = persisted.expiresAt;
+  } catch (sessErr) {
+    return {
+      success: false,
+      error: {
+        code: "SESSION_PERSIST_FAILED",
+        message: sessErr?.message || "Gagal membuat sesi login di database authoritative."
+      }
+    };
+  }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   if (client) {
     try {
@@ -8780,7 +8886,8 @@ async function loginWithCustomAuth(params) {
         account_status: "active",
         updated_at: nowIso
       }).eq("id", user.id);
-    } catch {
+    } catch (statErr) {
+      console.warn("[CustomAuth] Failed updating last_login_at stats:", statErr?.message || statErr);
     }
   }
   if (isLocalJsonModeAllowed()) {
@@ -8804,7 +8911,7 @@ async function loginWithCustomAuth(params) {
     user,
     { ipAddress, userAgent, level: "informational" }
   );
-  const { passwordHash: _, ...safeUser } = user;
+  const safeUser = sanitizeAuthUserForClient(user);
   return {
     success: true,
     data: {
@@ -8908,7 +9015,11 @@ async function loadJobsStore(forceReload = false) {
         }
         return;
       }
-    } catch {
+      if (!res.success && res.error && !res.error.isNotFound) {
+        console.warn("[PasswordResetService] Failed loading jobs store from Supabase:", res.error.message);
+      }
+    } catch (err) {
+      console.warn("[PasswordResetService] Exception loading jobs store from Supabase:", err?.message || err);
     }
   }
   const localList = db.appSettings?.[APP_SETTING_JOBS_KEY];
@@ -8930,13 +9041,17 @@ async function persistJobsStore() {
     saveDatabaseToDisk();
   }
   if (isSupabaseAvailable()) {
-    try {
-      await saveAppSettingToSupabase(
-        APP_SETTING_JOBS_KEY,
-        serialized,
-        "Mass password reset orchestration metadata (no plaintext passwords)"
-      );
-    } catch {
+    const saveRes = await saveAppSettingToSupabase(
+      APP_SETTING_JOBS_KEY,
+      serialized,
+      "Mass password reset orchestration metadata (no plaintext passwords)"
+    );
+    if (!saveRes.success) {
+      const msg = saveRes.error?.message || "Gagal menyimpan state mass password reset ke Supabase.";
+      console.warn("[PasswordResetService] persistJobsStore Supabase warning:", msg);
+      if (!isLocalJsonModeAllowed()) {
+        throw new Error(msg);
+      }
     }
   }
 }
@@ -11280,6 +11395,230 @@ function buildTicketMyRepublicDailyMonitoringPayload(rawTickets, actor, todayWIB
     roleScope: actor.role === "super_admin" ? "ALL_DISPATCH" : "PERSONAL_DISPATCH"
   };
 }
+var UNASSIGNED_PLACEHOLDER_VALUES = /* @__PURE__ */ new Set([
+  "-",
+  "null",
+  "undefined",
+  "unassigned",
+  "belum assign",
+  "belum ditentukan",
+  "none",
+  "n/a",
+  "na"
+]);
+function cleanMeaningfulField(value) {
+  if (value === void 0 || value === null) return "";
+  const str = String(value).trim();
+  if (!str || UNASSIGNED_PLACEHOLDER_VALUES.has(str.toLowerCase())) return "";
+  return str;
+}
+function isTicketAssignedToTechnician(ticket) {
+  if (!ticket || ticket.isDeleted || ticket.isArchived) return false;
+  const installerStatusLower = String(ticket.statusWOInstaller || "").trim().toLowerCase();
+  if (installerStatusLower === "unassigned" || installerStatusLower === "belum assign") {
+    return false;
+  }
+  const anyTicket = ticket;
+  const hasInstallerId = Boolean(
+    cleanMeaningfulField(ticket.installerId) || cleanMeaningfulField(anyTicket.installerUserId) || cleanMeaningfulField(ticket.installerUid) || cleanMeaningfulField(ticket.assignedToUid) || cleanMeaningfulField(anyTicket.assignedToId)
+  );
+  const hasTechnicianName = Boolean(
+    cleanMeaningfulField(ticket.installerName) || cleanMeaningfulField(ticket.assignedTo)
+  );
+  return hasInstallerId || hasTechnicianName;
+}
+function getTicketAssignedTechnicianName(ticket) {
+  const anyTicket = ticket;
+  return cleanMeaningfulField(ticket.installerName) || cleanMeaningfulField(ticket.assignedTo) || cleanMeaningfulField(ticket.installerId) || cleanMeaningfulField(anyTicket.installerUserId) || cleanMeaningfulField(ticket.installerUid) || "-";
+}
+function getTicketContractorDisplay(ticket) {
+  return cleanDisplayText(ticket.contractorName || ticket.contactorName || ticket.vendorName) || "-";
+}
+function getTicketAreaDisplay(ticket) {
+  return cleanDisplayText(ticket.area || ticket.city) || "-";
+}
+function getTicketClusterDisplay(ticket) {
+  const anyTicket = ticket;
+  return cleanDisplayText(ticket.clusterName || anyTicket.cluster) || "-";
+}
+function getTicketCreatedWoDateWIB(ticket) {
+  const anyTicket = ticket;
+  const candidates = [
+    anyTicket.tanggalWo,
+    ticket.ticketDate,
+    ticket.date,
+    ticket.dateUpload,
+    ticket.createdAt
+  ];
+  for (const candidate of candidates) {
+    const clean = cleanDisplayText(candidate);
+    if (!clean) continue;
+    const parsed = parseAppointmentDate(clean);
+    if (parsed.isValid && parsed.date) return parsed.date;
+    const wibDate = toWibDateOnly(clean);
+    if (wibDate) return wibDate;
+  }
+  return "";
+}
+function getTicketStatusWoDisplay(ticket) {
+  return cleanDisplayText(ticket.statusWOAgent) || cleanDisplayText(ticket.statusWOInstaller) || "Assigned";
+}
+function getTicketApprovalVerificationLabel(ticket) {
+  const dispatchApproval = cleanDisplayText(ticket.dispatchApprovalStatus);
+  if (dispatchApproval && dispatchApproval.toUpperCase() !== "NONE") {
+    return dispatchApproval;
+  }
+  const approval = cleanDisplayText(ticket.approvalStatus);
+  if (approval && approval.toUpperCase() !== "NONE") {
+    return approval;
+  }
+  const reportLabel = cleanDisplayText(ticket.reportStatusLabel);
+  if (reportLabel && reportLabel.toUpperCase() !== "NONE") {
+    return reportLabel;
+  }
+  return "Belum Verifikasi";
+}
+function scopeWoAssignedPool(allTickets, scopedTickets, actorRole) {
+  if (actorRole !== "super_admin" && actorRole !== "dispatch") {
+    return [];
+  }
+  const source = actorRole === "super_admin" ? Array.isArray(allTickets) && allTickets.length > 0 ? allTickets : scopedTickets : Array.isArray(scopedTickets) && scopedTickets.length > 0 ? scopedTickets : allTickets;
+  const deduped = /* @__PURE__ */ new Map();
+  for (const ticket of source || []) {
+    if (!isTicketAssignedToTechnician(ticket)) continue;
+    const key = String(ticket.id || ticket.woNumber || "").trim();
+    if (!key || deduped.has(key)) continue;
+    deduped.set(key, ticket);
+  }
+  return Array.from(deduped.values());
+}
+function toWoAssignedRow(ticket) {
+  return {
+    ticket,
+    woNumber: cleanDisplayText(ticket.woNumber || ticket.workOrderNumber) || "-",
+    tanggalWo: getTicketCreatedWoDateWIB(ticket),
+    idCustomer: cleanDisplayText(ticket.idCustomer || ticket.customerId) || "-",
+    customerName: cleanDisplayText(ticket.customerName || ticket.endUserName) || "-",
+    contractorName: getTicketContractorDisplay(ticket),
+    area: getTicketAreaDisplay(ticket),
+    cluster: getTicketClusterDisplay(ticket),
+    installer: getTicketAssignedTechnicianName(ticket),
+    appointmentDate: getTicketAppointmentDate(ticket) || "",
+    slotTime: cleanDisplayText(ticket.slotTime) || "-",
+    statusWo: getTicketStatusWoDisplay(ticket),
+    statusApproval: getTicketApprovalVerificationLabel(ticket)
+  };
+}
+function filterAndSortWoAssignedTickets(pool, filters, sortBy = "appointmentDate", sortDir = "desc") {
+  const q = String(filters.searchQuery || "").trim().toLowerCase();
+  const areaFilter = String(filters.area || "ALL").trim().toLowerCase();
+  const contractorFilter = String(filters.contractor || "ALL").trim().toLowerCase();
+  const clusterFilter = String(filters.cluster || "ALL").trim().toLowerCase();
+  const installerFilter = String(filters.installer || "ALL").trim().toLowerCase();
+  const tanggalWoFilter = String(filters.tanggalWo || "").trim();
+  const apptDateFilter = String(filters.appointmentDate || "").trim();
+  const rows = [];
+  for (const ticket of pool || []) {
+    if (!isTicketAssignedToTechnician(ticket)) continue;
+    const row = toWoAssignedRow(ticket);
+    if (q) {
+      const matchesSearch = row.woNumber.toLowerCase().includes(q) || row.customerName.toLowerCase().includes(q) || row.idCustomer.toLowerCase().includes(q) || String(ticket.customerId || "").toLowerCase().includes(q);
+      if (!matchesSearch) continue;
+    }
+    if (areaFilter && areaFilter !== "all" && row.area.toLowerCase() !== areaFilter) {
+      continue;
+    }
+    if (contractorFilter && contractorFilter !== "all" && row.contractorName.toLowerCase() !== contractorFilter) {
+      continue;
+    }
+    if (clusterFilter && clusterFilter !== "all" && row.cluster.toLowerCase() !== clusterFilter) {
+      continue;
+    }
+    if (installerFilter && installerFilter !== "all" && row.installer.toLowerCase() !== installerFilter) {
+      continue;
+    }
+    if (tanggalWoFilter && row.tanggalWo !== tanggalWoFilter) {
+      continue;
+    }
+    if (apptDateFilter && row.appointmentDate !== apptDateFilter) {
+      continue;
+    }
+    rows.push(row);
+  }
+  const multiplier = sortDir === "asc" ? 1 : -1;
+  rows.sort((a, b) => {
+    const valA = String(a[sortBy] || "");
+    const valB = String(b[sortBy] || "");
+    const cmp = valA.localeCompare(valB, "id", { numeric: true, sensitivity: "base" });
+    if (cmp !== 0) return cmp * multiplier;
+    return a.woNumber.localeCompare(b.woNumber, "id", { numeric: true });
+  });
+  return rows;
+}
+var VALID_WO_ASSIGNED_SORT_KEYS = [
+  "woNumber",
+  "tanggalWo",
+  "idCustomer",
+  "customerName",
+  "contractorName",
+  "area",
+  "cluster",
+  "installer",
+  "appointmentDate",
+  "slotTime",
+  "statusWo",
+  "statusApproval"
+];
+function buildTicketMyRepublicWoAssignedPayload(rawTickets, actor, query = {}) {
+  const pool = scopeWoAssignedPool(rawTickets, rawTickets, actor.role);
+  const areaSet = /* @__PURE__ */ new Set();
+  const contractorSet = /* @__PURE__ */ new Set();
+  const clusterSet = /* @__PURE__ */ new Set();
+  const installerSet = /* @__PURE__ */ new Set();
+  for (const ticket of pool) {
+    const row = toWoAssignedRow(ticket);
+    if (row.area !== "-") areaSet.add(row.area);
+    if (row.contractorName !== "-") contractorSet.add(row.contractorName);
+    if (row.cluster !== "-") clusterSet.add(row.cluster);
+    if (row.installer !== "-") installerSet.add(row.installer);
+  }
+  const sortBy = VALID_WO_ASSIGNED_SORT_KEYS.includes(
+    query.sortBy
+  ) ? query.sortBy : "appointmentDate";
+  const sortDir = String(query.sortDir || "").toLowerCase() === "asc" ? "asc" : "desc";
+  const filters = {
+    searchQuery: String(query.search || ""),
+    area: String(query.area || "ALL"),
+    contractor: String(query.contractor || "ALL"),
+    cluster: String(query.cluster || "ALL"),
+    installer: String(query.installer || "ALL"),
+    tanggalWo: String(query.tanggalWo || ""),
+    appointmentDate: String(query.appointmentDate || "")
+  };
+  const filteredRows = filterAndSortWoAssignedTickets(pool, filters, sortBy, sortDir);
+  const isAllLimit = String(query.limit || "").trim().toUpperCase() === "ALL";
+  const numericLimit = isAllLimit ? Math.max(1, filteredRows.length) : Math.min(500, Math.max(1, Number(query.limit || 25) || 25));
+  const total = filteredRows.length;
+  const totalPages = isAllLimit ? 1 : Math.max(1, Math.ceil(total / numericLimit));
+  const requestedPage = Math.max(1, Number(query.page || 1) || 1);
+  const safePage = Math.min(requestedPage, totalPages);
+  const pagedTickets = isAllLimit ? filteredRows.map((r) => r.ticket) : filteredRows.slice((safePage - 1) * numericLimit, safePage * numericLimit).map((r) => r.ticket);
+  return {
+    tickets: pagedTickets,
+    total,
+    totalAssigned: pool.length,
+    page: safePage,
+    limit: isAllLimit ? "ALL" : numericLimit,
+    totalPages,
+    facets: {
+      areas: Array.from(areaSet).sort((a, b) => a.localeCompare(b)),
+      contractors: Array.from(contractorSet).sort((a, b) => a.localeCompare(b)),
+      clusters: Array.from(clusterSet).sort((a, b) => a.localeCompare(b)),
+      installers: Array.from(installerSet).sort((a, b) => a.localeCompare(b))
+    },
+    roleScope: "ALL_ASSIGNED"
+  };
+}
 
 // server/slaTelemetryService.ts
 var DEFAULT_SLA_THRESHOLD_CONFIG = {
@@ -13526,9 +13865,11 @@ async function getEffectiveGpsTrackingConfig() {
     if (isSupabaseMode()) {
       const client = getSupabaseBackendClient();
       if (client) {
-        const { data } = await client.from("app_settings").select("value").eq("key", "gps_tracking_config").maybeSingle();
-        if (data?.value) {
-          return normalizeGpsTrackingConfig(data.value);
+        const { data, error } = await client.from("app_settings").select("setting_value").eq("setting_key", "gps_tracking_config").maybeSingle();
+        if (error) {
+          console.warn("[InstallerGPS] Failed loading gps_tracking_config from app_settings:", error.message);
+        } else if (data?.setting_value) {
+          return normalizeGpsTrackingConfig(data.setting_value);
         }
       }
     }
@@ -13978,20 +14319,27 @@ async function recordInstallerLocationStatusUpdate(params) {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
-        await client.from("installer_sessions").update({
+        const { error: sessErr } = await client.from("installer_sessions").update({
           last_heartbeat_at: nowIso,
           online_status: "Online",
           location_status: params.locationStatus,
           updated_at: nowIso
         }).eq("session_id", params.sessionId).eq("installer_id", params.installer.id);
+        if (sessErr) {
+          console.warn("[InstallerGPS] Failed updating installer_sessions fault status:", sessErr.message);
+        }
         if (EXPLICIT_FAULT_LOCATION_STATUSES.has(params.locationStatus)) {
-          await client.from("installer_current_locations").update({
+          const { error: locErr } = await client.from("installer_current_locations").update({
             location_status: params.locationStatus,
             is_active: false,
             updated_at: nowIso
           }).eq("installer_id", params.installer.id);
+          if (locErr) {
+            console.warn("[InstallerGPS] Failed updating installer_current_locations fault status:", locErr.message);
+          }
         }
-      } catch {
+      } catch (err) {
+        console.warn("[InstallerGPS] recordLocationStatusFault Supabase error:", err?.message || err);
       }
     }
   }
@@ -14070,13 +14418,17 @@ async function recordInstallerHeartbeat(params) {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
-        await client.from("installer_sessions").update({
+        const { error: hbErr } = await client.from("installer_sessions").update({
           last_heartbeat_at: nowIso,
           online_status: "Online",
           location_status: evaluated.locationStatus,
           updated_at: nowIso
         }).eq("session_id", params.sessionId).eq("installer_id", params.installer.id);
-      } catch {
+        if (hbErr) {
+          console.warn("[InstallerGPS] Failed updating heartbeat in installer_sessions:", hbErr.message);
+        }
+      } catch (err) {
+        console.warn("[InstallerGPS] recordInstallerHeartbeat Supabase error:", err?.message || err);
       }
     }
   }
@@ -14224,12 +14576,23 @@ async function recordInstallerLocationUpdate(params) {
           ]);
         }
       }
-      Promise.resolve(
+      const isServerless = Boolean(
+        process.env.VERCEL === "1" || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+      );
+      const cleanupPromise = Promise.resolve(
         client.rpc("cleanup_expired_installer_location_history", {
           p_retention_days: config.historyRetentionDays
         })
-      ).catch(() => {
+      ).then(({ error: cleanupErr }) => {
+        if (cleanupErr) {
+          console.warn("[InstallerGPS] Location history retention cleanup warning:", cleanupErr.message);
+        }
+      }).catch((err) => {
+        console.warn("[InstallerGPS] Location history retention cleanup exception:", err?.message || err);
       });
+      if (isServerless) {
+        await cleanupPromise;
+      }
     }
   }
   const stores = ensureLocalTrackingStores();
@@ -17626,9 +17989,9 @@ async function getEmailNotificationConfig() {
         cachedConfigLoadedAt = Date.now();
         return cachedConfig;
       }
-      const { data: appSet } = await client.from("app_settings").select("value").eq("key", "email_notification_settings").maybeSingle();
-      if (appSet?.value && typeof appSet.value === "object") {
-        cachedConfig = normalizeEmailConfig(appSet.value);
+      const { data: appSet } = await client.from("app_settings").select("setting_value").eq("setting_key", "email_notification_settings").maybeSingle();
+      if (appSet?.setting_value && typeof appSet.setting_value === "object") {
+        cachedConfig = normalizeEmailConfig(appSet.setting_value);
         cachedConfigLoadedAt = Date.now();
         return cachedConfig;
       }
@@ -17703,11 +18066,15 @@ async function saveEmailNotificationConfig(updates, actor) {
       }
     }
     if (client && dedicatedTablesMissing) {
-      await client.from("app_settings").upsert({
-        key: "email_notification_settings",
-        value: merged,
-        updated_at: merged.updatedAt
-      });
+      await client.from("app_settings").upsert(
+        {
+          setting_key: "email_notification_settings",
+          setting_value: merged,
+          description: "MoraJaws Email Notification global configuration",
+          updated_at: merged.updatedAt
+        },
+        { onConflict: "setting_key" }
+      );
     }
   }
   const localStore = persistenceHooks?.getLocalStore();
@@ -17762,11 +18129,11 @@ async function getEmailTemplates() {
         return cachedTemplates;
       }
       if (dedicatedTablesMissing) {
-        const { data: appSet } = await client.from("app_settings").select("value").eq("key", "email_notification_templates").maybeSingle();
-        if (appSet?.value && typeof appSet.value === "object") {
+        const { data: appSet } = await client.from("app_settings").select("setting_value").eq("setting_key", "email_notification_templates").maybeSingle();
+        if (appSet?.setting_value && typeof appSet.setting_value === "object") {
           const merged = { ...defaults };
           for (const key of Object.keys(defaults)) {
-            const override = appSet.value[key];
+            const override = appSet.setting_value[key];
             if (override && typeof override === "object") {
               merged[key] = {
                 ...defaults[key],
@@ -17852,11 +18219,15 @@ async function saveEmailTemplate(templateKey, updates, actor) {
       }
     }
     if (client && dedicatedTablesMissing) {
-      await client.from("app_settings").upsert({
-        key: "email_notification_templates",
-        value: nextMap,
-        updated_at: updated.updatedAt
-      });
+      await client.from("app_settings").upsert(
+        {
+          setting_key: "email_notification_templates",
+          setting_value: nextMap,
+          description: "MoraJaws Email Notification templates",
+          updated_at: updated.updatedAt
+        },
+        { onConflict: "setting_key" }
+      );
     }
   }
   const localStore = persistenceHooks?.getLocalStore();
@@ -18938,8 +19309,16 @@ async function triggerDailyResetNotifications(params) {
     else skipped++;
   }
   if (queued > 0) {
-    void processEmailQueueBatch(20).catch(() => {
-    });
+    const isServerless = Boolean(
+      process.env.VERCEL === "1" || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(20).catch(() => {
+      });
+    } else {
+      void processEmailQueueBatch(20).catch(() => {
+      });
+    }
   }
   return { queued, deduped, skipped };
 }
@@ -18998,8 +19377,16 @@ async function triggerNewWoLeaderNotifications(params) {
     else skipped++;
   }
   if (queued > 0) {
-    void processEmailQueueBatch(15).catch(() => {
-    });
+    const isServerless = Boolean(
+      process.env.VERCEL === "1" || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(15).catch(() => {
+      });
+    } else {
+      void processEmailQueueBatch(15).catch(() => {
+      });
+    }
   }
   return { queued, deduped, skipped };
 }
@@ -19136,8 +19523,16 @@ async function triggerWoAssignedInstallerNotification(params) {
     }
   });
   if (res.enqueued) {
-    void processEmailQueueBatch(10).catch(() => {
-    });
+    const isServerless = Boolean(
+      process.env.VERCEL === "1" || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(10).catch(() => {
+      });
+    } else {
+      void processEmailQueueBatch(10).catch(() => {
+      });
+    }
   }
   return res;
 }
@@ -19347,8 +19742,16 @@ async function triggerWoReassignedNotifications(params) {
     });
   }
   if (prevEnqueued || newEnqueued) {
-    void processEmailQueueBatch(10).catch(() => {
-    });
+    const isServerless = Boolean(
+      process.env.VERCEL === "1" || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(10).catch(() => {
+      });
+    } else {
+      void processEmailQueueBatch(10).catch(() => {
+      });
+    }
   }
   return { prevEnqueued, newEnqueued, unchangedSkipped: false };
 }
@@ -19462,8 +19865,16 @@ async function triggerDailySummaryNotifications(params) {
     else skipped++;
   }
   if (queued > 0) {
-    void processEmailQueueBatch(20).catch(() => {
-    });
+    const isServerless = Boolean(
+      process.env.VERCEL === "1" || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
+    );
+    if (isServerless) {
+      await processEmailQueueBatch(20).catch(() => {
+      });
+    } else {
+      void processEmailQueueBatch(20).catch(() => {
+      });
+    }
   }
   return { queued, deduped, skipped };
 }
@@ -23292,7 +23703,7 @@ async function executeSingleSoftDelete(bridge, actor, target, cleanReason, txId)
       });
       return { success: false, code: error ? "SUPABASE_ERROR" : "NOT_FOUND", error: msg };
     }
-    if (tbl === "users") bridge.revokeUserSessions(recordId);
+    if (tbl === "users") await bridge.revokeUserSessions(recordId);
     await recordDeletionLog(bridge, {
       transactionId: txId,
       deletionType: "soft_delete",
@@ -23460,7 +23871,7 @@ async function executeSingleSoftDelete(bridge, actor, target, cleanReason, txId)
         u.deletedAt = nowIso;
         u.deletedBy = actor.name;
         u.deletionReason = cleanReason;
-        bridge.revokeUserSessions(u.id);
+        await bridge.revokeUserSessions(u.id);
         mutatedRecord = sanitizeDeletionPayload(u);
       } else if (subEntity === "contractors") {
         const c = bridge.db.contractors.find((x) => String(x.id) === recordId);
@@ -23944,7 +24355,7 @@ async function executePermanentDelete(bridge, actor, target, confirmText, reason
         });
         return { success: false, transactionId: txId, code: "DELETE_FAILED", error: msg };
       }
-      if (tbl === "users") bridge.revokeUserSessions(target.recordId);
+      if (tbl === "users") await bridge.revokeUserSessions(target.recordId);
       await recordDeletionLog(bridge, {
         transactionId: txId,
         deletionType: "permanent_delete",
@@ -24025,7 +24436,7 @@ async function executePermanentDelete(bridge, actor, target, confirmText, reason
           const before = bridge.db.users.length;
           bridge.db.users = bridge.db.users.filter((u) => String(u.id) !== target.recordId);
           deleted = bridge.db.users.length < before;
-          if (deleted) bridge.revokeUserSessions(target.recordId);
+          if (deleted) await bridge.revokeUserSessions(target.recordId);
         } else if (target.subEntity === "contractors") {
           const before = bridge.db.contractors.length;
           bridge.db.contractors = bridge.db.contractors.filter((c) => String(c.id) !== target.recordId);
@@ -25849,6 +26260,367 @@ function isServerlessRuntime() {
     process.env.VERCEL || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL_REGION
   );
 }
+async function runNotificationInServerless(task, label = "Notification") {
+  if (isServerlessRuntime()) {
+    try {
+      await Promise.race([
+        task(),
+        new Promise((resolve) => setTimeout(resolve, 5e3))
+      ]);
+    } catch (err) {
+      console.warn(`[${label}] Serverless dispatch warning:`, err?.message || err);
+    }
+    return;
+  }
+  void task().catch((err) => {
+    console.warn(`[${label}] Async dispatch warning:`, err?.message || err);
+  });
+}
+function sanitizeServerUserForClient(u) {
+  if (!u || typeof u !== "object") return u;
+  const {
+    passwordHash: _ph,
+    password_hash: _ph2,
+    resetTokenHash: _rth,
+    reset_token_hash: _rth2,
+    resetTokenExpiresAt: _rte,
+    reset_token_expires_at: _rte2,
+    resetTokenIssuedAt: _rti,
+    reset_token_issued_at: _rti2,
+    resetTokenUsedAt: _rtu,
+    reset_token_used_at: _rtu2,
+    passwordHistoryHashes: _phh,
+    password_history_hashes: _phh2,
+    ...safe
+  } = u;
+  return safe;
+}
+var WO_NEVER_MUTABLE_VIA_PATCH = /* @__PURE__ */ new Set([
+  "id",
+  "isDeleted",
+  "deletedAt",
+  "deletedBy",
+  "deletionReason",
+  "isArchived",
+  "archivedAt",
+  "archivedBy",
+  "createdAt",
+  "importedAt",
+  "importDate",
+  "importBatchId"
+]);
+var WO_INSTALLER_ALLOWED_FIELDS = /* @__PURE__ */ new Set([
+  "statusWOInstaller",
+  "remarksWOInstaller",
+  "remarks",
+  "technicalReport",
+  "progressReports",
+  "kendalaReports",
+  "reportStatusId",
+  "reportStatusLabel",
+  "reasonReportId",
+  "reasonReportLabel",
+  "rootcauseId",
+  "rootcauseLabel",
+  "workStartedAt",
+  "workStartedBy",
+  "workStartedById",
+  "checkInAt",
+  "checkOutAt",
+  "workDurationMinutes",
+  "workDurationFormatted",
+  "workSessionStatus",
+  "workSessions",
+  "houseLocation",
+  "fatLocation",
+  "latitude",
+  "longitude",
+  "customerCoordinates",
+  "customerSignatureUrl",
+  "photoEvidenceCount",
+  "ontSerialNumber",
+  "ontMacAddress",
+  "ontBrand",
+  "ontModel",
+  "routerSerialNumber",
+  "routerBrand",
+  "routerModel",
+  "router",
+  "rgSerialNumber",
+  "rgMacAddress",
+  "stb1Sn",
+  "stb1Mac",
+  "stb2Sn",
+  "stb2Mac",
+  "stb3Sn",
+  "stb3Mac",
+  "stbSerialNumber",
+  "fdtCode",
+  "fatCode",
+  "fat",
+  "fdt",
+  "fatPort",
+  "dropcoreLength",
+  "dropcoreLengthMeter",
+  "fatRedamanDbm",
+  "rosetRedamanDbm",
+  "oltRegistrationStatus",
+  "chatCategory",
+  "chatMessagesCount",
+  "lastMessageAt",
+  "lastMessageSnippet",
+  "updatedAt",
+  "updatedBy",
+  "_offlineSyncStatus",
+  "_offlineLastModified"
+]);
+var WO_LEADER_EXTRA_FIELDS = /* @__PURE__ */ new Set([
+  "installerName",
+  "installerId",
+  "installerUid",
+  "installerUserId",
+  "installerEmail",
+  "installerContact",
+  "installerContact2",
+  "assignedTo",
+  "assignedToUid",
+  "assignedAt",
+  "assignedBy",
+  "reassignedAt",
+  "reassignedBy",
+  "reassignmentReason",
+  "assignmentHistory",
+  "dateAssignTechnician",
+  "slotTime",
+  "appointmentDate",
+  "appointmentType",
+  "statusWhatsApp",
+  "waMessagePreview",
+  "waGeneratedUrl",
+  "waLastOpenedAt",
+  "waConfirmedAt",
+  "waConfirmedBy",
+  "waConfirmationNotes",
+  "streetName",
+  "streetAlternatif",
+  "address",
+  "city",
+  "postalCode",
+  "clusterName",
+  "area",
+  "customerPhone",
+  "customerContact1",
+  "customerContact2",
+  "customerContact3",
+  "customerPhoneNormalized",
+  "remarksAgent"
+]);
+var WO_DISPATCH_AND_ADMIN_FIELDS = /* @__PURE__ */ new Set([
+  "woNumber",
+  "workOrderNumber",
+  "idCustomer",
+  "customerId",
+  "ticketNumber",
+  "ticketDate",
+  "date",
+  "dateUpload",
+  "fileName",
+  "agentId",
+  "customerName",
+  "endUserName",
+  "customerPhone",
+  "customerContact1",
+  "customerContact2",
+  "customerContact3",
+  "customerPhoneNormalized",
+  "streetName",
+  "streetAlternatif",
+  "address",
+  "city",
+  "postalCode",
+  "clusterName",
+  "area",
+  "latitude",
+  "longitude",
+  "houseLocation",
+  "fatLocation",
+  "appointmentDate",
+  "appointmentType",
+  "slotTime",
+  "ticketCategory",
+  "initialTicketCategory",
+  "installationType",
+  "serviceType",
+  "homepassType",
+  "homepassDetailId",
+  "oltCode",
+  "fdtCode",
+  "fatCode",
+  "fat",
+  "fdt",
+  "fatPort",
+  "dropcoreLength",
+  "dropcoreLengthMeter",
+  "fatRedamanDbm",
+  "rosetRedamanDbm",
+  "oltRegistrationStatus",
+  "stbSerialNumber",
+  "regionName",
+  "customerCoordinates",
+  "distanceKm",
+  "reassignHistoryCount",
+  "photoEvidenceCount",
+  "customerSignatureUrl",
+  "dispatchRejectionNotes",
+  "dataQualityFlags",
+  "plan",
+  "serviceAgingMaintenance",
+  "vendorName",
+  "router",
+  "ontBrand",
+  "ontModel",
+  "routerBrand",
+  "routerModel",
+  "routerSerialNumber",
+  "stb1Sn",
+  "stb1Mac",
+  "stb2Sn",
+  "stb2Mac",
+  "stb3Sn",
+  "stb3Mac",
+  "ontSerialNumber",
+  "ontMacAddress",
+  "rgSerialNumber",
+  "rgMacAddress",
+  "contactorName",
+  "contractorName",
+  "contractorId",
+  "leaderName",
+  "leaderId",
+  "leaderContact",
+  "corlapName",
+  "corlapContact",
+  "installerName",
+  "installerId",
+  "installerUid",
+  "installerUserId",
+  "assignedTo",
+  "assignedToUid",
+  "installerContact",
+  "installerContact2",
+  "installerEmail",
+  "dateAssignAgent",
+  "dateAssignTechnician",
+  "assignedAt",
+  "assignedBy",
+  "reassignedAt",
+  "reassignedBy",
+  "reassignmentReason",
+  "assignmentHistory",
+  "distributionStatus",
+  "distributionNotes",
+  "distributedAt",
+  "distributedBy",
+  "statusWOAgent",
+  "statusWOInstaller",
+  "statusWhatsApp",
+  "remarksWOInstaller",
+  "remarksAgent",
+  "remarks",
+  "technicalReport",
+  "progressReports",
+  "kendalaReports",
+  "reportStatusId",
+  "reportStatusLabel",
+  "reasonReportId",
+  "reasonReportLabel",
+  "rootcauseId",
+  "rootcauseLabel",
+  "workStartedAt",
+  "workStartedBy",
+  "workStartedById",
+  "approvalStatus",
+  "dispatchApprovalStatus",
+  "ticketResult",
+  "approvalNotes",
+  "approvedAt",
+  "approvedBy",
+  "approvedById",
+  "rejectedAt",
+  "rejectedBy",
+  "rejectedById",
+  "rejectionReason",
+  "approvalHistory",
+  "closedAt",
+  "closedBy",
+  "closedById",
+  "closeNotes",
+  "reopenReason",
+  "reopenedAt",
+  "reopenedBy",
+  "reopenedById",
+  "reopenCount",
+  "reopenHistory",
+  "chatMessagesCount",
+  "lastMessageAt",
+  "lastMessageSnippet",
+  "chatCategory",
+  "waMessagePreview",
+  "waGeneratedUrl",
+  "waLastOpenedAt",
+  "waConfirmedAt",
+  "waConfirmedBy",
+  "waConfirmationNotes",
+  "workDurationMinutes",
+  "workDurationFormatted",
+  "workSessionStatus",
+  "workSessions",
+  "checkInAt",
+  "checkOutAt",
+  "updatedAt",
+  "updatedBy",
+  "unmappedHeaders",
+  "additionalFields",
+  "_offlineSyncStatus",
+  "_offlineLastModified"
+]);
+var WO_DISPATCH_FORBIDDEN_FIELDS = /* @__PURE__ */ new Set([
+  "installerName",
+  "installerId",
+  "installerUid",
+  "installerUserId",
+  "assignedTo",
+  "assignedToUid",
+  "leaderName",
+  "leaderId",
+  "corlapName",
+  "contractorId",
+  "contractorName",
+  "contactorName",
+  "distributionStatus",
+  "distributionNotes"
+]);
+function sanitizeWorkOrderUpdatePayload(rawBody, userRole) {
+  if (!rawBody || typeof rawBody !== "object") return {};
+  const result = {};
+  for (const [k, v] of Object.entries(rawBody)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    if (WO_NEVER_MUTABLE_VIA_PATCH.has(k)) continue;
+    if (userRole === "installer") {
+      if (!WO_INSTALLER_ALLOWED_FIELDS.has(k)) continue;
+    } else if (userRole === "leader") {
+      if (!WO_INSTALLER_ALLOWED_FIELDS.has(k) && !WO_LEADER_EXTRA_FIELDS.has(k)) continue;
+    } else if (userRole === "dispatch") {
+      if (!WO_DISPATCH_AND_ADMIN_FIELDS.has(k) || WO_DISPATCH_FORBIDDEN_FIELDS.has(k)) continue;
+    } else if (userRole === "super_admin") {
+      if (!WO_DISPATCH_AND_ADMIN_FIELDS.has(k)) continue;
+    } else {
+      continue;
+    }
+    result[k] = v;
+  }
+  return result;
+}
 function isSupabaseMode() {
   if (getSupabaseBackendClient() !== null) {
     return true;
@@ -27361,14 +28133,48 @@ function sanitizeNavigationConfigRolesPayload(navDoc) {
     const mapped = roles.map((r) => r === "management_data" || r === "it_support" ? "super_admin" : String(r));
     return Array.from(new Set(mapped.filter((r) => VALID_SYSTEM_ROLES.includes(r))));
   };
+  const isRemovedNavItem = (item) => {
+    if (!item || typeof item !== "object") return true;
+    const id = String(item.id || "").trim().toLowerCase();
+    const label = String(item.label || item.name || "").trim().toLowerCase();
+    if (!id) return true;
+    return id === "management_data_portal" || id === "schedule" || id === "schedule_calendar" || label === "schedule" || label === "jadwal & kalender";
+  };
   const nextDoc = { ...navDoc };
   if (Array.isArray(nextDoc.standaloneMenus)) {
     const seen = /* @__PURE__ */ new Set();
-    nextDoc.standaloneMenus = nextDoc.standaloneMenus.filter((m) => m && m.id && m.id !== "management_data_portal" && !seen.has(m.id) && (seen.add(m.id), true)).map((m) => ({ ...m, roles: cleanRoles(m.roles) }));
+    nextDoc.standaloneMenus = nextDoc.standaloneMenus.filter((m) => {
+      if (isRemovedNavItem(m)) return false;
+      const key = String(m.id).trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map((m) => ({ ...m, roles: cleanRoles(m.roles) }));
   }
   if (Array.isArray(nextDoc.submenuItems)) {
     const seenSub = /* @__PURE__ */ new Set();
-    nextDoc.submenuItems = nextDoc.submenuItems.filter((s) => s && s.id && s.id !== "management_data_portal" && !seenSub.has(s.id) && (seenSub.add(s.id), true)).map((s) => ({ ...s, roles: cleanRoles(s.roles) }));
+    nextDoc.submenuItems = nextDoc.submenuItems.filter((s) => {
+      if (isRemovedNavItem(s)) return false;
+      const key = String(s.id).trim().toLowerCase();
+      if (seenSub.has(key)) return false;
+      seenSub.add(key);
+      return true;
+    }).map((s) => {
+      const cleaned = { ...s, roles: cleanRoles(s.roles) };
+      if (String(cleaned.id || "").trim() === "report_data_wo") {
+        const rawCat = String(cleaned.categoryId || "").trim().toLowerCase();
+        if (!rawCat || rawCat === "reports_analytics" || rawCat === "menu_tambahan" || rawCat === "cat_tambahan" || rawCat === "laporan") {
+          cleaned.categoryId = "work_order_ops";
+          if (cleaned.order === void 0 || cleaned.order === null || Number(cleaned.order) === 1) {
+            cleaned.order = 4;
+          }
+        }
+        if (!Array.isArray(cleaned.roles) || cleaned.roles.length === 0) {
+          cleaned.roles = ["super_admin", "dispatch"];
+        }
+      }
+      return cleaned;
+    });
   }
   return nextDoc;
 }
@@ -27468,7 +28274,8 @@ async function readGlobalConfigUnified(key) {
         updatedBy: null
       };
     }
-    const localVal = (db.appSettings || {})[key] ?? null;
+    const rawLocalVal = (db.appSettings || {})[key] ?? null;
+    const localVal = rawLocalVal !== null && (key === "navigation_doc" || key === "navigation_config") ? sanitizeNavigationConfigRolesPayload(rawLocalVal) : rawLocalVal;
     const meta = (db.appSettingVersions || {})[key];
     return {
       success: true,
@@ -27481,7 +28288,8 @@ async function readGlobalConfigUnified(key) {
   const res = await getVersionedAppSettingFromSupabase(key);
   if (!res.success) {
     if (isLocalJsonModeAllowed()) {
-      const localVal = (db.appSettings || {})[key] ?? null;
+      const rawLocalVal = (db.appSettings || {})[key] ?? null;
+      const localVal = rawLocalVal !== null && (key === "navigation_doc" || key === "navigation_config") ? sanitizeNavigationConfigRolesPayload(rawLocalVal) : rawLocalVal;
       const meta = (db.appSettingVersions || {})[key];
       return {
         success: true,
@@ -27502,9 +28310,11 @@ async function readGlobalConfigUnified(key) {
       updatedBy: null
     };
   }
+  const rawSupabaseVal = res.data?.value ?? null;
+  const normalizedValue = rawSupabaseVal !== null && (key === "navigation_doc" || key === "navigation_config") ? sanitizeNavigationConfigRolesPayload(rawSupabaseVal) : rawSupabaseVal;
   return {
     success: true,
-    value: res.data?.value ?? null,
+    value: normalizedValue,
     version: res.data?.version ?? 0,
     updatedAt: res.data?.updatedAt || null,
     updatedBy: res.data?.updatedBy || null
@@ -28153,9 +28963,11 @@ async function createExpressApp(options) {
     saveDatabaseToDisk,
     logServerAuditAsync,
     broadcastSupabaseChange,
-    revokeUserSessions: (userId) => {
+    revokeUserSessions: async (userId) => {
       SERVER_SESSIONS.forEach((s) => {
         if (s.userId === userId) s.status = "revoked";
+      });
+      await revokeAllUserSessions(userId, "centralized_deletion", { skipVersionIncrement: true }).catch(() => {
       });
     },
     isSupabaseMode,
@@ -28207,7 +29019,7 @@ async function createExpressApp(options) {
       res.header("Access-Control-Allow-Credentials", "true");
     }
     res.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, x-user-id, x-username, x-user-role, x-google-access-token, Accept, X-Requested-With, X-CSRF-Token, Cache-Control");
+    res.header("Access-Control-Allow-Headers", "Content-Type, Authorization, x-google-access-token, Accept, X-Requested-With, X-CSRF-Token, Cache-Control");
     if (req.method === "OPTIONS") {
       return res.sendStatus(204);
     }
@@ -28401,7 +29213,7 @@ async function createExpressApp(options) {
         session: null
       });
     }
-    const { passwordHash: _, ...safeUser } = req.user;
+    const safeUser = sanitizeServerUserForClient(req.user);
     res.json({
       authenticated: true,
       user: safeUser,
@@ -29068,7 +29880,7 @@ async function createExpressApp(options) {
       user,
       { ipAddress: clientIp, userAgent, level: "critical" }
     );
-    const { passwordHash: _, resetTokenHash: _rt, passwordHistoryHashes: _ph, ...safeUser } = user;
+    const safeUser = sanitizeServerUserForClient(user);
     const cookieOnly = isCookieOnlyAuthMode();
     return res.json({
       success: true,
@@ -29313,7 +30125,7 @@ async function createExpressApp(options) {
       req.user,
       { targetUserId: newUser.id, level: "critical" }
     );
-    const { passwordHash: _, ...safeUser } = newUser;
+    const safeUser = sanitizeServerUserForClient(newUser);
     return res.status(201).json({
       success: true,
       message: "Akun staf berhasil dibuat oleh Superadmin.",
@@ -29333,7 +30145,7 @@ async function createExpressApp(options) {
       usersList = db.users;
     }
     const safeUsers = usersList.map((u) => {
-      const { passwordHash: _, ...rest } = u;
+      const rest = sanitizeServerUserForClient(u);
       return {
         ...rest,
         accountStatus: u.active ? u.account_status || "active" : "inactive"
@@ -29406,7 +30218,7 @@ async function createExpressApp(options) {
       { targetUserId: id, level: "critical" }
     );
     const updatedUser = { ...existingUser, ...updates };
-    const { passwordHash: _, ...safeUser } = updatedUser;
+    const safeUser = sanitizeServerUserForClient(updatedUser);
     return res.json({ success: true, user: safeUser });
   });
   app.patch("/api/admin/users/:id/status", requireSuperAdmin, async (req, res) => {
@@ -29492,7 +30304,7 @@ async function createExpressApp(options) {
     });
   });
   app.get("/api/auth/me", requireAuth, (req, res) => {
-    const { passwordHash: _, ...safeUser } = req.user;
+    const safeUser = sanitizeServerUserForClient(req.user);
     res.json({
       success: true,
       user: safeUser,
@@ -29886,8 +30698,10 @@ async function createExpressApp(options) {
       db.sheetsConfig.recordsCount = db.tickets.length;
       saveDatabaseToDisk();
       if (newItems.length > 0) {
-        void triggerNewWoLeaderNotifications({ tickets: newItems, users: authUsers }).catch(() => {
-        });
+        await runNotificationInServerless(
+          () => triggerNewWoLeaderNotifications({ tickets: newItems, users: authUsers }),
+          "NewWoLeaderNotification"
+        );
       }
       await logServerAuditAsync(
         "Bulk Import Completed",
@@ -29955,8 +30769,10 @@ async function createExpressApp(options) {
         return wo && !dupSet.has(wo);
       });
       if (newlyImportedRows.length > 0) {
-        void triggerNewWoLeaderNotifications({ tickets: newlyImportedRows, users: authUsers }).catch(() => {
-        });
+        await runNotificationInServerless(
+          () => triggerNewWoLeaderNotifications({ tickets: newlyImportedRows, users: authUsers }),
+          "NewWoLeaderNotification"
+        );
       }
     }
     if (undistributedCount > 0) {
@@ -30213,12 +31029,18 @@ async function createExpressApp(options) {
       delete updates.deletedBy;
       delete updates.deletionReason;
     }
-    const touchesInstallerAssignment = updates.installerName !== void 0 && updates.installerName !== currentTicket.installerName || updates.installerId !== void 0 && updates.installerId !== currentTicket.installerId || updates.assignedTo !== void 0 && updates.assignedTo !== currentTicket.assignedTo || updates.assignedToUid !== void 0 && updates.assignedToUid !== currentTicket.assignedToUid;
+    const touchesInstallerAssignment = updates.installerName !== void 0 && updates.installerName !== currentTicket.installerName || updates.installerId !== void 0 && updates.installerId !== currentTicket.installerId || updates.installerUid !== void 0 && updates.installerUid !== currentTicket.installerUid || updates.installerUserId !== void 0 && updates.installerUserId !== currentTicket.installerUserId || updates.installer_user_id !== void 0 && updates.installer_user_id !== currentTicket.installer_user_id || updates.assignedTo !== void 0 && updates.assignedTo !== currentTicket.assignedTo || updates.assignedToUid !== void 0 && updates.assignedToUid !== currentTicket.assignedToUid;
     if (touchesInstallerAssignment && req.user.role !== "leader") {
       logServerAudit("Access Denied (Direct Installer Assignment Blocked)", "rbac", currentTicket.woNumber, `User ${req.user.name} (${req.user.role}) mencoba mengubah installerName/installerId secara langsung via update WO`, req.user);
       return res.status(403).json({
         error: "Akses Ditolak: Penugasan atau reassignment teknisi hanya boleh dilakukan oleh role Leader.",
         code: "REQUIRE_LEADER_ROLE"
+      });
+    }
+    if ((req.user.role === "installer" || req.user.role === "leader") && (updates.approvalStatus !== void 0 && updates.approvalStatus !== currentTicket.approvalStatus || updates.dispatchApprovalStatus !== void 0 && updates.dispatchApprovalStatus !== currentTicket.dispatchApprovalStatus || updates.approvedBy !== void 0 && updates.approvedBy !== currentTicket.approvedBy || updates.approvedAt !== void 0 && updates.approvedAt !== currentTicket.approvedAt || updates.ticketResult !== void 0 && updates.ticketResult !== currentTicket.ticketResult)) {
+      return res.status(403).json({
+        error: "Akses Ditolak: Perubahan status approval atau hasil tiket hanya diizinkan untuk role Dispatch dan Super Admin.",
+        code: "FORBIDDEN_APPROVAL_MUTATION"
       });
     }
     if (req.user.role === "dispatch" && (updates.leaderName !== void 0 && updates.leaderName !== currentTicket.leaderName || updates.leaderId !== void 0 && updates.leaderId !== currentTicket.leaderId || updates.corlapName !== void 0 && updates.corlapName !== currentTicket.corlapName || updates.distributionStatus !== void 0 && updates.distributionStatus !== currentTicket.distributionStatus)) {
@@ -30284,14 +31106,15 @@ async function createExpressApp(options) {
       updates.appointmentDate = normalized;
       delete updates.appointment_date;
     }
+    const sanitizedUpdates = sanitizeWorkOrderUpdatePayload(updates, req.user.role);
     let updatedTicket = {
       ...currentTicket,
-      ...updates,
+      ...sanitizedUpdates,
       updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       updatedBy: req.user.name
     };
     if (isSupabaseMode()) {
-      const supaRes = await updateWorkOrderInSupabase(currentTicket.id, updates);
+      const supaRes = await updateWorkOrderInSupabase(currentTicket.id, sanitizedUpdates);
       if (!supaRes.success) {
         const statusCode = !isLocalJsonModeAllowed() ? 503 : 500;
         return res.status(statusCode).json({
@@ -30889,8 +31712,10 @@ async function createExpressApp(options) {
           });
         }
         if (savedNewTicket.leaderName) {
-          void triggerNewWoLeaderNotifications({ tickets: [savedNewTicket], users: authUsers }).catch(() => {
-          });
+          await runNotificationInServerless(
+            () => triggerNewWoLeaderNotifications({ tickets: [savedNewTicket], users: authUsers }),
+            "RescheduleNewWoLeaderNotification"
+          );
         }
         broadcastSupabaseChange("work_orders", "INSERT", enrichedNew);
         broadcastSupabaseChange("work_orders", "UPDATE", enrichedOld, { previousRecord: existing });
@@ -31076,17 +31901,19 @@ async function createExpressApp(options) {
           if (r?.workOrder && !r.idempotent) {
             const prevRecord = prevTicketsById.get(String(r.workOrder.id)) || prevTicketsById.get(String(r.workOrder.woNumber));
             broadcastSupabaseChange("work_orders", "UPDATE", r.workOrder, prevRecord ? { previousRecord: prevRecord } : void 0);
-            void dispatchWoAssignmentChangeNotification({
-              ticket: r.workOrder,
-              previousTicket: prevRecord,
-              newInstallerId: r.workOrder.installerId || r.workOrder.installerUid || installerId || null,
-              newInstallerName: r.workOrder.installerName || effInstallerInput,
-              leaderName: req.user.name,
-              reason: reason || "Penugasan oleh Leader",
-              changedAt: now,
-              eventId: String(r.history?.id || r.workOrder.assignedAt || now)
-            }).catch(() => {
-            });
+            await runNotificationInServerless(
+              () => dispatchWoAssignmentChangeNotification({
+                ticket: r.workOrder,
+                previousTicket: prevRecord,
+                newInstallerId: r.workOrder.installerId || r.workOrder.installerUid || installerId || null,
+                newInstallerName: r.workOrder.installerName || effInstallerInput,
+                leaderName: req.user.name,
+                reason: reason || "Penugasan oleh Leader",
+                changedAt: now,
+                eventId: String(r.history?.id || r.workOrder.assignedAt || now)
+              }),
+              "WoAssignNotification"
+            );
           }
         }
         const resolvedLabel = results[0]?.workOrder?.installerName || effInstallerInput;
@@ -31210,25 +32037,27 @@ async function createExpressApp(options) {
         createdHistoryByTicketId.set(String(t.id), histEntry);
       });
       saveDatabaseToDisk();
-      targets.forEach((t) => {
+      for (const t of targets) {
         const updated = db.tickets.find((item) => item.id === t.id);
         const prevSnap = prevSnapshotMap.get(String(t.id)) || t;
         const histEntry = createdHistoryByTicketId.get(String(t.id));
         if (updated) {
           broadcastSupabaseChange("work_orders", "UPDATE", updated, { previousRecord: prevSnap });
-          void dispatchWoAssignmentChangeNotification({
-            ticket: updated,
-            previousTicket: prevSnap,
-            newInstallerUser: targetInstaller,
-            leaderName: req.user.name,
-            reason: histEntry?.reason,
-            changedAt: now,
-            eventId: String(histEntry?.id || updated.updatedAt || now),
-            users: db.users
-          }).catch(() => {
-          });
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: updated,
+              previousTicket: prevSnap,
+              newInstallerUser: targetInstaller,
+              leaderName: req.user.name,
+              reason: histEntry?.reason,
+              changedAt: now,
+              eventId: String(histEntry?.id || updated.updatedAt || now),
+              users: db.users
+            }),
+            "WoAssignLocalNotification"
+          );
         }
-      });
+      }
       await logServerAuditAsync(
         "WO Assigned by Leader",
         "assignment",
@@ -31313,19 +32142,21 @@ async function createExpressApp(options) {
           broadcastSupabaseChange("work_orders", "UPDATE", reassignRes.data.workOrder, {
             previousRecord: prevWorkOrderSnapshot
           });
-          void dispatchWoAssignmentChangeNotification({
-            ticket: reassignRes.data.workOrder,
-            previousTicket: prevWorkOrderSnapshot,
-            previousInstallerId: prevWorkOrderSnapshot?.installerId || prevWorkOrderSnapshot?.installerUid || null,
-            previousInstallerName: prevWorkOrderSnapshot?.installerName || previousInstallerName || null,
-            newInstallerId: reassignRes.data.workOrder.installerId || effNewInstId || null,
-            newInstallerName: resolvedNewLabel,
-            leaderName: req.user.name,
-            reason: reason.trim(),
-            changedAt: now,
-            eventId: String(reassignRes.data.history?.id || now)
-          }).catch(() => {
-          });
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: reassignRes.data.workOrder,
+              previousTicket: prevWorkOrderSnapshot,
+              previousInstallerId: prevWorkOrderSnapshot?.installerId || prevWorkOrderSnapshot?.installerUid || null,
+              previousInstallerName: prevWorkOrderSnapshot?.installerName || previousInstallerName || null,
+              newInstallerId: reassignRes.data.workOrder.installerId || effNewInstId || null,
+              newInstallerName: resolvedNewLabel,
+              leaderName: req.user.name,
+              reason: reason.trim(),
+              changedAt: now,
+              eventId: String(reassignRes.data.history?.id || now)
+            }),
+            "WoReassignNotification"
+          );
         }
         const assignedWoNumber = reassignRes.data?.workOrder?.woNumber || woNumber || ticketId;
         await logServerAuditAsync(
@@ -31414,19 +32245,21 @@ async function createExpressApp(options) {
       db.assignmentHistory.unshift(localHist);
       saveDatabaseToDisk();
       broadcastSupabaseChange("work_orders", "UPDATE", targetTicket, { previousRecord: prevTicketSnapshot });
-      void dispatchWoAssignmentChangeNotification({
-        ticket: targetTicket,
-        previousTicket: prevTicketSnapshot,
-        previousInstallerId: prevTicketSnapshot.installerId || prevTicketSnapshot.installerUid || null,
-        previousInstallerName: prevTicketSnapshot.installerName || previousInstallerName || null,
-        newInstallerUser: targetInstaller,
-        leaderName: req.user.name,
-        reason: reason.trim(),
-        changedAt: now,
-        eventId: localHist.id,
-        users: db.users
-      }).catch(() => {
-      });
+      await runNotificationInServerless(
+        () => dispatchWoAssignmentChangeNotification({
+          ticket: targetTicket,
+          previousTicket: prevTicketSnapshot,
+          previousInstallerId: prevTicketSnapshot.installerId || prevTicketSnapshot.installerUid || null,
+          previousInstallerName: prevTicketSnapshot.installerName || previousInstallerName || null,
+          newInstallerUser: targetInstaller,
+          leaderName: req.user.name,
+          reason: reason.trim(),
+          changedAt: now,
+          eventId: localHist.id,
+          users: db.users
+        }),
+        "WoReassignLocalNotification"
+      );
       await logServerAuditAsync(
         "WO Reassigned by Leader",
         "assignment",
@@ -34036,6 +34869,87 @@ async function createExpressApp(options) {
       });
     }
   });
+  app.get("/api/work-orders/ticket-myrepublic/assigned", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (user.role !== "super_admin" && user.role !== "dispatch") {
+        await logServerAuditAsync(
+          "Access Denied (Ticket MyRepublic WO Assigned Restricted)",
+          "rbac",
+          req.originalUrl,
+          `User ${user.name} (${user.role}) ditolak mengakses endpoint Ticket MyRepublic WO Assigned`,
+          user
+        );
+        return res.status(403).json({
+          success: false,
+          code: "REQUIRE_DISPATCH_OR_ADMIN",
+          error: "Akses Ditolak: Monitoring Ticket MyRepublic hanya tersedia untuk role Super Admin dan Dispatch."
+        });
+      }
+      const todayWIB = getJakartaDateStringServer2(getNow());
+      let rawTickets = [];
+      if (isSupabaseMode()) {
+        const sbResult = await getTicketMyRepublicAssignedCandidatesFromSupabase({
+          includeArchived: false,
+          includeDeleted: false
+        });
+        if (!sbResult.success) {
+          if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({
+              success: false,
+              code: "SUPABASE_UNAVAILABLE",
+              error: sbResult.error?.message || "Database Supabase tidak dapat diakses."
+            });
+          }
+          rawTickets = db.tickets || [];
+        } else {
+          rawTickets = sbResult.data || [];
+        }
+      } else {
+        if (!isLocalJsonModeAllowed()) {
+          return res.status(503).json({
+            success: false,
+            code: "SUPABASE_NOT_CONFIGURED",
+            error: "Supabase belum dikonfigurasi pada mode produksi."
+          });
+        }
+        rawTickets = db.tickets || [];
+      }
+      const payload = buildTicketMyRepublicWoAssignedPayload(
+        rawTickets,
+        {
+          role: user.role,
+          id: user.id
+        },
+        {
+          search: typeof req.query.search === "string" ? req.query.search : "",
+          area: typeof req.query.area === "string" ? req.query.area : "ALL",
+          contractor: typeof req.query.contractor === "string" ? req.query.contractor : "ALL",
+          cluster: typeof req.query.cluster === "string" ? req.query.cluster : "ALL",
+          installer: typeof req.query.installer === "string" ? req.query.installer : "ALL",
+          tanggalWo: typeof req.query.tanggalWo === "string" ? req.query.tanggalWo : "",
+          appointmentDate: typeof req.query.appointmentDate === "string" ? req.query.appointmentDate : "",
+          sortBy: typeof req.query.sortBy === "string" ? req.query.sortBy : "appointmentDate",
+          sortDir: typeof req.query.sortDir === "string" ? req.query.sortDir : "desc",
+          page: typeof req.query.page === "string" ? Number(req.query.page) : 1,
+          limit: typeof req.query.limit === "string" ? req.query.limit : 25
+        }
+      );
+      return res.json({
+        success: true,
+        ...payload,
+        operationalDateWIB: todayWIB,
+        timezone: "Asia/Jakarta",
+        serverTime: getNow().toISOString()
+      });
+    } catch (err) {
+      console.error("[API /api/work-orders/ticket-myrepublic/assigned] Error:", err);
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Gagal memuat data WO Assigned Ticket MyRepublic."
+      });
+    }
+  });
   app.get("/api/work-orders/classifications", requireAuth, async (req, res) => {
     try {
       const user = req.user;
@@ -35081,10 +35995,7 @@ async function createExpressApp(options) {
       try {
         const result = await getUsersFromSupabase(false);
         if (result.success && result.data) {
-          const safe = result.data.filter((u) => !u.isDeleted).map((u) => {
-            const { passwordHash: _, ...rest } = u;
-            return rest;
-          });
+          const safe = result.data.filter((u) => !u.isDeleted).map((u) => sanitizeServerUserForClient(u));
           return res.json({ success: true, users: safe });
         } else if (!isLocalJsonModeAllowed()) {
           const status = result.error?.isUnavailable ? 503 : 500;
@@ -35097,10 +36008,7 @@ async function createExpressApp(options) {
       }
     }
     if (isLocalJsonModeAllowed()) {
-      const activeUsers = db.users.filter((u) => !u.isDeleted).map((u) => {
-        const { passwordHash: _, ...safe } = u;
-        return safe;
-      });
+      const activeUsers = db.users.filter((u) => !u.isDeleted).map((u) => sanitizeServerUserForClient(u));
       return res.json({ success: true, users: activeUsers });
     }
     return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
@@ -35200,7 +36108,7 @@ async function createExpressApp(options) {
       if (insRes.success) {
         await logServerAuditAsync("User Created", "auth", newUser.id, `User ${req.user.name} membuat akun: ${newUser.name} (@${newUser.username}) [${newUser.role}]`, req.user);
         if (!isLocalJsonModeAllowed()) {
-          const { passwordHash: _, resetTokenHash: _rt, passwordHistoryHashes: _ph, ...safeUser } = insRes.data || newUser;
+          const safeUser = sanitizeServerUserForClient(insRes.data || newUser);
           return res.status(201).json({
             success: true,
             user: safeUser,
@@ -35228,7 +36136,7 @@ async function createExpressApp(options) {
       db.users.push(newUser);
       saveDatabaseToDisk();
       logServerAudit("User Created", "auth", newUser.id, `User ${req.user.name} membuat akun: ${newUser.name} (@${newUser.username}) [${newUser.role}]`, req.user);
-      const { passwordHash: _, resetTokenHash: _rt, passwordHistoryHashes: _ph, ...safeUser } = newUser;
+      const safeUser = sanitizeServerUserForClient(newUser);
       return res.status(201).json({
         success: true,
         user: safeUser,
@@ -35375,6 +36283,8 @@ async function createExpressApp(options) {
       SERVER_SESSIONS.forEach((s) => {
         if (s.userId === user.id) s.status = "revoked";
       });
+      await revokeAllUserSessions(id, `Profile sensitivity update by ${req.user.name}`, { skipVersionIncrement: true }).catch(() => {
+      });
     }
     if (isSupabaseMode()) {
       const supaUpdate = await updateUserInSupabase(id, updates);
@@ -35384,7 +36294,7 @@ async function createExpressApp(options) {
       }
       if (!isLocalJsonModeAllowed()) {
         await logServerAuditAsync("User Updated", "auth", id, `Akun ${user.name} (@${user.username}) berhasil diperbarui oleh ${req.user.name}`, req.user);
-        const { passwordHash: _, ...safeUser } = supaUpdate.data || user;
+        const safeUser = sanitizeServerUserForClient(supaUpdate.data || user);
         return res.json({ success: true, user: safeUser, message: "Data pengguna berhasil diperbarui." });
       }
     }
@@ -35393,7 +36303,7 @@ async function createExpressApp(options) {
       if (localUser) Object.assign(localUser, updates);
       saveDatabaseToDisk();
       await logServerAuditAsync("User Updated", "auth", id, `Akun ${user.name} (@${user.username}) berhasil diperbarui oleh ${req.user.name}`, req.user);
-      const { passwordHash: _, ...safeUser } = user;
+      const safeUser = sanitizeServerUserForClient(user);
       return res.json({ success: true, user: safeUser, message: "Data pengguna berhasil diperbarui." });
     }
     return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
@@ -35422,6 +36332,8 @@ async function createExpressApp(options) {
     SERVER_SESSIONS.forEach((s) => {
       if (s.userId === user.id) s.status = "revoked";
     });
+    await revokeAllUserSessions(id, `Account toggled to ${newActive ? "active" : "inactive"} by ${req.user.name}`, { skipVersionIncrement: true }).catch(() => {
+    });
     if (isSupabaseMode()) {
       const supaRes = await updateUserInSupabase(id, {
         active: newActive,
@@ -35433,7 +36345,7 @@ async function createExpressApp(options) {
       }
       if (!isLocalJsonModeAllowed()) {
         await logServerAuditAsync("User Status Toggled", "auth", id, `Akun ${user.name} diubah menjadi ${newActive ? "Aktif" : "Nonaktif"}`, req.user);
-        const { passwordHash: _, ...safe } = supaRes.data || user;
+        const safe = sanitizeServerUserForClient(supaRes.data || user);
         return res.json({ success: true, user: safe });
       }
     }
@@ -35445,7 +36357,7 @@ async function createExpressApp(options) {
       }
       saveDatabaseToDisk();
       await logServerAuditAsync("User Status Toggled", "auth", id, `Akun ${user.name} diubah menjadi ${user.active ? "Aktif" : "Nonaktif"}`, req.user);
-      const { passwordHash: _, ...safe } = user;
+      const safe = sanitizeServerUserForClient(user);
       return res.json({ success: true, user: safe });
     }
     return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
@@ -35612,6 +36524,8 @@ async function createExpressApp(options) {
         s.status = "revoked";
       }
     });
+    await revokeAllUserSessions(id, `Account deleted by ${req.user.name}`, { skipVersionIncrement: true }).catch(() => {
+    });
     if (permanent) {
       return res.status(403).json({
         success: false,
@@ -35671,8 +36585,50 @@ async function createExpressApp(options) {
     }
     return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
   });
-  app.get("/api/sessions", requireSuperAdmin, (_req, res) => {
+  app.get("/api/sessions", requireSuperAdmin, async (_req, res) => {
     const now = Date.now();
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          const [{ data: rows, error }, usersRes] = await Promise.all([
+            client.from("auth_sessions").select("id, user_id, ip_address, user_agent, login_at, last_activity_at, expires_at, revoked_at, session_version, created_at").order("created_at", { ascending: false }).limit(200),
+            getUsersFromSupabase(true)
+          ]);
+          if (!error && Array.isArray(rows)) {
+            const userMap = /* @__PURE__ */ new Map();
+            for (const u of usersRes.data || []) {
+              userMap.set(u.id, u);
+            }
+            const supaSessions = rows.map((r) => {
+              const owner = userMap.get(String(r.user_id || ""));
+              const status = r.revoked_at ? "revoked" : new Date(r.expires_at).getTime() < now ? "expired" : "active";
+              return {
+                sessionId: r.id,
+                userId: r.user_id,
+                username: owner?.username || "",
+                name: owner?.name || "",
+                role: owner?.role || "installer",
+                ipAddress: r.ip_address || null,
+                userAgent: r.user_agent || null,
+                loginAt: r.login_at || r.created_at,
+                lastActivityAt: r.last_activity_at || r.login_at || r.created_at,
+                expiresAt: r.expires_at,
+                revokedAt: r.revoked_at || null,
+                sessionVersion: r.session_version || 1,
+                status
+              };
+            });
+            return res.json({ sessions: supaSessions });
+          }
+        } catch (err) {
+          console.warn("[API /api/sessions] Supabase query warning:", err?.message || err);
+        }
+      }
+      if (!isLocalJsonModeAllowed()) {
+        return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
+      }
+    }
     SERVER_SESSIONS.forEach((s) => {
       if (s.status === "active" && new Date(s.expiresAt).getTime() < now) {
         s.status = "expired";
@@ -35684,15 +36640,44 @@ async function createExpressApp(options) {
     });
     res.json({ sessions: safeSessions });
   });
-  app.post("/api/sessions/revoke", requireAuth, (req, res) => {
-    const { sessionId, reason } = req.body;
-    const session = SERVER_SESSIONS.find((s) => s.sessionId === sessionId);
-    if (!session) return res.status(404).json({ error: "Sesi tidak ditemukan." });
-    if (session.userId !== req.user.id && req.user.role !== "super_admin") {
+  app.post("/api/sessions/revoke", requireAuth, async (req, res) => {
+    const { sessionId, reason } = req.body || {};
+    if (!sessionId || typeof sessionId !== "string") {
+      return res.status(400).json({ error: "ID sesi wajib disertakan." });
+    }
+    const cleanSessionId = sessionId.trim();
+    const localSession = SERVER_SESSIONS.find((s) => s.sessionId === cleanSessionId);
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          const { data: supaSess } = await client.from("auth_sessions").select("id, user_id, revoked_at").eq("id", cleanSessionId).maybeSingle();
+          if (!supaSess && !localSession) {
+            return res.status(404).json({ error: "Sesi tidak ditemukan." });
+          }
+          const ownerUserId = supaSess?.user_id || localSession?.userId;
+          if (ownerUserId !== req.user.id && req.user.role !== "super_admin") {
+            return res.status(403).json({ error: "Akses Ditolak: Anda hanya dapat mencabut sesi Anda sendiri." });
+          }
+          await revokeSingleSession(cleanSessionId);
+          if (localSession) localSession.status = "revoked";
+          await logServerAuditAsync("Session Revoked", "session", cleanSessionId, `Sesi dicabut oleh ${req.user.name}. Alasan: ${reason || "Pencabutan manual"}`, req.user);
+          return res.json({ success: true, message: "Sesi berhasil dicabut." });
+        } catch (err) {
+          if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({ success: false, error: err?.message || "Gagal mencabut sesi di Supabase." });
+          }
+        }
+      }
+    }
+    if (!localSession) return res.status(404).json({ error: "Sesi tidak ditemukan." });
+    if (localSession.userId !== req.user.id && req.user.role !== "super_admin") {
       return res.status(403).json({ error: "Akses Ditolak: Anda hanya dapat mencabut sesi Anda sendiri." });
     }
-    session.status = "revoked";
-    logServerAudit("Session Revoked", "session", sessionId, `Sesi dicabut oleh ${req.user.name}. Alasan: ${reason || "Pencabutan manual"}`, req.user);
+    localSession.status = "revoked";
+    await revokeSingleSession(cleanSessionId).catch(() => {
+    });
+    await logServerAuditAsync("Session Revoked", "session", cleanSessionId, `Sesi dicabut oleh ${req.user.name}. Alasan: ${reason || "Pencabutan manual"}`, req.user);
     res.json({ success: true, message: "Sesi berhasil dicabut." });
   });
   app.get("/api/sessions/config", requireSuperAdmin, async (_req, res) => {
@@ -35947,32 +36932,113 @@ async function createExpressApp(options) {
     db.sheetsConfig = saveRes.data.value;
     res.json({ success: true, config: db.sheetsConfig, version: saveRes.data.version });
   });
-  app.get("/api/integrations/google-sheets/status", requireAuth, (_req, res) => {
-    const hasSheets = Boolean(db.sheetsConfig.spreadsheetId);
+  const loadSheetsConfigPersistent = async () => {
+    if (isSupabaseMode()) {
+      const readRes = await readGlobalConfigUnified("google_sheets_config");
+      if (readRes.success && readRes.value && typeof readRes.value === "object") {
+        return { ...db.sheetsConfig, ...readRes.value };
+      }
+    }
+    return db.sheetsConfig;
+  };
+  const saveSheetsConfigPersistent = async (nextConfig, actor) => {
+    db.sheetsConfig = nextConfig;
+    saveDatabaseToDisk();
+    if (isSupabaseMode()) {
+      const saveActor = actor || {
+        id: "system",
+        name: "System",
+        username: "system",
+        email: "system@morajaws.local",
+        role: "super_admin",
+        active: true,
+        passwordHash: "",
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await saveGlobalConfigUnified("google_sheets_config", nextConfig, saveActor, {
+        forceOverwrite: true,
+        module: "google_sheets_config",
+        description: `Konfigurasi Google Sheets diperbarui oleh ${saveActor.name}`
+      }).catch((err) => console.warn("[SheetsConfig] Supabase persist warning:", err?.message || err));
+    }
+  };
+  const loadSyncHistoryPersistent = async () => {
+    if (isSupabaseMode()) {
+      const readRes = await readGlobalConfigUnified("sheets_sync_history");
+      if (readRes.success && Array.isArray(readRes.value)) {
+        return readRes.value;
+      }
+    }
+    return db.syncHistory || [];
+  };
+  const appendSyncHistoryPersistent = async (entry, actor) => {
+    db.syncHistory.unshift(entry);
+    if (db.syncHistory.length > 200) db.syncHistory.pop();
+    saveDatabaseToDisk();
+    if (isSupabaseMode()) {
+      const existing = await loadSyncHistoryPersistent();
+      const updated = [entry, ...existing].slice(0, 100);
+      const saveActor = actor || {
+        id: "system",
+        name: "System",
+        username: "system",
+        email: "system@morajaws.local",
+        role: "super_admin",
+        active: true,
+        passwordHash: "",
+        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      await saveGlobalConfigUnified("sheets_sync_history", updated, saveActor, {
+        forceOverwrite: true,
+        module: "sheets_sync_history",
+        description: `Riwayat sync ${entry.jobId} (${entry.status})`
+      }).catch((err) => console.warn("[SyncHistory] Supabase persist warning:", err?.message || err));
+    }
+  };
+  const getTotalWorkOrderCountPersistent = async () => {
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          const { count, error } = await client.from("work_orders").select("id", { count: "exact", head: true }).eq("is_deleted", false);
+          if (!error && typeof count === "number") {
+            return count;
+          }
+        } catch {
+        }
+      }
+    }
+    return (db.tickets || []).filter((t) => !t?.isDeleted).length;
+  };
+  app.get("/api/integrations/google-sheets/status", requireAuth, async (_req, res) => {
+    const cfg = await loadSheetsConfigPersistent();
+    const recordsCount = await getTotalWorkOrderCountPersistent();
+    const hasSheets = Boolean(cfg.spreadsheetId);
     res.json({
       success: true,
-      status: db.sheetsConfig.status || (hasSheets ? "Connected" : "Disconnected"),
+      status: cfg.status || (hasSheets ? "Connected" : "Disconnected"),
       configured: hasSheets,
-      projectId: db.sheetsConfig.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || "clever-gearing-s5wls",
-      spreadsheetId: db.sheetsConfig.spreadsheetId || null,
-      spreadsheetTitle: db.sheetsConfig.spreadsheetTitle || null,
-      spreadsheetUrl: db.sheetsConfig.spreadsheetUrl || null,
-      sheetName: db.sheetsConfig.sheetName || "Work_Orders",
-      destSheetName: db.sheetsConfig.destSheetName || "Work_Orders",
-      authMethod: db.sheetsConfig.authMethod || "oauth_token",
-      lastSyncAt: db.sheetsConfig.lastSyncAt,
-      lastSyncStatus: db.sheetsConfig.lastSyncStatus,
-      lastSyncMessage: db.sheetsConfig.lastSyncMessage || "",
-      lastErrorMessage: db.sheetsConfig.lastErrorMessage || "",
-      recordsCount: db.tickets.length,
+      projectId: cfg.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || "clever-gearing-s5wls",
+      spreadsheetId: cfg.spreadsheetId || null,
+      spreadsheetTitle: cfg.spreadsheetTitle || null,
+      spreadsheetUrl: cfg.spreadsheetUrl || null,
+      sheetName: cfg.sheetName || "Work_Orders",
+      destSheetName: cfg.destSheetName || "Work_Orders",
+      authMethod: cfg.authMethod || "oauth_token",
+      lastSyncAt: cfg.lastSyncAt,
+      lastSyncStatus: cfg.lastSyncStatus,
+      lastSyncMessage: cfg.lastSyncMessage || "",
+      lastErrorMessage: cfg.lastErrorMessage || "",
+      recordsCount,
       isSyncing: isSyncInProgress,
       currentJobId: currentSyncJobId
     });
   });
   app.post("/api/integrations/google-sheets/test", requireSuperAdmin, async (req, res) => {
+    const currentSheetsCfg = await loadSheetsConfigPersistent();
     const { spreadsheetId, sheetName = "Work_Orders", accessToken, projectId, authMethod } = req.body;
-    const targetId = extractCleanSpreadsheetId(spreadsheetId || db.sheetsConfig.spreadsheetId);
-    const targetSheet = (sheetName || db.sheetsConfig.sheetName || "Work_Orders").trim();
+    const targetId = extractCleanSpreadsheetId(spreadsheetId || currentSheetsCfg.spreadsheetId);
+    const targetSheet = (sheetName || currentSheetsCfg.sheetName || "Work_Orders").trim();
     const token = accessToken || req.headers["x-google-access-token"] || process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
     if (!targetId) {
       return res.status(400).json({
@@ -36001,11 +37067,13 @@ async function createExpressApp(options) {
         } else if (metaRes.status === 404) {
           friendlyError = "Spreadsheet tidak ditemukan (404). Periksa kembali Spreadsheet ID atau URL spreadsheet.";
         }
-        db.sheetsConfig.status = "Disconnected";
-        db.sheetsConfig.lastSyncStatus = "failed";
-        db.sheetsConfig.lastErrorMessage = friendlyError;
-        saveDatabaseToDisk();
-        logServerAudit("Google Sheets Test Failed", "integration", targetId, `Koneksi Google Sheets gagal (${metaRes.status}): ${friendlyError}`, req.user);
+        await saveSheetsConfigPersistent({
+          ...currentSheetsCfg,
+          status: "Disconnected",
+          lastSyncStatus: "failed",
+          lastErrorMessage: friendlyError
+        }, req.user);
+        await logServerAuditAsync("Google Sheets Test Failed", "integration", targetId, `Koneksi Google Sheets gagal (${metaRes.status}): ${friendlyError}`, req.user);
         return res.status(400).json({
           connected: false,
           status: "Disconnected",
@@ -36027,20 +37095,19 @@ async function createExpressApp(options) {
           detectedHeaders = rangeData.values[0];
         }
       }
-      db.sheetsConfig = {
-        ...db.sheetsConfig,
+      await saveSheetsConfigPersistent({
+        ...currentSheetsCfg,
         spreadsheetId: targetId,
         spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${targetId}/edit`,
         spreadsheetTitle: sheetTitle,
         sheetName: targetSheet,
-        projectId: projectId || db.sheetsConfig.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || "clever-gearing-s5wls",
-        authMethod: authMethod || db.sheetsConfig.authMethod || "oauth_token",
+        projectId: projectId || currentSheetsCfg.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || "clever-gearing-s5wls",
+        authMethod: authMethod || currentSheetsCfg.authMethod || "oauth_token",
         status: "Connected",
         lastErrorMessage: "",
         lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString()
-      };
-      saveDatabaseToDisk();
-      logServerAudit("Google Sheets Test Succeeded", "integration", targetId, `Koneksi ke Google Sheets "${sheetTitle}" [${targetSheet}] berhasil (${latencyMs}ms)`, req.user);
+      }, req.user);
+      await logServerAuditAsync("Google Sheets Test Succeeded", "integration", targetId, `Koneksi ke Google Sheets "${sheetTitle}" [${targetSheet}] berhasil (${latencyMs}ms)`, req.user);
       return res.json({
         connected: true,
         status: "Connected",
@@ -36055,9 +37122,11 @@ async function createExpressApp(options) {
     } catch (err) {
       const latencyMs = Date.now() - startMs;
       const msg = err?.message || "Gagal menghubungi Google Sheets API.";
-      db.sheetsConfig.status = "Disconnected";
-      db.sheetsConfig.lastErrorMessage = msg;
-      saveDatabaseToDisk();
+      await saveSheetsConfigPersistent({
+        ...currentSheetsCfg,
+        status: "Disconnected",
+        lastErrorMessage: msg
+      }, req.user);
       return res.status(500).json({
         connected: false,
         status: "Disconnected",
@@ -36083,8 +37152,9 @@ async function createExpressApp(options) {
     } = req.body || {};
     const normalizedModeInput = String(rawDirection || rawMode || "pull").trim().toLowerCase();
     const direction = normalizedModeInput === "import_only" || normalizedModeInput === "pull" ? "pull" : normalizedModeInput === "export_only" || normalizedModeInput === "push" ? "push" : normalizedModeInput === "both" ? "both" : normalizedModeInput;
-    const targetId = extractCleanSpreadsheetId(spreadsheetId || db.sheetsConfig.spreadsheetId);
-    const targetSheet = (sheetName || db.sheetsConfig.sheetName || "Work_Orders").trim();
+    const persistedSheetsCfg = await loadSheetsConfigPersistent();
+    const targetId = extractCleanSpreadsheetId(spreadsheetId || persistedSheetsCfg.spreadsheetId);
+    const targetSheet = (sheetName || persistedSheetsCfg.sheetName || "Work_Orders").trim();
     const token = accessToken || req.headers["x-google-access-token"] || process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
     if (!targetId) {
       return res.status(400).json({ error: "Spreadsheet ID belum dikonfigurasi." });
@@ -36435,14 +37505,17 @@ async function createExpressApp(options) {
       }
       const durationMs = Date.now() - startMs;
       const completedAt = (/* @__PURE__ */ new Date()).toISOString();
-      db.sheetsConfig = {
-        ...db.sheetsConfig,
+      const totalRecordsNow = await getTotalWorkOrderCountPersistent();
+      await saveSheetsConfigPersistent({
+        ...persistedSheetsCfg,
+        spreadsheetId: targetId,
+        sheetName: targetSheet,
         lastSyncAt: completedAt,
         lastSyncStatus: "success",
         lastSyncMessage: `Sinkronisasi berhasil: ${processedCount} diproses, ${newCount} baru, ${updatedCount} diperbarui, ${pushedCount} dikirim (${durationMs}ms)`,
         lastErrorMessage: "",
-        recordsCount: db.tickets.length
-      };
+        recordsCount: totalRecordsNow
+      }, req.user);
       const historyEntry = {
         jobId,
         syncType: direction === "push" ? "push_sheets" : "pull_sheets",
@@ -36459,10 +37532,8 @@ async function createExpressApp(options) {
         initiatedByRole: req.user.role,
         durationMs
       };
-      db.syncHistory.unshift(historyEntry);
-      if (db.syncHistory.length > 200) db.syncHistory.pop();
-      saveDatabaseToDisk();
-      logServerAudit("Google Sheets Sync Succeeded", "integration", targetId, `Sync Google Sheets [${targetSheet}] (${direction}): +${newCount} baru, ~${updatedCount} diupdate, ^${pushedCount} dikirim (${durationMs}ms)`, req.user);
+      await appendSyncHistoryPersistent(historyEntry, req.user);
+      await logServerAuditAsync("Google Sheets Sync Succeeded", "integration", targetId, `Sync Google Sheets [${targetSheet}] (${direction}): +${newCount} baru, ~${updatedCount} diupdate, ^${pushedCount} dikirim (${durationMs}ms)`, req.user);
       return res.json({
         success: true,
         jobId,
@@ -36473,16 +37544,19 @@ async function createExpressApp(options) {
         updatedRecordsCount: updatedCount,
         pushedCount,
         skippedCount,
-        totalTicketsNow: db.tickets.length,
+        totalTicketsNow: totalRecordsNow,
         message: `Sinkronisasi Google Sheets selesai: ${newCount} tiket baru ditambahkan, ${updatedCount} tiket diperbarui, ${pushedCount} baris dikirim.`
       });
     } catch (err) {
       const durationMs = Date.now() - startMs;
       const completedAt = (/* @__PURE__ */ new Date()).toISOString();
       const errMsg = err?.message || "Kegagalan sinkronisasi dengan Google Sheets.";
-      db.sheetsConfig.lastSyncAt = completedAt;
-      db.sheetsConfig.lastSyncStatus = "failed";
-      db.sheetsConfig.lastErrorMessage = errMsg;
+      await saveSheetsConfigPersistent({
+        ...persistedSheetsCfg,
+        lastSyncAt: completedAt,
+        lastSyncStatus: "failed",
+        lastErrorMessage: errMsg
+      }, req.user);
       const historyEntry = {
         jobId,
         syncType: "pull_sheets",
@@ -36500,9 +37574,8 @@ async function createExpressApp(options) {
         initiatedByRole: req.user.role,
         durationMs
       };
-      db.syncHistory.unshift(historyEntry);
-      saveDatabaseToDisk();
-      logServerAudit("Google Sheets Sync Failed", "integration", targetId, `Sync Google Sheets gagal: ${errMsg}`, req.user);
+      await appendSyncHistoryPersistent(historyEntry, req.user);
+      await logServerAuditAsync("Google Sheets Sync Failed", "integration", targetId, `Sync Google Sheets gagal: ${errMsg}`, req.user);
       return res.status(500).json({
         success: false,
         error: `Gagal melakukan sinkronisasi: ${errMsg}. Data operasional lokal tetap aman dan dipertahankan.`,
@@ -37812,11 +38885,17 @@ async function createExpressApp(options) {
         delete updates.deletedBy;
         delete updates.deletionReason;
       }
-      const touchesInstaller = updates.installerName !== void 0 && updates.installerName !== existing.installerName || updates.installerId !== void 0 && updates.installerId !== existing.installerId || updates.assignedTo !== void 0 && updates.assignedTo !== existing.assignedTo || updates.assignedToUid !== void 0 && updates.assignedToUid !== existing.assignedToUid;
+      const touchesInstaller = updates.installerName !== void 0 && updates.installerName !== existing.installerName || updates.installerId !== void 0 && updates.installerId !== existing.installerId || updates.installerUid !== void 0 && updates.installerUid !== existing.installerUid || updates.installerUserId !== void 0 && updates.installerUserId !== existing.installerUserId || updates.installer_user_id !== void 0 && updates.installer_user_id !== existing.installer_user_id || updates.assignedTo !== void 0 && updates.assignedTo !== existing.assignedTo || updates.assignedToUid !== void 0 && updates.assignedToUid !== existing.assignedToUid;
       if (touchesInstaller && user.role !== "leader") {
         return res.status(403).json({
           success: false,
           error: { code: "REQUIRE_LEADER_ROLE", message: "Akses Ditolak: Penugasan atau reassignment teknisi hanya boleh dilakukan oleh role Leader." }
+        });
+      }
+      if ((user.role === "installer" || user.role === "leader") && (updates.approvalStatus !== void 0 && updates.approvalStatus !== existing.approvalStatus || updates.dispatchApprovalStatus !== void 0 && updates.dispatchApprovalStatus !== existing.dispatchApprovalStatus || updates.approvedBy !== void 0 && updates.approvedBy !== existing.approvedBy || updates.approvedAt !== void 0 && updates.approvedAt !== existing.approvedAt || updates.ticketResult !== void 0 && updates.ticketResult !== existing.ticketResult)) {
+        return res.status(403).json({
+          success: false,
+          error: { code: "FORBIDDEN_APPROVAL_MUTATION", message: "Akses Ditolak: Perubahan status approval atau hasil tiket hanya diizinkan untuk role Dispatch dan Super Admin." }
         });
       }
       if (user.role === "dispatch" && (updates.leaderName !== void 0 && updates.leaderName !== existing.leaderName || updates.leaderId !== void 0 && updates.leaderId !== existing.leaderId || updates.corlapName !== void 0 && updates.corlapName !== existing.corlapName || updates.distributionStatus !== void 0 && updates.distributionStatus !== existing.distributionStatus)) {
@@ -37928,11 +39007,12 @@ async function createExpressApp(options) {
         }
         updates.technicalReport = trCopy;
       }
+      const sanitizedUpdates = sanitizeWorkOrderUpdatePayload(updates, user.role);
       if (!isSupabaseMode()) {
         if (!isLocalJsonModeAllowed()) {
           return res.status(503).json({ success: false, error: { code: "DATABASE_UNAVAILABLE", message: "Database authoritative Supabase tidak tersedia." } });
         }
-        const updatedTicket2 = { ...existing, ...updates, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+        const updatedTicket2 = { ...existing, ...sanitizedUpdates, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
         const idx2 = db.tickets.findIndex((t) => t.id === existing.id || t.woNumber === existing.woNumber);
         if (idx2 >= 0) db.tickets[idx2] = updatedTicket2;
         saveDatabaseToDisk();
@@ -37940,7 +39020,7 @@ async function createExpressApp(options) {
         await logServerAuditAsync("Work Order Updated (Local Dev)", "work_order", cleanId, `WO ${updatedTicket2.woNumber || cleanId} diperbarui oleh ${user.name}`, user);
         return res.json({ success: true, data: updatedTicket2 });
       }
-      const result = await updateWorkOrderInSupabase(cleanId, updates);
+      const result = await updateWorkOrderInSupabase(cleanId, sanitizedUpdates);
       if (!result.success) {
         return res.status(result.error?.isUnavailable ? 503 : 400).json({ success: false, error: result.error });
       }
@@ -38359,8 +39439,10 @@ async function createExpressApp(options) {
           broadcastSupabaseChange("work_orders", "INSERT", { batchId, imported });
         }
         if (importedLocalItems.length > 0) {
-          void triggerNewWoLeaderNotifications({ tickets: importedLocalItems, users: authUsers }).catch(() => {
-          });
+          await runNotificationInServerless(
+            () => triggerNewWoLeaderNotifications({ tickets: importedLocalItems, users: authUsers }),
+            "BulkImportLocalNotification"
+          );
         }
         const onlyInvalid = invalidCount > 0 && imported === 0 && skippedDuplicates === 0;
         return res.status(onlyInvalid ? 400 : 200).json({
@@ -38391,8 +39473,10 @@ async function createExpressApp(options) {
           return wo && importedSet.has(wo);
         });
         if (newlyImported.length > 0) {
-          void triggerNewWoLeaderNotifications({ tickets: newlyImported, users: authUsers }).catch(() => {
-          });
+          await runNotificationInServerless(
+            () => triggerNewWoLeaderNotifications({ tickets: newlyImported, users: authUsers }),
+            "BulkImportSupabaseNotification"
+          );
         }
         await logServerAuditAsync(
           "Bulk Import Work Orders (Supabase)",
@@ -38429,8 +39513,10 @@ async function createExpressApp(options) {
         });
       }
       if (committedTickets.length > 0) {
-        void triggerNewWoLeaderNotifications({ tickets: committedTickets, users }).catch(() => {
-        });
+        await runNotificationInServerless(
+          () => triggerNewWoLeaderNotifications({ tickets: committedTickets, users }),
+          "EnterpriseImportLeaderNotification"
+        );
       }
     },
     onJobFinalized: async ({ job, history, user }) => {
@@ -38812,10 +39898,7 @@ async function createExpressApp(options) {
       } else if (user.role === "installer") {
         users = users.filter((u) => u.id === user.id);
       }
-      const safeUsers = users.map((u) => {
-        const { passwordHash: _, ...rest } = u;
-        return rest;
-      });
+      const safeUsers = users.map((u) => sanitizeServerUserForClient(u));
       return res.json({ success: true, data: safeUsers });
     } catch (err) {
       return res.status(500).json({
@@ -38856,7 +39939,7 @@ async function createExpressApp(options) {
           });
         }
       }
-      const { passwordHash: _, ...safeUser } = targetUser;
+      const safeUser = sanitizeServerUserForClient(targetUser);
       return res.json({ success: true, data: safeUser });
     } catch (err) {
       return res.status(500).json({
@@ -38938,7 +40021,7 @@ async function createExpressApp(options) {
         db.users.push(newUser);
         saveDatabaseToDisk();
         await logServerAuditAsync("User Created (Local Dev)", "auth", newUser.id, `Pengguna baru ${newUser.name} (@${newUser.username}) dibuat oleh ${user.role} ${user.name}`, user);
-        const { passwordHash: _2, resetTokenHash: _rt2, passwordHistoryHashes: _ph2, ...safeUser2 } = newUser;
+        const safeUser2 = sanitizeServerUserForClient(newUser);
         return res.status(201).json({
           success: true,
           data: safeUser2,
@@ -38952,7 +40035,7 @@ async function createExpressApp(options) {
       db.users.push(newUser);
       saveDatabaseToDisk();
       await logServerAuditAsync("User Created (Supabase)", "auth", newUser.id, `Pengguna baru ${newUser.name} (@${newUser.username}) dibuat oleh ${user.role} ${user.name}`, user);
-      const { passwordHash: _, resetTokenHash: _rt, passwordHistoryHashes: _ph, ...safeUser } = newUser;
+      const safeUser = sanitizeServerUserForClient(newUser);
       return res.status(201).json({
         success: true,
         data: safeUser,
@@ -38969,7 +40052,7 @@ async function createExpressApp(options) {
     try {
       const { id } = req.params;
       const user = req.user;
-      const updates = { ...req.body || {} };
+      const rawBody = req.body && typeof req.body === "object" ? req.body : {};
       if (user.role !== "super_admin" && user.role !== "leader") {
         return res.status(403).json({
           success: false,
@@ -38991,9 +40074,39 @@ async function createExpressApp(options) {
             error: { code: "FORBIDDEN_SCOPE", message: "Akses Ditolak: Leader hanya dapat mengelola installer dari kontraktor yang sama." }
           });
         }
-        delete updates.role;
-        delete updates.contractor;
-        delete updates.contractorId;
+      }
+      const LEADER_USER_ALLOWED_FIELDS = /* @__PURE__ */ new Set(["name", "phone", "email", "altEmail", "area", "clusterName", "active"]);
+      const ADMIN_USER_ALLOWED_FIELDS = /* @__PURE__ */ new Set([
+        "name",
+        "username",
+        "email",
+        "altEmail",
+        "phone",
+        "role",
+        "contractor",
+        "contractorId",
+        "area",
+        "clusterName",
+        "active",
+        "permissions",
+        "mustChangePassword",
+        "accountStatus",
+        "failedLoginCount",
+        "lockedUntil"
+      ]);
+      const allowedSet = user.role === "leader" ? LEADER_USER_ALLOWED_FIELDS : ADMIN_USER_ALLOWED_FIELDS;
+      const updates = {};
+      for (const [k, v] of Object.entries(rawBody)) {
+        if (!allowedSet.has(k)) continue;
+        updates[k] = v;
+      }
+      if (updates.role !== void 0) {
+        if (!VALID_SYSTEM_ROLES.includes(updates.role)) {
+          return res.status(400).json({
+            success: false,
+            error: { code: "INVALID_ROLE", message: `Role tidak valid. Pilihan role: ${VALID_SYSTEM_ROLES.join(", ")}` }
+          });
+        }
       }
       const inMemoryUser = db.users.find((u) => u.id === id);
       const newVersion = (inMemoryUser?.sessionVersion || existingUser.sessionVersion || 1) + 1;
@@ -39002,6 +40115,8 @@ async function createExpressApp(options) {
       }
       SERVER_SESSIONS.forEach((s) => {
         if (s.userId === id) s.status = "revoked";
+      });
+      await revokeAllUserSessions(id, `Supabase user update by ${user.name}`, { skipVersionIncrement: true }).catch(() => {
       });
       if (!isSupabaseMode()) {
         if (!isLocalJsonModeAllowed()) {
@@ -39012,7 +40127,7 @@ async function createExpressApp(options) {
           saveDatabaseToDisk();
         }
         await logServerAuditAsync("User Updated (Local Dev)", "auth", id, `Akun ${id} diperbarui oleh ${user.role} ${user.name}`, user);
-        const { passwordHash: _2, ...safeUser2 } = inMemoryUser || existingUser || {};
+        const safeUser2 = sanitizeServerUserForClient(inMemoryUser || existingUser || {});
         return res.json({ success: true, data: safeUser2 });
       }
       const result = await updateUserInSupabase(id, { ...updates, sessionVersion: newVersion });
@@ -39024,7 +40139,7 @@ async function createExpressApp(options) {
         saveDatabaseToDisk();
       }
       await logServerAuditAsync("User Updated (Supabase)", "auth", id, `Akun ${id} diperbarui oleh ${user.role} ${user.name}`, user);
-      const { passwordHash: _, ...safeUser } = result.data || inMemoryUser || existingUser || {};
+      const safeUser = sanitizeServerUserForClient(result.data || inMemoryUser || existingUser || {});
       return res.json({ success: true, data: safeUser });
     } catch (err) {
       return res.status(500).json({
@@ -39067,6 +40182,8 @@ async function createExpressApp(options) {
       }
       SERVER_SESSIONS.forEach((s) => {
         if (s.userId === id) s.status = "revoked";
+      });
+      await revokeAllUserSessions(id, `Supabase user deletion by ${user.name}`, { skipVersionIncrement: true }).catch(() => {
       });
       const inMemoryUser = db.users.find((u) => u.id === id);
       if (inMemoryUser) {
@@ -41025,17 +42142,19 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         const resolvedLabel = assignedWo?.installerName || effInstallerInput;
         if (assignedWo) {
           broadcastSupabaseChange("work_orders", "UPDATE", assignedWo, prevWoSnapshot ? { previousRecord: prevWoSnapshot } : void 0);
-          void dispatchWoAssignmentChangeNotification({
-            ticket: assignedWo,
-            previousTicket: prevWoSnapshot,
-            newInstallerId: assignedWo.installerId || installerId || null,
-            newInstallerName: resolvedLabel,
-            leaderName: req.user.name,
-            reason: reason || "Penugasan oleh Leader",
-            changedAt: now,
-            eventId: String(assignRes.data?.history?.id || assignedWo.assignedAt || now)
-          }).catch(() => {
-          });
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: assignedWo,
+              previousTicket: prevWoSnapshot,
+              newInstallerId: assignedWo.installerId || installerId || null,
+              newInstallerName: resolvedLabel,
+              leaderName: req.user.name,
+              reason: reason || "Penugasan oleh Leader",
+              changedAt: now,
+              eventId: String(assignRes.data?.history?.id || assignedWo.assignedAt || now)
+            }),
+            "WoAssignDirectNotification"
+          );
         }
         await logServerAuditAsync("Work Order Assigned", "work_order", woNumber, `WO ${woNumber} ditugaskan ke teknisi ${resolvedLabel}`, req.user);
         if (!isLocalJsonModeAllowed()) {
@@ -41099,17 +42218,19 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       db.assignmentHistory.unshift(localHist);
       saveDatabaseToDisk();
       broadcastSupabaseChange("work_orders", "UPDATE", target, { previousRecord: prevSnapshot });
-      void dispatchWoAssignmentChangeNotification({
-        ticket: target,
-        previousTicket: prevSnapshot,
-        newInstallerUser: targetInstaller,
-        leaderName: req.user.name,
-        reason: localHist.reason,
-        changedAt: now,
-        eventId: localHist.id,
-        users: db.users
-      }).catch(() => {
-      });
+      await runNotificationInServerless(
+        () => dispatchWoAssignmentChangeNotification({
+          ticket: target,
+          previousTicket: prevSnapshot,
+          newInstallerUser: targetInstaller,
+          leaderName: req.user.name,
+          reason: localHist.reason,
+          changedAt: now,
+          eventId: localHist.id,
+          users: db.users
+        }),
+        "WoAssignDirectLocalNotification"
+      );
       await logServerAuditAsync("Work Order Assigned", "work_order", target.woNumber, `WO ${target.woNumber} ditugaskan ke teknisi ${targetInstaller.name}`, req.user);
       return res.json({ success: true, message: `Work Order berhasil ditugaskan ke teknisi ${targetInstaller.name}`, workOrder: target, history: localHist });
     }
@@ -41162,19 +42283,21 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         const resolvedLabel = reassignedWo?.installerName || effNewInstName || effNewInstId || "Teknisi Baru";
         if (reassignedWo) {
           broadcastSupabaseChange("work_orders", "UPDATE", reassignedWo, prevWoSnapshot ? { previousRecord: prevWoSnapshot } : void 0);
-          void dispatchWoAssignmentChangeNotification({
-            ticket: reassignedWo,
-            previousTicket: prevWoSnapshot,
-            previousInstallerId: prevWoSnapshot?.installerId || prevWoSnapshot?.installerUid || null,
-            previousInstallerName: prevWoSnapshot?.installerName || null,
-            newInstallerId: reassignedWo.installerId || effNewInstId || null,
-            newInstallerName: resolvedLabel,
-            leaderName: req.user.name,
-            reason: reason.trim(),
-            changedAt: now,
-            eventId: String(reassignRes.data?.history?.id || now)
-          }).catch(() => {
-          });
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: reassignedWo,
+              previousTicket: prevWoSnapshot,
+              previousInstallerId: prevWoSnapshot?.installerId || prevWoSnapshot?.installerUid || null,
+              previousInstallerName: prevWoSnapshot?.installerName || null,
+              newInstallerId: reassignedWo.installerId || effNewInstId || null,
+              newInstallerName: resolvedLabel,
+              leaderName: req.user.name,
+              reason: reason.trim(),
+              changedAt: now,
+              eventId: String(reassignRes.data?.history?.id || now)
+            }),
+            "WoReassignDirectNotification"
+          );
         }
         await logServerAuditAsync("Work Order Reassigned", "work_order", woNumber, `WO ${woNumber} dialihkan ke ${resolvedLabel}. Alasan: ${reason.trim()}`, req.user);
         if (!isLocalJsonModeAllowed()) {
@@ -41235,19 +42358,21 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       db.assignmentHistory.unshift(localHist);
       saveDatabaseToDisk();
       broadcastSupabaseChange("work_orders", "UPDATE", target, { previousRecord: prevSnapshot });
-      void dispatchWoAssignmentChangeNotification({
-        ticket: target,
-        previousTicket: prevSnapshot,
-        previousInstallerId: prevSnapshot.installerId || prevSnapshot.installerUid || null,
-        previousInstallerName: prevSnapshot.installerName || null,
-        newInstallerUser: targetInstaller,
-        leaderName: req.user.name,
-        reason: reason.trim(),
-        changedAt: now,
-        eventId: localHist.id,
-        users: db.users
-      }).catch(() => {
-      });
+      await runNotificationInServerless(
+        () => dispatchWoAssignmentChangeNotification({
+          ticket: target,
+          previousTicket: prevSnapshot,
+          previousInstallerId: prevSnapshot.installerId || prevSnapshot.installerUid || null,
+          previousInstallerName: prevSnapshot.installerName || null,
+          newInstallerUser: targetInstaller,
+          leaderName: req.user.name,
+          reason: reason.trim(),
+          changedAt: now,
+          eventId: localHist.id,
+          users: db.users
+        }),
+        "WoReassignDirectLocalNotification"
+      );
       await logServerAuditAsync("Work Order Reassigned", "work_order", target.woNumber, `WO ${target.woNumber} dialihkan dari ${prevName} ke ${targetInstaller.name}. Alasan: ${reason}`, req.user);
       return res.json({ success: true, message: `Work Order berhasil dialihkan dari ${prevName} ke ${targetInstaller.name}`, workOrder: target, history: localHist });
     }
@@ -42228,19 +43353,21 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         if (item.workOrder) {
           const prevSnap = prevSnapshotMap.get(String(item.workOrder.id));
           broadcastSupabaseChange("work_orders", "UPDATE", item.workOrder, prevSnap ? { previousRecord: prevSnap } : void 0);
-          void dispatchWoAssignmentChangeNotification({
-            ticket: item.workOrder,
-            previousTicket: prevSnap,
-            previousInstallerId: prevSnap?.installerId || prevSnap?.installerUid || null,
-            previousInstallerName: prevSnap?.installerName || item.historyEntry?.previousInstallerName || null,
-            newInstallerId: item.workOrder.installerId || cleanTargetId || null,
-            newInstallerName: item.workOrder.installerName || resolvedBulkLabel,
-            leaderName: user.name,
-            reason: cleanReason,
-            changedAt: now,
-            eventId: String(item.historyEntry?.id || now)
-          }).catch(() => {
-          });
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: item.workOrder,
+              previousTicket: prevSnap,
+              previousInstallerId: prevSnap?.installerId || prevSnap?.installerUid || null,
+              previousInstallerName: prevSnap?.installerName || item.historyEntry?.previousInstallerName || null,
+              newInstallerId: item.workOrder.installerId || cleanTargetId || null,
+              newInstallerName: item.workOrder.installerName || resolvedBulkLabel,
+              leaderName: user.name,
+              reason: cleanReason,
+              changedAt: now,
+              eventId: String(item.historyEntry?.id || now)
+            }),
+            "BulkReassignNotification"
+          );
         }
       }
     }
@@ -42321,41 +43448,51 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.status(500).json({ success: false, error: err?.message || "Gagal memuat audit trail reassign." });
     }
   });
-  app.get("/api/sync/status", requireAuth, (_req, res) => {
-    const hasSheets = Boolean(db.sheetsConfig.spreadsheetId);
+  app.get("/api/sync/status", requireAuth, async (_req, res) => {
+    const cfg = await loadSheetsConfigPersistent();
+    const recordsCount = await getTotalWorkOrderCountPersistent();
+    const hasSheets = Boolean(cfg.spreadsheetId);
     res.json({
-      appDbStatus: "Connected",
+      appDbStatus: isSupabaseMode() ? "Connected" : isLocalJsonModeAllowed() ? "Connected" : "Disconnected",
       sheetsStatus: hasSheets ? "Connected" : "Unconfigured",
-      lastSyncStatus: db.sheetsConfig.lastSyncStatus || (hasSheets ? "Success" : "Pending"),
-      lastSyncAt: db.sheetsConfig.lastSyncAt,
-      lastAttemptAt: db.sheetsConfig.lastSyncAt || (/* @__PURE__ */ new Date()).toISOString(),
-      totalRecordsRead: db.tickets.length,
-      totalRecordsProcessed: db.tickets.length,
+      lastSyncStatus: cfg.lastSyncStatus || (hasSheets ? "Success" : "Pending"),
+      lastSyncAt: cfg.lastSyncAt,
+      lastAttemptAt: cfg.lastSyncAt || (/* @__PURE__ */ new Date()).toISOString(),
+      totalRecordsRead: recordsCount,
+      totalRecordsProcessed: recordsCount,
       totalRecordsFailed: 0,
       pendingChangesCount: 0,
       isSyncing: isSyncInProgress,
       currentJobId: currentSyncJobId
     });
   });
-  app.post("/api/sync/check-connection", requireAuth, (_req, res) => {
-    const hasSheets = Boolean(db.sheetsConfig.spreadsheetId);
+  app.post("/api/sync/check-connection", requireAuth, async (_req, res) => {
+    const startMs = Date.now();
+    const cfg = await loadSheetsConfigPersistent();
+    const hasSheets = Boolean(cfg.spreadsheetId);
+    let supaStatus = isLocalJsonModeAllowed() ? "Connected" : "Disconnected";
+    if (isSupabaseMode()) {
+      const health = await checkSupabaseConnection().catch(() => ({ status: "disconnected" }));
+      supaStatus = health?.status === "connected" ? "Connected" : "Disconnected";
+    }
     res.json({
       success: true,
       appDb: {
-        status: "Connected",
-        latencyMs: 5,
-        storageType: "Central Persistent JSON Database"
+        status: supaStatus,
+        latencyMs: Date.now() - startMs,
+        storageType: isSupabaseMode() ? "Supabase PostgreSQL" : "Central Persistent JSON Database"
       },
       sheets: {
         status: hasSheets ? "Connected" : "Unconfigured",
-        spreadsheetId: db.sheetsConfig.spreadsheetId || null,
-        sheetName: db.sheetsConfig.sheetName || "Work_Orders",
+        spreadsheetId: cfg.spreadsheetId || null,
+        sheetName: cfg.sheetName || "Work_Orders",
         lastCheckedAt: (/* @__PURE__ */ new Date()).toISOString()
       }
     });
   });
-  app.get("/api/sync/history", requireAuth, (_req, res) => {
-    res.json({ history: db.syncHistory });
+  app.get("/api/sync/history", requireAuth, async (_req, res) => {
+    const history = await loadSyncHistoryPersistent();
+    res.json({ history });
   });
   app.post("/api/sync/run", requireAuth, async (req, res) => {
     const user = req.user;
@@ -42366,11 +43503,12 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     const startedAt = (/* @__PURE__ */ new Date()).toISOString();
     const jobId = "sync_" + Date.now() + "_" + crypto13.randomBytes(4).toString("hex");
     try {
+      const cfg = await loadSheetsConfigPersistent();
       let resultMessage = "";
-      let processedCount = db.tickets.length;
-      if (db.sheetsConfig.spreadsheetId) {
-        const targetId = extractCleanSpreadsheetId(db.sheetsConfig.spreadsheetId);
-        const targetSheet = (db.sheetsConfig.sheetName || "Work_Orders").trim();
+      let processedCount = await getTotalWorkOrderCountPersistent();
+      if (cfg.spreadsheetId) {
+        const targetId = extractCleanSpreadsheetId(cfg.spreadsheetId);
+        const targetSheet = (cfg.sheetName || "Work_Orders").trim();
         const token = req.headers["x-google-access-token"] || process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
         if (token) {
           const headers = { Authorization: `Bearer ${token}` };
@@ -42388,13 +43526,18 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
               resultMessage = "Google Sheets terhubung namun sheet masih kosong.";
             }
           } else {
-            resultMessage = "Sinkronisasi lokal selesai (koneksi Google Sheets perlu refresh token).";
+            resultMessage = "Sinkronisasi internal selesai (koneksi Google Sheets perlu refresh token).";
           }
         } else {
-          resultMessage = "Sinkronisasi lokal selesai. Kredensial Google Sheets belum terpasang untuk sync online.";
+          resultMessage = "Sinkronisasi internal selesai. Kredensial Google Sheets belum terpasang untuk sync online.";
         }
       } else {
-        resultMessage = `Verifikasi data operasional internal selesai: ${db.tickets.length} Work Orders aktif, ${db.users.length} pengguna terverifikasi.`;
+        let userCount = (db.users || []).length;
+        if (isSupabaseMode()) {
+          const usersRes = await getUsersFromSupabase(false);
+          if (usersRes.success && usersRes.data) userCount = usersRes.data.length;
+        }
+        resultMessage = `Verifikasi data operasional internal selesai: ${processedCount} Work Orders aktif, ${userCount} pengguna terverifikasi.`;
       }
       const durationMs = Date.now() - startMs;
       const completedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -42409,15 +43552,13 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         failedCount: 0,
         newRecordsCount: 0,
         updatedRecordsCount: 0,
-        dataSource: db.sheetsConfig.spreadsheetId ? `Google Sheets [${db.sheetsConfig.sheetName || "Work_Orders"}]` : "Local Persistent Storage",
+        dataSource: cfg.spreadsheetId ? `Google Sheets [${cfg.sheetName || "Work_Orders"}]` : isSupabaseMode() ? "Supabase PostgreSQL" : "Local Persistent Storage",
         initiatedBy: user.name,
         initiatedByRole: user.role,
         durationMs
       };
-      db.syncHistory.unshift(historyEntry);
-      if (db.syncHistory.length > 200) db.syncHistory.pop();
-      saveDatabaseToDisk();
-      logServerAudit("Manual Sync Executed", "sync", jobId, `Manual sync dijalankan oleh ${user.name}: ${resultMessage}`, user);
+      await appendSyncHistoryPersistent(historyEntry, user);
+      await logServerAuditAsync("Manual Sync Executed", "sync", jobId, `Manual sync dijalankan oleh ${user.name}: ${resultMessage}`, user);
       return res.json({
         success: true,
         jobId,
@@ -42441,13 +43582,12 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         newRecordsCount: 0,
         updatedRecordsCount: 0,
         errorSummary: errMsg,
-        dataSource: "Internal Engine",
+        dataSource: isSupabaseMode() ? "Supabase PostgreSQL" : "Internal Engine",
         initiatedBy: user.name,
         initiatedByRole: user.role,
         durationMs
       };
-      db.syncHistory.unshift(historyEntry);
-      saveDatabaseToDisk();
+      await appendSyncHistoryPersistent(historyEntry, user);
       return res.status(500).json({
         success: false,
         error: errMsg,

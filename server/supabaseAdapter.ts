@@ -3454,6 +3454,9 @@ export async function upsertWoPhotoEvidenceToSupabase(entry: {
   const client = getSupabaseBackendClient();
   if (!client) return { persisted: false, error: 'Supabase client belum dikonfigurasi.' };
   try {
+    if (entry.slotKey === 'fat_port') {
+      return { persisted: false, skippedSchemaPending: true };
+    }
     const allowedSlots = new Set([
       'opm',
       'barcode_sn',

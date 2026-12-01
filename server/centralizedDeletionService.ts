@@ -157,7 +157,7 @@ export interface LocalStoreBridge {
     extra?: any
   ) => Promise<any>;
   broadcastSupabaseChange: (table: string, event: string, payload: any) => void;
-  revokeUserSessions: (userId: string) => void;
+  revokeUserSessions: (userId: string) => void | Promise<void>;
   isSupabaseMode: () => boolean;
   isLocalJsonModeAllowed: () => boolean;
   beforeCommitHook?: (ctx: { action: DeletionType; category: DeletionCategory; recordId: string }) => void;
@@ -2634,7 +2634,7 @@ async function executeSingleSoftDelete(
       return { success: false, code: error ? 'SUPABASE_ERROR' : 'NOT_FOUND', error: msg };
     }
 
-    if (tbl === 'users') bridge.revokeUserSessions(recordId);
+    if (tbl === 'users') await bridge.revokeUserSessions(recordId);
 
     await recordDeletionLog(bridge, {
       transactionId: txId,
@@ -2812,7 +2812,7 @@ async function executeSingleSoftDelete(
         u.deletedAt = nowIso;
         u.deletedBy = actor.name;
         u.deletionReason = cleanReason;
-        bridge.revokeUserSessions(u.id);
+        await bridge.revokeUserSessions(u.id);
         mutatedRecord = sanitizeDeletionPayload(u);
       } else if (subEntity === 'contractors') {
         const c = bridge.db.contractors.find((x: any) => String(x.id) === recordId);
@@ -3313,7 +3313,7 @@ export async function executePermanentDelete(
         });
         return { success: false, transactionId: txId, code: 'DELETE_FAILED', error: msg };
       }
-      if (tbl === 'users') bridge.revokeUserSessions(target.recordId);
+      if (tbl === 'users') await bridge.revokeUserSessions(target.recordId);
       await recordDeletionLog(bridge, {
         transactionId: txId, deletionType: 'permanent_delete', category: target.category, sourceTable: tbl,
         recordId: target.recordId, actorUserId: actor.id, actorName: actor.name, actorRole: actor.role,
@@ -3390,7 +3390,7 @@ export async function executePermanentDelete(
           const before = bridge.db.users.length;
           bridge.db.users = bridge.db.users.filter((u: any) => String(u.id) !== target.recordId);
           deleted = bridge.db.users.length < before;
-          if (deleted) bridge.revokeUserSessions(target.recordId);
+          if (deleted) await bridge.revokeUserSessions(target.recordId);
         } else if (target.subEntity === 'contractors') {
           const before = bridge.db.contractors.length;
           bridge.db.contractors = bridge.db.contractors.filter((c: any) => String(c.id) !== target.recordId);

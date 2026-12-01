@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createExpressApp } from '../../server.ts';
+import { createExpressApp, db, getJakartaDateStringServer } from '../../server.ts';
 import { evaluatePhotoEvidenceCompleteness } from './photoEvidenceValidation.ts';
 
 // Minimal valid 1x1 PNG buffer (68 bytes)
@@ -73,6 +73,15 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
   const addr = server.address() as { port: number };
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
+  const tSeedOrig = db.tickets.find((t: any) => t.id === 't-seed-1');
+  const origDate = tSeedOrig?.date;
+  const origAppointmentDate = tSeedOrig?.appointmentDate;
+  if (tSeedOrig) {
+    const todayWib = getJakartaDateStringServer();
+    tSeedOrig.date = todayWib;
+    tSeedOrig.appointmentDate = todayWib;
+  }
+
   try {
     // 0. Login as leadermjs and ensure t-seed-1 is formally assigned by ID to u-installer-1
     const leaderCookie = await loginAndActivate(baseUrl, 'leadermjs');
@@ -140,6 +149,7 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
         fileName: 'house.png',
         mimeType: 'image/png',
         capturedAt: new Date().toISOString(),
+        captureSource: 'camera',
         latitude: -6.2088,
         longitude: 106.8456,
         gpsAccuracyMeters: 12,
@@ -151,6 +161,20 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
     assert.ok(up1.body?.photoSlot?.url?.startsWith('/api/storage/adapter/download'));
     assert.equal(evaluatePhotoEvidenceCompleteness(up1.body?.ticket?.technicalReport?.photoSlots).mandatoryCount, 1);
 
+    // Perform required Camera+GPS Check-In using Mandatory #1 photo
+    const checkInRes = await jsonReq(baseUrl, `/api/tickets/${encodeURIComponent(ticketId)}/check-in`, {
+      method: 'POST',
+      cookie: cookieHeader,
+      body: JSON.stringify({
+        latitude: -6.2088,
+        longitude: 106.8456,
+        accuracyMeters: 12,
+        clientCaptureId: 'cap_house_1',
+        photoSlotId: up1.body?.photoSlot?.id
+      })
+    });
+    assert.equal(checkInRes.status, 200, `Expected check-in 200, got ${checkInRes.status}: ${JSON.stringify(checkInRes.body)}`);
+
     // Scenario 1: Check-Out after only Mandatory #1 -> must be rejected (400)
     const co1 = await jsonReq(baseUrl, `/api/tickets/${encodeURIComponent(ticketId)}/progress-report`, {
       method: 'POST',
@@ -158,7 +182,7 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
       body: JSON.stringify({
         status: 'Completed',
         reportStatusLabel: 'COMPLETE',
-        reasonReportLabel: 'Instalasi Selesai',
+        reasonReportLabel: 'Ganti Drop Wire Baru',
         remarks: 'Tes checkout 1 foto',
         idempotencyKey: 'co_fail_1'
       })
@@ -214,7 +238,7 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
       body: JSON.stringify({
         status: 'Completed',
         reportStatusLabel: 'COMPLETE',
-        reasonReportLabel: 'Instalasi Selesai',
+        reasonReportLabel: 'Ganti Drop Wire Baru',
         remarks: 'Tes checkout kurang wajib #3',
         idempotencyKey: 'co_fail_2'
       })
@@ -283,7 +307,7 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
     const coPayload = {
       status: 'Completed',
       reportStatusLabel: 'COMPLETE',
-      reasonReportLabel: 'Instalasi Selesai',
+      reasonReportLabel: 'Ganti Drop Wire Baru',
       remarks: 'Instalasi FTTH selesai & OPM pass',
       idempotencyKey: 'co_final_key_1',
       technicalTelemetry: {
@@ -313,6 +337,10 @@ test('End-to-end Evidence & Check-Out API flow enforces 3 mandatory photos, F5 p
     assert.equal(coSuccess2.body?.deduplicated, true);
     assert.equal(coSuccess2.body?.ticket?.progressReports?.length, reportCountAfterFirst);
   } finally {
+    if (tSeedOrig) {
+      tSeedOrig.date = origDate;
+      tSeedOrig.appointmentDate = origAppointmentDate;
+    }
     await new Promise<void>(resolve => server.close(() => resolve()));
     // Restore original database.json state cleanly
     if (hadDbFile && originalDbContent) {

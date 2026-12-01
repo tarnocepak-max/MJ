@@ -80,6 +80,7 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
   const [showContextStrip, setShowContextStrip] = useState(false);
 
   const isInstaller = currentUser?.role === 'installer';
+  const isSuperAdminOrDispatch = currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
 
   useEffect(() => {
     setHasOlderMessages(true);
@@ -155,8 +156,14 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
         counterpartPresence={counterpartPresence}
         activeTypers={activeTypers}
         unreadCount={unreadChatCount}
-        activeCategoryName={hasValidCat ? chatCategory : activeTicket.chatCategory}
-        activeCategoryColor={currentChatCategoryObj?.color}
+        activeCategoryName={
+          isSuperAdminOrDispatch
+            ? undefined
+            : hasValidCat
+            ? chatCategory
+            : activeTicket.chatCategory
+        }
+        activeCategoryColor={isSuperAdminOrDispatch ? undefined : currentChatCategoryObj?.color}
         showContextStrip={showContextStrip}
         isDetailActive={showContextStrip}
         onToggleDetail={() => setShowContextStrip(prev => !prev)}

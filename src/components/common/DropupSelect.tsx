@@ -232,8 +232,10 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
             id={listboxId}
             role="listbox"
             data-testid={`${testId}-menu`}
+            data-dropup-portal="true"
             aria-label={ariaLabel}
             data-dropup-direction={menuPos.openDirection}
+            onClick={e => e.stopPropagation()}
             style={{
               position: 'fixed',
               left: `${menuPos.left}px`,

@@ -327,22 +327,26 @@ test('Global Topbar is conditionally omitted in LiveChat across all roles and Lo
   assert.match(appSrc, /installerGpsTracker\.subscribeToasts/);
 });
 
-test('LiveChatComposer removes Aksi Cepat & Template button/menu and places direct category buttons above the chat input', () => {
+test('LiveChatComposer removes Aksi Cepat & Template button/menu and uses compact Installer-only DropupSelect inside composer', () => {
   const root = process.cwd();
   const composerSrc = fs.readFileSync(path.join(root, 'src/components/chat/LiveChatComposer.tsx'), 'utf8');
+  const headerSrc = fs.readFileSync(path.join(root, 'src/components/chat/LiveChatHeader.tsx'), 'utf8');
+  const contactSrc = fs.readFileSync(path.join(root, 'src/components/contact/ContactCentreView.tsx'), 'utf8');
 
-  // Quick actions & SOP templates button/menu removed
+  // Quick actions & SOP templates button/menu remain removed
   assert.equal(composerSrc.includes('Aksi Cepat & Template'), false);
   assert.equal(composerSrc.includes('showQuickMenu'), false);
-  assert.equal(composerSrc.includes('DropupSelect'), false);
 
-  // Category buttons container rendered strictly before the chat input <form>
-  const categoryBarIndex = composerSrc.indexOf('aria-label="Kategori Chat"');
-  const formIndex = composerSrc.indexOf('<form');
-  assert.ok(categoryBarIndex !== -1, 'Category buttons bar must exist');
-  assert.ok(formIndex !== -1, 'Chat composer form must exist');
-  assert.ok(categoryBarIndex < formIndex, 'Category buttons must be rendered above the chat input form');
+  // Static horizontal category bar removed; compact DropupSelect gated behind isInstaller inside <form>
+  assert.equal(composerSrc.indexOf('role="group"'), -1);
+  assert.match(composerSrc, /\{isInstaller\s*&&\s*\([\s\S]*?<DropupSelect/);
+  assert.match(composerSrc, /resetKey=\{ticket\.id\}/);
   assert.match(composerSrc, /activeCategories\.map\(/);
+
+  // Superadmin & Dispatch hide category chips & filter popover
+  assert.match(headerSrc, /hideChatCategory\s*=\s*currentRole\s*===\s*'super_admin'\s*\|\|\s*currentRole\s*===\s*'dispatch'/);
+  assert.match(contactSrc, /isSuperAdminOrDispatch\s*=\s*userRole\s*===\s*'super_admin'\s*\|\|\s*userRole\s*===\s*'dispatch'/);
 });
+
 
 

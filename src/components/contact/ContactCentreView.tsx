@@ -170,6 +170,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   const userRole = currentUser?.role || 'installer';
   const isLeader = userRole === 'leader';
   const isInstaller = userRole === 'installer';
+  const isSuperAdminOrDispatch = userRole === 'super_admin' || userRole === 'dispatch';
   const canManageCategories = false;
 
   useEffect(() => {
@@ -678,13 +679,15 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     ]
   );
 
-  const handleCategoryChangeForActiveTicket = (categoryName: string) => {
+  const handleCategoryChangeForActiveTicket = async (categoryName: string) => {
     if (!activeTicket || isLeader) return;
     setSelectedCategory(categoryName);
     setErrorMessage(null);
     if (categoryName) {
-      setTicketChatCategory(activeTicket.id, categoryName);
-      toast.success(`Kategori chat diperbarui menjadi "${categoryName}".`, 'Kategori Diperbarui');
+      const ok = await setTicketChatCategory(activeTicket.id, categoryName);
+      if (ok) {
+        toast.success(`Kategori chat diperbarui menjadi "${categoryName}".`, 'Kategori Diperbarui');
+      }
     } else {
       toast.info('Tag kategori pesan dikosongkan (Umum).');
     }
@@ -737,7 +740,9 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
         c.name.toUpperCase() === (t.chatCategory || '').toUpperCase() ||
         c.id.toUpperCase() === (t.chatCategory || '').toUpperCase()
     );
-    const categoryLabel = catConfig?.name || (t.chatCategory && t.chatCategory.toUpperCase() !== 'UNCLASSIFIED' ? t.chatCategory : '');
+    const categoryLabel = isSuperAdminOrDispatch
+      ? ''
+      : catConfig?.name || (t.chatCategory && t.chatCategory.toUpperCase() !== 'UNCLASSIFIED' ? t.chatCategory : '');
     const lastTime = lastMsg?.timestamp || t.lastMessageAt;
     const isUrgent =
       (t.ticketCategory || '').toUpperCase().includes('SAMEDAY') ||
@@ -946,70 +951,72 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                   {isLiveChatSoundOn ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
                 </button>
 
-                <div ref={filterPopoverRef} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setIsFilterPopoverOpen(prev => !prev)}
-                    className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
-                      isFilterPopoverOpen || !['all', 'all_unread', 'approval', 'field'].includes(activeCategoryFilter)
-                        ? 'bg-[var(--theme-primary-soft)] dark:bg-[#27104A] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border-[var(--theme-primary)]/50 dark:border-[#7135B5]/50'
-                        : 'btn-3d-icon'
-                    }`}
-                    title="Filter Lanjutan & Kategori Chat"
-                    aria-label="Filter Lanjutan"
-                  >
-                    <SlidersHorizontal className="w-4 h-4" />
-                  </button>
+                {!isSuperAdminOrDispatch && (
+                  <div ref={filterPopoverRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setIsFilterPopoverOpen(prev => !prev)}
+                      className={`w-10 h-10 rounded-xl border flex items-center justify-center cursor-pointer transition-colors ${
+                        isFilterPopoverOpen || !['all', 'all_unread', 'approval', 'field'].includes(activeCategoryFilter)
+                          ? 'bg-[var(--theme-primary-soft)] dark:bg-[#27104A] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border-[var(--theme-primary)]/50 dark:border-[#7135B5]/50'
+                          : 'btn-3d-icon'
+                      }`}
+                      title="Filter Lanjutan & Kategori Chat"
+                      aria-label="Filter Lanjutan"
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                    </button>
 
-                  {/* Category Popover Menu */}
-                  {isFilterPopoverOpen && (
-                    <div className="card-3d-lavender absolute right-0 top-12 z-30 w-64 rounded-xl p-2.5 space-y-1.5">
-                      <div className="flex items-center justify-between px-1 pb-1 border-b border-[var(--theme-border)] dark:border-[#35105E]">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#C5B3DF]">
-                          Topik Operasional
-                        </span>
-                        {canManageCategories && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsFilterPopoverOpen(false);
-                              setIsSettingsOpen(true);
-                            }}
-                            className="text-[11px] font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] hover:underline flex items-center gap-1 cursor-pointer"
-                          >
-                            <Settings className="w-3 h-3" />
-                            <span>Kelola Tag</span>
-                          </button>
-                        )}
-                      </div>
-                      <div className="max-h-48 overflow-y-auto space-y-1">
-                        {groupedTickets.map(g => {
-                          const isCatSelected = activeCategoryFilter === g.category.id;
-                          return (
+                    {/* Category Popover Menu */}
+                    {isFilterPopoverOpen && (
+                      <div className="card-3d-lavender absolute right-0 top-12 z-30 w-64 rounded-xl p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between px-1 pb-1 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#C5B3DF]">
+                            Topik Operasional
+                          </span>
+                          {canManageCategories && (
                             <button
-                              key={g.category.id}
                               type="button"
                               onClick={() => {
-                                setActiveCategoryFilter(isCatSelected ? 'all' : g.category.id);
                                 setIsFilterPopoverOpen(false);
+                                setIsSettingsOpen(true);
                               }}
-                              className={`w-full flex items-center justify-between px-2.5 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                                isCatSelected
-                                  ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
-                                  : 'text-[var(--theme-text-primary)] dark:text-[#E8DDFF] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#27104A]'
-                              }`}
+                              className="text-[11px] font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] hover:underline flex items-center gap-1 cursor-pointer"
                             >
-                              <span className="truncate">#{g.category.name}</span>
-                              <span className="font-mono text-[11px] opacity-80 tabular-nums">
-                                {g.tickets.length}
-                              </span>
+                              <Settings className="w-3 h-3" />
+                              <span>Kelola Tag</span>
                             </button>
-                          );
-                        })}
+                          )}
+                        </div>
+                        <div className="max-h-48 overflow-y-auto space-y-1">
+                          {groupedTickets.map(g => {
+                            const isCatSelected = activeCategoryFilter === g.category.id;
+                            return (
+                              <button
+                                key={g.category.id}
+                                type="button"
+                                onClick={() => {
+                                  setActiveCategoryFilter(isCatSelected ? 'all' : g.category.id);
+                                  setIsFilterPopoverOpen(false);
+                                }}
+                                className={`w-full flex items-center justify-between px-2.5 min-h-[38px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                                  isCatSelected
+                                    ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
+                                    : 'text-[var(--theme-text-primary)] dark:text-[#E8DDFF] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#27104A]'
+                                }`}
+                              >
+                                <span className="truncate">#{g.category.name}</span>
+                                <span className="font-mono text-[11px] opacity-80 tabular-nums">
+                                  {g.tickets.length}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1230,11 +1237,13 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
                     counterpartPresence={activeCounterpartPresence}
                     activeTypers={activeTicketTypers}
                     activeCategoryName={
-                      selectedCategory && selectedCategory.toUpperCase() !== 'UNCLASSIFIED'
+                      isSuperAdminOrDispatch
+                        ? undefined
+                        : selectedCategory && selectedCategory.toUpperCase() !== 'UNCLASSIFIED'
                         ? selectedCategory
                         : activeTicket.chatCategory
                     }
-                    activeCategoryColor={activeCategoryObj?.color}
+                    activeCategoryColor={isSuperAdminOrDispatch ? undefined : activeCategoryObj?.color}
                     isDetailActive={isDetailDrawerOpen}
                     onBack={isCompactUI ? () => setMobilePane('queue') : undefined}
                     onToggleDetail={() => setIsDetailDrawerOpen(prev => !prev)}

@@ -19,7 +19,10 @@ export const FORWARD_MIGRATIONS = [
   '017_consolidate_roles_to_super_admin.sql',
   '018_kendala_reports_and_workflow_update.sql',
   '019_email_notification_system.sql',
-  '020_enterprise_import_architecture.sql'
+  '020_enterprise_import_architecture.sql',
+  '021_soft_delete_wo_number_partial_unique_index.sql',
+  '022_centralized_deletion_management.sql',
+  '022_customer_merge_non_destructive.sql'
 ] as const;
 
 export interface MigrationRunStatus {

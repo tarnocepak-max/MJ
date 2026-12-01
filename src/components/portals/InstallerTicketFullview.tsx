@@ -1187,8 +1187,10 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     setChatCategory(newCat);
     setChatError(null);
     if (newCat) {
-      await setTicketChatCategory(activeTicket.id, newCat);
-      toast.success(`Kategori chat disinkronkan ke "${newCat}".`);
+      const ok = await setTicketChatCategory(activeTicket.id, newCat);
+      if (ok) {
+        toast.success(`Kategori chat disinkronkan ke "${newCat}".`);
+      }
     }
   };
 

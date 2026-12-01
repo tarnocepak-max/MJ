@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { ChatAttachment, ChatCategoryConfig, Ticket, UserRole } from '../../types/index.ts';
 import { getSafePreviewUrl } from '../../services/storageCompatibility';
+import { DropupSelect } from '../common/DropupSelect';
 
 export interface LiveChatComposerProps {
   ticket: Ticket;
@@ -209,65 +210,6 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
         className="hidden"
       />
 
-      {/* Category Buttons Row Above Chat Input */}
-      {(activeCategories.length > 0 || !isInstaller) && (
-        <div
-          data-testid={categoryDropupTestId}
-          role="group"
-          aria-label="Kategori Chat"
-          className={`flex items-center gap-1.5 overflow-x-auto no-scrollbar border-b border-[#E8EEF5] dark:border-[#1A2A4A] ${
-            compact ? 'px-2 py-1.5' : 'px-2.5 sm:px-4 py-1.5'
-          }`}
-        >
-          {isInstaller && !hasValidCategory && (
-            <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300/80 dark:border-amber-700/70 whitespace-nowrap">
-              Pilih Kategori:
-            </span>
-          )}
-
-          {!isInstaller && (
-            <button
-              type="button"
-              onClick={() => onSelectCategory('')}
-              aria-pressed={!hasValidCategory}
-              className={`shrink-0 inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer border ${
-                !hasValidCategory
-                  ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs dark:border-[#38BDF8]'
-                  : 'bg-[#F1F5F9] hover:bg-[var(--theme-border)] text-[#475569] border-[#D8E2EE] dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#CBD5E1] dark:border-[#273A60]'
-              }`}
-            >
-              <span>Umum</span>
-            </button>
-          )}
-
-          {activeCategories.map(cat => {
-            const isSelected = normalizedSelected === String(cat.name || '').trim().toUpperCase();
-            return (
-              <button
-                key={cat.id || cat.name}
-                type="button"
-                onClick={() => onSelectCategory(!isInstaller && isSelected ? '' : cat.name)}
-                aria-pressed={isSelected}
-                title={cat.description || `Kategori #${cat.name}`}
-                className={`shrink-0 inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer border ${
-                  isSelected
-                    ? 'bg-[#2563EB] text-white border-[#2563EB] shadow-xs dark:border-[#38BDF8]'
-                    : isInstaller && !hasValidCategory
-                    ? 'bg-amber-50/70 hover:bg-amber-100/80 text-[#334155] border-amber-300/75 dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#E2E8F0] dark:border-amber-500/45'
-                    : 'bg-[#F1F5F9] hover:bg-[var(--theme-border)] text-[#334155] border-[#D8E2EE] dark:bg-[#15223D] dark:hover:bg-[#1E3156] dark:text-[#CBD5E1] dark:border-[#273A60]'
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full shrink-0 ${isSelected ? 'ring-1 ring-white/85' : ''}`}
-                  style={{ backgroundColor: cat.color || '#64748B' }}
-                />
-                <span>#{cat.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* Compact Rounded Composer Bar */}
       <form
         onSubmit={e => {
@@ -303,6 +245,35 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
             </button>
           )}
 
+          {/* Closed-by-default Chat Category Drop-Up (Installer only; omitted for Superadmin/Dispatch) */}
+          {isInstaller && (
+            <DropupSelect
+              compact
+              allowClear={false}
+              compactPlaceholder="Kategori"
+              placeholder="Kategori"
+              menuTitle="Kategori Chat"
+              resetKey={ticket.id}
+              value={hasValidCategory ? selectedCategory : ''}
+              options={activeCategories.map(cat => ({
+                value: cat.name,
+                label: `#${cat.name}`,
+                description: cat.description,
+                color: cat.color
+              }))}
+              onChange={onSelectCategory}
+              disabled={isSubmitting}
+              ariaLabel="Pilih Kategori Chat"
+              testId={categoryDropupTestId}
+              className="self-center shrink-0"
+              triggerClassName={
+                !hasValidCategory
+                  ? 'border-amber-400/90 dark:border-amber-500/70 bg-amber-50/90 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+                  : 'border-[#BFDBFE] dark:border-[#38BDF8]/50 bg-[#EFF6FF] dark:bg-[#1D3158] text-[#1D4ED8] dark:text-[#7DD3FC]'
+              }
+            />
+          )}
+
           {/* Auto-growing Multiline Input */}
           <textarea
             ref={setMergedTextareaRef}
@@ -318,7 +289,7 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
             }}
             placeholder={
               isInstaller && !hasValidCategory
-                ? 'Pilih kategori di atas lalu ketik...'
+                ? 'Pilih kategori lalu ketik...'
                 : 'Ketik pesan...'
             }
             className="flex-1 min-w-[64px] max-h-[104px] bg-transparent px-1.5 sm:px-2 py-2 text-[13px] leading-5 text-[#1E293B] dark:text-white placeholder:text-[#64748B] dark:placeholder:text-[#94A3B8] focus:outline-none resize-none overflow-y-auto"

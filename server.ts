@@ -534,6 +534,375 @@ export function isServerlessRuntime(): boolean {
   );
 }
 
+export async function runNotificationInServerless(task: () => Promise<any>, label = 'Notification'): Promise<void> {
+  if (isServerlessRuntime()) {
+    try {
+      await Promise.race([
+        task(),
+        new Promise<void>(resolve => setTimeout(resolve, 5000))
+      ]);
+    } catch (err: any) {
+      console.warn(`[${label}] Serverless dispatch warning:`, err?.message || err);
+    }
+    return;
+  }
+  void task().catch((err: any) => {
+    console.warn(`[${label}] Async dispatch warning:`, err?.message || err);
+  });
+}
+
+export function sanitizeServerUserForClient<T extends Record<string, any>>(u: T): Omit<T, 'passwordHash'> {
+  if (!u || typeof u !== 'object') return u;
+  const {
+    passwordHash: _ph,
+    password_hash: _ph2,
+    resetTokenHash: _rth,
+    reset_token_hash: _rth2,
+    resetTokenExpiresAt: _rte,
+    reset_token_expires_at: _rte2,
+    resetTokenIssuedAt: _rti,
+    reset_token_issued_at: _rti2,
+    resetTokenUsedAt: _rtu,
+    reset_token_used_at: _rtu2,
+    passwordHistoryHashes: _phh,
+    password_history_hashes: _phh2,
+    ...safe
+  } = u as any;
+  return safe;
+}
+
+const WO_NEVER_MUTABLE_VIA_PATCH = new Set([
+  'id',
+  'isDeleted',
+  'deletedAt',
+  'deletedBy',
+  'deletionReason',
+  'isArchived',
+  'archivedAt',
+  'archivedBy',
+  'createdAt',
+  'importedAt',
+  'importDate',
+  'importBatchId'
+]);
+
+const WO_INSTALLER_ALLOWED_FIELDS = new Set([
+  'statusWOInstaller',
+  'remarksWOInstaller',
+  'remarks',
+  'technicalReport',
+  'progressReports',
+  'kendalaReports',
+  'reportStatusId',
+  'reportStatusLabel',
+  'reasonReportId',
+  'reasonReportLabel',
+  'rootcauseId',
+  'rootcauseLabel',
+  'workStartedAt',
+  'workStartedBy',
+  'workStartedById',
+  'checkInAt',
+  'checkOutAt',
+  'workDurationMinutes',
+  'workDurationFormatted',
+  'workSessionStatus',
+  'workSessions',
+  'houseLocation',
+  'fatLocation',
+  'latitude',
+  'longitude',
+  'customerCoordinates',
+  'customerSignatureUrl',
+  'photoEvidenceCount',
+  'ontSerialNumber',
+  'ontMacAddress',
+  'ontBrand',
+  'ontModel',
+  'routerSerialNumber',
+  'routerBrand',
+  'routerModel',
+  'router',
+  'rgSerialNumber',
+  'rgMacAddress',
+  'stb1Sn',
+  'stb1Mac',
+  'stb2Sn',
+  'stb2Mac',
+  'stb3Sn',
+  'stb3Mac',
+  'stbSerialNumber',
+  'fdtCode',
+  'fatCode',
+  'fat',
+  'fdt',
+  'fatPort',
+  'dropcoreLength',
+  'dropcoreLengthMeter',
+  'fatRedamanDbm',
+  'rosetRedamanDbm',
+  'oltRegistrationStatus',
+  'chatCategory',
+  'chatMessagesCount',
+  'lastMessageAt',
+  'lastMessageSnippet',
+  'updatedAt',
+  'updatedBy',
+  '_offlineSyncStatus',
+  '_offlineLastModified'
+]);
+
+const WO_LEADER_EXTRA_FIELDS = new Set([
+  'installerName',
+  'installerId',
+  'installerUid',
+  'installerUserId',
+  'installerEmail',
+  'installerContact',
+  'installerContact2',
+  'assignedTo',
+  'assignedToUid',
+  'assignedAt',
+  'assignedBy',
+  'reassignedAt',
+  'reassignedBy',
+  'reassignmentReason',
+  'assignmentHistory',
+  'dateAssignTechnician',
+  'slotTime',
+  'appointmentDate',
+  'appointmentType',
+  'statusWhatsApp',
+  'waMessagePreview',
+  'waGeneratedUrl',
+  'waLastOpenedAt',
+  'waConfirmedAt',
+  'waConfirmedBy',
+  'waConfirmationNotes',
+  'streetName',
+  'streetAlternatif',
+  'address',
+  'city',
+  'postalCode',
+  'clusterName',
+  'area',
+  'customerPhone',
+  'customerContact1',
+  'customerContact2',
+  'customerContact3',
+  'customerPhoneNormalized',
+  'remarksAgent'
+]);
+
+const WO_DISPATCH_AND_ADMIN_FIELDS = new Set([
+  'woNumber',
+  'workOrderNumber',
+  'idCustomer',
+  'customerId',
+  'ticketNumber',
+  'ticketDate',
+  'date',
+  'dateUpload',
+  'fileName',
+  'agentId',
+  'customerName',
+  'endUserName',
+  'customerPhone',
+  'customerContact1',
+  'customerContact2',
+  'customerContact3',
+  'customerPhoneNormalized',
+  'streetName',
+  'streetAlternatif',
+  'address',
+  'city',
+  'postalCode',
+  'clusterName',
+  'area',
+  'latitude',
+  'longitude',
+  'houseLocation',
+  'fatLocation',
+  'appointmentDate',
+  'appointmentType',
+  'slotTime',
+  'ticketCategory',
+  'initialTicketCategory',
+  'installationType',
+  'serviceType',
+  'homepassType',
+  'homepassDetailId',
+  'oltCode',
+  'fdtCode',
+  'fatCode',
+  'fat',
+  'fdt',
+  'fatPort',
+  'dropcoreLength',
+  'dropcoreLengthMeter',
+  'fatRedamanDbm',
+  'rosetRedamanDbm',
+  'oltRegistrationStatus',
+  'stbSerialNumber',
+  'regionName',
+  'customerCoordinates',
+  'distanceKm',
+  'reassignHistoryCount',
+  'photoEvidenceCount',
+  'customerSignatureUrl',
+  'dispatchRejectionNotes',
+  'dataQualityFlags',
+  'plan',
+  'serviceAgingMaintenance',
+  'vendorName',
+  'router',
+  'ontBrand',
+  'ontModel',
+  'routerBrand',
+  'routerModel',
+  'routerSerialNumber',
+  'stb1Sn',
+  'stb1Mac',
+  'stb2Sn',
+  'stb2Mac',
+  'stb3Sn',
+  'stb3Mac',
+  'ontSerialNumber',
+  'ontMacAddress',
+  'rgSerialNumber',
+  'rgMacAddress',
+  'contactorName',
+  'contractorName',
+  'contractorId',
+  'leaderName',
+  'leaderId',
+  'leaderContact',
+  'corlapName',
+  'corlapContact',
+  'installerName',
+  'installerId',
+  'installerUid',
+  'installerUserId',
+  'assignedTo',
+  'assignedToUid',
+  'installerContact',
+  'installerContact2',
+  'installerEmail',
+  'dateAssignAgent',
+  'dateAssignTechnician',
+  'assignedAt',
+  'assignedBy',
+  'reassignedAt',
+  'reassignedBy',
+  'reassignmentReason',
+  'assignmentHistory',
+  'distributionStatus',
+  'distributionNotes',
+  'distributedAt',
+  'distributedBy',
+  'statusWOAgent',
+  'statusWOInstaller',
+  'statusWhatsApp',
+  'remarksWOInstaller',
+  'remarksAgent',
+  'remarks',
+  'technicalReport',
+  'progressReports',
+  'kendalaReports',
+  'reportStatusId',
+  'reportStatusLabel',
+  'reasonReportId',
+  'reasonReportLabel',
+  'rootcauseId',
+  'rootcauseLabel',
+  'workStartedAt',
+  'workStartedBy',
+  'workStartedById',
+  'approvalStatus',
+  'dispatchApprovalStatus',
+  'ticketResult',
+  'approvalNotes',
+  'approvedAt',
+  'approvedBy',
+  'approvedById',
+  'rejectedAt',
+  'rejectedBy',
+  'rejectedById',
+  'rejectionReason',
+  'approvalHistory',
+  'closedAt',
+  'closedBy',
+  'closedById',
+  'closeNotes',
+  'reopenReason',
+  'reopenedAt',
+  'reopenedBy',
+  'reopenedById',
+  'reopenCount',
+  'reopenHistory',
+  'chatMessagesCount',
+  'lastMessageAt',
+  'lastMessageSnippet',
+  'chatCategory',
+  'waMessagePreview',
+  'waGeneratedUrl',
+  'waLastOpenedAt',
+  'waConfirmedAt',
+  'waConfirmedBy',
+  'waConfirmationNotes',
+  'workDurationMinutes',
+  'workDurationFormatted',
+  'workSessionStatus',
+  'workSessions',
+  'checkInAt',
+  'checkOutAt',
+  'updatedAt',
+  'updatedBy',
+  'unmappedHeaders',
+  'additionalFields',
+  '_offlineSyncStatus',
+  '_offlineLastModified'
+]);
+
+const WO_DISPATCH_FORBIDDEN_FIELDS = new Set([
+  'installerName',
+  'installerId',
+  'installerUid',
+  'installerUserId',
+  'assignedTo',
+  'assignedToUid',
+  'leaderName',
+  'leaderId',
+  'corlapName',
+  'contractorId',
+  'contractorName',
+  'contactorName',
+  'distributionStatus',
+  'distributionNotes'
+]);
+
+function sanitizeWorkOrderUpdatePayload(rawBody: any, userRole: string): Record<string, any> {
+  if (!rawBody || typeof rawBody !== 'object') return {};
+  const result: Record<string, any> = {};
+  for (const [k, v] of Object.entries(rawBody)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    if (WO_NEVER_MUTABLE_VIA_PATCH.has(k)) continue;
+    if (userRole === 'installer') {
+      if (!WO_INSTALLER_ALLOWED_FIELDS.has(k)) continue;
+    } else if (userRole === 'leader') {
+      if (!WO_INSTALLER_ALLOWED_FIELDS.has(k) && !WO_LEADER_EXTRA_FIELDS.has(k)) continue;
+    } else if (userRole === 'dispatch') {
+      if (!WO_DISPATCH_AND_ADMIN_FIELDS.has(k) || WO_DISPATCH_FORBIDDEN_FIELDS.has(k)) continue;
+    } else if (userRole === 'super_admin') {
+      if (!WO_DISPATCH_AND_ADMIN_FIELDS.has(k)) continue;
+    } else {
+      continue;
+    }
+    result[k] = v;
+  }
+  return result;
+}
+
 export function isSupabaseMode(): boolean {
   if (getSupabaseBackendClient() !== null) {
     return true;
@@ -3550,10 +3919,11 @@ export async function createExpressApp(options?: {
     saveDatabaseToDisk,
     logServerAuditAsync,
     broadcastSupabaseChange,
-    revokeUserSessions: (userId: string) => {
+    revokeUserSessions: async (userId: string) => {
       SERVER_SESSIONS.forEach(s => {
         if (s.userId === userId) s.status = 'revoked';
       });
+      await revokeAllUserSessions(userId, 'centralized_deletion', { skipVersionIncrement: true }).catch(() => {});
     },
     isSupabaseMode,
     isLocalJsonModeAllowed
@@ -3629,7 +3999,7 @@ export async function createExpressApp(options?: {
     }
 
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-user-id, x-username, x-user-role, x-google-access-token, Accept, X-Requested-With, X-CSRF-Token, Cache-Control');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-google-access-token, Accept, X-Requested-With, X-CSRF-Token, Cache-Control');
 
     if (req.method === 'OPTIONS') {
       return res.sendStatus(204);
@@ -3841,7 +4211,7 @@ export async function createExpressApp(options?: {
         session: null
       });
     }
-    const { passwordHash: _, ...safeUser } = req.user;
+    const safeUser = sanitizeServerUserForClient(req.user);
     res.json({
       authenticated: true,
       user: safeUser,
@@ -4638,7 +5008,7 @@ export async function createExpressApp(options?: {
       { ipAddress: clientIp, userAgent, level: 'critical' }
     );
 
-    const { passwordHash: _, resetTokenHash: _rt, passwordHistoryHashes: _ph, ...safeUser } = user as any;
+    const safeUser = sanitizeServerUserForClient(user as any);
     const cookieOnly = isCookieOnlyAuthMode();
     return res.json({
       success: true,
@@ -4929,7 +5299,7 @@ export async function createExpressApp(options?: {
       { targetUserId: newUser.id, level: 'critical' }
     );
 
-    const { passwordHash: _, ...safeUser } = newUser;
+    const safeUser = sanitizeServerUserForClient(newUser);
     return res.status(201).json({
       success: true,
       message: 'Akun staf berhasil dibuat oleh Superadmin.',
@@ -4953,7 +5323,7 @@ export async function createExpressApp(options?: {
     }
 
     const safeUsers = usersList.map(u => {
-      const { passwordHash: _, ...rest } = u as any;
+      const rest = sanitizeServerUserForClient(u as any);
       return {
         ...rest,
         accountStatus: u.active ? ((u as any).account_status || 'active') : 'inactive'
@@ -5038,7 +5408,7 @@ export async function createExpressApp(options?: {
     );
 
     const updatedUser = { ...existingUser, ...updates };
-    const { passwordHash: _, ...safeUser } = updatedUser;
+    const safeUser = sanitizeServerUserForClient(updatedUser);
     return res.json({ success: true, user: safeUser });
   });
 
@@ -5142,7 +5512,7 @@ export async function createExpressApp(options?: {
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
-    const { passwordHash: _, ...safeUser } = req.user!;
+    const safeUser = sanitizeServerUserForClient(req.user!);
     res.json({
       success: true,
       user: safeUser,
@@ -5585,7 +5955,10 @@ export async function createExpressApp(options?: {
       saveDatabaseToDisk();
 
       if (newItems.length > 0) {
-        void triggerNewWoLeaderNotifications({ tickets: newItems, users: authUsers }).catch(() => {});
+        await runNotificationInServerless(
+          () => triggerNewWoLeaderNotifications({ tickets: newItems, users: authUsers }),
+          'NewWoLeaderNotification'
+        );
       }
 
       await logServerAuditAsync(
@@ -5665,7 +6038,10 @@ export async function createExpressApp(options?: {
         return wo && !dupSet.has(wo);
       });
       if (newlyImportedRows.length > 0) {
-        void triggerNewWoLeaderNotifications({ tickets: newlyImportedRows, users: authUsers }).catch(() => {});
+        await runNotificationInServerless(
+          () => triggerNewWoLeaderNotifications({ tickets: newlyImportedRows, users: authUsers }),
+          'NewWoLeaderNotification'
+        );
       }
     }
     if (undistributedCount > 0) {
@@ -5952,6 +6328,9 @@ export async function createExpressApp(options?: {
     const touchesInstallerAssignment =
       (updates.installerName !== undefined && updates.installerName !== currentTicket.installerName) ||
       (updates.installerId !== undefined && updates.installerId !== currentTicket.installerId) ||
+      (updates.installerUid !== undefined && updates.installerUid !== (currentTicket as any).installerUid) ||
+      (updates.installerUserId !== undefined && updates.installerUserId !== (currentTicket as any).installerUserId) ||
+      (updates.installer_user_id !== undefined && updates.installer_user_id !== (currentTicket as any).installer_user_id) ||
       (updates.assignedTo !== undefined && updates.assignedTo !== (currentTicket as any).assignedTo) ||
       (updates.assignedToUid !== undefined && updates.assignedToUid !== (currentTicket as any).assignedToUid);
 
@@ -5960,6 +6339,21 @@ export async function createExpressApp(options?: {
       return res.status(403).json({
         error: 'Akses Ditolak: Penugasan atau reassignment teknisi hanya boleh dilakukan oleh role Leader.',
         code: 'REQUIRE_LEADER_ROLE'
+      });
+    }
+
+    // Strict RBAC: Installer and Leader cannot alter Dispatch approval / closure state
+    if (
+      (req.user!.role === 'installer' || req.user!.role === 'leader') &&
+      ((updates.approvalStatus !== undefined && updates.approvalStatus !== currentTicket.approvalStatus) ||
+        (updates.dispatchApprovalStatus !== undefined && updates.dispatchApprovalStatus !== currentTicket.dispatchApprovalStatus) ||
+        (updates.approvedBy !== undefined && updates.approvedBy !== currentTicket.approvedBy) ||
+        (updates.approvedAt !== undefined && updates.approvedAt !== currentTicket.approvedAt) ||
+        (updates.ticketResult !== undefined && updates.ticketResult !== currentTicket.ticketResult))
+    ) {
+      return res.status(403).json({
+        error: 'Akses Ditolak: Perubahan status approval atau hasil tiket hanya diizinkan untuk role Dispatch dan Super Admin.',
+        code: 'FORBIDDEN_APPROVAL_MUTATION'
       });
     }
 
@@ -6054,15 +6448,17 @@ export async function createExpressApp(options?: {
       delete updates.appointment_date;
     }
 
+    const sanitizedUpdates = sanitizeWorkOrderUpdatePayload(updates, req.user!.role);
+
     let updatedTicket = {
       ...currentTicket,
-      ...updates,
+      ...sanitizedUpdates,
       updatedAt: new Date().toISOString(),
       updatedBy: req.user!.name
     };
 
     if (isSupabaseMode()) {
-      const supaRes = await updateWorkOrderInSupabase(currentTicket.id, updates);
+      const supaRes = await updateWorkOrderInSupabase(currentTicket.id, sanitizedUpdates);
       if (!supaRes.success) {
         const statusCode = !isLocalJsonModeAllowed() ? 503 : 500;
         return res.status(statusCode).json({
@@ -6750,7 +7146,10 @@ export async function createExpressApp(options?: {
           }).catch(() => {});
         }
         if (savedNewTicket.leaderName) {
-          void triggerNewWoLeaderNotifications({ tickets: [savedNewTicket], users: authUsers }).catch(() => {});
+          await runNotificationInServerless(
+            () => triggerNewWoLeaderNotifications({ tickets: [savedNewTicket], users: authUsers }),
+            'RescheduleNewWoLeaderNotification'
+          );
         }
 
         broadcastSupabaseChange('work_orders', 'INSERT', enrichedNew);
@@ -6976,16 +7375,19 @@ export async function createExpressApp(options?: {
           if (r?.workOrder && !r.idempotent) {
             const prevRecord = prevTicketsById.get(String(r.workOrder.id)) || prevTicketsById.get(String(r.workOrder.woNumber));
             broadcastSupabaseChange('work_orders', 'UPDATE', r.workOrder, prevRecord ? { previousRecord: prevRecord } : undefined);
-            void dispatchWoAssignmentChangeNotification({
-              ticket: r.workOrder,
-              previousTicket: prevRecord,
-              newInstallerId: r.workOrder.installerId || r.workOrder.installerUid || installerId || null,
-              newInstallerName: r.workOrder.installerName || effInstallerInput,
-              leaderName: req.user!.name,
-              reason: reason || 'Penugasan oleh Leader',
-              changedAt: now,
-              eventId: String(r.history?.id || r.workOrder.assignedAt || now)
-            }).catch(() => {});
+            await runNotificationInServerless(
+              () => dispatchWoAssignmentChangeNotification({
+                ticket: r.workOrder,
+                previousTicket: prevRecord,
+                newInstallerId: r.workOrder.installerId || r.workOrder.installerUid || installerId || null,
+                newInstallerName: r.workOrder.installerName || effInstallerInput,
+                leaderName: req.user!.name,
+                reason: reason || 'Penugasan oleh Leader',
+                changedAt: now,
+                eventId: String(r.history?.id || r.workOrder.assignedAt || now)
+              }),
+              'WoAssignNotification'
+            );
           }
         }
         const resolvedLabel = results[0]?.workOrder?.installerName || effInstallerInput;
@@ -7124,24 +7526,27 @@ export async function createExpressApp(options?: {
 
       saveDatabaseToDisk();
 
-      targets.forEach(t => {
+      for (const t of targets) {
         const updated = db.tickets.find(item => item.id === t.id);
         const prevSnap = prevSnapshotMap.get(String(t.id)) || t;
         const histEntry = createdHistoryByTicketId.get(String(t.id));
         if (updated) {
           broadcastSupabaseChange('work_orders', 'UPDATE', updated, { previousRecord: prevSnap });
-          void dispatchWoAssignmentChangeNotification({
-            ticket: updated,
-            previousTicket: prevSnap,
-            newInstallerUser: targetInstaller,
-            leaderName: req.user!.name,
-            reason: histEntry?.reason,
-            changedAt: now,
-            eventId: String(histEntry?.id || updated.updatedAt || now),
-            users: db.users
-          }).catch(() => {});
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: updated,
+              previousTicket: prevSnap,
+              newInstallerUser: targetInstaller,
+              leaderName: req.user!.name,
+              reason: histEntry?.reason,
+              changedAt: now,
+              eventId: String(histEntry?.id || updated.updatedAt || now),
+              users: db.users
+            }),
+            'WoAssignLocalNotification'
+          );
         }
-      });
+      }
 
       await logServerAuditAsync(
         'WO Assigned by Leader',
@@ -7246,18 +7651,21 @@ export async function createExpressApp(options?: {
           broadcastSupabaseChange('work_orders', 'UPDATE', reassignRes.data.workOrder, {
             previousRecord: prevWorkOrderSnapshot
           });
-          void dispatchWoAssignmentChangeNotification({
-            ticket: reassignRes.data.workOrder,
-            previousTicket: prevWorkOrderSnapshot,
-            previousInstallerId: prevWorkOrderSnapshot?.installerId || prevWorkOrderSnapshot?.installerUid || null,
-            previousInstallerName: prevWorkOrderSnapshot?.installerName || previousInstallerName || null,
-            newInstallerId: reassignRes.data.workOrder.installerId || effNewInstId || null,
-            newInstallerName: resolvedNewLabel,
-            leaderName: req.user!.name,
-            reason: reason.trim(),
-            changedAt: now,
-            eventId: String(reassignRes.data.history?.id || now)
-          }).catch(() => {});
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: reassignRes.data.workOrder,
+              previousTicket: prevWorkOrderSnapshot,
+              previousInstallerId: prevWorkOrderSnapshot?.installerId || prevWorkOrderSnapshot?.installerUid || null,
+              previousInstallerName: prevWorkOrderSnapshot?.installerName || previousInstallerName || null,
+              newInstallerId: reassignRes.data.workOrder.installerId || effNewInstId || null,
+              newInstallerName: resolvedNewLabel,
+              leaderName: req.user!.name,
+              reason: reason.trim(),
+              changedAt: now,
+              eventId: String(reassignRes.data.history?.id || now)
+            }),
+            'WoReassignNotification'
+          );
         }
         const assignedWoNumber = reassignRes.data?.workOrder?.woNumber || woNumber || ticketId;
         await logServerAuditAsync(
@@ -7362,18 +7770,21 @@ export async function createExpressApp(options?: {
 
       broadcastSupabaseChange('work_orders', 'UPDATE', targetTicket, { previousRecord: prevTicketSnapshot });
 
-      void dispatchWoAssignmentChangeNotification({
-        ticket: targetTicket,
-        previousTicket: prevTicketSnapshot,
-        previousInstallerId: prevTicketSnapshot.installerId || prevTicketSnapshot.installerUid || null,
-        previousInstallerName: prevTicketSnapshot.installerName || previousInstallerName || null,
-        newInstallerUser: targetInstaller,
-        leaderName: req.user!.name,
-        reason: reason.trim(),
-        changedAt: now,
-        eventId: localHist.id,
-        users: db.users
-      }).catch(() => {});
+      await runNotificationInServerless(
+        () => dispatchWoAssignmentChangeNotification({
+          ticket: targetTicket,
+          previousTicket: prevTicketSnapshot,
+          previousInstallerId: prevTicketSnapshot.installerId || prevTicketSnapshot.installerUid || null,
+          previousInstallerName: prevTicketSnapshot.installerName || previousInstallerName || null,
+          newInstallerUser: targetInstaller,
+          leaderName: req.user!.name,
+          reason: reason.trim(),
+          changedAt: now,
+          eventId: localHist.id,
+          users: db.users
+        }),
+        'WoReassignLocalNotification'
+      );
 
       await logServerAuditAsync(
         'WO Reassigned by Leader',
@@ -11654,10 +12065,7 @@ export async function createExpressApp(options?: {
       try {
         const result = await getUsersFromSupabase(false);
         if (result.success && result.data) {
-          const safe = result.data.filter(u => !u.isDeleted).map(u => {
-            const { passwordHash: _, ...rest } = u as any;
-            return rest;
-          });
+          const safe = result.data.filter(u => !u.isDeleted).map(u => sanitizeServerUserForClient(u as any));
           return res.json({ success: true, users: safe });
         } else if (!isLocalJsonModeAllowed()) {
           const status = result.error?.isUnavailable ? 503 : 500;
@@ -11670,10 +12078,7 @@ export async function createExpressApp(options?: {
       }
     }
     if (isLocalJsonModeAllowed()) {
-      const activeUsers = db.users.filter(u => !u.isDeleted).map(u => {
-        const { passwordHash: _, ...safe } = u;
-        return safe;
-      });
+      const activeUsers = db.users.filter(u => !u.isDeleted).map(u => sanitizeServerUserForClient(u));
       return res.json({ success: true, users: activeUsers });
     }
     return res.status(503).json({ success: false, error: 'Database authoritative Supabase tidak tersedia.', code: 'DATABASE_UNAVAILABLE' });
@@ -11786,7 +12191,7 @@ export async function createExpressApp(options?: {
       if (insRes.success) {
         await logServerAuditAsync('User Created', 'auth', newUser.id, `User ${req.user!.name} membuat akun: ${newUser.name} (@${newUser.username}) [${newUser.role}]`, req.user);
         if (!isLocalJsonModeAllowed()) {
-          const { passwordHash: _, resetTokenHash: _rt, passwordHistoryHashes: _ph, ...safeUser } = (insRes.data || newUser) as any;
+          const safeUser = sanitizeServerUserForClient((insRes.data || newUser) as any);
           return res.status(201).json({
             success: true,
             user: safeUser,
@@ -11818,7 +12223,7 @@ export async function createExpressApp(options?: {
 
       logServerAudit('User Created', 'auth', newUser.id, `User ${req.user!.name} membuat akun: ${newUser.name} (@${newUser.username}) [${newUser.role}]`, req.user);
 
-      const { passwordHash: _, resetTokenHash: _rt, passwordHistoryHashes: _ph, ...safeUser } = newUser as any;
+      const safeUser = sanitizeServerUserForClient(newUser as any);
       return res.status(201).json({
         success: true,
         user: safeUser,
@@ -11979,6 +12384,7 @@ export async function createExpressApp(options?: {
       SERVER_SESSIONS.forEach(s => {
         if (s.userId === user!.id) s.status = 'revoked';
       });
+      await revokeAllUserSessions(id, `Profile sensitivity update by ${req.user!.name}`, { skipVersionIncrement: true }).catch(() => {});
     }
 
     if (isSupabaseMode()) {
@@ -11989,7 +12395,7 @@ export async function createExpressApp(options?: {
       }
       if (!isLocalJsonModeAllowed()) {
         await logServerAuditAsync('User Updated', 'auth', id, `Akun ${user.name} (@${user.username}) berhasil diperbarui oleh ${req.user!.name}`, req.user);
-        const { passwordHash: _, ...safeUser } = (supaUpdate.data || user) as any;
+        const safeUser = sanitizeServerUserForClient((supaUpdate.data || user) as any);
         return res.json({ success: true, user: safeUser, message: 'Data pengguna berhasil diperbarui.' });
       }
     }
@@ -12000,7 +12406,7 @@ export async function createExpressApp(options?: {
       saveDatabaseToDisk();
       await logServerAuditAsync('User Updated', 'auth', id, `Akun ${user.name} (@${user.username}) berhasil diperbarui oleh ${req.user!.name}`, req.user);
 
-      const { passwordHash: _, ...safeUser } = user;
+      const safeUser = sanitizeServerUserForClient(user);
       return res.json({ success: true, user: safeUser, message: 'Data pengguna berhasil diperbarui.' });
     }
 
@@ -12034,6 +12440,7 @@ export async function createExpressApp(options?: {
     SERVER_SESSIONS.forEach(s => {
       if (s.userId === user!.id) s.status = 'revoked';
     });
+    await revokeAllUserSessions(id, `Account toggled to ${newActive ? 'active' : 'inactive'} by ${req.user!.name}`, { skipVersionIncrement: true }).catch(() => {});
 
     if (isSupabaseMode()) {
       const supaRes = await updateUserInSupabase(id, {
@@ -12046,7 +12453,7 @@ export async function createExpressApp(options?: {
       }
       if (!isLocalJsonModeAllowed()) {
         await logServerAuditAsync('User Status Toggled', 'auth', id, `Akun ${user.name} diubah menjadi ${newActive ? 'Aktif' : 'Nonaktif'}`, req.user);
-        const { passwordHash: _, ...safe } = (supaRes.data || user) as any;
+        const safe = sanitizeServerUserForClient((supaRes.data || user) as any);
         return res.json({ success: true, user: safe });
       }
     }
@@ -12060,7 +12467,7 @@ export async function createExpressApp(options?: {
       saveDatabaseToDisk();
       await logServerAuditAsync('User Status Toggled', 'auth', id, `Akun ${user.name} diubah menjadi ${user.active ? 'Aktif' : 'Nonaktif'}`, req.user);
 
-      const { passwordHash: _, ...safe } = user;
+      const safe = sanitizeServerUserForClient(user);
       return res.json({ success: true, user: safe });
     }
 
@@ -12251,6 +12658,7 @@ export async function createExpressApp(options?: {
         s.status = 'revoked';
       }
     });
+    await revokeAllUserSessions(id, `Account deleted by ${req.user!.name}`, { skipVersionIncrement: true }).catch(() => {});
 
     if (permanent) {
       return res.status(403).json({
@@ -12317,8 +12725,59 @@ export async function createExpressApp(options?: {
   });
 
   // --- Session Management Endpoints ---
-  app.get('/api/sessions', requireSuperAdmin, (_req, res) => {
+  app.get('/api/sessions', requireSuperAdmin, async (_req, res) => {
     const now = Date.now();
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          const [{ data: rows, error }, usersRes] = await Promise.all([
+            client
+              .from('auth_sessions')
+              .select('id, user_id, ip_address, user_agent, login_at, last_activity_at, expires_at, revoked_at, session_version, created_at')
+              .order('created_at', { ascending: false })
+              .limit(200),
+            getUsersFromSupabase(true)
+          ]);
+          if (!error && Array.isArray(rows)) {
+            const userMap = new Map<string, ServerUser>();
+            for (const u of usersRes.data || []) {
+              userMap.set(u.id, u);
+            }
+            const supaSessions = rows.map((r: any) => {
+              const owner = userMap.get(String(r.user_id || ''));
+              const status = r.revoked_at
+                ? 'revoked'
+                : new Date(r.expires_at).getTime() < now
+                ? 'expired'
+                : 'active';
+              return {
+                sessionId: r.id,
+                userId: r.user_id,
+                username: owner?.username || '',
+                name: owner?.name || '',
+                role: owner?.role || 'installer',
+                ipAddress: r.ip_address || null,
+                userAgent: r.user_agent || null,
+                loginAt: r.login_at || r.created_at,
+                lastActivityAt: r.last_activity_at || r.login_at || r.created_at,
+                expiresAt: r.expires_at,
+                revokedAt: r.revoked_at || null,
+                sessionVersion: r.session_version || 1,
+                status
+              };
+            });
+            return res.json({ sessions: supaSessions });
+          }
+        } catch (err: any) {
+          console.warn('[API /api/sessions] Supabase query warning:', err?.message || err);
+        }
+      }
+      if (!isLocalJsonModeAllowed()) {
+        return res.status(503).json({ success: false, error: 'Database authoritative Supabase tidak tersedia.', code: 'DATABASE_UNAVAILABLE' });
+      }
+    }
+
     SERVER_SESSIONS.forEach(s => {
       if (s.status === 'active' && new Date(s.expiresAt).getTime() < now) {
         s.status = 'expired';
@@ -12331,17 +12790,53 @@ export async function createExpressApp(options?: {
     res.json({ sessions: safeSessions });
   });
 
-  app.post('/api/sessions/revoke', requireAuth, (req: AuthenticatedRequest, res) => {
-    const { sessionId, reason } = req.body;
-    const session = SERVER_SESSIONS.find(s => s.sessionId === sessionId);
-    if (!session) return res.status(404).json({ error: 'Sesi tidak ditemukan.' });
+  app.post('/api/sessions/revoke', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const { sessionId, reason } = req.body || {};
+    if (!sessionId || typeof sessionId !== 'string') {
+      return res.status(400).json({ error: 'ID sesi wajib disertakan.' });
+    }
 
-    if (session.userId !== req.user!.id && req.user!.role !== 'super_admin') {
+    const cleanSessionId = sessionId.trim();
+    const localSession = SERVER_SESSIONS.find(s => s.sessionId === cleanSessionId);
+
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          const { data: supaSess } = await client
+            .from('auth_sessions')
+            .select('id, user_id, revoked_at')
+            .eq('id', cleanSessionId)
+            .maybeSingle();
+
+          if (!supaSess && !localSession) {
+            return res.status(404).json({ error: 'Sesi tidak ditemukan.' });
+          }
+          const ownerUserId = supaSess?.user_id || localSession?.userId;
+          if (ownerUserId !== req.user!.id && req.user!.role !== 'super_admin') {
+            return res.status(403).json({ error: 'Akses Ditolak: Anda hanya dapat mencabut sesi Anda sendiri.' });
+          }
+          await revokeSingleSession(cleanSessionId);
+          if (localSession) localSession.status = 'revoked';
+          await logServerAuditAsync('Session Revoked', 'session', cleanSessionId, `Sesi dicabut oleh ${req.user!.name}. Alasan: ${reason || 'Pencabutan manual'}`, req.user);
+          return res.json({ success: true, message: 'Sesi berhasil dicabut.' });
+        } catch (err: any) {
+          if (!isLocalJsonModeAllowed()) {
+            return res.status(503).json({ success: false, error: err?.message || 'Gagal mencabut sesi di Supabase.' });
+          }
+        }
+      }
+    }
+
+    if (!localSession) return res.status(404).json({ error: 'Sesi tidak ditemukan.' });
+
+    if (localSession.userId !== req.user!.id && req.user!.role !== 'super_admin') {
       return res.status(403).json({ error: 'Akses Ditolak: Anda hanya dapat mencabut sesi Anda sendiri.' });
     }
 
-    session.status = 'revoked';
-    logServerAudit('Session Revoked', 'session', sessionId, `Sesi dicabut oleh ${req.user!.name}. Alasan: ${reason || 'Pencabutan manual'}`, req.user);
+    localSession.status = 'revoked';
+    await revokeSingleSession(cleanSessionId).catch(() => {});
+    await logServerAuditAsync('Session Revoked', 'session', cleanSessionId, `Sesi dicabut oleh ${req.user!.name}. Alasan: ${reason || 'Pencabutan manual'}`, req.user);
     res.json({ success: true, message: 'Sesi berhasil dicabut.' });
   });
 
@@ -12638,25 +13133,112 @@ export async function createExpressApp(options?: {
     res.json({ success: true, config: db.sheetsConfig, version: saveRes.data!.version });
   });
 
+  const loadSheetsConfigPersistent = async (): Promise<any> => {
+    if (isSupabaseMode()) {
+      const readRes = await readGlobalConfigUnified('google_sheets_config');
+      if (readRes.success && readRes.value && typeof readRes.value === 'object') {
+        return { ...db.sheetsConfig, ...readRes.value };
+      }
+    }
+    return db.sheetsConfig;
+  };
+
+  const saveSheetsConfigPersistent = async (nextConfig: any, actor?: ServerUser): Promise<void> => {
+    db.sheetsConfig = nextConfig;
+    saveDatabaseToDisk();
+    if (isSupabaseMode()) {
+      const saveActor: ServerUser = actor || {
+        id: 'system',
+        name: 'System',
+        username: 'system',
+        email: 'system@morajaws.local',
+        role: 'super_admin',
+        active: true,
+        passwordHash: '',
+        createdAt: new Date().toISOString()
+      };
+      await saveGlobalConfigUnified('google_sheets_config', nextConfig, saveActor, {
+        forceOverwrite: true,
+        module: 'google_sheets_config',
+        description: `Konfigurasi Google Sheets diperbarui oleh ${saveActor.name}`
+      }).catch(err => console.warn('[SheetsConfig] Supabase persist warning:', err?.message || err));
+    }
+  };
+
+  const loadSyncHistoryPersistent = async (): Promise<ServerSyncHistoryEntry[]> => {
+    if (isSupabaseMode()) {
+      const readRes = await readGlobalConfigUnified('sheets_sync_history');
+      if (readRes.success && Array.isArray(readRes.value)) {
+        return readRes.value as ServerSyncHistoryEntry[];
+      }
+    }
+    return db.syncHistory || [];
+  };
+
+  const appendSyncHistoryPersistent = async (entry: ServerSyncHistoryEntry, actor?: ServerUser): Promise<void> => {
+    db.syncHistory.unshift(entry);
+    if (db.syncHistory.length > 200) db.syncHistory.pop();
+    saveDatabaseToDisk();
+    if (isSupabaseMode()) {
+      const existing = await loadSyncHistoryPersistent();
+      const updated = [entry, ...existing].slice(0, 100);
+      const saveActor: ServerUser = actor || {
+        id: 'system',
+        name: 'System',
+        username: 'system',
+        email: 'system@morajaws.local',
+        role: 'super_admin',
+        active: true,
+        passwordHash: '',
+        createdAt: new Date().toISOString()
+      };
+      await saveGlobalConfigUnified('sheets_sync_history', updated, saveActor, {
+        forceOverwrite: true,
+        module: 'sheets_sync_history',
+        description: `Riwayat sync ${entry.jobId} (${entry.status})`
+      }).catch(err => console.warn('[SyncHistory] Supabase persist warning:', err?.message || err));
+    }
+  };
+
+  const getTotalWorkOrderCountPersistent = async (): Promise<number> => {
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          const { count, error } = await client
+            .from('work_orders')
+            .select('id', { count: 'exact', head: true })
+            .eq('is_deleted', false);
+          if (!error && typeof count === 'number') {
+            return count;
+          }
+        } catch {}
+      }
+    }
+    return (db.tickets || []).filter((t: any) => !t?.isDeleted).length;
+  };
+
   // Google Sheets Real-Time Status Endpoint
-  app.get('/api/integrations/google-sheets/status', requireAuth, (_req, res) => {
-    const hasSheets = Boolean(db.sheetsConfig.spreadsheetId);
+  app.get('/api/integrations/google-sheets/status', requireAuth, async (_req, res) => {
+    const cfg = await loadSheetsConfigPersistent();
+    const recordsCount = await getTotalWorkOrderCountPersistent();
+    const hasSheets = Boolean(cfg.spreadsheetId);
     res.json({
       success: true,
-      status: db.sheetsConfig.status || (hasSheets ? 'Connected' : 'Disconnected'),
+      status: cfg.status || (hasSheets ? 'Connected' : 'Disconnected'),
       configured: hasSheets,
-      projectId: db.sheetsConfig.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || 'clever-gearing-s5wls',
-      spreadsheetId: db.sheetsConfig.spreadsheetId || null,
-      spreadsheetTitle: db.sheetsConfig.spreadsheetTitle || null,
-      spreadsheetUrl: db.sheetsConfig.spreadsheetUrl || null,
-      sheetName: db.sheetsConfig.sheetName || 'Work_Orders',
-      destSheetName: db.sheetsConfig.destSheetName || 'Work_Orders',
-      authMethod: db.sheetsConfig.authMethod || 'oauth_token',
-      lastSyncAt: db.sheetsConfig.lastSyncAt,
-      lastSyncStatus: db.sheetsConfig.lastSyncStatus,
-      lastSyncMessage: db.sheetsConfig.lastSyncMessage || '',
-      lastErrorMessage: db.sheetsConfig.lastErrorMessage || '',
-      recordsCount: db.tickets.length,
+      projectId: cfg.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || 'clever-gearing-s5wls',
+      spreadsheetId: cfg.spreadsheetId || null,
+      spreadsheetTitle: cfg.spreadsheetTitle || null,
+      spreadsheetUrl: cfg.spreadsheetUrl || null,
+      sheetName: cfg.sheetName || 'Work_Orders',
+      destSheetName: cfg.destSheetName || 'Work_Orders',
+      authMethod: cfg.authMethod || 'oauth_token',
+      lastSyncAt: cfg.lastSyncAt,
+      lastSyncStatus: cfg.lastSyncStatus,
+      lastSyncMessage: cfg.lastSyncMessage || '',
+      lastErrorMessage: cfg.lastErrorMessage || '',
+      recordsCount,
       isSyncing: isSyncInProgress,
       currentJobId: currentSyncJobId
     });
@@ -12664,9 +13246,10 @@ export async function createExpressApp(options?: {
 
   // Google Sheets Test Connection (Validates Google Sheets API, Permissions, Header Structure)
   app.post('/api/integrations/google-sheets/test', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const currentSheetsCfg = await loadSheetsConfigPersistent();
     const { spreadsheetId, sheetName = 'Work_Orders', accessToken, projectId, authMethod } = req.body;
-    const targetId = extractCleanSpreadsheetId(spreadsheetId || db.sheetsConfig.spreadsheetId);
-    const targetSheet = (sheetName || db.sheetsConfig.sheetName || 'Work_Orders').trim();
+    const targetId = extractCleanSpreadsheetId(spreadsheetId || currentSheetsCfg.spreadsheetId);
+    const targetSheet = (sheetName || currentSheetsCfg.sheetName || 'Work_Orders').trim();
     const token = accessToken || req.headers['x-google-access-token'] || process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
 
     if (!targetId) {
@@ -12701,12 +13284,14 @@ export async function createExpressApp(options?: {
           friendlyError = 'Spreadsheet tidak ditemukan (404). Periksa kembali Spreadsheet ID atau URL spreadsheet.';
         }
 
-        db.sheetsConfig.status = 'Disconnected';
-        db.sheetsConfig.lastSyncStatus = 'failed';
-        db.sheetsConfig.lastErrorMessage = friendlyError;
-        saveDatabaseToDisk();
+        await saveSheetsConfigPersistent({
+          ...currentSheetsCfg,
+          status: 'Disconnected',
+          lastSyncStatus: 'failed',
+          lastErrorMessage: friendlyError
+        }, req.user);
 
-        logServerAudit('Google Sheets Test Failed', 'integration', targetId, `Koneksi Google Sheets gagal (${metaRes.status}): ${friendlyError}`, req.user);
+        await logServerAuditAsync('Google Sheets Test Failed', 'integration', targetId, `Koneksi Google Sheets gagal (${metaRes.status}): ${friendlyError}`, req.user);
 
         return res.status(400).json({
           connected: false,
@@ -12734,21 +13319,20 @@ export async function createExpressApp(options?: {
         }
       }
 
-      db.sheetsConfig = {
-        ...db.sheetsConfig,
+      await saveSheetsConfigPersistent({
+        ...currentSheetsCfg,
         spreadsheetId: targetId,
         spreadsheetUrl: `https://docs.google.com/spreadsheets/d/${targetId}/edit`,
         spreadsheetTitle: sheetTitle,
         sheetName: targetSheet,
-        projectId: projectId || db.sheetsConfig.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || 'clever-gearing-s5wls',
-        authMethod: authMethod || db.sheetsConfig.authMethod || 'oauth_token',
+        projectId: projectId || currentSheetsCfg.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || 'clever-gearing-s5wls',
+        authMethod: authMethod || currentSheetsCfg.authMethod || 'oauth_token',
         status: 'Connected',
         lastErrorMessage: '',
         lastCheckedAt: new Date().toISOString()
-      };
-      saveDatabaseToDisk();
+      }, req.user);
 
-      logServerAudit('Google Sheets Test Succeeded', 'integration', targetId, `Koneksi ke Google Sheets "${sheetTitle}" [${targetSheet}] berhasil (${latencyMs}ms)`, req.user);
+      await logServerAuditAsync('Google Sheets Test Succeeded', 'integration', targetId, `Koneksi ke Google Sheets "${sheetTitle}" [${targetSheet}] berhasil (${latencyMs}ms)`, req.user);
 
       return res.json({
         connected: true,
@@ -12764,9 +13348,11 @@ export async function createExpressApp(options?: {
     } catch (err: any) {
       const latencyMs = Date.now() - startMs;
       const msg = err?.message || 'Gagal menghubungi Google Sheets API.';
-      db.sheetsConfig.status = 'Disconnected';
-      db.sheetsConfig.lastErrorMessage = msg;
-      saveDatabaseToDisk();
+      await saveSheetsConfigPersistent({
+        ...currentSheetsCfg,
+        status: 'Disconnected',
+        lastErrorMessage: msg
+      }, req.user);
 
       return res.status(500).json({
         connected: false,
@@ -12805,8 +13391,9 @@ export async function createExpressApp(options?: {
         ? 'both'
         : normalizedModeInput;
 
-    const targetId = extractCleanSpreadsheetId(spreadsheetId || db.sheetsConfig.spreadsheetId);
-    const targetSheet = (sheetName || db.sheetsConfig.sheetName || 'Work_Orders').trim();
+    const persistedSheetsCfg = await loadSheetsConfigPersistent();
+    const targetId = extractCleanSpreadsheetId(spreadsheetId || persistedSheetsCfg.spreadsheetId);
+    const targetSheet = (sheetName || persistedSheetsCfg.sheetName || 'Work_Orders').trim();
     const token = accessToken || req.headers['x-google-access-token'] || process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
 
     if (!targetId) {
@@ -13128,15 +13715,18 @@ export async function createExpressApp(options?: {
 
       const durationMs = Date.now() - startMs;
       const completedAt = new Date().toISOString();
+      const totalRecordsNow = await getTotalWorkOrderCountPersistent();
 
-      db.sheetsConfig = {
-        ...db.sheetsConfig,
+      await saveSheetsConfigPersistent({
+        ...persistedSheetsCfg,
+        spreadsheetId: targetId,
+        sheetName: targetSheet,
         lastSyncAt: completedAt,
         lastSyncStatus: 'success',
         lastSyncMessage: `Sinkronisasi berhasil: ${processedCount} diproses, ${newCount} baru, ${updatedCount} diperbarui, ${pushedCount} dikirim (${durationMs}ms)`,
         lastErrorMessage: '',
-        recordsCount: db.tickets.length
-      };
+        recordsCount: totalRecordsNow
+      }, req.user);
 
       const historyEntry: ServerSyncHistoryEntry = {
         jobId,
@@ -13155,11 +13745,9 @@ export async function createExpressApp(options?: {
         durationMs
       };
 
-      db.syncHistory.unshift(historyEntry);
-      if (db.syncHistory.length > 200) db.syncHistory.pop();
-      saveDatabaseToDisk();
+      await appendSyncHistoryPersistent(historyEntry, req.user);
 
-      logServerAudit('Google Sheets Sync Succeeded', 'integration', targetId, `Sync Google Sheets [${targetSheet}] (${direction}): +${newCount} baru, ~${updatedCount} diupdate, ^${pushedCount} dikirim (${durationMs}ms)`, req.user);
+      await logServerAuditAsync('Google Sheets Sync Succeeded', 'integration', targetId, `Sync Google Sheets [${targetSheet}] (${direction}): +${newCount} baru, ~${updatedCount} diupdate, ^${pushedCount} dikirim (${durationMs}ms)`, req.user);
 
       return res.json({
         success: true,
@@ -13171,7 +13759,7 @@ export async function createExpressApp(options?: {
         updatedRecordsCount: updatedCount,
         pushedCount,
         skippedCount,
-        totalTicketsNow: db.tickets.length,
+        totalTicketsNow: totalRecordsNow,
         message: `Sinkronisasi Google Sheets selesai: ${newCount} tiket baru ditambahkan, ${updatedCount} tiket diperbarui, ${pushedCount} baris dikirim.`
       });
     } catch (err: any) {
@@ -13179,9 +13767,12 @@ export async function createExpressApp(options?: {
       const completedAt = new Date().toISOString();
       const errMsg = err?.message || 'Kegagalan sinkronisasi dengan Google Sheets.';
 
-      db.sheetsConfig.lastSyncAt = completedAt;
-      db.sheetsConfig.lastSyncStatus = 'failed';
-      db.sheetsConfig.lastErrorMessage = errMsg;
+      await saveSheetsConfigPersistent({
+        ...persistedSheetsCfg,
+        lastSyncAt: completedAt,
+        lastSyncStatus: 'failed',
+        lastErrorMessage: errMsg
+      }, req.user);
 
       const historyEntry: ServerSyncHistoryEntry = {
         jobId,
@@ -13201,10 +13792,9 @@ export async function createExpressApp(options?: {
         durationMs
       };
 
-      db.syncHistory.unshift(historyEntry);
-      saveDatabaseToDisk();
+      await appendSyncHistoryPersistent(historyEntry, req.user);
 
-      logServerAudit('Google Sheets Sync Failed', 'integration', targetId, `Sync Google Sheets gagal: ${errMsg}`, req.user);
+      await logServerAuditAsync('Google Sheets Sync Failed', 'integration', targetId, `Sync Google Sheets gagal: ${errMsg}`, req.user);
 
       return res.status(500).json({
         success: false,
@@ -14757,12 +15347,30 @@ export async function createExpressApp(options?: {
       const touchesInstaller =
         (updates.installerName !== undefined && updates.installerName !== existing.installerName) ||
         (updates.installerId !== undefined && updates.installerId !== existing.installerId) ||
+        (updates.installerUid !== undefined && updates.installerUid !== (existing as any).installerUid) ||
+        (updates.installerUserId !== undefined && updates.installerUserId !== (existing as any).installerUserId) ||
+        (updates.installer_user_id !== undefined && updates.installer_user_id !== (existing as any).installer_user_id) ||
         (updates.assignedTo !== undefined && updates.assignedTo !== (existing as any).assignedTo) ||
         (updates.assignedToUid !== undefined && updates.assignedToUid !== (existing as any).assignedToUid);
       if (touchesInstaller && user.role !== 'leader') {
         return res.status(403).json({
           success: false,
           error: { code: 'REQUIRE_LEADER_ROLE', message: 'Akses Ditolak: Penugasan atau reassignment teknisi hanya boleh dilakukan oleh role Leader.' }
+        });
+      }
+
+      // Strict RBAC: Installer and Leader cannot alter Dispatch approval / closure state
+      if (
+        (user.role === 'installer' || user.role === 'leader') &&
+        ((updates.approvalStatus !== undefined && updates.approvalStatus !== existing.approvalStatus) ||
+          (updates.dispatchApprovalStatus !== undefined && updates.dispatchApprovalStatus !== existing.dispatchApprovalStatus) ||
+          (updates.approvedBy !== undefined && updates.approvedBy !== existing.approvedBy) ||
+          (updates.approvedAt !== undefined && updates.approvedAt !== existing.approvedAt) ||
+          (updates.ticketResult !== undefined && updates.ticketResult !== existing.ticketResult))
+      ) {
+        return res.status(403).json({
+          success: false,
+          error: { code: 'FORBIDDEN_APPROVAL_MUTATION', message: 'Akses Ditolak: Perubahan status approval atau hasil tiket hanya diizinkan untuk role Dispatch dan Super Admin.' }
         });
       }
 
@@ -14900,11 +15508,13 @@ export async function createExpressApp(options?: {
         updates.technicalReport = trCopy;
       }
 
+      const sanitizedUpdates = sanitizeWorkOrderUpdatePayload(updates, user.role);
+
       if (!isSupabaseMode()) {
         if (!isLocalJsonModeAllowed()) {
           return res.status(503).json({ success: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Database authoritative Supabase tidak tersedia.' } });
         }
-        const updatedTicket = { ...existing, ...updates, updatedAt: new Date().toISOString() };
+        const updatedTicket = { ...existing, ...sanitizedUpdates, updatedAt: new Date().toISOString() };
         const idx = db.tickets.findIndex(t => t.id === existing.id || t.woNumber === existing.woNumber);
         if (idx >= 0) db.tickets[idx] = updatedTicket;
         saveDatabaseToDisk();
@@ -14913,7 +15523,7 @@ export async function createExpressApp(options?: {
         return res.json({ success: true, data: updatedTicket });
       }
 
-      const result = await updateWorkOrderInSupabase(cleanId, updates);
+      const result = await updateWorkOrderInSupabase(cleanId, sanitizedUpdates);
       if (!result.success) {
         return res.status(result.error?.isUnavailable ? 503 : 400).json({ success: false, error: result.error });
       }
@@ -15399,7 +16009,10 @@ export async function createExpressApp(options?: {
           broadcastSupabaseChange('work_orders', 'INSERT', { batchId, imported });
         }
         if (importedLocalItems.length > 0) {
-          void triggerNewWoLeaderNotifications({ tickets: importedLocalItems, users: authUsers }).catch(() => {});
+          await runNotificationInServerless(
+            () => triggerNewWoLeaderNotifications({ tickets: importedLocalItems, users: authUsers }),
+            'BulkImportLocalNotification'
+          );
         }
         const onlyInvalid = invalidCount > 0 && imported === 0 && skippedDuplicates === 0;
         return res.status(onlyInvalid ? 400 : 200).json({
@@ -15432,7 +16045,10 @@ export async function createExpressApp(options?: {
           return wo && importedSet.has(wo);
         });
         if (newlyImported.length > 0) {
-          void triggerNewWoLeaderNotifications({ tickets: newlyImported, users: authUsers }).catch(() => {});
+          await runNotificationInServerless(
+            () => triggerNewWoLeaderNotifications({ tickets: newlyImported, users: authUsers }),
+            'BulkImportSupabaseNotification'
+          );
         }
         await logServerAuditAsync(
           'Bulk Import Work Orders (Supabase)',
@@ -15477,7 +16093,10 @@ export async function createExpressApp(options?: {
         });
       }
       if (committedTickets.length > 0) {
-        void triggerNewWoLeaderNotifications({ tickets: committedTickets, users }).catch(() => {});
+        await runNotificationInServerless(
+          () => triggerNewWoLeaderNotifications({ tickets: committedTickets, users }),
+          'EnterpriseImportLeaderNotification'
+        );
       }
     },
     onJobFinalized: async ({ job, history, user }) => {
@@ -15886,10 +16505,7 @@ export async function createExpressApp(options?: {
         users = users.filter(u => u.id === user.id);
       }
 
-      const safeUsers = users.map(u => {
-        const { passwordHash: _, ...rest } = u as any;
-        return rest;
-      });
+      const safeUsers = users.map(u => sanitizeServerUserForClient(u as any));
 
       return res.json({ success: true, data: safeUsers });
     } catch (err: any) {
@@ -15941,7 +16557,7 @@ export async function createExpressApp(options?: {
         }
       }
 
-      const { passwordHash: _, ...safeUser } = targetUser as any;
+      const safeUser = sanitizeServerUserForClient(targetUser as any);
       return res.json({ success: true, data: safeUser });
     } catch (err: any) {
       return res.status(500).json({
@@ -16033,7 +16649,7 @@ export async function createExpressApp(options?: {
         db.users.push(newUser);
         saveDatabaseToDisk();
         await logServerAuditAsync('User Created (Local Dev)', 'auth', newUser.id, `Pengguna baru ${newUser.name} (@${newUser.username}) dibuat oleh ${user.role} ${user.name}`, user);
-        const { passwordHash: _, resetTokenHash: _rt, passwordHistoryHashes: _ph, ...safeUser } = newUser as any;
+        const safeUser = sanitizeServerUserForClient(newUser as any);
         return res.status(201).json({
           success: true,
           data: safeUser,
@@ -16051,7 +16667,7 @@ export async function createExpressApp(options?: {
 
       await logServerAuditAsync('User Created (Supabase)', 'auth', newUser.id, `Pengguna baru ${newUser.name} (@${newUser.username}) dibuat oleh ${user.role} ${user.name}`, user);
 
-      const { passwordHash: _, resetTokenHash: _rt, passwordHistoryHashes: _ph, ...safeUser } = newUser as any;
+      const safeUser = sanitizeServerUserForClient(newUser as any);
       return res.status(201).json({
         success: true,
         data: safeUser,
@@ -16070,7 +16686,7 @@ export async function createExpressApp(options?: {
     try {
       const { id } = req.params;
       const user = req.user!;
-      const updates = { ...(req.body || {}) };
+      const rawBody = req.body && typeof req.body === 'object' ? req.body : {};
 
       if (user.role !== 'super_admin' && user.role !== 'leader') {
         return res.status(403).json({
@@ -16098,10 +16714,42 @@ export async function createExpressApp(options?: {
             error: { code: 'FORBIDDEN_SCOPE', message: 'Akses Ditolak: Leader hanya dapat mengelola installer dari kontraktor yang sama.' }
           });
         }
-        // Leader cannot alter role or contractor
-        delete updates.role;
-        delete updates.contractor;
-        delete updates.contractorId;
+      }
+
+      // Strict per-role field whitelist
+      const LEADER_USER_ALLOWED_FIELDS = new Set(['name', 'phone', 'email', 'altEmail', 'area', 'clusterName', 'active']);
+      const ADMIN_USER_ALLOWED_FIELDS = new Set([
+        'name',
+        'username',
+        'email',
+        'altEmail',
+        'phone',
+        'role',
+        'contractor',
+        'contractorId',
+        'area',
+        'clusterName',
+        'active',
+        'permissions',
+        'mustChangePassword',
+        'accountStatus',
+        'failedLoginCount',
+        'lockedUntil'
+      ]);
+      const allowedSet = user.role === 'leader' ? LEADER_USER_ALLOWED_FIELDS : ADMIN_USER_ALLOWED_FIELDS;
+      const updates: Record<string, any> = {};
+      for (const [k, v] of Object.entries(rawBody)) {
+        if (!allowedSet.has(k)) continue;
+        updates[k] = v;
+      }
+
+      if (updates.role !== undefined) {
+        if (!(VALID_SYSTEM_ROLES as readonly string[]).includes(updates.role)) {
+          return res.status(400).json({
+            success: false,
+            error: { code: 'INVALID_ROLE', message: `Role tidak valid. Pilihan role: ${VALID_SYSTEM_ROLES.join(', ')}` }
+          });
+        }
       }
 
       // Invalidate active sessions immediately and bump sessionVersion
@@ -16115,6 +16763,7 @@ export async function createExpressApp(options?: {
       SERVER_SESSIONS.forEach(s => {
         if (s.userId === id) s.status = 'revoked';
       });
+      await revokeAllUserSessions(id, `Supabase user update by ${user.name}`, { skipVersionIncrement: true }).catch(() => {});
 
       if (!isSupabaseMode()) {
         if (!isLocalJsonModeAllowed()) {
@@ -16125,7 +16774,7 @@ export async function createExpressApp(options?: {
           saveDatabaseToDisk();
         }
         await logServerAuditAsync('User Updated (Local Dev)', 'auth', id, `Akun ${id} diperbarui oleh ${user.role} ${user.name}`, user);
-        const { passwordHash: _, ...safeUser } = (inMemoryUser || existingUser || {}) as any;
+        const safeUser = sanitizeServerUserForClient((inMemoryUser || existingUser || {}) as any);
         return res.json({ success: true, data: safeUser });
       }
 
@@ -16141,7 +16790,7 @@ export async function createExpressApp(options?: {
 
       await logServerAuditAsync('User Updated (Supabase)', 'auth', id, `Akun ${id} diperbarui oleh ${user.role} ${user.name}`, user);
 
-      const { passwordHash: _, ...safeUser } = (result.data || inMemoryUser || existingUser || {}) as any;
+      const safeUser = sanitizeServerUserForClient((result.data || inMemoryUser || existingUser || {}) as any);
       return res.json({ success: true, data: safeUser });
     } catch (err: any) {
       return res.status(500).json({
@@ -16193,6 +16842,7 @@ export async function createExpressApp(options?: {
       SERVER_SESSIONS.forEach(s => {
         if (s.userId === id) s.status = 'revoked';
       });
+      await revokeAllUserSessions(id, `Supabase user deletion by ${user.name}`, { skipVersionIncrement: true }).catch(() => {});
 
       const inMemoryUser = db.users.find(u => u.id === id);
       if (inMemoryUser) {
@@ -18413,16 +19063,19 @@ export async function createExpressApp(options?: {
         const resolvedLabel = assignedWo?.installerName || effInstallerInput;
         if (assignedWo) {
           broadcastSupabaseChange('work_orders', 'UPDATE', assignedWo, prevWoSnapshot ? { previousRecord: prevWoSnapshot } : undefined);
-          void dispatchWoAssignmentChangeNotification({
-            ticket: assignedWo,
-            previousTicket: prevWoSnapshot,
-            newInstallerId: assignedWo.installerId || installerId || null,
-            newInstallerName: resolvedLabel,
-            leaderName: req.user!.name,
-            reason: reason || 'Penugasan oleh Leader',
-            changedAt: now,
-            eventId: String(assignRes.data?.history?.id || assignedWo.assignedAt || now)
-          }).catch(() => {});
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: assignedWo,
+              previousTicket: prevWoSnapshot,
+              newInstallerId: assignedWo.installerId || installerId || null,
+              newInstallerName: resolvedLabel,
+              leaderName: req.user!.name,
+              reason: reason || 'Penugasan oleh Leader',
+              changedAt: now,
+              eventId: String(assignRes.data?.history?.id || assignedWo.assignedAt || now)
+            }),
+            'WoAssignDirectNotification'
+          );
         }
         await logServerAuditAsync('Work Order Assigned', 'work_order', woNumber, `WO ${woNumber} ditugaskan ke teknisi ${resolvedLabel}`, req.user);
         if (!isLocalJsonModeAllowed()) {
@@ -18495,16 +19148,19 @@ export async function createExpressApp(options?: {
       db.assignmentHistory.unshift(localHist);
       saveDatabaseToDisk();
       broadcastSupabaseChange('work_orders', 'UPDATE', target, { previousRecord: prevSnapshot });
-      void dispatchWoAssignmentChangeNotification({
-        ticket: target,
-        previousTicket: prevSnapshot,
-        newInstallerUser: targetInstaller,
-        leaderName: req.user!.name,
-        reason: localHist.reason,
-        changedAt: now,
-        eventId: localHist.id,
-        users: db.users
-      }).catch(() => {});
+      await runNotificationInServerless(
+        () => dispatchWoAssignmentChangeNotification({
+          ticket: target,
+          previousTicket: prevSnapshot,
+          newInstallerUser: targetInstaller,
+          leaderName: req.user!.name,
+          reason: localHist.reason,
+          changedAt: now,
+          eventId: localHist.id,
+          users: db.users
+        }),
+        'WoAssignDirectLocalNotification'
+      );
       await logServerAuditAsync('Work Order Assigned', 'work_order', target.woNumber, `WO ${target.woNumber} ditugaskan ke teknisi ${targetInstaller.name}`, req.user);
       return res.json({ success: true, message: `Work Order berhasil ditugaskan ke teknisi ${targetInstaller.name}`, workOrder: target, history: localHist });
     }
@@ -18569,18 +19225,21 @@ export async function createExpressApp(options?: {
         const resolvedLabel = reassignedWo?.installerName || effNewInstName || effNewInstId || 'Teknisi Baru';
         if (reassignedWo) {
           broadcastSupabaseChange('work_orders', 'UPDATE', reassignedWo, prevWoSnapshot ? { previousRecord: prevWoSnapshot } : undefined);
-          void dispatchWoAssignmentChangeNotification({
-            ticket: reassignedWo,
-            previousTicket: prevWoSnapshot,
-            previousInstallerId: prevWoSnapshot?.installerId || prevWoSnapshot?.installerUid || null,
-            previousInstallerName: prevWoSnapshot?.installerName || null,
-            newInstallerId: reassignedWo.installerId || effNewInstId || null,
-            newInstallerName: resolvedLabel,
-            leaderName: req.user!.name,
-            reason: reason.trim(),
-            changedAt: now,
-            eventId: String(reassignRes.data?.history?.id || now)
-          }).catch(() => {});
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: reassignedWo,
+              previousTicket: prevWoSnapshot,
+              previousInstallerId: prevWoSnapshot?.installerId || prevWoSnapshot?.installerUid || null,
+              previousInstallerName: prevWoSnapshot?.installerName || null,
+              newInstallerId: reassignedWo.installerId || effNewInstId || null,
+              newInstallerName: resolvedLabel,
+              leaderName: req.user!.name,
+              reason: reason.trim(),
+              changedAt: now,
+              eventId: String(reassignRes.data?.history?.id || now)
+            }),
+            'WoReassignDirectNotification'
+          );
         }
         await logServerAuditAsync('Work Order Reassigned', 'work_order', woNumber, `WO ${woNumber} dialihkan ke ${resolvedLabel}. Alasan: ${reason.trim()}`, req.user);
         if (!isLocalJsonModeAllowed()) {
@@ -18650,18 +19309,21 @@ export async function createExpressApp(options?: {
       db.assignmentHistory.unshift(localHist);
       saveDatabaseToDisk();
       broadcastSupabaseChange('work_orders', 'UPDATE', target, { previousRecord: prevSnapshot });
-      void dispatchWoAssignmentChangeNotification({
-        ticket: target,
-        previousTicket: prevSnapshot,
-        previousInstallerId: prevSnapshot.installerId || prevSnapshot.installerUid || null,
-        previousInstallerName: prevSnapshot.installerName || null,
-        newInstallerUser: targetInstaller,
-        leaderName: req.user!.name,
-        reason: reason.trim(),
-        changedAt: now,
-        eventId: localHist.id,
-        users: db.users
-      }).catch(() => {});
+      await runNotificationInServerless(
+        () => dispatchWoAssignmentChangeNotification({
+          ticket: target,
+          previousTicket: prevSnapshot,
+          previousInstallerId: prevSnapshot.installerId || prevSnapshot.installerUid || null,
+          previousInstallerName: prevSnapshot.installerName || null,
+          newInstallerUser: targetInstaller,
+          leaderName: req.user!.name,
+          reason: reason.trim(),
+          changedAt: now,
+          eventId: localHist.id,
+          users: db.users
+        }),
+        'WoReassignDirectLocalNotification'
+      );
       await logServerAuditAsync('Work Order Reassigned', 'work_order', target.woNumber, `WO ${target.woNumber} dialihkan dari ${prevName} ke ${targetInstaller.name}. Alasan: ${reason}`, req.user);
       return res.json({ success: true, message: `Work Order berhasil dialihkan dari ${prevName} ke ${targetInstaller.name}`, workOrder: target, history: localHist });
     }
@@ -19765,18 +20427,21 @@ export async function createExpressApp(options?: {
         if (item.workOrder) {
           const prevSnap = prevSnapshotMap.get(String(item.workOrder.id));
           broadcastSupabaseChange('work_orders', 'UPDATE', item.workOrder, prevSnap ? { previousRecord: prevSnap } : undefined);
-          void dispatchWoAssignmentChangeNotification({
-            ticket: item.workOrder,
-            previousTicket: prevSnap,
-            previousInstallerId: prevSnap?.installerId || prevSnap?.installerUid || null,
-            previousInstallerName: prevSnap?.installerName || item.historyEntry?.previousInstallerName || null,
-            newInstallerId: item.workOrder.installerId || cleanTargetId || null,
-            newInstallerName: item.workOrder.installerName || resolvedBulkLabel,
-            leaderName: user.name,
-            reason: cleanReason,
-            changedAt: now,
-            eventId: String(item.historyEntry?.id || now)
-          }).catch(() => {});
+          await runNotificationInServerless(
+            () => dispatchWoAssignmentChangeNotification({
+              ticket: item.workOrder,
+              previousTicket: prevSnap,
+              previousInstallerId: prevSnap?.installerId || prevSnap?.installerUid || null,
+              previousInstallerName: prevSnap?.installerName || item.historyEntry?.previousInstallerName || null,
+              newInstallerId: item.workOrder.installerId || cleanTargetId || null,
+              newInstallerName: item.workOrder.installerName || resolvedBulkLabel,
+              leaderName: user.name,
+              reason: cleanReason,
+              changedAt: now,
+              eventId: String(item.historyEntry?.id || now)
+            }),
+            'BulkReassignNotification'
+          );
         }
       }
     }
@@ -19867,17 +20532,19 @@ export async function createExpressApp(options?: {
     }
   });
 
-  // Legacy sync check & run
-  app.get('/api/sync/status', requireAuth, (_req, res) => {
-    const hasSheets = Boolean(db.sheetsConfig.spreadsheetId);
+  // Sync check, history & run (Supabase-persistent with local JSON dev fallback)
+  app.get('/api/sync/status', requireAuth, async (_req, res) => {
+    const cfg = await loadSheetsConfigPersistent();
+    const recordsCount = await getTotalWorkOrderCountPersistent();
+    const hasSheets = Boolean(cfg.spreadsheetId);
     res.json({
-      appDbStatus: 'Connected',
+      appDbStatus: isSupabaseMode() ? 'Connected' : (isLocalJsonModeAllowed() ? 'Connected' : 'Disconnected'),
       sheetsStatus: hasSheets ? 'Connected' : 'Unconfigured',
-      lastSyncStatus: db.sheetsConfig.lastSyncStatus || (hasSheets ? 'Success' : 'Pending'),
-      lastSyncAt: db.sheetsConfig.lastSyncAt,
-      lastAttemptAt: db.sheetsConfig.lastSyncAt || new Date().toISOString(),
-      totalRecordsRead: db.tickets.length,
-      totalRecordsProcessed: db.tickets.length,
+      lastSyncStatus: cfg.lastSyncStatus || (hasSheets ? 'Success' : 'Pending'),
+      lastSyncAt: cfg.lastSyncAt,
+      lastAttemptAt: cfg.lastSyncAt || new Date().toISOString(),
+      totalRecordsRead: recordsCount,
+      totalRecordsProcessed: recordsCount,
       totalRecordsFailed: 0,
       pendingChangesCount: 0,
       isSyncing: isSyncInProgress,
@@ -19885,26 +20552,34 @@ export async function createExpressApp(options?: {
     });
   });
 
-  app.post('/api/sync/check-connection', requireAuth, (_req, res) => {
-    const hasSheets = Boolean(db.sheetsConfig.spreadsheetId);
+  app.post('/api/sync/check-connection', requireAuth, async (_req, res) => {
+    const startMs = Date.now();
+    const cfg = await loadSheetsConfigPersistent();
+    const hasSheets = Boolean(cfg.spreadsheetId);
+    let supaStatus = isLocalJsonModeAllowed() ? 'Connected' : 'Disconnected';
+    if (isSupabaseMode()) {
+      const health = await checkSupabaseConnection().catch(() => ({ status: 'disconnected' as const }));
+      supaStatus = health?.status === 'connected' ? 'Connected' : 'Disconnected';
+    }
     res.json({
       success: true,
       appDb: {
-        status: 'Connected',
-        latencyMs: 5,
-        storageType: 'Central Persistent JSON Database'
+        status: supaStatus,
+        latencyMs: Date.now() - startMs,
+        storageType: isSupabaseMode() ? 'Supabase PostgreSQL' : 'Central Persistent JSON Database'
       },
       sheets: {
         status: hasSheets ? 'Connected' : 'Unconfigured',
-        spreadsheetId: db.sheetsConfig.spreadsheetId || null,
-        sheetName: db.sheetsConfig.sheetName || 'Work_Orders',
+        spreadsheetId: cfg.spreadsheetId || null,
+        sheetName: cfg.sheetName || 'Work_Orders',
         lastCheckedAt: new Date().toISOString()
       }
     });
   });
 
-  app.get('/api/sync/history', requireAuth, (_req, res) => {
-    res.json({ history: db.syncHistory });
+  app.get('/api/sync/history', requireAuth, async (_req, res) => {
+    const history = await loadSyncHistoryPersistent();
+    res.json({ history });
   });
 
   app.post('/api/sync/run', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -19918,13 +20593,13 @@ export async function createExpressApp(options?: {
     const jobId = 'sync_' + Date.now() + '_' + crypto.randomBytes(4).toString('hex');
 
     try {
+      const cfg = await loadSheetsConfigPersistent();
       let resultMessage = '';
-      let processedCount = db.tickets.length;
+      let processedCount = await getTotalWorkOrderCountPersistent();
 
-      if (db.sheetsConfig.spreadsheetId) {
-        // Run Google Sheets sync pull mechanism if configured
-        const targetId = extractCleanSpreadsheetId(db.sheetsConfig.spreadsheetId);
-        const targetSheet = (db.sheetsConfig.sheetName || 'Work_Orders').trim();
+      if (cfg.spreadsheetId) {
+        const targetId = extractCleanSpreadsheetId(cfg.spreadsheetId);
+        const targetSheet = (cfg.sheetName || 'Work_Orders').trim();
         const token = (req.headers['x-google-access-token'] as string) || process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
 
         if (token) {
@@ -19943,13 +20618,18 @@ export async function createExpressApp(options?: {
               resultMessage = 'Google Sheets terhubung namun sheet masih kosong.';
             }
           } else {
-            resultMessage = 'Sinkronisasi lokal selesai (koneksi Google Sheets perlu refresh token).';
+            resultMessage = 'Sinkronisasi internal selesai (koneksi Google Sheets perlu refresh token).';
           }
         } else {
-          resultMessage = 'Sinkronisasi lokal selesai. Kredensial Google Sheets belum terpasang untuk sync online.';
+          resultMessage = 'Sinkronisasi internal selesai. Kredensial Google Sheets belum terpasang untuk sync online.';
         }
       } else {
-        resultMessage = `Verifikasi data operasional internal selesai: ${db.tickets.length} Work Orders aktif, ${db.users.length} pengguna terverifikasi.`;
+        let userCount = (db.users || []).length;
+        if (isSupabaseMode()) {
+          const usersRes = await getUsersFromSupabase(false);
+          if (usersRes.success && usersRes.data) userCount = usersRes.data.length;
+        }
+        resultMessage = `Verifikasi data operasional internal selesai: ${processedCount} Work Orders aktif, ${userCount} pengguna terverifikasi.`;
       }
 
       const durationMs = Date.now() - startMs;
@@ -19965,17 +20645,14 @@ export async function createExpressApp(options?: {
         failedCount: 0,
         newRecordsCount: 0,
         updatedRecordsCount: 0,
-        dataSource: db.sheetsConfig.spreadsheetId ? `Google Sheets [${db.sheetsConfig.sheetName || 'Work_Orders'}]` : 'Local Persistent Storage',
+        dataSource: cfg.spreadsheetId ? `Google Sheets [${cfg.sheetName || 'Work_Orders'}]` : (isSupabaseMode() ? 'Supabase PostgreSQL' : 'Local Persistent Storage'),
         initiatedBy: user.name,
         initiatedByRole: user.role,
         durationMs
       };
 
-      db.syncHistory.unshift(historyEntry);
-      if (db.syncHistory.length > 200) db.syncHistory.pop();
-      saveDatabaseToDisk();
-
-      logServerAudit('Manual Sync Executed', 'sync', jobId, `Manual sync dijalankan oleh ${user.name}: ${resultMessage}`, user);
+      await appendSyncHistoryPersistent(historyEntry, user);
+      await logServerAuditAsync('Manual Sync Executed', 'sync', jobId, `Manual sync dijalankan oleh ${user.name}: ${resultMessage}`, user);
 
       return res.json({
         success: true,
@@ -20000,13 +20677,12 @@ export async function createExpressApp(options?: {
         newRecordsCount: 0,
         updatedRecordsCount: 0,
         errorSummary: errMsg,
-        dataSource: 'Internal Engine',
+        dataSource: isSupabaseMode() ? 'Supabase PostgreSQL' : 'Internal Engine',
         initiatedBy: user.name,
         initiatedByRole: user.role,
         durationMs
       };
-      db.syncHistory.unshift(historyEntry);
-      saveDatabaseToDisk();
+      await appendSyncHistoryPersistent(historyEntry, user);
 
       return res.status(500).json({
         success: false,
