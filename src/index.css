@@ -4037,3 +4037,140 @@ html.dark .mj-neon-nav-item-active {
   }
 }
 
+/* =============================================================
+   MoraJaws 2.0 — Dynamic Curved Active Notch Bottom Navigation
+   Light Mode (Lavender-Purple Surface) & Dark Mode (Dark Purple)
+   ============================================================= */
+:root,
+html:not(.dark) {
+  --mj-cnav-bg-top: rgba(246, 239, 255, 0.96);
+  --mj-cnav-bg-bottom: rgba(235, 223, 255, 0.96);
+  --mj-cnav-border: rgba(163, 128, 254, 0.48);
+  --mj-cnav-shadow: drop-shadow(0 12px 24px rgba(88, 20, 156, 0.16)) drop-shadow(0 3px 8px rgba(113, 53, 181, 0.10));
+  --mj-cnav-circle-bg: linear-gradient(145deg, #8b5cf6 0%, #7135b5 54%, #58149c 100%);
+  --mj-cnav-circle-border: rgba(255, 255, 255, 0.72);
+  --mj-cnav-circle-shadow:
+    0 10px 22px -4px rgba(88, 20, 156, 0.45),
+    0 3px 8px -2px rgba(139, 92, 246, 0.34),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.58);
+  --mj-cnav-icon-idle: #5a4a78;
+  --mj-cnav-icon-hover: #58149c;
+  --mj-cnav-label-idle: #5a4a78;
+  --mj-cnav-label-active: #58149c;
+}
+
+html.dark {
+  --mj-cnav-bg-top: rgba(39, 21, 78, 0.96);
+  --mj-cnav-bg-bottom: rgba(22, 12, 48, 0.97);
+  --mj-cnav-border: rgba(218, 185, 255, 0.24);
+  --mj-cnav-shadow: drop-shadow(0 14px 28px rgba(6, 2, 18, 0.65)) drop-shadow(0 2px 10px rgba(139, 92, 246, 0.18));
+  --mj-cnav-circle-bg: linear-gradient(145deg, #a380fe 0%, #8b5cf6 48%, #6d28d9 100%);
+  --mj-cnav-circle-border: rgba(255, 255, 255, 0.42);
+  --mj-cnav-circle-shadow:
+    0 10px 24px -4px rgba(139, 92, 246, 0.60),
+    0 4px 12px -2px rgba(10, 4, 24, 0.55),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.48);
+  --mj-cnav-icon-idle: #cdb8ee;
+  --mj-cnav-icon-hover: #ffffff;
+  --mj-cnav-label-idle: #cbb7ec;
+  --mj-cnav-label-active: #f4ecff;
+}
+
+.mj-curved-nav-shell {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+  will-change: transform, opacity;
+}
+
+.mj-curved-nav-shadow {
+  filter: var(--mj-cnav-shadow);
+}
+
+.mj-curved-nav-carrier {
+  transform: translate3d(
+    calc((var(--mj-nav-idx, 0) + 0.5) * 100% / var(--mj-nav-count, 4) - 50%),
+    0,
+    0
+  );
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.mj-curved-nav-wing {
+  background: linear-gradient(180deg, var(--mj-cnav-bg-top) 0%, var(--mj-cnav-bg-bottom) 100%);
+  border-top: 1px solid var(--mj-cnav-border);
+  border-bottom: 1px solid var(--mj-cnav-border);
+}
+
+.mj-curved-nav-flat {
+  background: linear-gradient(180deg, var(--mj-cnav-bg-top) 0%, var(--mj-cnav-bg-bottom) 100%);
+  border: 1px solid var(--mj-cnav-border);
+}
+
+.mj-curved-nav-cap-left {
+  border-left: 1px solid var(--mj-cnav-border);
+  border-top-left-radius: 26px;
+  border-bottom-left-radius: 26px;
+}
+
+.mj-curved-nav-cap-right {
+  border-right: 1px solid var(--mj-cnav-border);
+  border-top-right-radius: 26px;
+  border-bottom-right-radius: 26px;
+}
+
+.mj-curved-nav-circle-layer {
+  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mj-curved-nav-circle {
+  background: var(--mj-cnav-circle-bg);
+  border: 1.5px solid var(--mj-cnav-circle-border);
+  box-shadow: var(--mj-cnav-circle-shadow);
+}
+
+.mj-curved-nav-icon-wrap {
+  transition:
+    transform 340ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 200ms ease;
+  will-change: transform;
+}
+
+.mj-curved-nav-icon-active {
+  transform: translate3d(-50%, -22px, 0) scale(1.06);
+  color: #ffffff;
+}
+
+.mj-curved-nav-icon-idle {
+  transform: translate3d(-50%, 0, 0) scale(1);
+  color: var(--mj-cnav-icon-idle);
+}
+
+.mj-curved-nav-item:hover .mj-curved-nav-icon-idle {
+  color: var(--mj-cnav-icon-hover);
+  transform: translate3d(-50%, -1.5px, 0) scale(1.04);
+}
+
+.mj-curved-nav-label-idle {
+  color: var(--mj-cnav-label-idle);
+  font-weight: 600;
+}
+
+.mj-curved-nav-item:hover .mj-curved-nav-label-idle {
+  color: var(--mj-cnav-icon-hover);
+}
+
+.mj-curved-nav-label-active {
+  color: var(--mj-cnav-label-active);
+  font-weight: 800;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mj-curved-nav-shell,
+  .mj-curved-nav-carrier,
+  .mj-curved-nav-circle-layer,
+  .mj-curved-nav-icon-wrap {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
