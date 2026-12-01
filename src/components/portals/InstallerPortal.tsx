@@ -9,7 +9,6 @@ import { InstallerTicketFullview, FullviewFocusSection } from './InstallerTicket
 import { WorkOrderAddressBlock } from './WorkOrderAddressBlock';
 import { buildTicketAddressSearchHaystack } from '../../utils/addressFormatter';
 import { TactileAlertBanner } from '../common/TactileAlertBanner';
-import { KendalaReportModal } from '../tickets/KendalaReportModal';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
 import { AnimatedCount } from '../common/AnimatedCount';
@@ -43,10 +42,8 @@ import {
   Camera,
   Search,
   X,
-  AlertCircle,
   RefreshCw,
   WifiOff,
-  ShieldAlert,
   ArrowUpDown,
   Calendar,
   Eye,
@@ -420,7 +417,6 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
   const [chatInitialCategory, setChatInitialCategory] = useState<string | undefined>(undefined);
   const [chatModalTicket, setChatModalTicket] = useState<Ticket | null>(null);
   const [checkInCameraTicket, setCheckInCameraTicket] = useState<Ticket | null>(null);
-  const [kendalaTicket, setKendalaTicket] = useState<Ticket | null>(null);
 
   // Strictly today's appointments WIB + active checked-in unfinished WO past midnight
   const scopedTickets = useMemo(() => {
@@ -1256,8 +1252,8 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                         <span>Buka Detail Tiket (Fullview)</span>
                       </button>
 
-                      {/* 3-col Ergonomic Macro Row */}
-                      <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                      {/* 2-col Ergonomic Macro Row: Maps & LiveChat */}
+                      <div className="grid grid-cols-2 gap-2 pt-0.5">
                         <button
                           type="button"
                           onClick={e => {
@@ -1273,10 +1269,10 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                               });
                             }
                           }}
-                          className="mj-btn-installer-neutral mj-btn-compact px-2 text-[11px] font-bold gap-1 cursor-pointer"
+                          className="mj-btn-installer-neutral mj-btn-compact w-full min-w-0 px-3 text-[11px] font-bold gap-1.5 cursor-pointer"
                         >
-                          <Navigation className="w-3.5 h-3.5" />
-                          <span>Maps</span>
+                          <Navigation className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Maps</span>
                         </button>
 
                         <button
@@ -1285,27 +1281,15 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                             e.stopPropagation();
                             handleOpenChat(ticket);
                           }}
-                          className="relative mj-btn-installer-neutral mj-btn-compact px-2 text-[11px] font-bold gap-1 cursor-pointer"
+                          className="relative mj-btn-installer-neutral mj-btn-compact w-full min-w-0 px-3 text-[11px] font-bold gap-1.5 cursor-pointer"
                         >
-                          <MessageSquare className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-                          <span>LiveChat</span>
+                          <MessageSquare className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                          <span className="truncate">LiveChat</span>
                           {unread > 0 && (
-                            <span className="ml-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#D45B66] dark:bg-[#ba1a1a] text-white text-[9px] font-bold flex items-center justify-center">
+                            <span className="ml-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#D45B66] dark:bg-[#ba1a1a] text-white text-[9px] font-bold flex items-center justify-center shrink-0">
                               {unread > 99 ? '99+' : unread}
                             </span>
                           )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            setKendalaTicket(ticket);
-                          }}
-                          className="mj-btn-installer-danger mj-btn-compact px-2 text-[11px] font-bold gap-1 cursor-pointer"
-                        >
-                          <ShieldAlert className="w-3.5 h-3.5" />
-                          <span>Kendala</span>
                         </button>
                       </div>
                     </div>
@@ -1448,13 +1432,6 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
           </p>
         </div>
       </section>
-
-      {/* Kendala / Reschedule Escalation Modal with Mandatory Photo & Session Draft */}
-      <KendalaReportModal
-        isOpen={Boolean(kendalaTicket)}
-        ticket={kendalaTicket}
-        onClose={() => setKendalaTicket(null)}
-      />
 
       {/* Quick LiveChat Modal */}
       <ResponsiveModal

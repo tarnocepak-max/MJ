@@ -413,23 +413,6 @@ interface AppContextType {
     ticket?: Ticket;
     error?: string;
   }>;
-  submitKendalaReport: (
-    ticketId: string,
-    payload: {
-      reasonId?: string;
-      reasonLabel?: string;
-      description: string;
-      fileData: string;
-      fileName: string;
-      mimeType: string;
-      targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
-    }
-  ) => Promise<{
-    success: boolean;
-    kendalaReport?: import('../types/index.ts').KendalaReportEntry;
-    ticket?: Ticket;
-    error?: string;
-  }>;
   startWorkOnTicket: (ticketId: string) => Promise<{ success: boolean; error?: string; ticket?: Ticket }>;
   approveProgressReport: (
     ticketId: string,
@@ -5681,79 +5664,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const submitKendalaReport = async (
-    ticketId: string,
-    payload: {
-      reasonId?: string;
-      reasonLabel?: string;
-      description: string;
-      fileData: string;
-      fileName: string;
-      mimeType: string;
-      targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
-    }
-  ) => {
-    const ticket = getTicketById(ticketId);
-    if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
-    if (!isOnline) {
-      return {
-        success: false,
-        error: 'Perangkat offline. Pengiriman laporan kendala & foto bukti membutuhkan koneksi internet.'
-      };
-    }
-
-    try {
-      setSyncStatus('SYNCING');
-      const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/kendala-report`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        timeoutMs: 27_000,
-        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 27_000 }),
-        body: JSON.stringify(payload)
-      });
-      const json = apiRes.data;
-      if (!apiRes.ok || !json || json.success !== true) {
-        setSyncStatus('ERROR');
-        const errMsg = apiRes.error || json?.error || `Gagal mengirim laporan kendala (HTTP ${apiRes.status}).`;
-        toast.error(errMsg, 'Laporan Kendala Gagal');
-        return {
-          success: false,
-          error: errMsg
-        };
-      }
-
-      if (json.ticket && json.ticket.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...json.ticket } : t)));
-      }
-      if (json.liveChatMessage && json.liveChatMessage.id) {
-        setTicketMessages(prev => {
-          if (prev.some(m => m.id === json.liveChatMessage.id)) return prev;
-          return [...prev, json.liveChatMessage];
-        });
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      toast.success(
-        `Laporan kendala & foto bukti WO ${ticket.woNumber} berhasil dikirim ke Leader & Dispatch.`,
-        'Laporan Kendala Terkirim'
-      );
-      return {
-        success: true,
-        kendalaReport: json.kendalaReport,
-        ticket: json.ticket
-      };
-    } catch (err: any) {
-      setSyncStatus('ERROR');
-      const errMsg = formatApiTransportError(err, 'Koneksi gagal saat mengirim laporan kendala.').message;
-      toast.error(errMsg, 'Laporan Kendala Gagal');
-      return {
-        success: false,
-        error: errMsg
-      };
-    }
-  };
-
   const verifyTechnicalReport = async (
     ticketId: string,
     remarks: string
@@ -9902,7 +9812,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         uploadWoPhotoEvidence,
         checkInWorkOrder,
         deleteWoPhotoEvidence,
-        submitKendalaReport,
         verifyTechnicalReport,
         bulkVerifyTechnicalReports,
         startWorkOnTicket,

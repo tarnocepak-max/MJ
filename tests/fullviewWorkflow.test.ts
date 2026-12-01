@@ -372,5 +372,53 @@ test('resolveUnifiedRoleBadgeVisual enforces identical 3D structural geometry ac
   assert.equal(compactAdmin.containerClass, UNIFIED_ROLE_BADGE_TONES.super_admin.container);
 });
 
+test('InstallerPortal removes legacy Kendala button & modal while keeping proportional Maps + LiveChat and Unsuccess WO kendala support', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  const installerPortalSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/portals/InstallerPortal.tsx'),
+    'utf8'
+  );
+
+  // Legacy Kendala button, ShieldAlert icon, kendalaTicket state, and modal are gone
+  assert.doesNotMatch(installerPortalSrc, /KendalaReportModal/);
+  assert.doesNotMatch(installerPortalSrc, /ShieldAlert/);
+  assert.doesNotMatch(installerPortalSrc, /setKendalaTicket/);
+  assert.doesNotMatch(installerPortalSrc, /<span>Kendala<\/span>/);
+
+  // Maps & LiveChat buttons occupy balanced 2-column grid without empty 3rd slot
+  assert.match(installerPortalSrc, /className="grid grid-cols-2 gap-2 pt-0\.5"/);
+  assert.match(installerPortalSrc, /<span className="truncate">Maps<\/span>/);
+  assert.match(installerPortalSrc, /<span className="truncate">LiveChat<\/span>/);
+
+  // Legacy modal file is deleted
+  assert.equal(
+    fs.existsSync(path.resolve(process.cwd(), 'src/components/tickets/KendalaReportModal.tsx')),
+    false
+  );
+
+  // Unsuccess WO still supports Kendala Lapangan & Kendala Jaringan via Pending + Level-2 reasons + Remarks + evidence
+  const unsuccessCats = resolveUnsuccessCategories(INITIAL_HIERARCHICAL_DROPLISTS);
+  const pendingReasons = (unsuccessCats.find(c => c.key === 'pending')?.reasons || []).map(r => r.name);
+  assert.ok(
+    pendingReasons.some(n => n.includes('Akses Rumah / Lokasi Terkendala')),
+    'Unsuccess Pending must include Kendala Lapangan reason'
+  );
+  assert.ok(
+    pendingReasons.some(n => n.includes('Kendala Redaman Tinggi / LOS') || n.includes('Fat Loss')),
+    'Unsuccess Pending must include Kendala Jaringan reason'
+  );
+
+  const unsuccessModalSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/portals/fullview/UnsuccessStatusModal.tsx'),
+    'utf8'
+  );
+  assert.match(unsuccessModalSrc, /SearchableReasonDropdown/);
+  assert.match(unsuccessModalSrc, /Remarks \*/);
+  assert.match(unsuccessModalSrc, /evaluateReportPhotoEvidenceRequirement/);
+  assert.match(unsuccessModalSrc, /onSubmitUnsuccessReport/);
+});
+
 
 
