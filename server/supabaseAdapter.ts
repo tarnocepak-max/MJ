@@ -309,11 +309,28 @@ export function canonicalWoKey(rawWo?: unknown): string {
   return String(rawWo).trim().toLowerCase().replace(/\s+/g, '');
 }
 
+function normalizeString(value: unknown, fieldName = 'input'): string {
+  if (typeof value !== 'string') {
+    throw new Error(`Invalid string input for ${fieldName}`);
+  }
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function optionalNormalizedString(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.replace(/\s+/g, ' ').trim();
+  return trimmed || undefined;
+}
+
 /**
  * Escapes PostgREST ILIKE pattern metacharacters so identifiers are matched
  * exactly rather than treating user-supplied '%' or '_' as wildcards.
  */
-function escapePostgrestLikeValue(value: string): string {
+function escapePostgrestLikeValue(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error('Invalid string input for escapePostgrestLikeValue');
+  }
   return value.replace(/[\\%_]/g, '\\$&');
 }
 
@@ -5158,6 +5175,35 @@ export async function markTicketMessagesReadInSupabase(
 // DATA ACCESS LAYER: WHATSAPP TEMPLATES
 // ------------------------------------------------------------------------------
 
+export function postgresRowToWaTemplate(row: any): any {
+  if (!row || typeof row !== 'object') return row;
+  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
+  const resolvedBody =
+    typeof payload.messageBody === 'string'
+      ? payload.messageBody
+      : typeof row.body === 'string'
+      ? row.body
+      : typeof row.messageBody === 'string'
+      ? row.messageBody
+      : '';
+  return {
+    id: String(row.id || payload.id || ''),
+    name: typeof row.name === 'string' ? row.name : String(payload.name || ''),
+    description: typeof payload.description === 'string' ? payload.description : (typeof row.description === 'string' ? row.description : ''),
+    category: typeof row.category === 'string' ? row.category : (typeof payload.category === 'string' ? payload.category : ''),
+    messageBody: resolvedBody,
+    body: typeof row.body === 'string' ? row.body : resolvedBody,
+    availableVariables: Array.isArray(payload.availableVariables) ? payload.availableVariables : [],
+    isDefault: typeof payload.isDefault === 'boolean' ? payload.isDefault : Boolean(row.is_default),
+    active: row.active !== false,
+    editableByRole: Array.isArray(payload.editableByRole) ? payload.editableByRole : ['super_admin', 'dispatch', 'leader'],
+    createdBy: row.created_by || payload.createdBy || 'System',
+    updatedBy: row.updated_by || payload.updatedBy || 'System',
+    version: typeof payload.version === 'number' ? payload.version : 1,
+    lastUpdated: row.updated_at || payload.lastUpdated || row.created_at || new Date().toISOString()
+  };
+}
+
 export async function getWaTemplatesFromSupabase(): Promise<SupabaseOpResult<any[]>> {
   const client = getSupabaseBackendClient();
   if (!client) {
@@ -5168,7 +5214,7 @@ export async function getWaTemplatesFromSupabase(): Promise<SupabaseOpResult<any
     if (error) {
       return { success: false, error: classifySupabaseError(error) };
     }
-    return { success: true, data: data || [] };
+    return { success: true, data: (data || []).map(postgresRowToWaTemplate) };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -5180,23 +5226,45 @@ export async function insertWaTemplateToSupabase(template: any): Promise<Supabas
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
   }
   try {
-    const row = {
-      id: template.id || `template_${Date.now()}`,
-      name: template.name,
-      category: template.category || null,
-      body: template.body || '',
-      active: template.active !== false,
-      created_by: template.createdBy || null,
-      updated_by: template.updatedBy || null,
-      payload: template.payload && typeof template.payload === 'object' ? template.payload : {},
-      created_at: template.createdAt || new Date().toISOString(),
-      updated_at: new Date().toISOString()
+    const resolvedBody =
+      typeof template?.messageBody === 'string'
+        ? template.messageBody
+        : typeof template?.body === 'string'
+        ? template.body
+        : '';
+    const existingPayload = template?.payload && typeof template.payload === 'object' ? template.payload : {};
+    const nowIso = new Date().toISOString();
+    const mergedPayload = {
+      ...existingPayload,
+      description: typeof template?.description === 'string' ? template.description : existingPayload.description || '',
+      messageBody: resolvedBody,
+      availableVariables: Array.isArray(template?.availableVariables)
+        ? template.availableVariables
+        : (Array.isArray(existingPayload.availableVariables) ? existingPayload.availableVariables : []),
+      isDefault: typeof template?.isDefault === 'boolean' ? template.isDefault : Boolean(existingPayload.isDefault),
+      editableByRole: Array.isArray(template?.editableByRole)
+        ? template.editableByRole
+        : (Array.isArray(existingPayload.editableByRole) ? existingPayload.editableByRole : ['super_admin', 'dispatch', 'leader']),
+      version: typeof template?.version === 'number' ? template.version : (typeof existingPayload.version === 'number' ? existingPayload.version : 1),
+      lastUpdated: typeof template?.lastUpdated === 'string' ? template.lastUpdated : nowIso
     };
-    const { data, error } = await client.from('wa_templates').insert([row]).select().maybeSingle();
+    const row = {
+      id: template?.id || `template_${Date.now()}`,
+      name: typeof template?.name === 'string' ? template.name : '',
+      category: typeof template?.category === 'string' ? template.category : null,
+      body: resolvedBody,
+      active: template?.active !== false,
+      created_by: template?.createdBy || null,
+      updated_by: template?.updatedBy || null,
+      payload: mergedPayload,
+      created_at: template?.createdAt || nowIso,
+      updated_at: nowIso
+    };
+    const { data, error } = await client.from('wa_templates').upsert([row], { onConflict: 'id' }).select().maybeSingle();
     if (error) {
       return { success: false, error: classifySupabaseError(error) };
     }
-    return { success: true, data };
+    return { success: true, data: data ? postgresRowToWaTemplate(data) : postgresRowToWaTemplate(row) };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -5985,15 +6053,22 @@ export async function insertAssignmentHistoryToSupabase(entry: any): Promise<Sup
   }
 
   try {
-    const rawWo = entry.woNumber || entry.wo_number || '';
+    const rawWo = entry.woNumber ?? entry.wo_number;
     const normWo = normalizeWoNumber(rawWo);
-    const performedBy = entry.performedBy || entry.performed_by || entry.leaderName || 'System';
-    const performedByRole = entry.performedByRole || entry.performed_by_role || 'leader';
+    const cleanWo = normWo || optionalNormalizedString(rawWo);
+    if (!cleanWo) {
+      return {
+        success: false,
+        error: { code: 'INVALID_WO_NUMBER', message: 'Nomor WO pada riwayat penugasan wajib diisi.' }
+      };
+    }
+    const performedBy = optionalNormalizedString(entry.performedBy || entry.performed_by || entry.leaderName) || 'System';
+    const performedByRole = optionalNormalizedString(entry.performedByRole || entry.performed_by_role) || 'leader';
 
     const row = {
       id: entry.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       work_order_id: entry.workOrderId || entry.work_order_id || entry.ticketId || null,
-      wo_number: normWo || rawWo,
+      wo_number: cleanWo,
       contractor_id: entry.contractorId || entry.contractor_id || null,
       contractor_name: entry.contractorName || entry.contractor_name || null,
       leader_id: entry.leaderId || entry.leader_id || null,
@@ -6325,7 +6400,8 @@ function writeAssignIdempotencyCache(
 export async function assignTicketInSupabase(
   options: AssignTicketOptions
 ): Promise<SupabaseOpResult<ConsistentAssignmentResult>> {
-  const cleanLockKey = String(options.workOrderIdOrWoNumber || options.ticketIdOrWoNumber || '').trim().toLowerCase();
+  const rawLockKey = options.workOrderIdOrWoNumber ?? options.ticketIdOrWoNumber;
+  const cleanLockKey = typeof rawLockKey === 'string' ? rawLockKey.trim().toLowerCase() : '';
   if (!cleanLockKey) {
     return assignTicketInSupabaseCore(options);
   }
@@ -6382,44 +6458,65 @@ async function assignTicketInSupabaseCore(
 
   const logFail = (stage: string, code: string, message: string, extra?: Record<string, any>) => {
     console.warn(
-      `[WO_ASSIGN] req=${requestId || '-'} stage=${stage} code=${code} leader=${performedById || performedBy} wo=${workOrderIdOrWoNumber || ticketIdOrWoNumber || '-'} inst=${installerId || installerName || '-'} msg=${message}`,
+      `[WO_ASSIGN] req=${requestId || '-'} stage=${stage} code=${code} leader=${performedById || performedBy} wo=${String(workOrderIdOrWoNumber || ticketIdOrWoNumber || '-')} inst=${String(installerId || installerName || '-')} msg=${message}`,
       extra ? JSON.stringify(extra) : ''
     );
   };
 
-  if (userRole && String(userRole).trim().toLowerCase() !== 'leader') {
-    const msg = 'Akses Ditolak: Hanya role Leader yang berwenang melakukan assignment WO ke teknisi.';
-    logFail('ROLE_CHECK', 'REQUIRE_LEADER_ROLE', msg);
-    return {
-      success: false,
-      error: {
-        code: 'REQUIRE_LEADER_ROLE',
-        httpStatus: 403,
-        message: msg,
-        details: { stage: 'ROLE_CHECK', requestId }
-      }
-    };
-  }
+  try {
+    if (userRole && String(userRole).trim().toLowerCase() !== 'leader') {
+      const msg = 'Akses Ditolak: Hanya role Leader yang berwenang melakukan assignment WO ke teknisi.';
+      logFail('ROLE_CHECK', 'REQUIRE_LEADER_ROLE', msg);
+      return {
+        success: false,
+        error: {
+          code: 'REQUIRE_LEADER_ROLE',
+          httpStatus: 403,
+          message: msg,
+          details: { stage: 'ROLE_CHECK', requestId }
+        }
+      };
+    }
 
-  const effInstallerName = (installerName || installerId || '').trim();
-  if (!effInstallerName) {
-    const msg = 'Nama atau ID teknisi tujuan wajib diisi.';
-    logFail('VALIDATION', 'INVALID_INPUT', msg);
-    return {
-      success: false,
-      error: { code: 'INVALID_INPUT', httpStatus: 400, message: msg, details: { stage: 'VALIDATION', requestId } }
-    };
-  }
+    if (
+      (installerId !== undefined && installerId !== null && typeof installerId !== 'string') ||
+      (installerName !== undefined && installerName !== null && typeof installerName !== 'string')
+    ) {
+      const msg = 'Format ID atau nama teknisi tujuan tidak valid.';
+      logFail('VALIDATION', 'INVALID_INPUT', msg);
+      return {
+        success: false,
+        error: { code: 'INVALID_INPUT', httpStatus: 400, message: msg, details: { stage: 'VALIDATION', requestId } }
+      };
+    }
 
-  const cleanKey = (workOrderIdOrWoNumber || ticketIdOrWoNumber || '').trim();
-  if (!cleanKey) {
-    const msg = 'ID atau nomor WO wajib diisi.';
-    logFail('VALIDATION', 'INVALID_ID', msg);
-    return {
-      success: false,
-      error: { code: 'INVALID_ID', httpStatus: 400, message: msg, details: { stage: 'VALIDATION', requestId } }
-    };
-  }
+    const cleanInstallerIdInput = optionalNormalizedString(installerId);
+    const cleanInstallerNameInput = optionalNormalizedString(installerName);
+    const effInstallerName = cleanInstallerNameInput || cleanInstallerIdInput || '';
+    if (!effInstallerName) {
+      const msg = 'Nama atau ID teknisi tujuan wajib diisi.';
+      logFail('VALIDATION', 'INVALID_INPUT', msg);
+      return {
+        success: false,
+        error: { code: 'INVALID_INPUT', httpStatus: 400, message: msg, details: { stage: 'VALIDATION', requestId } }
+      };
+    }
+
+    const rawWoKey = workOrderIdOrWoNumber ?? ticketIdOrWoNumber;
+    let cleanKey = '';
+    try {
+      cleanKey = normalizeString(rawWoKey, 'workOrderIdOrWoNumber');
+    } catch {
+      cleanKey = '';
+    }
+    if (!cleanKey) {
+      const msg = 'ID atau nomor WO wajib diisi.';
+      logFail('VALIDATION', 'INVALID_ID', msg);
+      return {
+        success: false,
+        error: { code: 'INVALID_ID', httpStatus: 400, message: msg, details: { stage: 'VALIDATION', requestId } }
+      };
+    }
 
   if (PROTECTED_PRODUCTION_WO_IDS.has(cleanKey)) {
     const msg = 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.';
@@ -6520,48 +6617,63 @@ async function assignTicketInSupabaseCore(
     };
   }
 
-  // 2. Validate Leader contractor & area scope (supports both contractorId & free-text contractor name; fails closed when empty)
-  const woContrName = String(targetWO.contactorName || targetWO.contractorName || '').trim();
-  const woContrId = String(targetWO.contractorId || '').trim();
-  const leaderScopeLabel = formatScopeLabel(userContractor, userContractorId);
-  if (userRole === 'leader') {
-    const contractorOk = doesContractorScopeMatch({
-      userContractorId,
-      userContractorName: userContractor,
-      targetContractorId: woContrId,
-      targetContractorName: woContrName
-    });
-    if (!contractorOk) {
-      const msg = `Akses Ditolak: WO ${targetWO.woNumber || targetWO.id} (Mitra: ${formatScopeLabel(woContrName, woContrId)}) berada di luar cakupan mitra kontraktor Anda (${leaderScopeLabel}).`;
-      logFail('WO_SCOPE_CHECK', 'SCOPE_MISMATCH', msg, { woContrId, woContrName, userContractorId, userContractor });
+    const targetWoNumber = optionalNormalizedString(targetWO.woNumber);
+    if (!targetWoNumber) {
+      const msg = `Work Order (${targetWO.id || cleanKey}) tidak memiliki Nomor WO yang valid untuk penugasan.`;
+      logFail('WO_STATE_CHECK', 'INVALID_WO_NUMBER', msg);
       return {
         success: false,
         error: {
-          code: 'SCOPE_MISMATCH',
-          httpStatus: 403,
+          code: 'INVALID_WO_NUMBER',
+          httpStatus: 400,
           message: msg,
-          details: { stage: 'WO_SCOPE_CHECK', workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
+          details: { stage: 'WO_STATE_CHECK', workOrderId: targetWO.id, requestId }
         }
       };
     }
-    if (!doesAreaScopeMatch(userArea, targetWO.area)) {
-      const msg = `Akses Ditolak: Work Order ${targetWO.woNumber} berada di area "${targetWO.area || 'Kosong'}", di luar cakupan wilayah Anda (${userArea}).`;
-      logFail('WO_AREA_CHECK', 'SCOPE_MISMATCH', msg);
-      return {
-        success: false,
-        error: {
-          code: 'SCOPE_MISMATCH',
-          httpStatus: 403,
-          message: msg,
-          details: { stage: 'WO_AREA_CHECK', workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
-        }
-      };
-    }
-  }
 
-  // 2b. Resolve and strictly validate target Installer account from Supabase users
-  let resolvedInstallerId = installerId?.trim() || undefined;
-  let resolvedInstallerName = effInstallerName;
+    // 2. Validate Leader contractor & area scope (supports both contractorId & free-text contractor name; fails closed when empty)
+    const woContrName = String(targetWO.contactorName || targetWO.contractorName || '').trim();
+    const woContrId = String(targetWO.contractorId || '').trim();
+    const leaderScopeLabel = formatScopeLabel(userContractor, userContractorId);
+    if (userRole === 'leader') {
+      const contractorOk = doesContractorScopeMatch({
+        userContractorId,
+        userContractorName: userContractor,
+        targetContractorId: woContrId,
+        targetContractorName: woContrName
+      });
+      if (!contractorOk) {
+        const msg = `Akses Ditolak: WO ${targetWoNumber} (Mitra: ${formatScopeLabel(woContrName, woContrId)}) berada di luar cakupan mitra kontraktor Anda (${leaderScopeLabel}).`;
+        logFail('WO_SCOPE_CHECK', 'SCOPE_MISMATCH', msg, { woContrId, woContrName, userContractorId, userContractor });
+        return {
+          success: false,
+          error: {
+            code: 'SCOPE_MISMATCH',
+            httpStatus: 403,
+            message: msg,
+            details: { stage: 'WO_SCOPE_CHECK', workOrderId: targetWO.id, woNumber: targetWoNumber, requestId }
+          }
+        };
+      }
+      if (!doesAreaScopeMatch(userArea, targetWO.area)) {
+        const msg = `Akses Ditolak: Work Order ${targetWoNumber} berada di area "${targetWO.area || 'Kosong'}", di luar cakupan wilayah Anda (${userArea}).`;
+        logFail('WO_AREA_CHECK', 'SCOPE_MISMATCH', msg);
+        return {
+          success: false,
+          error: {
+            code: 'SCOPE_MISMATCH',
+            httpStatus: 403,
+            message: msg,
+            details: { stage: 'WO_AREA_CHECK', workOrderId: targetWO.id, woNumber: targetWoNumber, requestId }
+          }
+        };
+      }
+    }
+
+    // 2b. Resolve and strictly validate target Installer account from Supabase users
+    let resolvedInstallerId = cleanInstallerIdInput;
+    let resolvedInstallerName = effInstallerName;
   const usersRes = await getUsersFromSupabase(false);
   if (!usersRes.success || !Array.isArray(usersRes.data)) {
     const msg = 'Gagal memverifikasi akun Installer dari database Supabase.';
@@ -6688,8 +6800,23 @@ async function assignTicketInSupabaseCore(
     };
   }
 
-  resolvedInstallerId = matchedInstaller.id;
-  resolvedInstallerName = matchedInstaller.name;
+  const validatedInstId = optionalNormalizedString(matchedInstaller.id);
+  const validatedInstName = optionalNormalizedString(matchedInstaller.name) || optionalNormalizedString(matchedInstaller.username);
+  if (!validatedInstId || !validatedInstName) {
+    const msg = 'Data akun teknisi di database tidak lengkap (ID atau nama teknisi kosong).';
+    logFail('INSTALLER_VALIDATION', 'INVALID_INPUT', msg);
+    return {
+      success: false,
+      error: {
+        code: 'INVALID_INPUT',
+        httpStatus: 400,
+        message: msg,
+        details: { stage: 'INSTALLER_VALIDATION', requestId }
+      }
+    };
+  }
+  resolvedInstallerId = validatedInstId;
+  resolvedInstallerName = validatedInstName;
 
   // 2c. Re-check per-request idempotency cache (including by resolved WO id) and strict Unassigned-only guard
   const resolvedIdemHit = readAssignIdempotencyCache(idempotencyKey, targetWO.id);
@@ -6913,6 +7040,18 @@ async function assignTicketInSupabaseCore(
     successResult
   );
   return successResult;
+  } catch (err: any) {
+    console.error(`[WO_ASSIGN_FATAL] req=${requestId || '-'} unexpected error:`, err?.stack || err);
+    return {
+      success: false,
+      error: {
+        code: 'INTERNAL_ASSIGN_ERROR',
+        httpStatus: 500,
+        message: 'Terjadi kesalahan internal saat memproses penugasan Work Order.',
+        details: { stage: 'UNEXPECTED_ERROR', requestId }
+      }
+    };
+  }
 }
 
 /**
@@ -6941,6 +7080,7 @@ export async function reassignTicketInSupabase(
     requestId
   } = options;
 
+  try {
   if (userRole && String(userRole).trim().toLowerCase() !== 'leader') {
     return {
       success: false,
@@ -6953,7 +7093,21 @@ export async function reassignTicketInSupabase(
     };
   }
 
-  const effNewInstaller = (newInstallerName || options.installerName || newInstallerId || installerId || '').trim();
+  if (
+    (newInstallerId !== undefined && newInstallerId !== null && typeof newInstallerId !== 'string') ||
+    (installerId !== undefined && installerId !== null && typeof installerId !== 'string') ||
+    (newInstallerName !== undefined && newInstallerName !== null && typeof newInstallerName !== 'string') ||
+    (options.installerName !== undefined && options.installerName !== null && typeof options.installerName !== 'string')
+  ) {
+    return { success: false, error: { code: 'INVALID_INPUT', httpStatus: 400, message: 'Format ID atau nama teknisi tujuan tidak valid.', details: { stage: 'VALIDATION', requestId } } };
+  }
+
+  const effNewInstaller =
+    optionalNormalizedString(newInstallerName) ||
+    optionalNormalizedString(options.installerName) ||
+    optionalNormalizedString(newInstallerId) ||
+    optionalNormalizedString(installerId) ||
+    '';
   if (!effNewInstaller) {
     return { success: false, error: { code: 'INVALID_INPUT', httpStatus: 400, message: 'Teknisi baru tujuan wajib dipilih.', details: { stage: 'VALIDATION', requestId } } };
   }
@@ -6962,7 +7116,7 @@ export async function reassignTicketInSupabase(
     return { success: false, error: { code: 'INVALID_REASON', httpStatus: 400, message: 'Alasan reassign wajib diisi minimal 5 karakter untuk keperluan audit.', details: { stage: 'VALIDATION', requestId } } };
   }
 
-  const cleanKey = (workOrderIdOrWoNumber || options.ticketIdOrWoNumber || '').trim();
+  const cleanKey = optionalNormalizedString(workOrderIdOrWoNumber ?? options.ticketIdOrWoNumber) || '';
   if (!cleanKey) {
     return { success: false, error: { code: 'INVALID_ID', httpStatus: 400, message: 'WO Number atau ID Tiket wajib disertakan.', details: { stage: 'VALIDATION', requestId } } };
   }
@@ -7327,6 +7481,18 @@ export async function reassignTicketInSupabase(
       history: histRes.data
     }
   };
+  } catch (err: any) {
+    console.error(`[WO_REASSIGN_FATAL] req=${requestId || '-'} unexpected error:`, err?.stack || err);
+    return {
+      success: false,
+      error: {
+        code: 'INTERNAL_REASSIGN_ERROR',
+        httpStatus: 500,
+        message: 'Terjadi kesalahan internal saat memproses reassign Work Order.',
+        details: { stage: 'UNEXPECTED_ERROR', requestId }
+      }
+    };
+  }
 }
 
 // ------------------------------------------------------------------------------

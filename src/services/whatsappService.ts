@@ -42,53 +42,70 @@ export interface RenderTemplateResult {
  * Replaces {{variable}} placeholders with ticket values.
  * Never outputs 'null', 'undefined', or 'N/A'.
  */
-export function renderWhatsAppMessage(templateBody: string, ticket: Partial<Ticket>): RenderTemplateResult {
+export function renderWhatsAppMessage(templateBody: string | undefined | null, ticket: Partial<Ticket>): RenderTemplateResult {
+  if (typeof templateBody !== 'string') {
+    console.warn('[WhatsAppService] renderWhatsAppMessage received non-string templateBody:', typeof templateBody);
+    return {
+      renderedText: '',
+      missingVariables: [],
+      hasWarnings: true
+    };
+  }
+  const safeTicket: Partial<Ticket> = ticket && typeof ticket === 'object' ? ticket : {};
   const missingVariables: string[] = [];
-  const formattedAddress = formatWorkOrderAddress(ticket);
+  const formattedAddress = formatWorkOrderAddress(safeTicket);
   const cleanPrimaryAddress =
-    formattedAddress.formattedSingleLine || decodeHtmlAndBreaks(ticket.streetName || '');
+    formattedAddress.formattedSingleLine || decodeHtmlAndBreaks(typeof safeTicket.streetName === 'string' ? safeTicket.streetName : '');
   const cleanAdditionalLoc =
     formattedAddress.additionalLocations.length > 0
       ? formattedAddress.additionalLocations.join(' · ')
-      : decodeHtmlAndBreaks(ticket.streetAlternatif || '');
+      : decodeHtmlAndBreaks(typeof safeTicket.streetAlternatif === 'string' ? safeTicket.streetAlternatif : '');
+
+  const strOrEmpty = (v: unknown): string => {
+    if (typeof v === 'string') return v;
+    if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+    return '';
+  };
 
   // Map possible placeholder variations
   const varMap: Record<string, string> = {
-    customer_name: ticket.customerName || '',
-    customer_id: ticket.idCustomer || '',
-    customer_phone: ticket.customerPhone || '',
-    wo_number: ticket.woNumber || '',
-    ticket_number: ticket.ticketNumber || ticket.woNumber || '',
-    ticket_category: ticket.ticketCategory || '',
-    slot_time: ticket.slotTime || '',
+    customer_name: strOrEmpty(safeTicket.customerName),
+    customer_id: strOrEmpty(safeTicket.idCustomer),
+    customer_phone: strOrEmpty(safeTicket.customerPhone),
+    wo_number: strOrEmpty(safeTicket.woNumber),
+    ticket_number: strOrEmpty(safeTicket.ticketNumber) || strOrEmpty(safeTicket.woNumber),
+    ticket_category: strOrEmpty(safeTicket.ticketCategory),
+    slot_time: strOrEmpty(safeTicket.slotTime),
     street_name: cleanPrimaryAddress,
     formatted_address: formattedAddress.copyText || cleanPrimaryAddress,
     full_address: formattedAddress.copyText || cleanPrimaryAddress,
     street_alternatif: cleanAdditionalLoc,
-    cluster_name: decodeHtmlAndBreaks(ticket.clusterName || ''),
-    area: decodeHtmlAndBreaks(ticket.area || ''),
-    contractor_name: ticket.contactorName || '',
-    contactor_name: ticket.contactorName || '',
-    installer_name: ticket.installerName || '',
-    installer_phone: (ticket as any).installerContact || (ticket as any).installerPhone || '',
-    leader_name: ticket.leaderName || '',
-    date: ticket.appointmentDate || '',
-    appointment_date: ticket.appointmentDate || '',
-    fdt_code: ticket.fdtCode || '',
-    fat_code: ticket.fatCode || ''
+    cluster_name: decodeHtmlAndBreaks(strOrEmpty(safeTicket.clusterName)),
+    area: decodeHtmlAndBreaks(strOrEmpty(safeTicket.area)),
+    contractor_name: strOrEmpty(safeTicket.contactorName || safeTicket.contractorName),
+    contactor_name: strOrEmpty(safeTicket.contactorName || safeTicket.contractorName),
+    installer_name: strOrEmpty(safeTicket.installerName),
+    installer_phone: strOrEmpty((safeTicket as any).installerContact || (safeTicket as any).installerPhone),
+    leader_name: strOrEmpty(safeTicket.leaderName),
+    date: strOrEmpty(safeTicket.appointmentDate),
+    appointment_date: strOrEmpty(safeTicket.appointmentDate),
+    fdt_code: strOrEmpty(safeTicket.fdtCode),
+    fat_code: strOrEmpty(safeTicket.fatCode)
   };
 
-  // Add any custom fields
-  if (ticket.additionalFields) {
-    Object.entries(ticket.additionalFields).forEach(([k, v]) => {
-      varMap[k.toLowerCase()] = v;
+  // Add any custom fields safely
+  if (safeTicket.additionalFields && typeof safeTicket.additionalFields === 'object') {
+    Object.entries(safeTicket.additionalFields).forEach(([k, v]) => {
+      if (typeof k === 'string' && k.trim()) {
+        varMap[k.toLowerCase()] = strOrEmpty(v);
+      }
     });
   }
 
-  const rendered = templateBody.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, varName) => {
-    const key = varName.toLowerCase();
+  const rendered = templateBody.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_match, varName: string) => {
+    const key = String(varName || '').toLowerCase();
     const val = varMap[key];
-    if (val === undefined || val === null || val.trim() === '') {
+    if (typeof val !== 'string' || val.trim() === '') {
       missingVariables.push(varName);
       // Clean fallback: empty string instead of undefined/null
       return '';

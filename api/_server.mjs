@@ -527,8 +527,8 @@ import path from "path";
 import crypto from "crypto";
 import { Pool } from "pg";
 var FORWARD_MIGRATIONS = [
-  "006_custom_authentication_schema.sql",
   "007_phase16a2_staging_schema_initialization.sql",
+  "006_custom_authentication_schema.sql",
   "007_provision_primary_superadmin.sql",
   "008_phase1_custom_auth_session_version_alignment.sql",
   "009_pure_supabase_alignment.sql",
@@ -1989,7 +1989,22 @@ function canonicalWoKey(rawWo) {
   if (typeof rawWo !== "string" && typeof rawWo !== "number") return "";
   return String(rawWo).trim().toLowerCase().replace(/\s+/g, "");
 }
+function normalizeString(value, fieldName = "input") {
+  if (typeof value !== "string") {
+    throw new Error(`Invalid string input for ${fieldName}`);
+  }
+  return value.replace(/\s+/g, " ").trim();
+}
+function optionalNormalizedString(value) {
+  if (value === void 0 || value === null) return void 0;
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  return trimmed || void 0;
+}
 function escapePostgrestLikeValue(value) {
+  if (typeof value !== "string") {
+    throw new Error("Invalid string input for escapePostgrestLikeValue");
+  }
   return value.replace(/[\\%_]/g, "\\$&");
 }
 function userToPostgresRow(user) {
@@ -2937,6 +2952,10 @@ function sanitizePostgrestIlikeTerm(raw) {
 }
 function sanitizePostgrestQuotedValue(raw) {
   const cleaned = String(raw || "").trim().replace(/[\r\n\0"\\]/g, "");
+  if (!cleaned) return '""';
+  if (/^[a-zA-Z0-9_.-]+$/.test(cleaned)) {
+    return cleaned;
+  }
   return `"${cleaned}"`;
 }
 async function getWorkOrdersFromSupabase(options = {}) {
@@ -3098,12 +3117,24 @@ async function getWorkOrdersFromSupabasePaginated(options = {}) {
     }
     if (options.userRole === "installer" && options.userId) {
       const safeUid = sanitizePostgrestQuotedValue(options.userId);
-      const hasMissingInstallerCol = missingWorkOrderColumnsCache.has("installer_id") || missingWorkOrderColumnsCache.has("installer_uid") || missingWorkOrderColumnsCache.has("assigned_to_uid");
-      if (useExtendedInstallerCols && !hasMissingInstallerCol) {
-        q = q.or(`installer_id.eq.${safeUid},installer_uid.eq.${safeUid},assigned_to_uid.eq.${safeUid}`);
-      } else {
-        q = q.or(`payload->>installerId.eq.${safeUid},payload->>installerUid.eq.${safeUid},payload->>assignedToUid.eq.${safeUid}`);
+      const installerOrParts = [];
+      if (useExtendedInstallerCols) {
+        if (!missingWorkOrderColumnsCache.has("installer_id")) {
+          installerOrParts.push(`installer_id.eq.${safeUid}`);
+        }
+        if (!missingWorkOrderColumnsCache.has("installer_uid")) {
+          installerOrParts.push(`installer_uid.eq.${safeUid}`);
+        }
+        if (!missingWorkOrderColumnsCache.has("assigned_to_uid")) {
+          installerOrParts.push(`assigned_to_uid.eq.${safeUid}`);
+        }
       }
+      installerOrParts.push(
+        `payload->>installerId.eq.${safeUid}`,
+        `payload->>installerUid.eq.${safeUid}`,
+        `payload->>assignedToUid.eq.${safeUid}`
+      );
+      q = q.or(installerOrParts.join(","));
     } else if (options.userRole === "leader" && options.userContractor) {
       const lc = sanitizePostgrestIlikeTerm(options.userContractor);
       if (lc) {
@@ -3113,12 +3144,12 @@ async function getWorkOrdersFromSupabasePaginated(options = {}) {
     return q;
   };
   try {
-    let useExtendedCols = !missingWorkOrderColumnsCache.has("installer_id");
+    let useExtendedCols = !(missingWorkOrderColumnsCache.has("installer_id") && missingWorkOrderColumnsCache.has("installer_uid") && missingWorkOrderColumnsCache.has("assigned_to_uid"));
     let forceWildcardSelect = false;
     let data = null;
     let count = null;
     let error = null;
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 12; attempt++) {
       const selectCols = options.lightweight !== false ? forceWildcardSelect ? "*" : getCompatWorkOrderListColumns() : "*";
       let query = applyFilters(
         client.from("work_orders").select(selectCols, { count: "exact" }),
@@ -3133,7 +3164,7 @@ async function getWorkOrdersFromSupabasePaginated(options = {}) {
         break;
       }
       const recorded = recordMissingWorkOrderColumn(error);
-      if (recorded === "installer_id" || recorded === "installer_uid" || recorded === "assigned_to_uid" || useExtendedCols) {
+      if (recorded === "installer_id" && missingWorkOrderColumnsCache.has("installer_uid") && missingWorkOrderColumnsCache.has("assigned_to_uid")) {
         useExtendedCols = false;
       }
       if (!recorded) {
@@ -5591,6 +5622,27 @@ async function markTicketMessagesReadInSupabase(ticketIdOrWo, userId) {
     return { success: false, error: classifySupabaseError(err) };
   }
 }
+function postgresRowToWaTemplate(row) {
+  if (!row || typeof row !== "object") return row;
+  const payload = row.payload && typeof row.payload === "object" ? row.payload : {};
+  const resolvedBody = typeof payload.messageBody === "string" ? payload.messageBody : typeof row.body === "string" ? row.body : typeof row.messageBody === "string" ? row.messageBody : "";
+  return {
+    id: String(row.id || payload.id || ""),
+    name: typeof row.name === "string" ? row.name : String(payload.name || ""),
+    description: typeof payload.description === "string" ? payload.description : typeof row.description === "string" ? row.description : "",
+    category: typeof row.category === "string" ? row.category : typeof payload.category === "string" ? payload.category : "",
+    messageBody: resolvedBody,
+    body: typeof row.body === "string" ? row.body : resolvedBody,
+    availableVariables: Array.isArray(payload.availableVariables) ? payload.availableVariables : [],
+    isDefault: typeof payload.isDefault === "boolean" ? payload.isDefault : Boolean(row.is_default),
+    active: row.active !== false,
+    editableByRole: Array.isArray(payload.editableByRole) ? payload.editableByRole : ["super_admin", "dispatch", "leader"],
+    createdBy: row.created_by || payload.createdBy || "System",
+    updatedBy: row.updated_by || payload.updatedBy || "System",
+    version: typeof payload.version === "number" ? payload.version : 1,
+    lastUpdated: row.updated_at || payload.lastUpdated || row.created_at || (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
 async function getWaTemplatesFromSupabase() {
   const client = getSupabaseBackendClient();
   if (!client) {
@@ -5601,7 +5653,7 @@ async function getWaTemplatesFromSupabase() {
     if (error) {
       return { success: false, error: classifySupabaseError(error) };
     }
-    return { success: true, data: data || [] };
+    return { success: true, data: (data || []).map(postgresRowToWaTemplate) };
   } catch (err) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -5612,23 +5664,36 @@ async function insertWaTemplateToSupabase(template) {
     return { success: false, error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." } };
   }
   try {
-    const row = {
-      id: template.id || `template_${Date.now()}`,
-      name: template.name,
-      category: template.category || null,
-      body: template.body || "",
-      active: template.active !== false,
-      created_by: template.createdBy || null,
-      updated_by: template.updatedBy || null,
-      payload: template.payload && typeof template.payload === "object" ? template.payload : {},
-      created_at: template.createdAt || (/* @__PURE__ */ new Date()).toISOString(),
-      updated_at: (/* @__PURE__ */ new Date()).toISOString()
+    const resolvedBody = typeof template?.messageBody === "string" ? template.messageBody : typeof template?.body === "string" ? template.body : "";
+    const existingPayload = template?.payload && typeof template.payload === "object" ? template.payload : {};
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const mergedPayload = {
+      ...existingPayload,
+      description: typeof template?.description === "string" ? template.description : existingPayload.description || "",
+      messageBody: resolvedBody,
+      availableVariables: Array.isArray(template?.availableVariables) ? template.availableVariables : Array.isArray(existingPayload.availableVariables) ? existingPayload.availableVariables : [],
+      isDefault: typeof template?.isDefault === "boolean" ? template.isDefault : Boolean(existingPayload.isDefault),
+      editableByRole: Array.isArray(template?.editableByRole) ? template.editableByRole : Array.isArray(existingPayload.editableByRole) ? existingPayload.editableByRole : ["super_admin", "dispatch", "leader"],
+      version: typeof template?.version === "number" ? template.version : typeof existingPayload.version === "number" ? existingPayload.version : 1,
+      lastUpdated: typeof template?.lastUpdated === "string" ? template.lastUpdated : nowIso
     };
-    const { data, error } = await client.from("wa_templates").insert([row]).select().maybeSingle();
+    const row = {
+      id: template?.id || `template_${Date.now()}`,
+      name: typeof template?.name === "string" ? template.name : "",
+      category: typeof template?.category === "string" ? template.category : null,
+      body: resolvedBody,
+      active: template?.active !== false,
+      created_by: template?.createdBy || null,
+      updated_by: template?.updatedBy || null,
+      payload: mergedPayload,
+      created_at: template?.createdAt || nowIso,
+      updated_at: nowIso
+    };
+    const { data, error } = await client.from("wa_templates").upsert([row], { onConflict: "id" }).select().maybeSingle();
     if (error) {
       return { success: false, error: classifySupabaseError(error) };
     }
-    return { success: true, data };
+    return { success: true, data: data ? postgresRowToWaTemplate(data) : postgresRowToWaTemplate(row) };
   } catch (err) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -6049,14 +6114,21 @@ async function insertAssignmentHistoryToSupabase(entry) {
     return { success: false, error: { code: "INVALID_DATA", message: "Data history assignment kosong." } };
   }
   try {
-    const rawWo = entry.woNumber || entry.wo_number || "";
+    const rawWo = entry.woNumber ?? entry.wo_number;
     const normWo = normalizeWoNumber(rawWo);
-    const performedBy = entry.performedBy || entry.performed_by || entry.leaderName || "System";
-    const performedByRole = entry.performedByRole || entry.performed_by_role || "leader";
+    const cleanWo = normWo || optionalNormalizedString(rawWo);
+    if (!cleanWo) {
+      return {
+        success: false,
+        error: { code: "INVALID_WO_NUMBER", message: "Nomor WO pada riwayat penugasan wajib diisi." }
+      };
+    }
+    const performedBy = optionalNormalizedString(entry.performedBy || entry.performed_by || entry.leaderName) || "System";
+    const performedByRole = optionalNormalizedString(entry.performedByRole || entry.performed_by_role) || "leader";
     const row = {
       id: entry.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       work_order_id: entry.workOrderId || entry.work_order_id || entry.ticketId || null,
-      wo_number: normWo || rawWo,
+      wo_number: cleanWo,
       contractor_id: entry.contractorId || entry.contractor_id || null,
       contractor_name: entry.contractorName || entry.contractor_name || null,
       leader_id: entry.leaderId || entry.leader_id || null,
@@ -6246,7 +6318,74 @@ async function deleteContractorInSupabase(id) {
     return { success: false, error: classifySupabaseError(err) };
   }
 }
+var inFlightAssignLocks = /* @__PURE__ */ new Map();
+var recentAssignIdempotencyCache = /* @__PURE__ */ new Map();
+function readAssignIdempotencyCache(idempotencyKey, targetKey) {
+  const idem = String(idempotencyKey || "").trim();
+  const key = String(targetKey || "").trim().toLowerCase();
+  if (!idem || !key) return null;
+  const cacheKey = `${idem}::${key}`;
+  const hit = recentAssignIdempotencyCache.get(cacheKey);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    recentAssignIdempotencyCache.delete(cacheKey);
+    return null;
+  }
+  return {
+    success: true,
+    data: {
+      ...hit.result.data,
+      idempotent: true
+    }
+  };
+}
+function writeAssignIdempotencyCache(idempotencyKey, keys, result) {
+  const idem = String(idempotencyKey || "").trim();
+  if (!idem || !result.success || !result.data) return;
+  const nowMs = Date.now();
+  if (recentAssignIdempotencyCache.size > 500) {
+    for (const [k, v] of recentAssignIdempotencyCache.entries()) {
+      if (v.expiresAt <= nowMs) recentAssignIdempotencyCache.delete(k);
+    }
+  }
+  const expiresAt = nowMs + 6e4;
+  for (const rawKey of keys) {
+    const clean = String(rawKey || "").trim().toLowerCase();
+    if (!clean) continue;
+    recentAssignIdempotencyCache.set(`${idem}::${clean}`, { expiresAt, result });
+  }
+}
 async function assignTicketInSupabase(options) {
+  const rawLockKey = options.workOrderIdOrWoNumber ?? options.ticketIdOrWoNumber;
+  const cleanLockKey = typeof rawLockKey === "string" ? rawLockKey.trim().toLowerCase() : "";
+  if (!cleanLockKey) {
+    return assignTicketInSupabaseCore(options);
+  }
+  const cachedHit = readAssignIdempotencyCache(options.idempotencyKey, cleanLockKey);
+  if (cachedHit) {
+    return cachedHit;
+  }
+  const previousLock = inFlightAssignLocks.get(cleanLockKey);
+  const currentRun = (async () => {
+    if (previousLock) {
+      await previousLock.catch(() => null);
+    }
+    const postWaitHit = readAssignIdempotencyCache(options.idempotencyKey, cleanLockKey);
+    if (postWaitHit) {
+      return postWaitHit;
+    }
+    return assignTicketInSupabaseCore(options);
+  })();
+  inFlightAssignLocks.set(cleanLockKey, currentRun);
+  try {
+    return await currentRun;
+  } finally {
+    if (inFlightAssignLocks.get(cleanLockKey) === currentRun) {
+      inFlightAssignLocks.delete(cleanLockKey);
+    }
+  }
+}
+async function assignTicketInSupabaseCore(options) {
   const {
     workOrderIdOrWoNumber,
     ticketIdOrWoNumber,
@@ -6262,420 +6401,536 @@ async function assignTicketInSupabase(options) {
     userContractorId,
     userArea,
     userRole,
-    requestId
+    requestId,
+    requireUnassigned = false,
+    idempotencyKey
   } = options;
   const logFail = (stage, code, message, extra) => {
     console.warn(
-      `[WO_ASSIGN] req=${requestId || "-"} stage=${stage} code=${code} leader=${performedById || performedBy} wo=${workOrderIdOrWoNumber || ticketIdOrWoNumber || "-"} inst=${installerId || installerName || "-"} msg=${message}`,
+      `[WO_ASSIGN] req=${requestId || "-"} stage=${stage} code=${code} leader=${performedById || performedBy} wo=${String(workOrderIdOrWoNumber || ticketIdOrWoNumber || "-")} inst=${String(installerId || installerName || "-")} msg=${message}`,
       extra ? JSON.stringify(extra) : ""
     );
   };
-  if (userRole && String(userRole).trim().toLowerCase() !== "leader") {
-    const msg = "Akses Ditolak: Hanya role Leader yang berwenang melakukan assignment WO ke teknisi.";
-    logFail("ROLE_CHECK", "REQUIRE_LEADER_ROLE", msg);
-    return {
-      success: false,
-      error: {
-        code: "REQUIRE_LEADER_ROLE",
-        httpStatus: 403,
-        message: msg,
-        details: { stage: "ROLE_CHECK", requestId }
-      }
-    };
-  }
-  const effInstallerName = (installerName || installerId || "").trim();
-  if (!effInstallerName) {
-    const msg = "Nama atau ID teknisi tujuan wajib diisi.";
-    logFail("VALIDATION", "INVALID_INPUT", msg);
-    return {
-      success: false,
-      error: { code: "INVALID_INPUT", httpStatus: 400, message: msg, details: { stage: "VALIDATION", requestId } }
-    };
-  }
-  const cleanKey = (workOrderIdOrWoNumber || ticketIdOrWoNumber || "").trim();
-  if (!cleanKey) {
-    const msg = "ID atau nomor WO wajib diisi.";
-    logFail("VALIDATION", "INVALID_ID", msg);
-    return {
-      success: false,
-      error: { code: "INVALID_ID", httpStatus: 400, message: msg, details: { stage: "VALIDATION", requestId } }
-    };
-  }
-  if (PROTECTED_PRODUCTION_WO_IDS.has(cleanKey)) {
-    const msg = "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.";
-    logFail("PROTECTED_CHECK", "PROTECTED_PRODUCTION_RECORD", msg);
-    return {
-      success: false,
-      error: {
-        code: "PROTECTED_PRODUCTION_RECORD",
-        httpStatus: 403,
-        message: msg,
-        details: { stage: "PROTECTED_CHECK", requestId }
-      }
-    };
-  }
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    const msg = "Supabase client belum dikonfigurasi.";
-    logFail("DB_CLIENT", "NOT_CONFIGURED", msg);
-    return {
-      success: false,
-      error: { code: "NOT_CONFIGURED", httpStatus: 503, message: msg, isUnavailable: true, details: { stage: "DB_CLIENT", requestId } }
-    };
-  }
-  let targetWO = null;
-  const supaRes = await getWorkOrderByIdFromSupabase(cleanKey);
-  if (supaRes.success && supaRes.data) {
-    targetWO = supaRes.data;
-  } else {
-    const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanKey);
-    if (supaByWo.success && supaByWo.data) {
-      targetWO = supaByWo.data;
+  try {
+    if (userRole && String(userRole).trim().toLowerCase() !== "leader") {
+      const msg = "Akses Ditolak: Hanya role Leader yang berwenang melakukan assignment WO ke teknisi.";
+      logFail("ROLE_CHECK", "REQUIRE_LEADER_ROLE", msg);
+      return {
+        success: false,
+        error: {
+          code: "REQUIRE_LEADER_ROLE",
+          httpStatus: 403,
+          message: msg,
+          details: { stage: "ROLE_CHECK", requestId }
+        }
+      };
+    }
+    if (installerId !== void 0 && installerId !== null && typeof installerId !== "string" || installerName !== void 0 && installerName !== null && typeof installerName !== "string") {
+      const msg = "Format ID atau nama teknisi tujuan tidak valid.";
+      logFail("VALIDATION", "INVALID_INPUT", msg);
+      return {
+        success: false,
+        error: { code: "INVALID_INPUT", httpStatus: 400, message: msg, details: { stage: "VALIDATION", requestId } }
+      };
+    }
+    const cleanInstallerIdInput = optionalNormalizedString(installerId);
+    const cleanInstallerNameInput = optionalNormalizedString(installerName);
+    const effInstallerName = cleanInstallerNameInput || cleanInstallerIdInput || "";
+    if (!effInstallerName) {
+      const msg = "Nama atau ID teknisi tujuan wajib diisi.";
+      logFail("VALIDATION", "INVALID_INPUT", msg);
+      return {
+        success: false,
+        error: { code: "INVALID_INPUT", httpStatus: 400, message: msg, details: { stage: "VALIDATION", requestId } }
+      };
+    }
+    const rawWoKey = workOrderIdOrWoNumber ?? ticketIdOrWoNumber;
+    let cleanKey = "";
+    try {
+      cleanKey = normalizeString(rawWoKey, "workOrderIdOrWoNumber");
+    } catch {
+      cleanKey = "";
+    }
+    if (!cleanKey) {
+      const msg = "ID atau nomor WO wajib diisi.";
+      logFail("VALIDATION", "INVALID_ID", msg);
+      return {
+        success: false,
+        error: { code: "INVALID_ID", httpStatus: 400, message: msg, details: { stage: "VALIDATION", requestId } }
+      };
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS.has(cleanKey)) {
+      const msg = "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.";
+      logFail("PROTECTED_CHECK", "PROTECTED_PRODUCTION_RECORD", msg);
+      return {
+        success: false,
+        error: {
+          code: "PROTECTED_PRODUCTION_RECORD",
+          httpStatus: 403,
+          message: msg,
+          details: { stage: "PROTECTED_CHECK", requestId }
+        }
+      };
+    }
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      const msg = "Supabase client belum dikonfigurasi.";
+      logFail("DB_CLIENT", "NOT_CONFIGURED", msg);
+      return {
+        success: false,
+        error: { code: "NOT_CONFIGURED", httpStatus: 503, message: msg, isUnavailable: true, details: { stage: "DB_CLIENT", requestId } }
+      };
+    }
+    let targetWO = null;
+    const supaRes = await getWorkOrderByIdFromSupabase(cleanKey);
+    if (supaRes.success && supaRes.data) {
+      targetWO = supaRes.data;
     } else {
-      if (supaRes.error?.isUnavailable || supaByWo.error?.isUnavailable) {
-        const msg2 = "Database authoritative Supabase tidak tersedia.";
-        logFail("WO_LOOKUP", "DATABASE_UNAVAILABLE", msg2);
+      const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanKey);
+      if (supaByWo.success && supaByWo.data) {
+        targetWO = supaByWo.data;
+      } else {
+        if (supaRes.error?.isUnavailable || supaByWo.error?.isUnavailable) {
+          const msg2 = "Database authoritative Supabase tidak tersedia.";
+          logFail("WO_LOOKUP", "DATABASE_UNAVAILABLE", msg2);
+          return {
+            success: false,
+            error: { code: "DATABASE_UNAVAILABLE", httpStatus: 503, message: msg2, isUnavailable: true, details: { stage: "WO_LOOKUP", requestId } }
+          };
+        }
+        const msg = `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`;
+        logFail("WO_LOOKUP", "NOT_FOUND", msg);
         return {
           success: false,
-          error: { code: "DATABASE_UNAVAILABLE", httpStatus: 503, message: msg2, isUnavailable: true, details: { stage: "WO_LOOKUP", requestId } }
+          error: { code: "NOT_FOUND", httpStatus: 404, isNotFound: true, message: msg, details: { stage: "WO_LOOKUP", requestId } }
         };
       }
-      const msg = `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`;
-      logFail("WO_LOOKUP", "NOT_FOUND", msg);
-      return {
-        success: false,
-        error: { code: "NOT_FOUND", httpStatus: 404, isNotFound: true, message: msg, details: { stage: "WO_LOOKUP", requestId } }
-      };
     }
-  }
-  if (PROTECTED_PRODUCTION_WO_IDS.has(targetWO.id) || PROTECTED_PRODUCTION_WO_IDS.has(targetWO.woNumber)) {
-    const msg = "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.";
-    logFail("PROTECTED_CHECK", "PROTECTED_RECORD", msg);
-    return {
-      success: false,
-      error: {
-        code: "PROTECTED_RECORD",
-        httpStatus: 403,
-        message: msg,
-        details: { stage: "PROTECTED_CHECK", workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
-      }
-    };
-  }
-  if (targetWO.isDeleted || targetWO.isArchived) {
-    const msg = `Work Order ${targetWO.woNumber || targetWO.id} sudah dihapus atau diarsipkan sehingga tidak dapat ditugaskan.`;
-    logFail("WO_STATE_CHECK", "WO_DELETED_OR_ARCHIVED", msg);
-    return {
-      success: false,
-      error: {
-        code: "WO_DELETED_OR_ARCHIVED",
-        httpStatus: 409,
-        message: msg,
-        details: { stage: "WO_STATE_CHECK", workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
-      }
-    };
-  }
-  const woContrName = String(targetWO.contactorName || targetWO.contractorName || "").trim();
-  const woContrId = String(targetWO.contractorId || "").trim();
-  const leaderScopeLabel = formatScopeLabel(userContractor, userContractorId);
-  if (userRole === "leader") {
-    const contractorOk = doesContractorScopeMatch({
-      userContractorId,
-      userContractorName: userContractor,
-      targetContractorId: woContrId,
-      targetContractorName: woContrName
-    });
-    if (!contractorOk) {
-      const msg = `Akses Ditolak: WO ${targetWO.woNumber || targetWO.id} (Mitra: ${formatScopeLabel(woContrName, woContrId)}) berada di luar cakupan mitra kontraktor Anda (${leaderScopeLabel}).`;
-      logFail("WO_SCOPE_CHECK", "SCOPE_MISMATCH", msg, { woContrId, woContrName, userContractorId, userContractor });
+    if (PROTECTED_PRODUCTION_WO_IDS.has(targetWO.id) || PROTECTED_PRODUCTION_WO_IDS.has(targetWO.woNumber)) {
+      const msg = "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.";
+      logFail("PROTECTED_CHECK", "PROTECTED_RECORD", msg);
       return {
         success: false,
         error: {
-          code: "SCOPE_MISMATCH",
+          code: "PROTECTED_RECORD",
           httpStatus: 403,
           message: msg,
-          details: { stage: "WO_SCOPE_CHECK", workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
+          details: { stage: "PROTECTED_CHECK", workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
         }
       };
     }
-    if (!doesAreaScopeMatch(userArea, targetWO.area)) {
-      const msg = `Akses Ditolak: Work Order ${targetWO.woNumber} berada di area "${targetWO.area || "Kosong"}", di luar cakupan wilayah Anda (${userArea}).`;
-      logFail("WO_AREA_CHECK", "SCOPE_MISMATCH", msg);
+    if (targetWO.isDeleted || targetWO.isArchived) {
+      const msg = `Work Order ${targetWO.woNumber || targetWO.id} sudah dihapus atau diarsipkan sehingga tidak dapat ditugaskan.`;
+      logFail("WO_STATE_CHECK", "WO_DELETED_OR_ARCHIVED", msg);
       return {
         success: false,
         error: {
-          code: "SCOPE_MISMATCH",
-          httpStatus: 403,
+          code: "WO_DELETED_OR_ARCHIVED",
+          httpStatus: 409,
           message: msg,
-          details: { stage: "WO_AREA_CHECK", workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
+          details: { stage: "WO_STATE_CHECK", workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
         }
       };
     }
-  }
-  let resolvedInstallerId = installerId?.trim() || void 0;
-  let resolvedInstallerName = effInstallerName;
-  const usersRes = await getUsersFromSupabase(false);
-  if (!usersRes.success || !Array.isArray(usersRes.data)) {
-    const msg = "Gagal memverifikasi akun Installer dari database Supabase.";
-    logFail("INSTALLER_LOOKUP", "DATABASE_UNAVAILABLE", msg);
-    return {
-      success: false,
-      error: {
-        code: "DATABASE_UNAVAILABLE",
-        httpStatus: 503,
-        message: msg,
-        isUnavailable: true,
-        details: { stage: "INSTALLER_LOOKUP", requestId }
-      }
-    };
-  }
-  const allInstallers = usersRes.data.filter((u) => String(u.role || "").trim().toLowerCase() === "installer");
-  let matchedInstaller = null;
-  if (resolvedInstallerId) {
-    matchedInstaller = allInstallers.find((u) => u.id === resolvedInstallerId) || null;
-  } else {
-    const cleanNeedle = effInstallerName.toLowerCase().replace(/\s+/g, " ");
-    const normStr = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
-    const byUsername = allInstallers.filter((u) => !u.isDeleted && normStr(u.username) === cleanNeedle);
-    if (byUsername.length === 1) {
-      matchedInstaller = byUsername[0];
-    } else {
-      const activeByName = allInstallers.filter(
-        (u) => !u.isDeleted && u.active !== false && normStr(u.name) === cleanNeedle
-      );
-      const scopedActiveByName = userContractor || userContractorId ? activeByName.filter(
-        (u) => doesContractorScopeMatch({
-          userContractorId,
-          userContractorName: userContractor,
-          targetContractorId: u.contractorId,
-          targetContractorName: u.contractor
-        })
-      ) : activeByName;
-      const candidateList = scopedActiveByName.length > 0 ? scopedActiveByName : activeByName;
-      if (candidateList.length > 1) {
-        const msg = `Nama teknisi "${effInstallerName}" ambigu (${candidateList.length} akun ditemukan). Pilih teknisi menggunakan ID akun yang spesifik.`;
-        logFail("INSTALLER_LOOKUP", "INVALID_INPUT", msg);
+    if (targetWO.statusWOInstaller === "Completed" || targetWO.statusWOInstaller === "Installed" || targetWO.statusWOAgent === "Done" || targetWO.statusWOAgent === "Closed" || targetWO.ticketResult === "Closed") {
+      const msg = `Work Order ${targetWO.woNumber || targetWO.id} telah selesai atau ditutup sehingga tidak dapat ditugaskan.`;
+      logFail("WO_STATE_CHECK", "WO_COMPLETED_OR_CLOSED", msg);
+      return {
+        success: false,
+        error: {
+          code: "WO_COMPLETED_OR_CLOSED",
+          httpStatus: 409,
+          message: msg,
+          details: { stage: "WO_STATE_CHECK", workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
+        }
+      };
+    }
+    const targetWoNumber = optionalNormalizedString(targetWO.woNumber);
+    if (!targetWoNumber) {
+      const msg = `Work Order (${targetWO.id || cleanKey}) tidak memiliki Nomor WO yang valid untuk penugasan.`;
+      logFail("WO_STATE_CHECK", "INVALID_WO_NUMBER", msg);
+      return {
+        success: false,
+        error: {
+          code: "INVALID_WO_NUMBER",
+          httpStatus: 400,
+          message: msg,
+          details: { stage: "WO_STATE_CHECK", workOrderId: targetWO.id, requestId }
+        }
+      };
+    }
+    const woContrName = String(targetWO.contactorName || targetWO.contractorName || "").trim();
+    const woContrId = String(targetWO.contractorId || "").trim();
+    const leaderScopeLabel = formatScopeLabel(userContractor, userContractorId);
+    if (userRole === "leader") {
+      const contractorOk = doesContractorScopeMatch({
+        userContractorId,
+        userContractorName: userContractor,
+        targetContractorId: woContrId,
+        targetContractorName: woContrName
+      });
+      if (!contractorOk) {
+        const msg = `Akses Ditolak: WO ${targetWoNumber} (Mitra: ${formatScopeLabel(woContrName, woContrId)}) berada di luar cakupan mitra kontraktor Anda (${leaderScopeLabel}).`;
+        logFail("WO_SCOPE_CHECK", "SCOPE_MISMATCH", msg, { woContrId, woContrName, userContractorId, userContractor });
         return {
           success: false,
           error: {
-            code: "INVALID_INPUT",
-            httpStatus: 400,
+            code: "SCOPE_MISMATCH",
+            httpStatus: 403,
             message: msg,
-            details: { stage: "INSTALLER_LOOKUP", requestId }
+            details: { stage: "WO_SCOPE_CHECK", workOrderId: targetWO.id, woNumber: targetWoNumber, requestId }
           }
         };
       }
-      matchedInstaller = candidateList[0] || allInstallers.find(
-        (u) => normStr(u.name) === cleanNeedle || normStr(u.username) === cleanNeedle
-      ) || null;
+      if (!doesAreaScopeMatch(userArea, targetWO.area)) {
+        const msg = `Akses Ditolak: Work Order ${targetWoNumber} berada di area "${targetWO.area || "Kosong"}", di luar cakupan wilayah Anda (${userArea}).`;
+        logFail("WO_AREA_CHECK", "SCOPE_MISMATCH", msg);
+        return {
+          success: false,
+          error: {
+            code: "SCOPE_MISMATCH",
+            httpStatus: 403,
+            message: msg,
+            details: { stage: "WO_AREA_CHECK", workOrderId: targetWO.id, woNumber: targetWoNumber, requestId }
+          }
+        };
+      }
     }
-  }
-  if (!matchedInstaller) {
-    const msg = `Akun teknisi "${effInstallerName}" tidak ditemukan di direktori Installer.`;
-    logFail("INSTALLER_LOOKUP", "INVALID_INPUT", msg);
-    return {
-      success: false,
-      error: {
-        code: "INVALID_INPUT",
-        httpStatus: 400,
-        message: msg,
-        details: { stage: "INSTALLER_LOOKUP", requestId }
+    let resolvedInstallerId = cleanInstallerIdInput;
+    let resolvedInstallerName = effInstallerName;
+    const usersRes = await getUsersFromSupabase(false);
+    if (!usersRes.success || !Array.isArray(usersRes.data)) {
+      const msg = "Gagal memverifikasi akun Installer dari database Supabase.";
+      logFail("INSTALLER_LOOKUP", "DATABASE_UNAVAILABLE", msg);
+      return {
+        success: false,
+        error: {
+          code: "DATABASE_UNAVAILABLE",
+          httpStatus: 503,
+          message: msg,
+          isUnavailable: true,
+          details: { stage: "INSTALLER_LOOKUP", requestId }
+        }
+      };
+    }
+    const allInstallers = usersRes.data.filter((u) => String(u.role || "").trim().toLowerCase() === "installer");
+    let matchedInstaller = null;
+    if (resolvedInstallerId) {
+      matchedInstaller = allInstallers.find((u) => u.id === resolvedInstallerId) || null;
+    } else {
+      const cleanNeedle = effInstallerName.toLowerCase().replace(/\s+/g, " ");
+      const normStr = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+      const byUsername = allInstallers.filter((u) => !u.isDeleted && normStr(u.username) === cleanNeedle);
+      if (byUsername.length === 1) {
+        matchedInstaller = byUsername[0];
+      } else {
+        const activeByName = allInstallers.filter(
+          (u) => !u.isDeleted && u.active !== false && normStr(u.name) === cleanNeedle
+        );
+        const scopedActiveByName = userContractor || userContractorId ? activeByName.filter(
+          (u) => doesContractorScopeMatch({
+            userContractorId,
+            userContractorName: userContractor,
+            targetContractorId: u.contractorId,
+            targetContractorName: u.contractor
+          })
+        ) : activeByName;
+        const candidateList = scopedActiveByName.length > 0 ? scopedActiveByName : activeByName;
+        if (candidateList.length > 1) {
+          const msg = `Nama teknisi "${effInstallerName}" ambigu (${candidateList.length} akun ditemukan). Pilih teknisi menggunakan ID akun yang spesifik.`;
+          logFail("INSTALLER_LOOKUP", "INVALID_INPUT", msg);
+          return {
+            success: false,
+            error: {
+              code: "INVALID_INPUT",
+              httpStatus: 400,
+              message: msg,
+              details: { stage: "INSTALLER_LOOKUP", requestId }
+            }
+          };
+        }
+        matchedInstaller = candidateList[0] || allInstallers.find(
+          (u) => normStr(u.name) === cleanNeedle || normStr(u.username) === cleanNeedle
+        ) || null;
       }
-    };
-  }
-  if (!matchedInstaller.active || matchedInstaller.isDeleted) {
-    const msg = `Teknisi "${matchedInstaller.name}" sedang tidak aktif atau telah dihapus dari sistem.`;
-    logFail("INSTALLER_STATUS_CHECK", "INVALID_INPUT", msg);
-    return {
-      success: false,
-      error: {
-        code: "INVALID_INPUT",
-        httpStatus: 400,
-        message: msg,
-        details: { stage: "INSTALLER_STATUS_CHECK", installerId: matchedInstaller.id, requestId }
+    }
+    if (!matchedInstaller) {
+      const msg = `Akun teknisi "${effInstallerName}" tidak ditemukan di direktori Installer.`;
+      logFail("INSTALLER_LOOKUP", "INVALID_INPUT", msg);
+      return {
+        success: false,
+        error: {
+          code: "INVALID_INPUT",
+          httpStatus: 400,
+          message: msg,
+          details: { stage: "INSTALLER_LOOKUP", requestId }
+        }
+      };
+    }
+    if (!matchedInstaller.active || matchedInstaller.isDeleted) {
+      const msg = `Teknisi "${matchedInstaller.name}" sedang tidak aktif atau telah dihapus dari sistem.`;
+      logFail("INSTALLER_STATUS_CHECK", "INVALID_INPUT", msg);
+      return {
+        success: false,
+        error: {
+          code: "INVALID_INPUT",
+          httpStatus: 400,
+          message: msg,
+          details: { stage: "INSTALLER_STATUS_CHECK", installerId: matchedInstaller.id, requestId }
+        }
+      };
+    }
+    if (userContractor || userContractorId) {
+      const instContrOk = doesContractorScopeMatch({
+        userContractorId,
+        userContractorName: userContractor,
+        targetContractorId: matchedInstaller.contractorId,
+        targetContractorName: matchedInstaller.contractor
+      });
+      if (!instContrOk) {
+        const msg = `Teknisi "${matchedInstaller.name}" (${formatScopeLabel(matchedInstaller.contractor, matchedInstaller.contractorId)}) berada di luar cakupan Contractor Anda (${leaderScopeLabel}).`;
+        logFail("INSTALLER_SCOPE_CHECK", "SCOPE_MISMATCH", msg);
+        return {
+          success: false,
+          error: {
+            code: "SCOPE_MISMATCH",
+            httpStatus: 403,
+            message: msg,
+            details: { stage: "INSTALLER_SCOPE_CHECK", installerId: matchedInstaller.id, requestId }
+          }
+        };
       }
-    };
-  }
-  if (userContractor || userContractorId) {
-    const instContrOk = doesContractorScopeMatch({
-      userContractorId,
-      userContractorName: userContractor,
-      targetContractorId: matchedInstaller.contractorId,
-      targetContractorName: matchedInstaller.contractor
-    });
-    if (!instContrOk) {
-      const msg = `Teknisi "${matchedInstaller.name}" (${formatScopeLabel(matchedInstaller.contractor, matchedInstaller.contractorId)}) berada di luar cakupan Contractor Anda (${leaderScopeLabel}).`;
-      logFail("INSTALLER_SCOPE_CHECK", "SCOPE_MISMATCH", msg);
+    }
+    if (userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
+      const msg = `Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${userArea}).`;
+      logFail("INSTALLER_AREA_CHECK", "SCOPE_MISMATCH", msg);
       return {
         success: false,
         error: {
           code: "SCOPE_MISMATCH",
           httpStatus: 403,
           message: msg,
-          details: { stage: "INSTALLER_SCOPE_CHECK", installerId: matchedInstaller.id, requestId }
+          details: { stage: "INSTALLER_AREA_CHECK", installerId: matchedInstaller.id, requestId }
         }
       };
     }
-  }
-  if (userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
-    const msg = `Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${userArea}).`;
-    logFail("INSTALLER_AREA_CHECK", "SCOPE_MISMATCH", msg);
-    return {
-      success: false,
-      error: {
-        code: "SCOPE_MISMATCH",
-        httpStatus: 403,
-        message: msg,
-        details: { stage: "INSTALLER_AREA_CHECK", installerId: matchedInstaller.id, requestId }
-      }
-    };
-  }
-  resolvedInstallerId = matchedInstaller.id;
-  resolvedInstallerName = matchedInstaller.name;
-  const existingInstallerId = String(targetWO.installerId || targetWO.installerUid || targetWO.assignedToUid || "").trim();
-  const existingInstallerName = String(targetWO.installerName || "").trim().toLowerCase();
-  const requestedSlot = String(slotTime || "").trim();
-  const existingSlot = String(targetWO.slotTime || "").trim();
-  const hasNewRemarks = Boolean(remarks && String(remarks).trim());
-  if (resolvedInstallerId && existingInstallerId === resolvedInstallerId && existingInstallerName === resolvedInstallerName.trim().toLowerCase() && (!requestedSlot || requestedSlot === existingSlot) && !hasNewRemarks && String(targetWO.statusWOInstaller || "").trim().toLowerCase() !== "unassigned") {
-    return {
-      success: true,
-      data: {
-        workOrder: targetWO,
-        history: null,
-        idempotent: true
-      }
-    };
-  }
-  const originalState = {
-    installerName: targetWO.installerName || null,
-    installerId: targetWO.installerId || null,
-    installerUid: targetWO.installerUid || null,
-    assignedTo: targetWO.assignedTo || null,
-    assignedToUid: targetWO.assignedToUid || null,
-    slotTime: targetWO.slotTime || null,
-    statusWOInstaller: targetWO.statusWOInstaller || "Unassigned",
-    remarksWOInstaller: targetWO.remarksWOInstaller || null,
-    updatedAt: targetWO.updatedAt || null,
-    updatedBy: targetWO.updatedBy || null,
-    assignedAt: targetWO.assignedAt || null,
-    assignedBy: targetWO.assignedBy || null
-  };
-  const now = (/* @__PURE__ */ new Date()).toISOString();
-  const nextStatus = targetWO.statusWOInstaller && targetWO.statusWOInstaller !== "Unassigned" && targetWO.checkInAt ? targetWO.statusWOInstaller : "Assigned";
-  const woUpdates = {
-    installerName: resolvedInstallerName,
-    installerEmail: matchedInstaller.email || matchedInstaller.altEmail || null,
-    installerContact: matchedInstaller.phone || targetWO.installerContact || null,
-    ...resolvedInstallerId ? {
-      installerId: resolvedInstallerId,
-      installerUid: resolvedInstallerId,
-      assignedTo: resolvedInstallerName,
-      assignedToUid: resolvedInstallerId
-    } : {},
-    slotTime: slotTime || targetWO.slotTime,
-    statusWOInstaller: nextStatus,
-    remarksWOInstaller: remarks ? targetWO.remarksWOInstaller ? `${targetWO.remarksWOInstaller}; ${remarks}` : remarks : targetWO.remarksWOInstaller,
-    assignedAt: now,
-    assignedBy: performedBy,
-    updatedAt: now,
-    updatedBy: performedBy
-  };
-  const updateRes = await updateWorkOrderInSupabase(targetWO.id, woUpdates);
-  if (!updateRes.success) {
-    const errObj = updateRes.error || { code: "WO_UPDATE_FAILED", message: "Gagal memperbarui data penugasan Work Order di Supabase." };
-    logFail("WO_UPDATE", errObj.code, errObj.message, { workOrderId: targetWO.id, woNumber: targetWO.woNumber });
-    return {
-      success: false,
-      error: {
-        ...errObj,
-        details: {
-          ...typeof errObj.details === "object" && errObj.details ? errObj.details : { rawDetails: errObj.details },
-          stage: "WO_UPDATE",
-          workOrderId: targetWO.id,
-          woNumber: targetWO.woNumber,
-          requestId
-        }
-      }
-    };
-  }
-  const historyEntry = {
-    workOrderId: targetWO.id,
-    woNumber: targetWO.woNumber,
-    contractorId: woContrId || matchedInstaller.contractorId || userContractorId || null,
-    contractorName: woContrName || userContractor || matchedInstaller.contractor || "MoraJaws Partner",
-    leaderName: performedBy,
-    leaderId: performedById || null,
-    previousInstallerName: targetWO.installerName || null,
-    installerName: resolvedInstallerName,
-    installerContact: matchedInstaller.phone || null,
-    slotTime: slotTime || targetWO.slotTime,
-    appointmentDate: targetWO.appointmentDate,
-    sourceAction: "initial_assignment",
-    previousStatus: targetWO.statusWOInstaller || "Unassigned",
-    newStatus: nextStatus,
-    reason: reason || "Penugasan awal oleh Leader",
-    notes: remarks || null,
-    performedById: performedById || null,
-    performedBy,
-    performedByRole,
-    payload: {
-      installerId: resolvedInstallerId || null,
-      installerUsername: matchedInstaller.username || null,
-      previousInstallerId: targetWO.installerId || targetWO.installerUid || null
-    }
-  };
-  const histRes = await insertAssignmentHistoryToSupabase(historyEntry);
-  if (!histRes.success) {
-    const rollbackRes = await updateWorkOrderInSupabase(targetWO.id, originalState);
-    if (!rollbackRes.success) {
-      console.error(`[CRITICAL PARTIAL FAILURE] req=${requestId || "-"} WO ${targetWO.id} (${targetWO.woNumber}) assignment update succeeded, but assignment history failed AND compensating rollback failed! Rollback error: ${rollbackRes.error?.message}`);
+    const validatedInstId = optionalNormalizedString(matchedInstaller.id);
+    const validatedInstName = optionalNormalizedString(matchedInstaller.name) || optionalNormalizedString(matchedInstaller.username);
+    if (!validatedInstId || !validatedInstName) {
+      const msg = "Data akun teknisi di database tidak lengkap (ID atau nama teknisi kosong).";
+      logFail("INSTALLER_VALIDATION", "INVALID_INPUT", msg);
       return {
         success: false,
         error: {
-          code: "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT",
-          httpStatus: 500,
-          message: `Gagal menyimpan riwayat penugasan ke database Supabase dan pembatalan (rollback) juga gagal. Work Order ${targetWO.woNumber} berada dalam status inkonsisten (partial failure) dan memerlukan investigasi administrator.`,
-          details: {
-            stage: "ROLLBACK",
-            requestId,
-            historyError: histRes.error,
-            rollbackSucceeded: false,
-            rollbackError: rollbackRes.error,
-            partialFailure: true,
-            workOrderId: targetWO.id,
-            woNumber: targetWO.woNumber
-          },
-          isUnavailable: histRes.error?.isUnavailable || rollbackRes.error?.isUnavailable
+          code: "INVALID_INPUT",
+          httpStatus: 400,
+          message: msg,
+          details: { stage: "INSTALLER_VALIDATION", requestId }
         }
       };
     }
-    console.warn(`[Compensating Rollback] req=${requestId || "-"} WO update reverted for ${targetWO.id} due to history insert failure: ${histRes.error?.message}. Rollback succeeded.`);
+    resolvedInstallerId = validatedInstId;
+    resolvedInstallerName = validatedInstName;
+    const resolvedIdemHit = readAssignIdempotencyCache(idempotencyKey, targetWO.id);
+    if (resolvedIdemHit) {
+      return resolvedIdemHit;
+    }
+    const existingInstNameRaw = String(targetWO.installerName || "").trim();
+    const hasExistingInstName = Boolean(
+      existingInstNameRaw && existingInstNameRaw.toLowerCase() !== "unassigned" && existingInstNameRaw !== "-"
+    );
+    const existingInstallerId = String(targetWO.installerId || targetWO.installerUid || targetWO.assignedToUid || "").trim();
+    const existingInstallerName = existingInstNameRaw.toLowerCase();
+    const existingStatusNorm = String(targetWO.statusWOInstaller || "").trim().toLowerCase();
+    const isAlreadyAssigned = hasExistingInstName || Boolean(existingInstallerId) || Boolean(existingStatusNorm) && existingStatusNorm !== "unassigned";
+    if (requireUnassigned && isAlreadyAssigned) {
+      const currentOwner = hasExistingInstName ? existingInstNameRaw : existingInstallerId || targetWO.statusWOInstaller || "teknisi lain";
+      const msg = `Work Order ${targetWO.woNumber || targetWO.id} sudah ditugaskan kepada ${currentOwner}. Gunakan fitur Reassign WO untuk mengalihkan teknisi.`;
+      logFail("WO_ASSIGNED_GUARD", "WO_ALREADY_ASSIGNED", msg, {
+        workOrderId: targetWO.id,
+        woNumber: targetWO.woNumber,
+        existingInstallerId,
+        existingInstallerName: existingInstNameRaw,
+        statusWOInstaller: targetWO.statusWOInstaller
+      });
+      return {
+        success: false,
+        error: {
+          code: "WO_ALREADY_ASSIGNED",
+          httpStatus: 409,
+          message: msg,
+          details: {
+            stage: "WO_ASSIGNED_GUARD",
+            workOrderId: targetWO.id,
+            woNumber: targetWO.woNumber,
+            currentInstallerName: existingInstNameRaw || null,
+            currentInstallerId: existingInstallerId || null,
+            requestId
+          }
+        }
+      };
+    }
+    const requestedSlot = String(slotTime || "").trim();
+    const existingSlot = String(targetWO.slotTime || "").trim();
+    const hasNewRemarks = Boolean(remarks && String(remarks).trim());
+    if (resolvedInstallerId && existingInstallerId === resolvedInstallerId && existingInstallerName === resolvedInstallerName.trim().toLowerCase() && (!requestedSlot || requestedSlot === existingSlot) && !hasNewRemarks && existingStatusNorm !== "unassigned") {
+      return {
+        success: true,
+        data: {
+          workOrder: targetWO,
+          history: null,
+          idempotent: true
+        }
+      };
+    }
+    const originalState = {
+      installerName: targetWO.installerName || null,
+      installerId: targetWO.installerId || null,
+      installerUid: targetWO.installerUid || null,
+      assignedTo: targetWO.assignedTo || null,
+      assignedToUid: targetWO.assignedToUid || null,
+      slotTime: targetWO.slotTime || null,
+      statusWOInstaller: targetWO.statusWOInstaller || "Unassigned",
+      remarksWOInstaller: targetWO.remarksWOInstaller || null,
+      updatedAt: targetWO.updatedAt || null,
+      updatedBy: targetWO.updatedBy || null,
+      assignedAt: targetWO.assignedAt || null,
+      assignedBy: targetWO.assignedBy || null
+    };
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const nextStatus = targetWO.statusWOInstaller && targetWO.statusWOInstaller !== "Unassigned" && targetWO.checkInAt ? targetWO.statusWOInstaller : "Assigned";
+    const woUpdates = {
+      installerName: resolvedInstallerName,
+      installerEmail: matchedInstaller.email || matchedInstaller.altEmail || null,
+      installerContact: matchedInstaller.phone || targetWO.installerContact || null,
+      ...resolvedInstallerId ? {
+        installerId: resolvedInstallerId,
+        installerUid: resolvedInstallerId,
+        assignedTo: resolvedInstallerName,
+        assignedToUid: resolvedInstallerId
+      } : {},
+      slotTime: slotTime || targetWO.slotTime,
+      statusWOInstaller: nextStatus,
+      remarksWOInstaller: remarks ? targetWO.remarksWOInstaller ? `${targetWO.remarksWOInstaller}; ${remarks}` : remarks : targetWO.remarksWOInstaller,
+      assignedAt: now,
+      assignedBy: performedBy,
+      updatedAt: now,
+      updatedBy: performedBy
+    };
+    const updateRes = await updateWorkOrderInSupabase(targetWO.id, woUpdates);
+    if (!updateRes.success) {
+      const errObj = updateRes.error || { code: "WO_UPDATE_FAILED", message: "Gagal memperbarui data penugasan Work Order di Supabase." };
+      logFail("WO_UPDATE", errObj.code, errObj.message, { workOrderId: targetWO.id, woNumber: targetWO.woNumber });
+      return {
+        success: false,
+        error: {
+          ...errObj,
+          details: {
+            ...typeof errObj.details === "object" && errObj.details ? errObj.details : { rawDetails: errObj.details },
+            stage: "WO_UPDATE",
+            workOrderId: targetWO.id,
+            woNumber: targetWO.woNumber,
+            requestId
+          }
+        }
+      };
+    }
+    const historyEntry = {
+      workOrderId: targetWO.id,
+      woNumber: targetWO.woNumber,
+      contractorId: woContrId || matchedInstaller.contractorId || userContractorId || null,
+      contractorName: woContrName || userContractor || matchedInstaller.contractor || "MoraJaws Partner",
+      leaderName: performedBy,
+      leaderId: performedById || null,
+      previousInstallerName: targetWO.installerName || null,
+      installerName: resolvedInstallerName,
+      installerContact: matchedInstaller.phone || null,
+      slotTime: slotTime || targetWO.slotTime,
+      appointmentDate: targetWO.appointmentDate,
+      sourceAction: "initial_assignment",
+      previousStatus: targetWO.statusWOInstaller || "Unassigned",
+      newStatus: nextStatus,
+      reason: reason || "Penugasan awal oleh Leader",
+      notes: remarks || null,
+      performedById: performedById || null,
+      performedBy,
+      performedByRole,
+      payload: {
+        installerId: resolvedInstallerId || null,
+        installerUsername: matchedInstaller.username || null,
+        previousInstallerId: targetWO.installerId || targetWO.installerUid || null
+      }
+    };
+    const histRes = await insertAssignmentHistoryToSupabase(historyEntry);
+    if (!histRes.success) {
+      const rollbackRes = await updateWorkOrderInSupabase(targetWO.id, originalState);
+      if (!rollbackRes.success) {
+        console.error(`[CRITICAL PARTIAL FAILURE] req=${requestId || "-"} WO ${targetWO.id} (${targetWO.woNumber}) assignment update succeeded, but assignment history failed AND compensating rollback failed! Rollback error: ${rollbackRes.error?.message}`);
+        return {
+          success: false,
+          error: {
+            code: "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT",
+            httpStatus: 500,
+            message: `Gagal menyimpan riwayat penugasan ke database Supabase dan pembatalan (rollback) juga gagal. Work Order ${targetWO.woNumber} berada dalam status inkonsisten (partial failure) dan memerlukan investigasi administrator.`,
+            details: {
+              stage: "ROLLBACK",
+              requestId,
+              historyError: histRes.error,
+              rollbackSucceeded: false,
+              rollbackError: rollbackRes.error,
+              partialFailure: true,
+              workOrderId: targetWO.id,
+              woNumber: targetWO.woNumber
+            },
+            isUnavailable: histRes.error?.isUnavailable || rollbackRes.error?.isUnavailable
+          }
+        };
+      }
+      console.warn(`[Compensating Rollback] req=${requestId || "-"} WO update reverted for ${targetWO.id} due to history insert failure: ${histRes.error?.message}. Rollback succeeded.`);
+      return {
+        success: false,
+        error: {
+          code: "ASSIGNMENT_HISTORY_FAILED",
+          httpStatus: histRes.error?.isUnavailable ? 503 : 500,
+          message: `Gagal menyimpan riwayat penugasan (${histRes.error?.message || "error database"}). Perubahan Work Order telah dibatalkan secara kompensatoris.`,
+          details: {
+            stage: "HISTORY_INSERT",
+            requestId,
+            historyError: histRes.error,
+            rollbackSucceeded: true,
+            partialFailure: false,
+            workOrderId: targetWO.id,
+            woNumber: targetWO.woNumber
+          },
+          isUnavailable: histRes.error?.isUnavailable
+        }
+      };
+    }
+    const successResult = {
+      success: true,
+      data: {
+        workOrder: updateRes.data,
+        history: histRes.data
+      }
+    };
+    writeAssignIdempotencyCache(
+      idempotencyKey,
+      [cleanKey, String(targetWO.id || ""), String(targetWO.woNumber || "")],
+      successResult
+    );
+    return successResult;
+  } catch (err) {
+    console.error(`[WO_ASSIGN_FATAL] req=${requestId || "-"} unexpected error:`, err?.stack || err);
     return {
       success: false,
       error: {
-        code: "ASSIGNMENT_HISTORY_FAILED",
-        httpStatus: histRes.error?.isUnavailable ? 503 : 500,
-        message: `Gagal menyimpan riwayat penugasan (${histRes.error?.message || "error database"}). Perubahan Work Order telah dibatalkan secara kompensatoris.`,
-        details: {
-          stage: "HISTORY_INSERT",
-          requestId,
-          historyError: histRes.error,
-          rollbackSucceeded: true,
-          partialFailure: false,
-          workOrderId: targetWO.id,
-          woNumber: targetWO.woNumber
-        },
-        isUnavailable: histRes.error?.isUnavailable
+        code: "INTERNAL_ASSIGN_ERROR",
+        httpStatus: 500,
+        message: "Terjadi kesalahan internal saat memproses penugasan Work Order.",
+        details: { stage: "UNEXPECTED_ERROR", requestId }
       }
     };
   }
-  return {
-    success: true,
-    data: {
-      workOrder: updateRes.data,
-      history: histRes.data
-    }
-  };
 }
 async function reassignTicketInSupabase(options) {
   const {
@@ -6695,351 +6950,367 @@ async function reassignTicketInSupabase(options) {
     userRole,
     requestId
   } = options;
-  if (userRole && String(userRole).trim().toLowerCase() !== "leader") {
-    return {
-      success: false,
-      error: {
-        code: "REQUIRE_LEADER_ROLE",
-        httpStatus: 403,
-        message: "Akses Ditolak: Hanya role Leader yang berwenang melakukan reassign teknisi.",
-        details: { stage: "ROLE_CHECK", requestId }
-      }
-    };
-  }
-  const effNewInstaller = (newInstallerName || options.installerName || newInstallerId || installerId || "").trim();
-  if (!effNewInstaller) {
-    return { success: false, error: { code: "INVALID_INPUT", httpStatus: 400, message: "Teknisi baru tujuan wajib dipilih.", details: { stage: "VALIDATION", requestId } } };
-  }
-  if (!reason || typeof reason !== "string" || reason.trim().length < 5) {
-    return { success: false, error: { code: "INVALID_REASON", httpStatus: 400, message: "Alasan reassign wajib diisi minimal 5 karakter untuk keperluan audit.", details: { stage: "VALIDATION", requestId } } };
-  }
-  const cleanKey = (workOrderIdOrWoNumber || options.ticketIdOrWoNumber || "").trim();
-  if (!cleanKey) {
-    return { success: false, error: { code: "INVALID_ID", httpStatus: 400, message: "WO Number atau ID Tiket wajib disertakan.", details: { stage: "VALIDATION", requestId } } };
-  }
-  if (PROTECTED_PRODUCTION_WO_IDS.has(cleanKey)) {
-    return {
-      success: false,
-      error: {
-        code: "PROTECTED_PRODUCTION_RECORD",
-        httpStatus: 403,
-        message: "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.",
-        details: { stage: "PROTECTED_CHECK", requestId }
-      }
-    };
-  }
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: "NOT_CONFIGURED", httpStatus: 503, message: "Supabase client belum dikonfigurasi.", isUnavailable: true, details: { stage: "DB_CLIENT", requestId } } };
-  }
-  let targetTicket = null;
-  const supaGet = await getWorkOrderByIdFromSupabase(cleanKey);
-  if (supaGet.success && supaGet.data) {
-    targetTicket = supaGet.data;
-  } else {
-    const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanKey);
-    if (supaByWo.success && supaByWo.data) {
-      targetTicket = supaByWo.data;
-    } else {
-      if (supaGet.error?.isUnavailable || supaByWo.error?.isUnavailable) {
-        return { success: false, error: { code: "DATABASE_UNAVAILABLE", httpStatus: 503, message: "Database authoritative Supabase tidak tersedia.", isUnavailable: true, details: { stage: "WO_LOOKUP", requestId } } };
-      }
-      return { success: false, error: { code: "NOT_FOUND", httpStatus: 404, isNotFound: true, message: `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`, details: { stage: "WO_LOOKUP", requestId } } };
-    }
-  }
-  if (PROTECTED_PRODUCTION_WO_IDS.has(targetTicket.id) || PROTECTED_PRODUCTION_WO_IDS.has(targetTicket.woNumber)) {
-    return {
-      success: false,
-      error: {
-        code: "PROTECTED_RECORD",
-        httpStatus: 403,
-        message: "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.",
-        details: { stage: "PROTECTED_CHECK", requestId }
-      }
-    };
-  }
-  if (targetTicket.isDeleted || targetTicket.isArchived) {
-    return {
-      success: false,
-      error: {
-        code: "WO_DELETED_OR_ARCHIVED",
-        httpStatus: 409,
-        message: `Work Order ${targetTicket.woNumber || targetTicket.id} sudah dihapus atau diarsipkan sehingga tidak dapat direassign.`,
-        details: { stage: "WO_STATE_CHECK", requestId }
-      }
-    };
-  }
-  if (targetTicket.statusWOInstaller === "Completed" || targetTicket.statusWOInstaller === "Installed" || targetTicket.statusWOAgent === "Done" || targetTicket.statusWOAgent === "Closed" || targetTicket.ticketResult === "Closed") {
-    return {
-      success: false,
-      error: {
-        code: "WO_COMPLETED_OR_CLOSED",
-        httpStatus: 409,
-        message: `Work Order ${targetTicket.woNumber || targetTicket.id} sudah selesai atau ditutup sehingga tidak dapat direassign.`,
-        details: { stage: "WO_STATE_CHECK", requestId }
-      }
-    };
-  }
-  const woContrName = String(targetTicket.contactorName || targetTicket.contractorName || contractorName || "").trim();
-  const woContrId = String(targetTicket.contractorId || "").trim();
-  const leaderScopeLabel = formatScopeLabel(userContractor, userContractorId);
-  if (userRole === "leader") {
-    const contractorOk = doesContractorScopeMatch({
-      userContractorId,
-      userContractorName: userContractor,
-      targetContractorId: woContrId,
-      targetContractorName: woContrName
-    });
-    if (!contractorOk) {
+  try {
+    if (userRole && String(userRole).trim().toLowerCase() !== "leader") {
       return {
         success: false,
         error: {
-          code: "SCOPE_MISMATCH",
+          code: "REQUIRE_LEADER_ROLE",
           httpStatus: 403,
-          message: `Akses Ditolak: Anda hanya dapat mereassign Work Order dalam cakupan mitra kontraktor Anda (${leaderScopeLabel}).`,
-          details: { stage: "WO_SCOPE_CHECK", requestId }
+          message: "Akses Ditolak: Hanya role Leader yang berwenang melakukan reassign teknisi.",
+          details: { stage: "ROLE_CHECK", requestId }
         }
       };
     }
-    if (!doesAreaScopeMatch(userArea, targetTicket.area)) {
+    if (newInstallerId !== void 0 && newInstallerId !== null && typeof newInstallerId !== "string" || installerId !== void 0 && installerId !== null && typeof installerId !== "string" || newInstallerName !== void 0 && newInstallerName !== null && typeof newInstallerName !== "string" || options.installerName !== void 0 && options.installerName !== null && typeof options.installerName !== "string") {
+      return { success: false, error: { code: "INVALID_INPUT", httpStatus: 400, message: "Format ID atau nama teknisi tujuan tidak valid.", details: { stage: "VALIDATION", requestId } } };
+    }
+    const effNewInstaller = optionalNormalizedString(newInstallerName) || optionalNormalizedString(options.installerName) || optionalNormalizedString(newInstallerId) || optionalNormalizedString(installerId) || "";
+    if (!effNewInstaller) {
+      return { success: false, error: { code: "INVALID_INPUT", httpStatus: 400, message: "Teknisi baru tujuan wajib dipilih.", details: { stage: "VALIDATION", requestId } } };
+    }
+    if (!reason || typeof reason !== "string" || reason.trim().length < 5) {
+      return { success: false, error: { code: "INVALID_REASON", httpStatus: 400, message: "Alasan reassign wajib diisi minimal 5 karakter untuk keperluan audit.", details: { stage: "VALIDATION", requestId } } };
+    }
+    const cleanKey = optionalNormalizedString(workOrderIdOrWoNumber ?? options.ticketIdOrWoNumber) || "";
+    if (!cleanKey) {
+      return { success: false, error: { code: "INVALID_ID", httpStatus: 400, message: "WO Number atau ID Tiket wajib disertakan.", details: { stage: "VALIDATION", requestId } } };
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS.has(cleanKey)) {
       return {
         success: false,
         error: {
-          code: "SCOPE_MISMATCH",
+          code: "PROTECTED_PRODUCTION_RECORD",
           httpStatus: 403,
-          message: `Akses Ditolak: Work Order ${targetTicket.woNumber} berada di area "${targetTicket.area || "Kosong"}", di luar cakupan wilayah Anda (${userArea}).`,
-          details: { stage: "WO_AREA_CHECK", requestId }
+          message: "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.",
+          details: { stage: "PROTECTED_CHECK", requestId }
         }
       };
     }
-  }
-  let resolvedNewInstallerId = (newInstallerId || installerId || "").trim() || void 0;
-  let resolvedNewInstallerName = effNewInstaller;
-  const usersRes = await getUsersFromSupabase(false);
-  if (!usersRes.success || !Array.isArray(usersRes.data)) {
-    return {
-      success: false,
-      error: {
-        code: "DATABASE_UNAVAILABLE",
-        httpStatus: 503,
-        message: "Gagal memverifikasi akun Installer tujuan dari database Supabase.",
-        isUnavailable: true,
-        details: { stage: "INSTALLER_LOOKUP", requestId }
-      }
-    };
-  }
-  const allInstallers = usersRes.data.filter((u) => String(u.role || "").trim().toLowerCase() === "installer");
-  let matchedInstaller = null;
-  if (resolvedNewInstallerId) {
-    matchedInstaller = allInstallers.find((u) => u.id === resolvedNewInstallerId) || null;
-  } else {
-    const cleanNeedle = effNewInstaller.toLowerCase().replace(/\s+/g, " ");
-    const normStr = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
-    const byUsername = allInstallers.filter((u) => !u.isDeleted && normStr(u.username) === cleanNeedle);
-    if (byUsername.length === 1) {
-      matchedInstaller = byUsername[0];
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      return { success: false, error: { code: "NOT_CONFIGURED", httpStatus: 503, message: "Supabase client belum dikonfigurasi.", isUnavailable: true, details: { stage: "DB_CLIENT", requestId } } };
+    }
+    let targetTicket = null;
+    const supaGet = await getWorkOrderByIdFromSupabase(cleanKey);
+    if (supaGet.success && supaGet.data) {
+      targetTicket = supaGet.data;
     } else {
-      const activeByName = allInstallers.filter(
-        (u) => !u.isDeleted && u.active !== false && normStr(u.name) === cleanNeedle
-      );
-      const scopedActiveByName = userContractor || userContractorId ? activeByName.filter(
-        (u) => doesContractorScopeMatch({
-          userContractorId,
-          userContractorName: userContractor,
-          targetContractorId: u.contractorId,
-          targetContractorName: u.contractor
-        })
-      ) : activeByName;
-      const candidateList = scopedActiveByName.length > 0 ? scopedActiveByName : activeByName;
-      if (candidateList.length > 1) {
+      const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanKey);
+      if (supaByWo.success && supaByWo.data) {
+        targetTicket = supaByWo.data;
+      } else {
+        if (supaGet.error?.isUnavailable || supaByWo.error?.isUnavailable) {
+          return { success: false, error: { code: "DATABASE_UNAVAILABLE", httpStatus: 503, message: "Database authoritative Supabase tidak tersedia.", isUnavailable: true, details: { stage: "WO_LOOKUP", requestId } } };
+        }
+        return { success: false, error: { code: "NOT_FOUND", httpStatus: 404, isNotFound: true, message: `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`, details: { stage: "WO_LOOKUP", requestId } } };
+      }
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS.has(targetTicket.id) || PROTECTED_PRODUCTION_WO_IDS.has(targetTicket.woNumber)) {
+      return {
+        success: false,
+        error: {
+          code: "PROTECTED_RECORD",
+          httpStatus: 403,
+          message: "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.",
+          details: { stage: "PROTECTED_CHECK", requestId }
+        }
+      };
+    }
+    if (targetTicket.isDeleted || targetTicket.isArchived) {
+      return {
+        success: false,
+        error: {
+          code: "WO_DELETED_OR_ARCHIVED",
+          httpStatus: 409,
+          message: `Work Order ${targetTicket.woNumber || targetTicket.id} sudah dihapus atau diarsipkan sehingga tidak dapat direassign.`,
+          details: { stage: "WO_STATE_CHECK", requestId }
+        }
+      };
+    }
+    if (targetTicket.statusWOInstaller === "Completed" || targetTicket.statusWOInstaller === "Installed" || targetTicket.statusWOAgent === "Done" || targetTicket.statusWOAgent === "Closed" || targetTicket.ticketResult === "Closed") {
+      return {
+        success: false,
+        error: {
+          code: "WO_COMPLETED_OR_CLOSED",
+          httpStatus: 409,
+          message: `Work Order ${targetTicket.woNumber || targetTicket.id} sudah selesai atau ditutup sehingga tidak dapat direassign.`,
+          details: { stage: "WO_STATE_CHECK", requestId }
+        }
+      };
+    }
+    const woContrName = String(targetTicket.contactorName || targetTicket.contractorName || contractorName || "").trim();
+    const woContrId = String(targetTicket.contractorId || "").trim();
+    const leaderScopeLabel = formatScopeLabel(userContractor, userContractorId);
+    if (userRole === "leader") {
+      const contractorOk = doesContractorScopeMatch({
+        userContractorId,
+        userContractorName: userContractor,
+        targetContractorId: woContrId,
+        targetContractorName: woContrName
+      });
+      if (!contractorOk) {
         return {
           success: false,
           error: {
-            code: "INVALID_INPUT",
-            httpStatus: 400,
-            message: `Nama teknisi "${effNewInstaller}" ambigu (${candidateList.length} akun ditemukan). Pilih teknisi menggunakan ID akun yang spesifik.`,
-            details: { stage: "INSTALLER_LOOKUP", requestId }
+            code: "SCOPE_MISMATCH",
+            httpStatus: 403,
+            message: `Akses Ditolak: Anda hanya dapat mereassign Work Order dalam cakupan mitra kontraktor Anda (${leaderScopeLabel}).`,
+            details: { stage: "WO_SCOPE_CHECK", requestId }
           }
         };
       }
-      matchedInstaller = candidateList[0] || allInstallers.find(
-        (u) => normStr(u.name) === cleanNeedle || normStr(u.username) === cleanNeedle
-      ) || null;
+      if (!doesAreaScopeMatch(userArea, targetTicket.area)) {
+        return {
+          success: false,
+          error: {
+            code: "SCOPE_MISMATCH",
+            httpStatus: 403,
+            message: `Akses Ditolak: Work Order ${targetTicket.woNumber} berada di area "${targetTicket.area || "Kosong"}", di luar cakupan wilayah Anda (${userArea}).`,
+            details: { stage: "WO_AREA_CHECK", requestId }
+          }
+        };
+      }
     }
-  }
-  if (!matchedInstaller) {
-    return {
-      success: false,
-      error: {
-        code: "INVALID_INPUT",
-        httpStatus: 400,
-        message: `Akun teknisi "${effNewInstaller}" tidak ditemukan di direktori Installer.`,
-        details: { stage: "INSTALLER_LOOKUP", requestId }
+    let resolvedNewInstallerId = (newInstallerId || installerId || "").trim() || void 0;
+    let resolvedNewInstallerName = effNewInstaller;
+    const usersRes = await getUsersFromSupabase(false);
+    if (!usersRes.success || !Array.isArray(usersRes.data)) {
+      return {
+        success: false,
+        error: {
+          code: "DATABASE_UNAVAILABLE",
+          httpStatus: 503,
+          message: "Gagal memverifikasi akun Installer tujuan dari database Supabase.",
+          isUnavailable: true,
+          details: { stage: "INSTALLER_LOOKUP", requestId }
+        }
+      };
+    }
+    const allInstallers = usersRes.data.filter((u) => String(u.role || "").trim().toLowerCase() === "installer");
+    let matchedInstaller = null;
+    if (resolvedNewInstallerId) {
+      matchedInstaller = allInstallers.find((u) => u.id === resolvedNewInstallerId) || null;
+    } else {
+      const cleanNeedle = effNewInstaller.toLowerCase().replace(/\s+/g, " ");
+      const normStr = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+      const byUsername = allInstallers.filter((u) => !u.isDeleted && normStr(u.username) === cleanNeedle);
+      if (byUsername.length === 1) {
+        matchedInstaller = byUsername[0];
+      } else {
+        const activeByName = allInstallers.filter(
+          (u) => !u.isDeleted && u.active !== false && normStr(u.name) === cleanNeedle
+        );
+        const scopedActiveByName = userContractor || userContractorId ? activeByName.filter(
+          (u) => doesContractorScopeMatch({
+            userContractorId,
+            userContractorName: userContractor,
+            targetContractorId: u.contractorId,
+            targetContractorName: u.contractor
+          })
+        ) : activeByName;
+        const candidateList = scopedActiveByName.length > 0 ? scopedActiveByName : activeByName;
+        if (candidateList.length > 1) {
+          return {
+            success: false,
+            error: {
+              code: "INVALID_INPUT",
+              httpStatus: 400,
+              message: `Nama teknisi "${effNewInstaller}" ambigu (${candidateList.length} akun ditemukan). Pilih teknisi menggunakan ID akun yang spesifik.`,
+              details: { stage: "INSTALLER_LOOKUP", requestId }
+            }
+          };
+        }
+        matchedInstaller = candidateList[0] || allInstallers.find(
+          (u) => normStr(u.name) === cleanNeedle || normStr(u.username) === cleanNeedle
+        ) || null;
       }
-    };
-  }
-  if (!matchedInstaller.active || matchedInstaller.isDeleted || matchedInstaller.isArchived) {
-    return {
-      success: false,
-      error: {
-        code: "INVALID_INPUT",
-        httpStatus: 400,
-        message: `Teknisi "${matchedInstaller.name}" sedang tidak aktif atau telah dihapus dari sistem.`,
-        details: { stage: "INSTALLER_STATUS_CHECK", requestId }
+    }
+    if (!matchedInstaller) {
+      return {
+        success: false,
+        error: {
+          code: "INVALID_INPUT",
+          httpStatus: 400,
+          message: `Akun teknisi "${effNewInstaller}" tidak ditemukan di direktori Installer.`,
+          details: { stage: "INSTALLER_LOOKUP", requestId }
+        }
+      };
+    }
+    if (!matchedInstaller.active || matchedInstaller.isDeleted || matchedInstaller.isArchived) {
+      return {
+        success: false,
+        error: {
+          code: "INVALID_INPUT",
+          httpStatus: 400,
+          message: `Teknisi "${matchedInstaller.name}" sedang tidak aktif atau telah dihapus dari sistem.`,
+          details: { stage: "INSTALLER_STATUS_CHECK", requestId }
+        }
+      };
+    }
+    if (userContractor || userContractorId) {
+      const instContrOk = doesContractorScopeMatch({
+        userContractorId,
+        userContractorName: userContractor,
+        targetContractorId: matchedInstaller.contractorId,
+        targetContractorName: matchedInstaller.contractor
+      });
+      if (!instContrOk) {
+        return {
+          success: false,
+          error: {
+            code: "SCOPE_MISMATCH",
+            httpStatus: 403,
+            message: `Teknisi "${matchedInstaller.name}" berada di luar cakupan Contractor Anda (${leaderScopeLabel}).`,
+            details: { stage: "INSTALLER_SCOPE_CHECK", requestId }
+          }
+        };
       }
-    };
-  }
-  if (userContractor || userContractorId) {
-    const instContrOk = doesContractorScopeMatch({
-      userContractorId,
-      userContractorName: userContractor,
-      targetContractorId: matchedInstaller.contractorId,
-      targetContractorName: matchedInstaller.contractor
-    });
-    if (!instContrOk) {
+    }
+    if (userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
       return {
         success: false,
         error: {
           code: "SCOPE_MISMATCH",
           httpStatus: 403,
-          message: `Teknisi "${matchedInstaller.name}" berada di luar cakupan Contractor Anda (${leaderScopeLabel}).`,
-          details: { stage: "INSTALLER_SCOPE_CHECK", requestId }
+          message: `Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${userArea}).`,
+          details: { stage: "INSTALLER_AREA_CHECK", requestId }
         }
       };
     }
-  }
-  if (userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
-    return {
-      success: false,
-      error: {
-        code: "SCOPE_MISMATCH",
-        httpStatus: 403,
-        message: `Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${userArea}).`,
-        details: { stage: "INSTALLER_AREA_CHECK", requestId }
+    resolvedNewInstallerId = matchedInstaller.id;
+    resolvedNewInstallerName = matchedInstaller.name;
+    const originalState = {
+      installerName: targetTicket.installerName || null,
+      installerId: targetTicket.installerId || null,
+      installerUid: targetTicket.installerUid || null,
+      assignedTo: targetTicket.assignedTo || null,
+      assignedToUid: targetTicket.assignedToUid || null,
+      statusWOInstaller: targetTicket.statusWOInstaller || "Unassigned",
+      slotTime: targetTicket.slotTime || null,
+      remarksWOInstaller: targetTicket.remarksWOInstaller || null,
+      reassignedAt: targetTicket.reassignedAt || null,
+      reassignedBy: targetTicket.reassignedBy || null,
+      reassignmentReason: targetTicket.reassignmentReason || null,
+      updatedAt: targetTicket.updatedAt || null,
+      updatedBy: targetTicket.updatedBy || null
+    };
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const preservedStatus = targetTicket.checkInAt && targetTicket.statusWOInstaller && targetTicket.statusWOInstaller !== "Unassigned" ? targetTicket.statusWOInstaller : "Assigned";
+    const woUpdates = {
+      installerName: resolvedNewInstallerName,
+      installerEmail: matchedInstaller.email || matchedInstaller.altEmail || null,
+      installerContact: matchedInstaller.phone || targetTicket.installerContact || null,
+      ...resolvedNewInstallerId ? {
+        installerId: resolvedNewInstallerId,
+        installerUid: resolvedNewInstallerId,
+        assignedTo: resolvedNewInstallerName,
+        assignedToUid: resolvedNewInstallerId
+      } : {},
+      statusWOInstaller: preservedStatus,
+      reassignedAt: now,
+      reassignedBy: performedBy,
+      reassignmentReason: reason.trim(),
+      updatedAt: now,
+      updatedBy: performedBy
+    };
+    const updateRes = await updateWorkOrderInSupabase(targetTicket.id, woUpdates);
+    if (!updateRes.success) {
+      return {
+        success: false,
+        error: updateRes.error || { code: "WO_UPDATE_FAILED", message: "Gagal memperbarui Work Order di Supabase saat reassign." }
+      };
+    }
+    const historyEntry = {
+      workOrderId: targetTicket.id,
+      woNumber: targetTicket.woNumber,
+      contractorId: woContrId || matchedInstaller.contractorId || userContractorId || null,
+      contractorName: woContrName || userContractor || contractorName || "Mitra Lapangan",
+      leaderName: performedBy,
+      leaderId: performedById || null,
+      previousInstallerName: previousInstallerName?.trim() || targetTicket.installerName || "Teknisi Sebelumnya",
+      installerName: resolvedNewInstallerName,
+      installerContact: matchedInstaller.phone || null,
+      slotTime: targetTicket.slotTime,
+      appointmentDate: targetTicket.appointmentDate,
+      sourceAction: "reassign",
+      previousStatus: targetTicket.statusWOInstaller || "Assigned",
+      newStatus: preservedStatus,
+      reason: reason.trim(),
+      notes: reason.trim(),
+      performedById: performedById || null,
+      performedBy,
+      performedByRole,
+      payload: {
+        newInstallerId: resolvedNewInstallerId || null,
+        newInstallerUsername: matchedInstaller.username || null,
+        previousInstallerId: targetTicket.installerId || targetTicket.installerUid || null
       }
     };
-  }
-  resolvedNewInstallerId = matchedInstaller.id;
-  resolvedNewInstallerName = matchedInstaller.name;
-  const originalState = {
-    installerName: targetTicket.installerName || null,
-    installerId: targetTicket.installerId || null,
-    installerUid: targetTicket.installerUid || null,
-    assignedTo: targetTicket.assignedTo || null,
-    assignedToUid: targetTicket.assignedToUid || null,
-    statusWOInstaller: targetTicket.statusWOInstaller || "Unassigned",
-    slotTime: targetTicket.slotTime || null,
-    remarksWOInstaller: targetTicket.remarksWOInstaller || null,
-    reassignedAt: targetTicket.reassignedAt || null,
-    reassignedBy: targetTicket.reassignedBy || null,
-    reassignmentReason: targetTicket.reassignmentReason || null,
-    updatedAt: targetTicket.updatedAt || null,
-    updatedBy: targetTicket.updatedBy || null
-  };
-  const now = (/* @__PURE__ */ new Date()).toISOString();
-  const preservedStatus = targetTicket.checkInAt && targetTicket.statusWOInstaller && targetTicket.statusWOInstaller !== "Unassigned" ? targetTicket.statusWOInstaller : "Assigned";
-  const woUpdates = {
-    installerName: resolvedNewInstallerName,
-    installerEmail: matchedInstaller.email || matchedInstaller.altEmail || null,
-    installerContact: matchedInstaller.phone || targetTicket.installerContact || null,
-    ...resolvedNewInstallerId ? {
-      installerId: resolvedNewInstallerId,
-      installerUid: resolvedNewInstallerId,
-      assignedTo: resolvedNewInstallerName,
-      assignedToUid: resolvedNewInstallerId
-    } : {},
-    statusWOInstaller: preservedStatus,
-    reassignedAt: now,
-    reassignedBy: performedBy,
-    reassignmentReason: reason.trim(),
-    updatedAt: now,
-    updatedBy: performedBy
-  };
-  const updateRes = await updateWorkOrderInSupabase(targetTicket.id, woUpdates);
-  if (!updateRes.success) {
-    return {
-      success: false,
-      error: updateRes.error || { code: "WO_UPDATE_FAILED", message: "Gagal memperbarui Work Order di Supabase saat reassign." }
-    };
-  }
-  const historyEntry = {
-    workOrderId: targetTicket.id,
-    woNumber: targetTicket.woNumber,
-    contractorId: woContrId || matchedInstaller.contractorId || userContractorId || null,
-    contractorName: woContrName || userContractor || contractorName || "Mitra Lapangan",
-    leaderName: performedBy,
-    leaderId: performedById || null,
-    previousInstallerName: previousInstallerName?.trim() || targetTicket.installerName || "Teknisi Sebelumnya",
-    installerName: resolvedNewInstallerName,
-    installerContact: matchedInstaller.phone || null,
-    slotTime: targetTicket.slotTime,
-    appointmentDate: targetTicket.appointmentDate,
-    sourceAction: "reassign",
-    previousStatus: targetTicket.statusWOInstaller || "Assigned",
-    newStatus: preservedStatus,
-    reason: reason.trim(),
-    notes: reason.trim(),
-    performedById: performedById || null,
-    performedBy,
-    performedByRole,
-    payload: {
-      newInstallerId: resolvedNewInstallerId || null,
-      newInstallerUsername: matchedInstaller.username || null,
-      previousInstallerId: targetTicket.installerId || targetTicket.installerUid || null
-    }
-  };
-  const histRes = await insertAssignmentHistoryToSupabase(historyEntry);
-  if (!histRes.success) {
-    const rollbackRes = await updateWorkOrderInSupabase(targetTicket.id, originalState);
-    if (!rollbackRes.success) {
-      console.error(`[CRITICAL PARTIAL FAILURE] req=${requestId || "-"} WO ${targetTicket.id} (${targetTicket.woNumber}) reassign update succeeded, but assignment history failed AND compensating rollback failed! Rollback error: ${rollbackRes.error?.message}`);
+    const histRes = await insertAssignmentHistoryToSupabase(historyEntry);
+    if (!histRes.success) {
+      const rollbackRes = await updateWorkOrderInSupabase(targetTicket.id, originalState);
+      if (!rollbackRes.success) {
+        console.error(`[CRITICAL PARTIAL FAILURE] req=${requestId || "-"} WO ${targetTicket.id} (${targetTicket.woNumber}) reassign update succeeded, but assignment history failed AND compensating rollback failed! Rollback error: ${rollbackRes.error?.message}`);
+        return {
+          success: false,
+          error: {
+            code: "REASSIGN_PARTIAL_FAILURE_INCONSISTENT",
+            httpStatus: 500,
+            message: `Gagal menyimpan riwayat penugasan ke database Supabase dan pembatalan (rollback) juga gagal. Work Order ${targetTicket.woNumber} berada dalam status inkonsisten (partial failure) dan memerlukan rekonsiliasi manual.`,
+            details: {
+              stage: "ROLLBACK",
+              requestId,
+              historyError: histRes.error,
+              rollbackSucceeded: false,
+              rollbackError: rollbackRes.error,
+              partialFailure: true,
+              workOrderId: targetTicket.id,
+              woNumber: targetTicket.woNumber
+            },
+            isUnavailable: histRes.error?.isUnavailable || rollbackRes.error?.isUnavailable
+          }
+        };
+      }
+      console.warn(`[Compensating Rollback] req=${requestId || "-"} Reassign update reverted for ${targetTicket.id} due to history failure: ${histRes.error?.message}. Rollback succeeded.`);
       return {
         success: false,
         error: {
-          code: "REASSIGN_PARTIAL_FAILURE_INCONSISTENT",
-          httpStatus: 500,
-          message: `Gagal menyimpan riwayat penugasan ke database Supabase dan pembatalan (rollback) juga gagal. Work Order ${targetTicket.woNumber} berada dalam status inkonsisten (partial failure) dan memerlukan rekonsiliasi manual.`,
+          code: "REASSIGN_HISTORY_FAILED",
+          httpStatus: histRes.error?.isUnavailable ? 503 : 500,
+          message: "Gagal menyimpan riwayat penugasan ke database authoritative Supabase. Perubahan Work Order telah berhasil dibatalkan secara kompensatoris.",
           details: {
-            stage: "ROLLBACK",
+            stage: "HISTORY_INSERT",
             requestId,
             historyError: histRes.error,
-            rollbackSucceeded: false,
-            rollbackError: rollbackRes.error,
-            partialFailure: true,
+            rollbackSucceeded: true,
+            partialFailure: false,
             workOrderId: targetTicket.id,
             woNumber: targetTicket.woNumber
           },
-          isUnavailable: histRes.error?.isUnavailable || rollbackRes.error?.isUnavailable
+          isUnavailable: histRes.error?.isUnavailable
         }
       };
     }
-    console.warn(`[Compensating Rollback] req=${requestId || "-"} Reassign update reverted for ${targetTicket.id} due to history failure: ${histRes.error?.message}. Rollback succeeded.`);
+    return {
+      success: true,
+      data: {
+        workOrder: updateRes.data,
+        history: histRes.data
+      }
+    };
+  } catch (err) {
+    console.error(`[WO_REASSIGN_FATAL] req=${requestId || "-"} unexpected error:`, err?.stack || err);
     return {
       success: false,
       error: {
-        code: "REASSIGN_HISTORY_FAILED",
-        httpStatus: histRes.error?.isUnavailable ? 503 : 500,
-        message: "Gagal menyimpan riwayat penugasan ke database authoritative Supabase. Perubahan Work Order telah berhasil dibatalkan secara kompensatoris.",
-        details: {
-          stage: "HISTORY_INSERT",
-          requestId,
-          historyError: histRes.error,
-          rollbackSucceeded: true,
-          partialFailure: false,
-          workOrderId: targetTicket.id,
-          woNumber: targetTicket.woNumber
-        },
-        isUnavailable: histRes.error?.isUnavailable
+        code: "INTERNAL_REASSIGN_ERROR",
+        httpStatus: 500,
+        message: "Terjadi kesalahan internal saat memproses reassign Work Order.",
+        details: { stage: "UNEXPECTED_ERROR", requestId }
       }
     };
   }
-  return {
-    success: true,
-    data: {
-      workOrder: updateRes.data,
-      history: histRes.data
-    }
-  };
 }
 function unwrapSettingJsonValue(raw) {
   if (raw && typeof raw === "object" && "value" in raw && Object.keys(raw).length === 1) {
@@ -29304,7 +29575,7 @@ async function createExpressApp(options) {
         unreadSummary: unreadSummary2,
         contractors: db.contractors,
         coverageAreas: db.coverageAreas,
-        templates: isCriticalMode ? [] : db.templates,
+        templates: isCriticalMode ? [] : (db.templates || []).map(postgresRowToWaTemplate),
         globalConfig: db.appSettings?.global_config || db.globalConfig,
         rolePermissions: rolePermBundle2?.permissions,
         sheetsConfig: !isCriticalMode && user?.role === "super_admin" ? db.appSettings?.google_sheets_config || db.sheetsConfig : void 0,
@@ -29365,7 +29636,7 @@ async function createExpressApp(options) {
           coverageAreasList = sbAreas.data || [];
         }
       }
-      templatesList = sbTemplates.success && sbTemplates.data ? sbTemplates.data : isLocalJsonModeAllowed() && !isCriticalMode ? db.templates : [];
+      templatesList = sbTemplates.success && sbTemplates.data ? sbTemplates.data.map(postgresRowToWaTemplate) : isLocalJsonModeAllowed() && !isCriticalMode ? (db.templates || []).map(postgresRowToWaTemplate) : [];
     } catch {
       if (!isLocalJsonModeAllowed()) {
         return res.status(503).json({
@@ -29377,7 +29648,7 @@ async function createExpressApp(options) {
       baseTickets = db.tickets;
       contractorsList = isSecondaryMode ? [] : db.contractors;
       coverageAreasList = isSecondaryMode ? [] : db.coverageAreas;
-      templatesList = isCriticalMode ? [] : db.templates;
+      templatesList = isCriticalMode ? [] : (db.templates || []).map(postgresRowToWaTemplate);
     }
     const todayWIB = getJakartaDateStringServer2(getNow());
     if (user?.role === "installer" && !assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
@@ -31786,58 +32057,411 @@ async function createExpressApp(options) {
   });
   app.post("/api/tickets/assign", requireLeaderOrAdminForAssignment, async (req, res) => {
     const requestId = `req_assign_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const { ticketId, ticketIds, woNumber, installerId, installerName, slotTime, remarks, reason } = req.body || {};
-    const effInstallerInput = String(installerName || installerId || "").trim();
-    if (!effInstallerInput) {
-      return res.status(400).json({ success: false, error: "ID atau nama teknisi tujuan wajib diisi.", code: "INVALID_INPUT", requestId });
-    }
-    if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const { ticketId, ticketIds, woNumber, installerId, installerName, slotTime, remarks, reason } = body;
+      const requireUnassigned = body.requireUnassigned !== false;
+      const rawIdemHeader = req.headers["x-idempotency-key"];
+      const idempotencyKey = typeof body.idempotencyKey === "string" && body.idempotencyKey.trim() ? body.idempotencyKey.trim() : typeof rawIdemHeader === "string" && rawIdemHeader.trim() ? rawIdemHeader.trim() : void 0;
+      if (installerId !== void 0 && installerId !== null && typeof installerId !== "string" || installerName !== void 0 && installerName !== null && typeof installerName !== "string") {
+        return res.status(400).json({ success: false, error: "Format ID atau nama teknisi tujuan tidak valid.", code: "INVALID_INPUT", requestId });
+      }
+      if (slotTime !== void 0 && slotTime !== null && typeof slotTime !== "string" || remarks !== void 0 && remarks !== null && typeof remarks !== "string" || reason !== void 0 && reason !== null && typeof reason !== "string") {
+        return res.status(400).json({ success: false, error: "Format field opsional (slotTime/remarks/reason) harus berupa teks.", code: "INVALID_INPUT", requestId });
+      }
+      const cleanInstallerId = typeof installerId === "string" ? installerId.replace(/\s+/g, " ").trim() : "";
+      const cleanInstallerName = typeof installerName === "string" ? installerName.replace(/\s+/g, " ").trim() : "";
+      const effInstallerInput = cleanInstallerName || cleanInstallerId;
+      if (!effInstallerInput) {
+        return res.status(400).json({ success: false, error: "ID atau nama teknisi tujuan wajib diisi.", code: "INVALID_INPUT", requestId });
+      }
+      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: "Supabase belum dikonfigurasi dan mode lokal JSON dilarang di lingkungan produksi.",
+          code: "SUPABASE_NOT_CONFIGURED",
+          requestId
+        });
+      }
+      if (ticketIds !== void 0 && !Array.isArray(ticketIds)) {
+        return res.status(400).json({ success: false, error: "Daftar ID Work Order harus berupa array.", code: "INVALID_ID", requestId });
+      }
+      if (Array.isArray(ticketIds) && ticketIds.some((x) => x !== null && x !== void 0 && typeof x !== "string")) {
+        return res.status(400).json({ success: false, error: "Setiap item ID Work Order wajib berupa string yang valid.", code: "INVALID_ID", requestId });
+      }
+      if (ticketId !== void 0 && ticketId !== null && typeof ticketId !== "string" || woNumber !== void 0 && woNumber !== null && typeof woNumber !== "string") {
+        return res.status(400).json({ success: false, error: "Format ID atau nomor WO wajib berupa string yang valid.", code: "INVALID_ID", requestId });
+      }
+      const rawIds = Array.isArray(ticketIds) ? ticketIds.filter((x) => typeof x === "string").map((x) => x.trim()).filter(Boolean) : typeof ticketId === "string" && ticketId.trim() ? [ticketId.trim()] : typeof woNumber === "string" && woNumber.trim() ? [woNumber.trim()] : [];
+      const assignedIds = Array.from(new Set(rawIds));
+      if (assignedIds.length === 0) {
+        return res.status(400).json({ success: false, error: "Daftar ID atau nomor WO wajib disertakan.", code: "INVALID_ID", requestId });
+      }
+      const cleanSlotTime = typeof slotTime === "string" && slotTime.trim() ? slotTime.trim() : void 0;
+      const cleanRemarks = typeof remarks === "string" && remarks.trim() ? remarks.trim() : void 0;
+      const cleanReason = typeof reason === "string" && reason.trim() ? reason.trim() : void 0;
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      if (isSupabaseMode()) {
+        const results = [];
+        const errors = [];
+        const prevTicketsById = /* @__PURE__ */ new Map();
+        const sbPreClient = getSupabaseBackendClient();
+        if (sbPreClient && assignedIds.length > 0) {
+          try {
+            for (let i = 0; i < assignedIds.length; i += 120) {
+              const { data: preRows } = await sbPreClient.from("work_orders").select("*").in("id", assignedIds.slice(i, i + 120));
+              for (const row of preRows || []) {
+                const snap = postgresRowToTicket(row);
+                if (snap?.id) prevTicketsById.set(String(snap.id), snap);
+                if (snap?.woNumber) prevTicketsById.set(String(snap.woNumber), snap);
+              }
+            }
+          } catch {
+          }
+        }
+        for (const id of assignedIds) {
+          if (!prevTicketsById.has(id)) {
+            const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(id).catch(() => null);
+            if (preFetch?.success && preFetch.data) {
+              prevTicketsById.set(String(preFetch.data.id), preFetch.data);
+              if (preFetch.data.woNumber) prevTicketsById.set(String(preFetch.data.woNumber), preFetch.data);
+            }
+          }
+          const assignRes = await assignTicketInSupabase({
+            workOrderIdOrWoNumber: id,
+            installerId: cleanInstallerId || void 0,
+            installerName: cleanInstallerName || void 0,
+            slotTime: cleanSlotTime,
+            remarks: cleanRemarks,
+            reason: cleanReason,
+            performedBy: req.user.name,
+            performedByRole: req.user.role,
+            performedById: req.user.id,
+            userContractor: req.user.contractor,
+            userContractorId: req.user.contractorId,
+            userArea: req.user.area,
+            userRole: req.user.role,
+            requestId,
+            requireUnassigned,
+            idempotencyKey
+          });
+          if (assignRes.success && assignRes.data) {
+            results.push(assignRes.data);
+          } else {
+            const preSnap = prevTicketsById.get(id);
+            errors.push({
+              id,
+              woNumber: assignRes.error?.details?.woNumber || preSnap?.woNumber,
+              error: assignRes.error?.message || "Gagal menugaskan Work Order",
+              code: assignRes.error?.code,
+              stage: assignRes.error?.details?.stage,
+              isUnavailable: assignRes.error?.isUnavailable,
+              details: assignRes.error?.details
+            });
+          }
+        }
+        if (assignedIds.length === 1 && errors.length > 0) {
+          if (!isLocalJsonModeAllowed()) {
+            const err = errors[0];
+            const status = err.isUnavailable ? 503 : err.code === "SCOPE_MISMATCH" || err.code === "REQUIRE_LEADER_ROLE" || err.code === "PROTECTED_RECORD" || err.code === "PROTECTED_PRODUCTION_RECORD" ? 403 : err.code === "NOT_FOUND" ? 404 : err.code === "WO_DELETED_OR_ARCHIVED" || err.code === "WO_ALREADY_ASSIGNED" || err.code === "WO_COMPLETED_OR_CLOSED" ? 409 : err.code === "INVALID_INPUT" || err.code === "INVALID_ID" || err.code === "INVALID_WO_NUMBER" ? 400 : err.code === "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT" ? 500 : 500;
+            console.warn(`[WO_ASSIGN_HTTP] req=${requestId} endpoint=/api/tickets/assign status=${status} code=${err.code} wo=${err.woNumber || err.id} stage=${err.stage || "-"}`);
+            return res.status(status).json({
+              success: false,
+              error: err.error,
+              code: err.code || "ASSIGNMENT_ERROR",
+              stage: err.stage,
+              requestId,
+              failed: errors,
+              details: err.details
+            });
+          }
+        }
+        if (results.length === 0 && errors.length > 0 && !isLocalJsonModeAllowed()) {
+          const hasUnavailable = errors.some((e) => e.isUnavailable);
+          const hasScope = errors.some((e) => e.code === "SCOPE_MISMATCH");
+          const hasConflict = errors.some(
+            (e) => e.code === "WO_DELETED_OR_ARCHIVED" || e.code === "WO_ALREADY_ASSIGNED" || e.code === "WO_COMPLETED_OR_CLOSED"
+          );
+          const hasInvalid = errors.some((e) => e.code === "INVALID_INPUT" || e.code === "INVALID_ID" || e.code === "INVALID_WO_NUMBER");
+          const hasPartialFailure = errors.some((e) => e.code === "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT");
+          const status = hasUnavailable ? 503 : hasScope ? 403 : hasConflict ? 409 : hasInvalid ? 400 : 500;
+          const topErr = hasPartialFailure ? "Penugasan Work Order mengalami kegagalan sebagian (partial failure) dan rollback gagal." : errors[0]?.error || "Seluruh penugasan Work Order gagal diproses di Supabase.";
+          const topCode = hasUnavailable ? "DATABASE_UNAVAILABLE" : hasScope ? "SCOPE_MISMATCH" : hasPartialFailure ? "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT" : errors[0]?.code || "ASSIGNMENT_BATCH_FAILED";
+          console.warn(`[WO_ASSIGN_HTTP] req=${requestId} endpoint=/api/tickets/assign status=${status} code=${topCode} failedCount=${errors.length}`);
+          return res.status(status).json({
+            success: false,
+            error: topErr,
+            code: topCode,
+            stage: errors[0]?.stage,
+            requestId,
+            failed: errors
+          });
+        }
+        if (results.length > 0) {
+          for (const r of results) {
+            if (r?.workOrder && !r.idempotent) {
+              const prevRecord = prevTicketsById.get(String(r.workOrder.id)) || prevTicketsById.get(String(r.workOrder.woNumber));
+              broadcastSupabaseChange("work_orders", "UPDATE", r.workOrder, prevRecord ? { previousRecord: prevRecord } : void 0);
+              await runNotificationInServerless(
+                () => dispatchWoAssignmentChangeNotification({
+                  ticket: r.workOrder,
+                  previousTicket: prevRecord,
+                  newInstallerId: r.workOrder.installerId || r.workOrder.installerUid || installerId || null,
+                  newInstallerName: r.workOrder.installerName || effInstallerInput,
+                  leaderName: req.user.name,
+                  reason: reason || "Penugasan oleh Leader",
+                  changedAt: now,
+                  eventId: String(r.history?.id || r.workOrder.assignedAt || now)
+                }),
+                "WoAssignNotification"
+              );
+            }
+          }
+          const resolvedLabel = results[0]?.workOrder?.installerName || effInstallerInput;
+          const successWoNumbers = results.map((r) => r.workOrder?.woNumber || r.workOrder?.id).join(",");
+          await logServerAuditAsync(
+            "WO Assigned by Leader",
+            "assignment",
+            successWoNumbers,
+            `Leader ${req.user?.name} menugaskan ${results.length} WO ke teknisi ${resolvedLabel}`,
+            req.user
+          );
+        }
+        if (!isLocalJsonModeAllowed()) {
+          const resolvedInstallerLabel = results[0]?.workOrder?.installerName || effInstallerInput;
+          const updatedWorkOrders = results.map((r) => r.workOrder).filter(Boolean);
+          if (errors.length > 0) {
+            const hasUnavailable = errors.some((e) => e.isUnavailable);
+            const hasPartialFailure = errors.some((e) => e.code === "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT");
+            const statusCode = hasUnavailable ? 503 : hasPartialFailure ? 500 : 422;
+            return res.status(statusCode).json({
+              success: false,
+              error: errors[0]?.error,
+              message: `Menugaskan ${results.length} WO berhasil, ${errors.length} gagal: ${errors[0]?.error || "Kesalahan server"}`,
+              assignedIds: results.map((r) => r.workOrder?.id || r.workOrder?.woNumber),
+              workOrders: updatedWorkOrders,
+              failed: errors,
+              requestId,
+              installerName: resolvedInstallerLabel,
+              slotTime,
+              assignedAt: now
+            });
+          }
+          return res.json({
+            success: true,
+            message: `Berhasil menugaskan ${results.length} Work Order ke teknisi ${resolvedInstallerLabel}`,
+            assignedIds: results.map((r) => r.workOrder?.id || r.workOrder?.woNumber),
+            workOrders: updatedWorkOrders,
+            ticket: updatedWorkOrders.length === 1 ? updatedWorkOrders[0] : void 0,
+            installerName: resolvedInstallerLabel,
+            slotTime,
+            assignedAt: now,
+            requestId
+          });
+        }
+      }
+      if (isLocalJsonModeAllowed()) {
+        const normStr = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+        const targetInstaller = db.users.find(
+          (u) => u.role === "installer" && !u.isDeleted && u.active !== false && (installerId && u.id === String(installerId).trim() || installerName && normStr(u.name) === normStr(installerName) || installerName && normStr(u.username) === normStr(installerName))
+        );
+        if (!targetInstaller) {
+          return res.status(400).json({
+            success: false,
+            error: `Teknisi "${effInstallerInput}" tidak ditemukan atau akun tidak aktif.`,
+            code: "INVALID_INPUT"
+          });
+        }
+        if (!isLeaderAllowedToManageInstaller(req.user, targetInstaller)) {
+          return res.status(403).json({
+            success: false,
+            error: `Akses Ditolak: Teknisi "${targetInstaller.name}" berada di luar cakupan Contractor Anda.`,
+            code: "SCOPE_MISMATCH"
+          });
+        }
+        const idSet = new Set(assignedIds);
+        const targets = db.tickets.filter((t) => idSet.has(t.id) || woNumber && t.woNumber === woNumber || idSet.has(t.woNumber));
+        if (targets.length === 0) {
+          return res.status(404).json({ success: false, error: "Work Order tidak ditemukan.", code: "NOT_FOUND" });
+        }
+        for (const t of targets) {
+          if (!checkTicketAccess(t, req.user)) {
+            return res.status(403).json({
+              success: false,
+              error: `Akses Ditolak: WO ${t.woNumber || t.id} berada di luar cakupan Contractor/Area Anda.`,
+              code: "SCOPE_MISMATCH",
+              requestId
+            });
+          }
+          if (t.isDeleted || t.isArchived) {
+            return res.status(409).json({
+              success: false,
+              error: `Work Order ${t.woNumber || t.id} sudah dihapus atau diarsipkan.`,
+              code: "WO_DELETED_OR_ARCHIVED",
+              requestId
+            });
+          }
+          if (t.statusWOInstaller === "Completed" || t.statusWOInstaller === "Installed" || t.statusWOAgent === "Done" || t.statusWOAgent === "Closed" || t.ticketResult === "Closed") {
+            return res.status(409).json({
+              success: false,
+              error: `Work Order ${t.woNumber || t.id} sudah selesai atau ditutup.`,
+              code: "WO_COMPLETED_OR_CLOSED",
+              requestId
+            });
+          }
+          if (requireUnassigned) {
+            const instNameRaw = String(t.installerName || "").trim();
+            const hasInstName = Boolean(instNameRaw && instNameRaw.toLowerCase() !== "unassigned" && instNameRaw !== "-");
+            const instIdRaw = String(t.installerId || t.installerUid || t.assignedToUid || "").trim();
+            const statusNorm = String(t.statusWOInstaller || "").trim().toLowerCase();
+            if (hasInstName || Boolean(instIdRaw) || Boolean(statusNorm) && statusNorm !== "unassigned") {
+              return res.status(409).json({
+                success: false,
+                error: `Work Order ${t.woNumber || t.id} sudah ditugaskan ke ${instNameRaw || instIdRaw || t.statusWOInstaller}. Gunakan fitur Reassign WO untuk mengalihkan teknisi.`,
+                code: "WO_ALREADY_ASSIGNED",
+                requestId
+              });
+            }
+          }
+        }
+        const prevSnapshotMap = /* @__PURE__ */ new Map();
+        targets.forEach((t) => prevSnapshotMap.set(String(t.id), { ...t }));
+        db.tickets = db.tickets.map((t) => {
+          if (!idSet.has(t.id) && t.woNumber !== woNumber && !idSet.has(t.woNumber)) return t;
+          const nextStatus = t.checkInAt ? t.statusWOInstaller : "Assigned";
+          return {
+            ...t,
+            installerName: targetInstaller.name,
+            installerId: targetInstaller.id,
+            installerUid: targetInstaller.id,
+            installerEmail: targetInstaller.email || targetInstaller.altEmail || t.installerEmail,
+            assignedTo: targetInstaller.name,
+            assignedToUid: targetInstaller.id,
+            slotTime: slotTime || t.slotTime,
+            statusWOInstaller: nextStatus || "Assigned",
+            remarksWOInstaller: remarks ? t.remarksWOInstaller ? `${t.remarksWOInstaller}; ${remarks}` : remarks : t.remarksWOInstaller,
+            assignedAt: now,
+            assignedBy: req.user.name,
+            updatedAt: now,
+            updatedBy: req.user.name
+          };
+        });
+        const createdHistoryByTicketId = /* @__PURE__ */ new Map();
+        targets.forEach((t) => {
+          const hadPrev = Boolean(t.installerId || t.installerUid || t.installerName && t.installerName.trim() && t.installerName.trim().toLowerCase() !== "unassigned");
+          const histEntry = {
+            id: "hist_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
+            woNumber: t.woNumber || woNumber || t.id,
+            ticketId: t.id,
+            previousInstallerName: t.installerName || null,
+            newInstallerName: targetInstaller.name,
+            newInstallerId: targetInstaller.id,
+            leaderName: req.user.name,
+            leaderId: req.user.id,
+            contractorName: req.user.contractor || t.contactorName || t.contractorName || "MoraJaws Partner",
+            timestamp: now,
+            reason: reason || (hadPrev ? "Pengalihan teknisi oleh Leader" : "Penugasan awal oleh Leader"),
+            previousStatus: t.statusWOInstaller || "Unassigned",
+            newStatus: "Assigned",
+            sourceAction: hadPrev ? "reassign" : "initial_assignment"
+          };
+          db.assignmentHistory.unshift(histEntry);
+          createdHistoryByTicketId.set(String(t.id), histEntry);
+        });
+        saveDatabaseToDisk();
+        for (const t of targets) {
+          const updated = db.tickets.find((item) => item.id === t.id);
+          const prevSnap = prevSnapshotMap.get(String(t.id)) || t;
+          const histEntry = createdHistoryByTicketId.get(String(t.id));
+          if (updated) {
+            broadcastSupabaseChange("work_orders", "UPDATE", updated, { previousRecord: prevSnap });
+            await runNotificationInServerless(
+              () => dispatchWoAssignmentChangeNotification({
+                ticket: updated,
+                previousTicket: prevSnap,
+                newInstallerUser: targetInstaller,
+                leaderName: req.user.name,
+                reason: histEntry?.reason,
+                changedAt: now,
+                eventId: String(histEntry?.id || updated.updatedAt || now),
+                users: db.users
+              }),
+              "WoAssignLocalNotification"
+            );
+          }
+        }
+        await logServerAuditAsync(
+          "WO Assigned by Leader",
+          "assignment",
+          assignedIds.join(","),
+          `Leader ${req.user?.name} menugaskan ${targets.length} WO ke teknisi ${targetInstaller.name}`,
+          req.user
+        );
+        const updatedWorkOrders = targets.map((t) => db.tickets.find((item) => item.id === t.id)).filter(Boolean);
+        return res.json({
+          success: true,
+          message: `Berhasil menugaskan ${targets.length} Work Order ke teknisi ${targetInstaller.name}`,
+          assignedIds: targets.map((t) => t.id),
+          workOrders: updatedWorkOrders,
+          ticket: updatedWorkOrders.length === 1 ? updatedWorkOrders[0] : void 0,
+          installerName: targetInstaller.name,
+          slotTime,
+          assignedAt: now,
+          requestId
+        });
+      }
       return res.status(503).json({
+        error: "Database authoritative Supabase tidak tersedia.",
+        code: "DATABASE_UNAVAILABLE",
+        requestId
+      });
+    } catch (err) {
+      console.error(`[WO_ASSIGN_HTTP_FATAL] req=${requestId} unexpected exception:`, err?.stack || err);
+      return res.status(500).json({
         success: false,
-        error: "Supabase belum dikonfigurasi dan mode lokal JSON dilarang di lingkungan produksi.",
-        code: "SUPABASE_NOT_CONFIGURED",
+        error: "Terjadi kesalahan internal saat menyimpan penugasan Work Order.",
+        code: "INTERNAL_ERROR",
         requestId
       });
     }
-    const rawIds = Array.isArray(ticketIds) ? ticketIds.map((x) => String(x || "").trim()).filter(Boolean) : ticketId ? [String(ticketId).trim()] : woNumber ? [String(woNumber).trim()] : [];
-    const assignedIds = Array.from(new Set(rawIds));
-    if (assignedIds.length === 0) {
-      return res.status(400).json({ success: false, error: "Daftar ID atau nomor WO wajib disertakan.", code: "INVALID_ID", requestId });
-    }
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    if (isSupabaseMode()) {
-      const results = [];
-      const errors = [];
-      const prevTicketsById = /* @__PURE__ */ new Map();
-      const sbPreClient = getSupabaseBackendClient();
-      if (sbPreClient && assignedIds.length > 0) {
-        try {
-          for (let i = 0; i < assignedIds.length; i += 120) {
-            const { data: preRows } = await sbPreClient.from("work_orders").select("*").in("id", assignedIds.slice(i, i + 120));
-            for (const row of preRows || []) {
-              const snap = postgresRowToTicket(row);
-              if (snap?.id) prevTicketsById.set(String(snap.id), snap);
-              if (snap?.woNumber) prevTicketsById.set(String(snap.woNumber), snap);
-            }
-          }
-        } catch {
-        }
+  });
+  app.post("/api/tickets/reassign", requireLeaderOrAdminForAssignment, async (req, res) => {
+    const requestId = `req_reassign_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    try {
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const { ticketId, woNumber, previousInstallerName, newInstallerId, installerId, newInstallerName, reason, contractorName } = body;
+      if (newInstallerId !== void 0 && newInstallerId !== null && typeof newInstallerId !== "string" || installerId !== void 0 && installerId !== null && typeof installerId !== "string" || newInstallerName !== void 0 && newInstallerName !== null && typeof newInstallerName !== "string" || reason !== void 0 && reason !== null && typeof reason !== "string") {
+        return res.status(400).json({ success: false, error: "Format payload reassign tidak valid.", code: "INVALID_INPUT", requestId });
       }
-      for (const id of assignedIds) {
-        if (!prevTicketsById.has(id)) {
-          const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(id).catch(() => null);
-          if (preFetch?.success && preFetch.data) {
-            prevTicketsById.set(String(preFetch.data.id), preFetch.data);
-            if (preFetch.data.woNumber) prevTicketsById.set(String(preFetch.data.woNumber), preFetch.data);
-          }
-        }
-        const assignRes = await assignTicketInSupabase({
-          workOrderIdOrWoNumber: id,
-          installerId: installerId ? String(installerId).trim() : void 0,
-          installerName: installerName ? String(installerName).trim() : void 0,
-          slotTime,
-          remarks,
-          reason,
+      const effNewInstId = (typeof newInstallerId === "string" ? newInstallerId : typeof installerId === "string" ? installerId : "").trim() || void 0;
+      const effNewInstName = (typeof newInstallerName === "string" ? newInstallerName : "").trim() || void 0;
+      if (!woNumber && !ticketId) {
+        return res.status(400).json({ success: false, error: "WO Number atau ID Tiket wajib disertakan.", code: "INVALID_ID", requestId });
+      }
+      if (!effNewInstId && !effNewInstName) {
+        return res.status(400).json({ success: false, error: "Teknisi baru tujuan wajib dipilih.", code: "INVALID_INPUT", requestId });
+      }
+      if (!reason || reason.trim().length < 5) {
+        return res.status(400).json({ success: false, error: "Alasan reassign wajib diisi minimal 5 karakter untuk keperluan audit.", code: "INVALID_REASON", requestId });
+      }
+      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: "Supabase belum dikonfigurasi dan mode lokal JSON dilarang di lingkungan produksi.",
+          code: "SUPABASE_NOT_CONFIGURED"
+        });
+      }
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      if (isSupabaseMode()) {
+        const prevWoRes = await getWorkOrderByIdOrWoNumberFromSupabase(ticketId || woNumber).catch(() => null);
+        const prevWorkOrderSnapshot = prevWoRes?.success && prevWoRes.data ? prevWoRes.data : void 0;
+        const reassignRes = await reassignTicketInSupabase({
+          workOrderIdOrWoNumber: ticketId || woNumber,
+          previousInstallerName,
+          newInstallerId: effNewInstId,
+          newInstallerName: effNewInstName,
+          reason: reason.trim(),
+          contractorName,
           performedBy: req.user.name,
           performedByRole: req.user.role,
           performedById: req.user.id,
@@ -31847,439 +32471,172 @@ async function createExpressApp(options) {
           userRole: req.user.role,
           requestId
         });
-        if (assignRes.success && assignRes.data) {
-          results.push(assignRes.data);
+        if (!reassignRes.success) {
+          if (!isLocalJsonModeAllowed()) {
+            const errCode = reassignRes.error?.code;
+            const status = reassignRes.error?.isUnavailable ? 503 : errCode === "SCOPE_MISMATCH" || errCode === "REQUIRE_LEADER_ROLE" || errCode === "PROTECTED_RECORD" || errCode === "PROTECTED_PRODUCTION_RECORD" ? 403 : errCode === "NOT_FOUND" ? 404 : errCode === "WO_DELETED_OR_ARCHIVED" || errCode === "WO_COMPLETED_OR_CLOSED" ? 409 : errCode === "INVALID_INPUT" || errCode === "INVALID_REASON" ? 400 : errCode === "REASSIGN_PARTIAL_FAILURE_INCONSISTENT" ? 500 : 500;
+            return res.status(status).json({
+              success: false,
+              error: reassignRes.error?.message || "Gagal mereassign Work Order di Supabase.",
+              code: errCode || "REASSIGN_ERROR",
+              requestId,
+              details: reassignRes.error?.details
+            });
+          }
         } else {
-          const preSnap = prevTicketsById.get(id);
-          errors.push({
-            id,
-            woNumber: assignRes.error?.details?.woNumber || preSnap?.woNumber,
-            error: assignRes.error?.message || "Gagal menugaskan Work Order",
-            code: assignRes.error?.code,
-            stage: assignRes.error?.details?.stage,
-            isUnavailable: assignRes.error?.isUnavailable,
-            details: assignRes.error?.details
-          });
-        }
-      }
-      if (assignedIds.length === 1 && errors.length > 0) {
-        if (!isLocalJsonModeAllowed()) {
-          const err = errors[0];
-          const status = err.isUnavailable ? 503 : err.code === "SCOPE_MISMATCH" || err.code === "REQUIRE_LEADER_ROLE" || err.code === "PROTECTED_RECORD" || err.code === "PROTECTED_PRODUCTION_RECORD" ? 403 : err.code === "NOT_FOUND" ? 404 : err.code === "WO_DELETED_OR_ARCHIVED" ? 409 : err.code === "INVALID_INPUT" || err.code === "INVALID_ID" ? 400 : err.code === "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT" ? 500 : 500;
-          console.warn(`[WO_ASSIGN_HTTP] req=${requestId} endpoint=/api/tickets/assign status=${status} code=${err.code} wo=${err.woNumber || err.id} stage=${err.stage || "-"}`);
-          return res.status(status).json({
-            success: false,
-            error: err.error,
-            code: err.code || "ASSIGNMENT_ERROR",
-            stage: err.stage,
-            requestId,
-            failed: errors,
-            details: err.details
-          });
-        }
-      }
-      if (results.length === 0 && errors.length > 0 && !isLocalJsonModeAllowed()) {
-        const hasUnavailable = errors.some((e) => e.isUnavailable);
-        const hasScope = errors.some((e) => e.code === "SCOPE_MISMATCH");
-        const hasInvalid = errors.some((e) => e.code === "INVALID_INPUT" || e.code === "INVALID_ID");
-        const hasPartialFailure = errors.some((e) => e.code === "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT");
-        const status = hasUnavailable ? 503 : hasScope ? 403 : hasInvalid ? 400 : 500;
-        const topErr = hasPartialFailure ? "Penugasan Work Order mengalami kegagalan sebagian (partial failure) dan rollback gagal." : errors[0]?.error || "Seluruh penugasan Work Order gagal diproses di Supabase.";
-        const topCode = hasUnavailable ? "DATABASE_UNAVAILABLE" : hasScope ? "SCOPE_MISMATCH" : hasPartialFailure ? "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT" : errors[0]?.code || "ASSIGNMENT_BATCH_FAILED";
-        console.warn(`[WO_ASSIGN_HTTP] req=${requestId} endpoint=/api/tickets/assign status=${status} code=${topCode} failedCount=${errors.length}`);
-        return res.status(status).json({
-          success: false,
-          error: topErr,
-          code: topCode,
-          stage: errors[0]?.stage,
-          requestId,
-          failed: errors
-        });
-      }
-      if (results.length > 0) {
-        for (const r of results) {
-          if (r?.workOrder && !r.idempotent) {
-            const prevRecord = prevTicketsById.get(String(r.workOrder.id)) || prevTicketsById.get(String(r.workOrder.woNumber));
-            broadcastSupabaseChange("work_orders", "UPDATE", r.workOrder, prevRecord ? { previousRecord: prevRecord } : void 0);
+          const resolvedNewLabel = reassignRes.data?.workOrder?.installerName || effNewInstName || effNewInstId || "Teknisi Baru";
+          if (reassignRes.data?.workOrder) {
+            broadcastSupabaseChange("work_orders", "UPDATE", reassignRes.data.workOrder, {
+              previousRecord: prevWorkOrderSnapshot
+            });
             await runNotificationInServerless(
               () => dispatchWoAssignmentChangeNotification({
-                ticket: r.workOrder,
-                previousTicket: prevRecord,
-                newInstallerId: r.workOrder.installerId || r.workOrder.installerUid || installerId || null,
-                newInstallerName: r.workOrder.installerName || effInstallerInput,
+                ticket: reassignRes.data.workOrder,
+                previousTicket: prevWorkOrderSnapshot,
+                previousInstallerId: prevWorkOrderSnapshot?.installerId || prevWorkOrderSnapshot?.installerUid || null,
+                previousInstallerName: prevWorkOrderSnapshot?.installerName || previousInstallerName || null,
+                newInstallerId: reassignRes.data.workOrder.installerId || effNewInstId || null,
+                newInstallerName: resolvedNewLabel,
                 leaderName: req.user.name,
-                reason: reason || "Penugasan oleh Leader",
+                reason: reason.trim(),
                 changedAt: now,
-                eventId: String(r.history?.id || r.workOrder.assignedAt || now)
+                eventId: String(reassignRes.data.history?.id || now)
               }),
-              "WoAssignNotification"
+              "WoReassignNotification"
             );
           }
+          const assignedWoNumber = reassignRes.data?.workOrder?.woNumber || woNumber || ticketId;
+          await logServerAuditAsync(
+            "WO Reassigned by Leader",
+            "assignment",
+            assignedWoNumber,
+            `Leader ${req.user.name} mereassign WO ${assignedWoNumber} dari "${previousInstallerName || prevWorkOrderSnapshot?.installerName || "-"}" ke "${resolvedNewLabel}". Alasan: ${reason.trim()}`,
+            req.user
+          );
+          if (!isLocalJsonModeAllowed()) {
+            return res.json({
+              success: true,
+              requestId,
+              message: `Work Order ${assignedWoNumber} berhasil dialihkan ke teknisi ${resolvedNewLabel}.`,
+              historyEntry: reassignRes.data?.history,
+              workOrder: reassignRes.data?.workOrder,
+              reassignedAt: now,
+              reassignedBy: req.user.name
+            });
+          }
         }
-        const resolvedLabel = results[0]?.workOrder?.installerName || effInstallerInput;
-        const successWoNumbers = results.map((r) => r.workOrder?.woNumber || r.workOrder?.id).join(",");
-        await logServerAuditAsync(
-          "WO Assigned by Leader",
-          "assignment",
-          successWoNumbers,
-          `Leader ${req.user?.name} menugaskan ${results.length} WO ke teknisi ${resolvedLabel}`,
-          req.user
-        );
       }
-      if (!isLocalJsonModeAllowed()) {
-        const resolvedInstallerLabel = results[0]?.workOrder?.installerName || effInstallerInput;
-        const updatedWorkOrders = results.map((r) => r.workOrder).filter(Boolean);
-        if (errors.length > 0) {
-          const hasUnavailable = errors.some((e) => e.isUnavailable);
-          const hasPartialFailure = errors.some((e) => e.code === "ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT");
-          const statusCode = hasUnavailable ? 503 : hasPartialFailure ? 500 : 422;
-          return res.status(statusCode).json({
-            success: false,
-            error: errors[0]?.error,
-            message: `Menugaskan ${results.length} WO berhasil, ${errors.length} gagal: ${errors[0]?.error || "Kesalahan server"}`,
-            assignedIds: results.map((r) => r.workOrder?.id || r.workOrder?.woNumber),
-            workOrders: updatedWorkOrders,
-            failed: errors,
-            requestId,
-            installerName: resolvedInstallerLabel,
-            slotTime,
-            assignedAt: now
-          });
+      if (isLocalJsonModeAllowed()) {
+        const targetTicket = db.tickets.find((t) => t.id === ticketId || t.woNumber === woNumber);
+        if (!targetTicket) {
+          return res.status(404).json({ success: false, error: "Work Order tidak ditemukan.", code: "NOT_FOUND" });
         }
-        return res.json({
-          success: true,
-          message: `Berhasil menugaskan ${results.length} Work Order ke teknisi ${resolvedInstallerLabel}`,
-          assignedIds: results.map((r) => r.workOrder?.id || r.workOrder?.woNumber),
-          workOrders: updatedWorkOrders,
-          ticket: updatedWorkOrders.length === 1 ? updatedWorkOrders[0] : void 0,
-          installerName: resolvedInstallerLabel,
-          slotTime,
-          assignedAt: now,
-          requestId
-        });
-      }
-    }
-    if (isLocalJsonModeAllowed()) {
-      const normStr = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
-      const targetInstaller = db.users.find(
-        (u) => u.role === "installer" && !u.isDeleted && u.active !== false && (installerId && u.id === String(installerId).trim() || installerName && normStr(u.name) === normStr(installerName) || installerName && normStr(u.username) === normStr(installerName))
-      );
-      if (!targetInstaller) {
-        return res.status(400).json({
-          success: false,
-          error: `Teknisi "${effInstallerInput}" tidak ditemukan atau akun tidak aktif.`,
-          code: "INVALID_INPUT"
-        });
-      }
-      if (!isLeaderAllowedToManageInstaller(req.user, targetInstaller)) {
-        return res.status(403).json({
-          success: false,
-          error: `Akses Ditolak: Teknisi "${targetInstaller.name}" berada di luar cakupan Contractor Anda.`,
-          code: "SCOPE_MISMATCH"
-        });
-      }
-      const idSet = new Set(assignedIds);
-      const targets = db.tickets.filter((t) => idSet.has(t.id) || woNumber && t.woNumber === woNumber || idSet.has(t.woNumber));
-      if (targets.length === 0) {
-        return res.status(404).json({ success: false, error: "Work Order tidak ditemukan.", code: "NOT_FOUND" });
-      }
-      for (const t of targets) {
-        if (!checkTicketAccess(t, req.user)) {
+        if (!checkTicketAccess(targetTicket, req.user)) {
           return res.status(403).json({
             success: false,
-            error: `Akses Ditolak: WO ${t.woNumber || t.id} berada di luar cakupan Contractor/Area Anda.`,
+            error: `Akses Ditolak: Anda hanya dapat mereassign Work Order dalam cakupan Contractor dan Area Anda.`,
             code: "SCOPE_MISMATCH"
           });
         }
-      }
-      const prevSnapshotMap = /* @__PURE__ */ new Map();
-      targets.forEach((t) => prevSnapshotMap.set(String(t.id), { ...t }));
-      db.tickets = db.tickets.map((t) => {
-        if (!idSet.has(t.id) && t.woNumber !== woNumber && !idSet.has(t.woNumber)) return t;
-        const nextStatus = t.checkInAt ? t.statusWOInstaller : "Assigned";
-        return {
-          ...t,
-          installerName: targetInstaller.name,
-          installerId: targetInstaller.id,
-          installerUid: targetInstaller.id,
-          installerEmail: targetInstaller.email || targetInstaller.altEmail || t.installerEmail,
-          assignedTo: targetInstaller.name,
-          assignedToUid: targetInstaller.id,
-          slotTime: slotTime || t.slotTime,
-          statusWOInstaller: nextStatus || "Assigned",
-          remarksWOInstaller: remarks ? t.remarksWOInstaller ? `${t.remarksWOInstaller}; ${remarks}` : remarks : t.remarksWOInstaller,
-          assignedAt: now,
-          assignedBy: req.user.name,
-          updatedAt: now,
-          updatedBy: req.user.name
-        };
-      });
-      const createdHistoryByTicketId = /* @__PURE__ */ new Map();
-      targets.forEach((t) => {
-        const hadPrev = Boolean(t.installerId || t.installerUid || t.installerName && t.installerName.trim() && t.installerName.trim().toLowerCase() !== "unassigned");
-        const histEntry = {
-          id: "hist_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
-          woNumber: t.woNumber || woNumber || t.id,
-          ticketId: t.id,
-          previousInstallerName: t.installerName || null,
+        const targetInstaller = db.users.find(
+          (u) => u.role === "installer" && !u.isDeleted && u.active !== false && (effNewInstId ? u.id === effNewInstId : Boolean(
+            effNewInstName && u.name.trim().toLowerCase() === effNewInstName.toLowerCase() || effNewInstName && u.username.trim().toLowerCase() === effNewInstName.toLowerCase()
+          ))
+        );
+        if (!targetInstaller) {
+          return res.status(400).json({
+            success: false,
+            error: `Teknisi baru "${effNewInstName || effNewInstId}" tidak ditemukan atau akun tidak aktif.`,
+            code: "INVALID_INPUT"
+          });
+        }
+        if (!isLeaderAllowedToManageInstaller(req.user, targetInstaller)) {
+          return res.status(403).json({
+            success: false,
+            error: `Akses Ditolak: Teknisi "${targetInstaller.name}" berada di luar cakupan Contractor Anda.`,
+            code: "SCOPE_MISMATCH"
+          });
+        }
+        const prevTicketSnapshot = { ...targetTicket };
+        const prevInstallerSnapshot = previousInstallerName?.trim() || targetTicket.installerName || "Teknisi Sebelumnya";
+        const prevStatusSnapshot = targetTicket.statusWOInstaller || "Assigned";
+        const preservedStatus = targetTicket.checkInAt ? targetTicket.statusWOInstaller : "Assigned";
+        targetTicket.installerName = targetInstaller.name;
+        targetTicket.installerId = targetInstaller.id;
+        targetTicket.installerUid = targetInstaller.id;
+        targetTicket.installerEmail = targetInstaller.email || targetInstaller.altEmail || targetTicket.installerEmail;
+        targetTicket.assignedTo = targetInstaller.name;
+        targetTicket.assignedToUid = targetInstaller.id;
+        targetTicket.statusWOInstaller = preservedStatus;
+        targetTicket.reassignedAt = now;
+        targetTicket.reassignedBy = req.user.name;
+        targetTicket.reassignmentReason = reason.trim();
+        targetTicket.updatedAt = now;
+        targetTicket.updatedBy = req.user.name;
+        const localHist = {
+          id: "hist_reassign_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
+          woNumber: targetTicket.woNumber || woNumber || ticketId,
+          ticketId: targetTicket.id || ticketId || woNumber,
+          previousInstallerName: prevTicketSnapshot.installerName || previousInstallerName?.trim() || null,
           newInstallerName: targetInstaller.name,
           newInstallerId: targetInstaller.id,
           leaderName: req.user.name,
           leaderId: req.user.id,
-          contractorName: req.user.contractor || t.contactorName || t.contractorName || "MoraJaws Partner",
+          contractorName: req.user.contractor || contractorName || "Mitra Lapangan",
           timestamp: now,
-          reason: reason || (hadPrev ? "Pengalihan teknisi oleh Leader" : "Penugasan awal oleh Leader"),
-          previousStatus: t.statusWOInstaller || "Unassigned",
-          newStatus: "Assigned",
-          sourceAction: hadPrev ? "reassign" : "initial_assignment"
+          reason: reason.trim(),
+          previousStatus: prevStatusSnapshot,
+          newStatus: preservedStatus,
+          sourceAction: prevTicketSnapshot.installerId || prevTicketSnapshot.installerName ? "reassign" : "initial_assignment"
         };
-        db.assignmentHistory.unshift(histEntry);
-        createdHistoryByTicketId.set(String(t.id), histEntry);
-      });
-      saveDatabaseToDisk();
-      for (const t of targets) {
-        const updated = db.tickets.find((item) => item.id === t.id);
-        const prevSnap = prevSnapshotMap.get(String(t.id)) || t;
-        const histEntry = createdHistoryByTicketId.get(String(t.id));
-        if (updated) {
-          broadcastSupabaseChange("work_orders", "UPDATE", updated, { previousRecord: prevSnap });
-          await runNotificationInServerless(
-            () => dispatchWoAssignmentChangeNotification({
-              ticket: updated,
-              previousTicket: prevSnap,
-              newInstallerUser: targetInstaller,
-              leaderName: req.user.name,
-              reason: histEntry?.reason,
-              changedAt: now,
-              eventId: String(histEntry?.id || updated.updatedAt || now),
-              users: db.users
-            }),
-            "WoAssignLocalNotification"
-          );
-        }
-      }
-      await logServerAuditAsync(
-        "WO Assigned by Leader",
-        "assignment",
-        assignedIds.join(","),
-        `Leader ${req.user?.name} menugaskan ${targets.length} WO ke teknisi ${targetInstaller.name}`,
-        req.user
-      );
-      const updatedWorkOrders = targets.map((t) => db.tickets.find((item) => item.id === t.id)).filter(Boolean);
-      return res.json({
-        success: true,
-        message: `Berhasil menugaskan ${targets.length} Work Order ke teknisi ${targetInstaller.name}`,
-        assignedIds: targets.map((t) => t.id),
-        workOrders: updatedWorkOrders,
-        ticket: updatedWorkOrders.length === 1 ? updatedWorkOrders[0] : void 0,
-        installerName: targetInstaller.name,
-        slotTime,
-        assignedAt: now,
-        requestId
-      });
-    }
-    return res.status(503).json({
-      error: "Database authoritative Supabase tidak tersedia.",
-      code: "DATABASE_UNAVAILABLE"
-    });
-  });
-  app.post("/api/tickets/reassign", requireLeaderOrAdminForAssignment, async (req, res) => {
-    const { ticketId, woNumber, previousInstallerName, newInstallerId, installerId, newInstallerName, reason, contractorName } = req.body;
-    const effNewInstId = (newInstallerId || installerId || "").trim() || void 0;
-    const effNewInstName = (newInstallerName || "").trim() || void 0;
-    if (!woNumber && !ticketId) {
-      return res.status(400).json({ success: false, error: "WO Number atau ID Tiket wajib disertakan.", code: "INVALID_ID" });
-    }
-    if (!effNewInstId && !effNewInstName) {
-      return res.status(400).json({ success: false, error: "Teknisi baru tujuan wajib dipilih.", code: "INVALID_INPUT" });
-    }
-    if (!reason || reason.trim().length < 5) {
-      return res.status(400).json({ success: false, error: "Alasan reassign wajib diisi minimal 5 karakter untuk keperluan audit.", code: "INVALID_REASON" });
-    }
-    if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
-      return res.status(503).json({
-        success: false,
-        error: "Supabase belum dikonfigurasi dan mode lokal JSON dilarang di lingkungan produksi.",
-        code: "SUPABASE_NOT_CONFIGURED"
-      });
-    }
-    const requestId = `req_reassign_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    if (isSupabaseMode()) {
-      const prevWoRes = await getWorkOrderByIdOrWoNumberFromSupabase(ticketId || woNumber).catch(() => null);
-      const prevWorkOrderSnapshot = prevWoRes?.success && prevWoRes.data ? prevWoRes.data : void 0;
-      const reassignRes = await reassignTicketInSupabase({
-        workOrderIdOrWoNumber: ticketId || woNumber,
-        previousInstallerName,
-        newInstallerId: effNewInstId,
-        newInstallerName: effNewInstName,
-        reason: reason.trim(),
-        contractorName,
-        performedBy: req.user.name,
-        performedByRole: req.user.role,
-        performedById: req.user.id,
-        userContractor: req.user.contractor,
-        userContractorId: req.user.contractorId,
-        userArea: req.user.area,
-        userRole: req.user.role,
-        requestId
-      });
-      if (!reassignRes.success) {
-        if (!isLocalJsonModeAllowed()) {
-          const errCode = reassignRes.error?.code;
-          const status = reassignRes.error?.isUnavailable ? 503 : errCode === "SCOPE_MISMATCH" || errCode === "REQUIRE_LEADER_ROLE" || errCode === "PROTECTED_RECORD" || errCode === "PROTECTED_PRODUCTION_RECORD" ? 403 : errCode === "NOT_FOUND" ? 404 : errCode === "WO_DELETED_OR_ARCHIVED" || errCode === "WO_COMPLETED_OR_CLOSED" ? 409 : errCode === "INVALID_INPUT" || errCode === "INVALID_REASON" ? 400 : errCode === "REASSIGN_PARTIAL_FAILURE_INCONSISTENT" ? 500 : 500;
-          return res.status(status).json({
-            success: false,
-            error: reassignRes.error?.message || "Gagal mereassign Work Order di Supabase.",
-            code: errCode || "REASSIGN_ERROR",
-            requestId,
-            details: reassignRes.error?.details
-          });
-        }
-      } else {
-        const resolvedNewLabel = reassignRes.data?.workOrder?.installerName || effNewInstName || effNewInstId || "Teknisi Baru";
-        if (reassignRes.data?.workOrder) {
-          broadcastSupabaseChange("work_orders", "UPDATE", reassignRes.data.workOrder, {
-            previousRecord: prevWorkOrderSnapshot
-          });
-          await runNotificationInServerless(
-            () => dispatchWoAssignmentChangeNotification({
-              ticket: reassignRes.data.workOrder,
-              previousTicket: prevWorkOrderSnapshot,
-              previousInstallerId: prevWorkOrderSnapshot?.installerId || prevWorkOrderSnapshot?.installerUid || null,
-              previousInstallerName: prevWorkOrderSnapshot?.installerName || previousInstallerName || null,
-              newInstallerId: reassignRes.data.workOrder.installerId || effNewInstId || null,
-              newInstallerName: resolvedNewLabel,
-              leaderName: req.user.name,
-              reason: reason.trim(),
-              changedAt: now,
-              eventId: String(reassignRes.data.history?.id || now)
-            }),
-            "WoReassignNotification"
-          );
-        }
-        const assignedWoNumber = reassignRes.data?.workOrder?.woNumber || woNumber || ticketId;
+        db.assignmentHistory.unshift(localHist);
+        saveDatabaseToDisk();
+        broadcastSupabaseChange("work_orders", "UPDATE", targetTicket, { previousRecord: prevTicketSnapshot });
+        await runNotificationInServerless(
+          () => dispatchWoAssignmentChangeNotification({
+            ticket: targetTicket,
+            previousTicket: prevTicketSnapshot,
+            previousInstallerId: prevTicketSnapshot.installerId || prevTicketSnapshot.installerUid || null,
+            previousInstallerName: prevTicketSnapshot.installerName || previousInstallerName || null,
+            newInstallerUser: targetInstaller,
+            leaderName: req.user.name,
+            reason: reason.trim(),
+            changedAt: now,
+            eventId: localHist.id,
+            users: db.users
+          }),
+          "WoReassignLocalNotification"
+        );
         await logServerAuditAsync(
           "WO Reassigned by Leader",
           "assignment",
-          assignedWoNumber,
-          `Leader ${req.user.name} mereassign WO ${assignedWoNumber} dari "${previousInstallerName || prevWorkOrderSnapshot?.installerName || "-"}" ke "${resolvedNewLabel}". Alasan: ${reason.trim()}`,
+          targetTicket.woNumber || woNumber || ticketId,
+          `Leader ${req.user.name} mereassign WO ${targetTicket.woNumber || woNumber || ticketId} dari "${prevInstallerSnapshot}" ke "${targetInstaller.name}". Alasan: ${reason}`,
           req.user
         );
-        if (!isLocalJsonModeAllowed()) {
-          return res.json({
-            success: true,
-            requestId,
-            message: `Work Order ${assignedWoNumber} berhasil dialihkan ke teknisi ${resolvedNewLabel}.`,
-            historyEntry: reassignRes.data?.history,
-            workOrder: reassignRes.data?.workOrder,
-            reassignedAt: now,
-            reassignedBy: req.user.name
-          });
-        }
-      }
-    }
-    if (isLocalJsonModeAllowed()) {
-      const targetTicket = db.tickets.find((t) => t.id === ticketId || t.woNumber === woNumber);
-      if (!targetTicket) {
-        return res.status(404).json({ success: false, error: "Work Order tidak ditemukan.", code: "NOT_FOUND" });
-      }
-      if (!checkTicketAccess(targetTicket, req.user)) {
-        return res.status(403).json({
-          success: false,
-          error: `Akses Ditolak: Anda hanya dapat mereassign Work Order dalam cakupan Contractor dan Area Anda.`,
-          code: "SCOPE_MISMATCH"
+        return res.json({
+          success: true,
+          message: `Work Order ${targetTicket.woNumber || woNumber || ticketId} berhasil dialihkan ke teknisi ${targetInstaller.name}.`,
+          historyEntry: localHist,
+          workOrder: targetTicket,
+          reassignedAt: now,
+          reassignedBy: req.user.name
         });
       }
-      const targetInstaller = db.users.find(
-        (u) => u.role === "installer" && !u.isDeleted && u.active !== false && (effNewInstId ? u.id === effNewInstId : Boolean(
-          effNewInstName && u.name.trim().toLowerCase() === effNewInstName.toLowerCase() || effNewInstName && u.username.trim().toLowerCase() === effNewInstName.toLowerCase()
-        ))
-      );
-      if (!targetInstaller) {
-        return res.status(400).json({
-          success: false,
-          error: `Teknisi baru "${effNewInstName || effNewInstId}" tidak ditemukan atau akun tidak aktif.`,
-          code: "INVALID_INPUT"
-        });
-      }
-      if (!isLeaderAllowedToManageInstaller(req.user, targetInstaller)) {
-        return res.status(403).json({
-          success: false,
-          error: `Akses Ditolak: Teknisi "${targetInstaller.name}" berada di luar cakupan Contractor Anda.`,
-          code: "SCOPE_MISMATCH"
-        });
-      }
-      const prevTicketSnapshot = { ...targetTicket };
-      const prevInstallerSnapshot = previousInstallerName?.trim() || targetTicket.installerName || "Teknisi Sebelumnya";
-      const prevStatusSnapshot = targetTicket.statusWOInstaller || "Assigned";
-      const preservedStatus = targetTicket.checkInAt ? targetTicket.statusWOInstaller : "Assigned";
-      targetTicket.installerName = targetInstaller.name;
-      targetTicket.installerId = targetInstaller.id;
-      targetTicket.installerUid = targetInstaller.id;
-      targetTicket.installerEmail = targetInstaller.email || targetInstaller.altEmail || targetTicket.installerEmail;
-      targetTicket.assignedTo = targetInstaller.name;
-      targetTicket.assignedToUid = targetInstaller.id;
-      targetTicket.statusWOInstaller = preservedStatus;
-      targetTicket.reassignedAt = now;
-      targetTicket.reassignedBy = req.user.name;
-      targetTicket.reassignmentReason = reason.trim();
-      targetTicket.updatedAt = now;
-      targetTicket.updatedBy = req.user.name;
-      const localHist = {
-        id: "hist_reassign_" + Date.now() + "_" + Math.random().toString(36).substr(2, 4),
-        woNumber: targetTicket.woNumber || woNumber || ticketId,
-        ticketId: targetTicket.id || ticketId || woNumber,
-        previousInstallerName: prevTicketSnapshot.installerName || previousInstallerName?.trim() || null,
-        newInstallerName: targetInstaller.name,
-        newInstallerId: targetInstaller.id,
-        leaderName: req.user.name,
-        leaderId: req.user.id,
-        contractorName: req.user.contractor || contractorName || "Mitra Lapangan",
-        timestamp: now,
-        reason: reason.trim(),
-        previousStatus: prevStatusSnapshot,
-        newStatus: preservedStatus,
-        sourceAction: prevTicketSnapshot.installerId || prevTicketSnapshot.installerName ? "reassign" : "initial_assignment"
-      };
-      db.assignmentHistory.unshift(localHist);
-      saveDatabaseToDisk();
-      broadcastSupabaseChange("work_orders", "UPDATE", targetTicket, { previousRecord: prevTicketSnapshot });
-      await runNotificationInServerless(
-        () => dispatchWoAssignmentChangeNotification({
-          ticket: targetTicket,
-          previousTicket: prevTicketSnapshot,
-          previousInstallerId: prevTicketSnapshot.installerId || prevTicketSnapshot.installerUid || null,
-          previousInstallerName: prevTicketSnapshot.installerName || previousInstallerName || null,
-          newInstallerUser: targetInstaller,
-          leaderName: req.user.name,
-          reason: reason.trim(),
-          changedAt: now,
-          eventId: localHist.id,
-          users: db.users
-        }),
-        "WoReassignLocalNotification"
-      );
-      await logServerAuditAsync(
-        "WO Reassigned by Leader",
-        "assignment",
-        targetTicket.woNumber || woNumber || ticketId,
-        `Leader ${req.user.name} mereassign WO ${targetTicket.woNumber || woNumber || ticketId} dari "${prevInstallerSnapshot}" ke "${targetInstaller.name}". Alasan: ${reason}`,
-        req.user
-      );
-      return res.json({
-        success: true,
-        message: `Work Order ${targetTicket.woNumber || woNumber || ticketId} berhasil dialihkan ke teknisi ${targetInstaller.name}.`,
-        historyEntry: localHist,
-        workOrder: targetTicket,
-        reassignedAt: now,
-        reassignedBy: req.user.name
+      return res.status(503).json({
+        error: "Database authoritative Supabase tidak tersedia.",
+        code: "DATABASE_UNAVAILABLE",
+        requestId
+      });
+    } catch (err) {
+      console.error(`[WO_REASSIGN_HTTP_FATAL] req=${requestId} unexpected exception:`, err?.stack || err);
+      return res.status(500).json({
+        success: false,
+        error: "Terjadi kesalahan internal saat memproses reassign Work Order.",
+        code: "INTERNAL_ERROR",
+        requestId
       });
     }
-    return res.status(503).json({
-      error: "Database authoritative Supabase tidak tersedia.",
-      code: "DATABASE_UNAVAILABLE"
-    });
   });
   app.post("/api/tickets/:id/report", requireAuth, async (req, res) => {
     const { id } = req.params;
@@ -40625,16 +40982,16 @@ async function createExpressApp(options) {
         if (!isLocalJsonModeAllowed()) {
           return res.status(503).json({ success: false, error: { code: "DATABASE_UNAVAILABLE", message: "Database authoritative Supabase tidak tersedia." } });
         }
-        return res.json({ success: true, data: db.templates || [] });
+        return res.json({ success: true, data: (db.templates || []).map(postgresRowToWaTemplate) });
       }
       const result = await getWaTemplatesFromSupabase();
       if (!result.success) {
         if (!isLocalJsonModeAllowed()) {
           return res.status(503).json({ success: false, error: result.error || { code: "DATABASE_UNAVAILABLE", message: "Database authoritative Supabase tidak tersedia." } });
         }
-        return res.json({ success: true, data: db.templates || [] });
+        return res.json({ success: true, data: (db.templates || []).map(postgresRowToWaTemplate) });
       }
-      return res.json({ success: true, data: result.data || [] });
+      return res.json({ success: true, data: (result.data || []).map(postgresRowToWaTemplate) });
     } catch (err) {
       return res.status(500).json({ success: false, error: { code: "INTERNAL_ERROR", message: err?.message } });
     }
@@ -42097,9 +42454,12 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       serverTime: getNow().toISOString()
     });
   });
-  app.post("/api/work-orders/:id/assign", requireLeaderOrAdminForAssignment, async (req, res) => {
+  app.post(["/api/work-orders/:id/assign", "/api/tickets/:id/assign"], requireLeaderOrAdminForAssignment, async (req, res) => {
     const id = req.params.id;
     const { installerId, installerName, slotTime, remarks, reason } = req.body;
+    const requireUnassigned = req.body?.requireUnassigned !== false;
+    const rawIdemHeader = req.headers["x-idempotency-key"];
+    const idempotencyKey = typeof req.body?.idempotencyKey === "string" && req.body.idempotencyKey.trim() ? req.body.idempotencyKey.trim() : typeof rawIdemHeader === "string" && rawIdemHeader.trim() ? rawIdemHeader.trim() : void 0;
     const effInstallerInput = (installerName || installerId || "").trim();
     if (!effInstallerInput) {
       return res.status(400).json({ error: "ID atau nama teknisi tujuan wajib diisi." });
@@ -42124,12 +42484,14 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         userContractor: req.user.contractor,
         userContractorId: req.user.contractorId,
         userArea: req.user.area,
-        userRole: req.user.role
+        userRole: req.user.role,
+        requireUnassigned,
+        idempotencyKey
       });
       if (!assignRes.success) {
         if (!isLocalJsonModeAllowed()) {
           const errCode = assignRes.error?.code;
-          const status = assignRes.error?.isUnavailable ? 503 : errCode === "SCOPE_MISMATCH" || errCode === "REQUIRE_LEADER_ROLE" || errCode === "PROTECTED_RECORD" || errCode === "PROTECTED_PRODUCTION_RECORD" ? 403 : errCode === "NOT_FOUND" ? 404 : errCode === "WO_DELETED_OR_ARCHIVED" ? 409 : errCode === "INVALID_INPUT" ? 400 : 500;
+          const status = assignRes.error?.isUnavailable ? 503 : errCode === "SCOPE_MISMATCH" || errCode === "REQUIRE_LEADER_ROLE" || errCode === "PROTECTED_RECORD" || errCode === "PROTECTED_PRODUCTION_RECORD" ? 403 : errCode === "NOT_FOUND" ? 404 : errCode === "WO_DELETED_OR_ARCHIVED" || errCode === "WO_ALREADY_ASSIGNED" || errCode === "WO_COMPLETED_OR_CLOSED" ? 409 : errCode === "INVALID_INPUT" ? 400 : 500;
           return res.status(status).json({
             error: assignRes.error?.message || "Gagal memperbarui Work Order di Supabase.",
             code: errCode || "ASSIGNMENT_ERROR",
@@ -42236,7 +42598,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
   });
-  app.post("/api/work-orders/:id/reassign", requireLeaderOrAdminForAssignment, async (req, res) => {
+  app.post(["/api/work-orders/:id/reassign", "/api/tickets/:id/reassign"], requireLeaderOrAdminForAssignment, async (req, res) => {
     const id = req.params.id;
     const { newInstallerId, installerId, newInstallerName, reason } = req.body;
     const effNewInstId = (newInstallerId || installerId || "").trim() || void 0;
@@ -43204,208 +43566,223 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
   });
   app.post("/api/tickets/bulk-reassign", requireLeaderOrAdminForAssignment, async (req, res) => {
-    const user = req.user;
-    const { ticketIds, newInstallerName, newInstallerId, reason } = req.body || {};
-    if (!Array.isArray(ticketIds) || ticketIds.length === 0) {
-      return res.status(400).json({ success: false, error: "Daftar ID Work Order wajib dipilih minimal 1 tiket.", code: "INVALID_ID" });
-    }
-    const cleanTargetName = String(newInstallerName || "").trim();
-    const cleanTargetId = String(newInstallerId || "").trim();
-    if (!cleanTargetName && !cleanTargetId) {
-      return res.status(400).json({ success: false, error: "Teknisi tujuan baru wajib dipilih.", code: "INVALID_INPUT" });
-    }
-    if (!reason || String(reason).trim().length < 5) {
-      return res.status(400).json({ success: false, error: "Alasan bulk reassign wajib diisi minimal 5 karakter untuk keperluan audit.", code: "INVALID_REASON" });
-    }
-    if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
-      return res.status(503).json({
-        success: false,
-        error: "Database authoritative Supabase tidak tersedia.",
-        code: "DATABASE_UNAVAILABLE"
-      });
-    }
-    const cleanReason = String(reason).trim();
-    const now = (/* @__PURE__ */ new Date()).toISOString();
-    const reassigned = [];
-    const failed = [];
-    const prevSnapshotMap = /* @__PURE__ */ new Map();
-    if (isSupabaseMode()) {
-      const cleanReassignKeys = Array.from(new Set(ticketIds.map((id) => String(id || "").trim()).filter(Boolean)));
-      const sbReassignClient = getSupabaseBackendClient();
-      if (sbReassignClient && cleanReassignKeys.length > 0) {
-        try {
-          for (let i = 0; i < cleanReassignKeys.length; i += 120) {
-            const { data: preRows } = await sbReassignClient.from("work_orders").select("*").in("id", cleanReassignKeys.slice(i, i + 120));
-            for (const row of preRows || []) {
-              const snap = postgresRowToTicket(row);
-              if (snap?.id) prevSnapshotMap.set(String(snap.id), snap);
-              if (snap?.woNumber) prevSnapshotMap.set(String(snap.woNumber), snap);
+    const requestId = `req_bulk_reassign_${Date.now().toString(36)}`;
+    try {
+      const user = req.user;
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const { ticketIds, newInstallerName, newInstallerId, reason } = body;
+      if (!Array.isArray(ticketIds) || ticketIds.length === 0 || ticketIds.some((x) => x !== null && x !== void 0 && typeof x !== "string")) {
+        return res.status(400).json({ success: false, error: "Daftar ID Work Order wajib dipilih minimal 1 tiket yang valid.", code: "INVALID_ID", requestId });
+      }
+      if (newInstallerName !== void 0 && newInstallerName !== null && typeof newInstallerName !== "string" || newInstallerId !== void 0 && newInstallerId !== null && typeof newInstallerId !== "string" || reason !== void 0 && reason !== null && typeof reason !== "string") {
+        return res.status(400).json({ success: false, error: "Format payload bulk reassign tidak valid.", code: "INVALID_INPUT", requestId });
+      }
+      const cleanTargetName = typeof newInstallerName === "string" ? newInstallerName.trim() : "";
+      const cleanTargetId = typeof newInstallerId === "string" ? newInstallerId.trim() : "";
+      if (!cleanTargetName && !cleanTargetId) {
+        return res.status(400).json({ success: false, error: "Teknisi tujuan baru wajib dipilih.", code: "INVALID_INPUT", requestId });
+      }
+      if (!reason || reason.trim().length < 5) {
+        return res.status(400).json({ success: false, error: "Alasan bulk reassign wajib diisi minimal 5 karakter untuk keperluan audit.", code: "INVALID_REASON", requestId });
+      }
+      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: "Database authoritative Supabase tidak tersedia.",
+          code: "DATABASE_UNAVAILABLE"
+        });
+      }
+      const cleanReason = String(reason).trim();
+      const now = (/* @__PURE__ */ new Date()).toISOString();
+      const reassigned = [];
+      const failed = [];
+      const prevSnapshotMap = /* @__PURE__ */ new Map();
+      if (isSupabaseMode()) {
+        const cleanReassignKeys = Array.from(new Set(ticketIds.map((id) => String(id || "").trim()).filter(Boolean)));
+        const sbReassignClient = getSupabaseBackendClient();
+        if (sbReassignClient && cleanReassignKeys.length > 0) {
+          try {
+            for (let i = 0; i < cleanReassignKeys.length; i += 120) {
+              const { data: preRows } = await sbReassignClient.from("work_orders").select("*").in("id", cleanReassignKeys.slice(i, i + 120));
+              for (const row of preRows || []) {
+                const snap = postgresRowToTicket(row);
+                if (snap?.id) prevSnapshotMap.set(String(snap.id), snap);
+                if (snap?.woNumber) prevSnapshotMap.set(String(snap.woNumber), snap);
+              }
+            }
+          } catch {
+          }
+        }
+        for (const key of cleanReassignKeys) {
+          if (!prevSnapshotMap.has(key)) {
+            const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(key).catch(() => null);
+            if (preFetch?.success && preFetch.data) {
+              prevSnapshotMap.set(String(preFetch.data.id), preFetch.data);
             }
           }
-        } catch {
-        }
-      }
-      for (const key of cleanReassignKeys) {
-        if (!prevSnapshotMap.has(key)) {
-          const preFetch = await getWorkOrderByIdOrWoNumberFromSupabase(key).catch(() => null);
-          if (preFetch?.success && preFetch.data) {
-            prevSnapshotMap.set(String(preFetch.data.id), preFetch.data);
+          const r = await reassignTicketInSupabase({
+            workOrderIdOrWoNumber: key,
+            newInstallerName: cleanTargetName || void 0,
+            newInstallerId: cleanTargetId || void 0,
+            reason: cleanReason,
+            contractorName: user.contractor,
+            performedBy: user.name,
+            performedByRole: user.role,
+            performedById: user.id,
+            userContractor: user.contractor,
+            userContractorId: user.contractorId,
+            userArea: user.area,
+            userRole: user.role
+          });
+          if (r.success && r.data) {
+            reassigned.push({
+              workOrder: r.data.workOrder,
+              historyEntry: r.data.history
+            });
+          } else {
+            failed.push({
+              id: key,
+              error: r.error?.message || "Gagal mereassign Work Order.",
+              code: r.error?.code
+            });
           }
         }
-        const r = await reassignTicketInSupabase({
-          workOrderIdOrWoNumber: key,
-          newInstallerName: cleanTargetName || void 0,
-          newInstallerId: cleanTargetId || void 0,
-          reason: cleanReason,
-          contractorName: user.contractor,
-          performedBy: user.name,
-          performedByRole: user.role,
-          performedById: user.id,
-          userContractor: user.contractor,
-          userContractorId: user.contractorId,
-          userArea: user.area,
-          userRole: user.role
-        });
-        if (r.success && r.data) {
-          reassigned.push({
-            workOrder: r.data.workOrder,
-            historyEntry: r.data.history
-          });
-        } else {
-          failed.push({
-            id: key,
-            error: r.error?.message || "Gagal mereassign Work Order.",
-            code: r.error?.code
+      } else if (isLocalJsonModeAllowed()) {
+        const normStr = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
+        const targetInstaller = db.users.find(
+          (u) => u.role === "installer" && !u.isDeleted && u.active !== false && (cleanTargetId && u.id === cleanTargetId || cleanTargetName && normStr(u.name) === normStr(cleanTargetName) || cleanTargetName && normStr(u.username) === normStr(cleanTargetName))
+        );
+        if (!targetInstaller || !isLeaderAllowedToManageInstaller(user, targetInstaller)) {
+          return res.status(403).json({
+            success: false,
+            error: `Teknisi "${cleanTargetName || cleanTargetId}" tidak aktif atau di luar cakupan Contractor Anda.`,
+            code: "SCOPE_MISMATCH"
           });
         }
+        for (const rawId of ticketIds) {
+          const key = String(rawId || "").trim();
+          const ticket = db.tickets.find((t) => t.id === key || t.woNumber === key);
+          if (!ticket) {
+            failed.push({ id: key, error: "Work Order tidak ditemukan.", code: "NOT_FOUND" });
+            continue;
+          }
+          if (!checkTicketAccess(ticket, user)) {
+            failed.push({ id: key, error: "Di luar cakupan Contractor/Area Leader.", code: "SCOPE_MISMATCH" });
+            continue;
+          }
+          prevSnapshotMap.set(String(ticket.id), { ...ticket });
+          const prevInstallerSnapshot = ticket.installerName || null;
+          const prevStatusSnapshot = ticket.statusWOInstaller || "Assigned";
+          const preservedStatus = ticket.checkInAt ? ticket.statusWOInstaller : "Assigned";
+          ticket.installerName = targetInstaller.name;
+          ticket.installerId = targetInstaller.id;
+          ticket.installerUid = targetInstaller.id;
+          ticket.installerEmail = targetInstaller.email || targetInstaller.altEmail || ticket.installerEmail;
+          ticket.assignedTo = targetInstaller.name;
+          ticket.assignedToUid = targetInstaller.id;
+          ticket.statusWOInstaller = preservedStatus;
+          ticket.reassignedAt = now;
+          ticket.reassignedBy = user.name;
+          ticket.reassignmentReason = cleanReason;
+          ticket.updatedAt = now;
+          ticket.updatedBy = user.name;
+          const histEntry = {
+            id: "hist_reassign_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+            woNumber: ticket.woNumber,
+            ticketId: ticket.id,
+            previousInstallerName: prevInstallerSnapshot,
+            newInstallerName: targetInstaller.name,
+            newInstallerId: targetInstaller.id,
+            leaderName: user.name,
+            leaderId: user.id,
+            contractorName: user.contractor || "Mitra Lapangan",
+            timestamp: now,
+            reason: cleanReason,
+            previousStatus: prevStatusSnapshot,
+            newStatus: preservedStatus,
+            sourceAction: prevInstallerSnapshot ? "reassign" : "initial_assignment"
+          };
+          db.assignmentHistory.unshift(histEntry);
+          reassigned.push({ workOrder: ticket, historyEntry: histEntry });
+        }
+        saveDatabaseToDisk();
       }
-    } else if (isLocalJsonModeAllowed()) {
-      const normStr = (v) => String(v || "").trim().toLowerCase().replace(/\s+/g, " ");
-      const targetInstaller = db.users.find(
-        (u) => u.role === "installer" && !u.isDeleted && u.active !== false && (cleanTargetId && u.id === cleanTargetId || cleanTargetName && normStr(u.name) === normStr(cleanTargetName) || cleanTargetName && normStr(u.username) === normStr(cleanTargetName))
-      );
-      if (!targetInstaller || !isLeaderAllowedToManageInstaller(user, targetInstaller)) {
-        return res.status(403).json({
+      const resolvedBulkLabel = reassigned[0]?.workOrder?.installerName || cleanTargetName || cleanTargetId;
+      if (reassigned.length > 0) {
+        const woLabels = reassigned.map((item) => item.workOrder?.woNumber || item.workOrder?.id).join(", ");
+        await logServerAuditAsync(
+          "Bulk WO Reassigned by Leader",
+          "assignment",
+          woLabels.slice(0, 120),
+          `Leader ${user.name} melakukan Bulk Reassign ${reassigned.length} WO ke teknisi ${resolvedBulkLabel}. Alasan: ${cleanReason}`,
+          user
+        );
+        for (const item of reassigned) {
+          if (item.workOrder) {
+            const prevSnap = prevSnapshotMap.get(String(item.workOrder.id));
+            broadcastSupabaseChange("work_orders", "UPDATE", item.workOrder, prevSnap ? { previousRecord: prevSnap } : void 0);
+            await runNotificationInServerless(
+              () => dispatchWoAssignmentChangeNotification({
+                ticket: item.workOrder,
+                previousTicket: prevSnap,
+                previousInstallerId: prevSnap?.installerId || prevSnap?.installerUid || null,
+                previousInstallerName: prevSnap?.installerName || item.historyEntry?.previousInstallerName || null,
+                newInstallerId: item.workOrder.installerId || cleanTargetId || null,
+                newInstallerName: item.workOrder.installerName || resolvedBulkLabel,
+                leaderName: user.name,
+                reason: cleanReason,
+                changedAt: now,
+                eventId: String(item.historyEntry?.id || now)
+              }),
+              "BulkReassignNotification"
+            );
+          }
+        }
+      }
+      if (reassigned.length === 0 && failed.length > 0) {
+        const hasScope = failed.some((f) => f.code === "SCOPE_MISMATCH");
+        return res.status(hasScope ? 403 : 400).json({
           success: false,
-          error: `Teknisi "${cleanTargetName || cleanTargetId}" tidak aktif atau di luar cakupan Contractor Anda.`,
-          code: "SCOPE_MISMATCH"
+          partialSuccess: false,
+          count: 0,
+          failedCount: failed.length,
+          error: failed[0].error || "Seluruh proses Bulk Reassign gagal.",
+          code: failed[0].code || "BULK_REASSIGN_FAILED",
+          reassigned,
+          failed
         });
       }
-      for (const rawId of ticketIds) {
-        const key = String(rawId || "").trim();
-        const ticket = db.tickets.find((t) => t.id === key || t.woNumber === key);
-        if (!ticket) {
-          failed.push({ id: key, error: "Work Order tidak ditemukan.", code: "NOT_FOUND" });
-          continue;
-        }
-        if (!checkTicketAccess(ticket, user)) {
-          failed.push({ id: key, error: "Di luar cakupan Contractor/Area Leader.", code: "SCOPE_MISMATCH" });
-          continue;
-        }
-        prevSnapshotMap.set(String(ticket.id), { ...ticket });
-        const prevInstallerSnapshot = ticket.installerName || null;
-        const prevStatusSnapshot = ticket.statusWOInstaller || "Assigned";
-        const preservedStatus = ticket.checkInAt ? ticket.statusWOInstaller : "Assigned";
-        ticket.installerName = targetInstaller.name;
-        ticket.installerId = targetInstaller.id;
-        ticket.installerUid = targetInstaller.id;
-        ticket.installerEmail = targetInstaller.email || targetInstaller.altEmail || ticket.installerEmail;
-        ticket.assignedTo = targetInstaller.name;
-        ticket.assignedToUid = targetInstaller.id;
-        ticket.statusWOInstaller = preservedStatus;
-        ticket.reassignedAt = now;
-        ticket.reassignedBy = user.name;
-        ticket.reassignmentReason = cleanReason;
-        ticket.updatedAt = now;
-        ticket.updatedBy = user.name;
-        const histEntry = {
-          id: "hist_reassign_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
-          woNumber: ticket.woNumber,
-          ticketId: ticket.id,
-          previousInstallerName: prevInstallerSnapshot,
-          newInstallerName: targetInstaller.name,
-          newInstallerId: targetInstaller.id,
-          leaderName: user.name,
-          leaderId: user.id,
-          contractorName: user.contractor || "Mitra Lapangan",
-          timestamp: now,
-          reason: cleanReason,
-          previousStatus: prevStatusSnapshot,
-          newStatus: preservedStatus,
-          sourceAction: prevInstallerSnapshot ? "reassign" : "initial_assignment"
-        };
-        db.assignmentHistory.unshift(histEntry);
-        reassigned.push({ workOrder: ticket, historyEntry: histEntry });
+      if (failed.length > 0 && reassigned.length > 0) {
+        return res.status(207).json({
+          success: false,
+          partialSuccess: true,
+          count: reassigned.length,
+          failedCount: failed.length,
+          error: failed[0].error,
+          code: "PARTIAL_BULK_REASSIGN_FAILURE",
+          reassigned,
+          failed,
+          message: `Sebagian Bulk Reassign selesai: ${reassigned.length} Work Order berhasil dialihkan ke ${resolvedBulkLabel}, ${failed.length} gagal.`
+        });
       }
-      saveDatabaseToDisk();
-    }
-    const resolvedBulkLabel = reassigned[0]?.workOrder?.installerName || cleanTargetName || cleanTargetId;
-    if (reassigned.length > 0) {
-      const woLabels = reassigned.map((item) => item.workOrder?.woNumber || item.workOrder?.id).join(", ");
-      await logServerAuditAsync(
-        "Bulk WO Reassigned by Leader",
-        "assignment",
-        woLabels.slice(0, 120),
-        `Leader ${user.name} melakukan Bulk Reassign ${reassigned.length} WO ke teknisi ${resolvedBulkLabel}. Alasan: ${cleanReason}`,
-        user
-      );
-      for (const item of reassigned) {
-        if (item.workOrder) {
-          const prevSnap = prevSnapshotMap.get(String(item.workOrder.id));
-          broadcastSupabaseChange("work_orders", "UPDATE", item.workOrder, prevSnap ? { previousRecord: prevSnap } : void 0);
-          await runNotificationInServerless(
-            () => dispatchWoAssignmentChangeNotification({
-              ticket: item.workOrder,
-              previousTicket: prevSnap,
-              previousInstallerId: prevSnap?.installerId || prevSnap?.installerUid || null,
-              previousInstallerName: prevSnap?.installerName || item.historyEntry?.previousInstallerName || null,
-              newInstallerId: item.workOrder.installerId || cleanTargetId || null,
-              newInstallerName: item.workOrder.installerName || resolvedBulkLabel,
-              leaderName: user.name,
-              reason: cleanReason,
-              changedAt: now,
-              eventId: String(item.historyEntry?.id || now)
-            }),
-            "BulkReassignNotification"
-          );
-        }
-      }
-    }
-    if (reassigned.length === 0 && failed.length > 0) {
-      const hasScope = failed.some((f) => f.code === "SCOPE_MISMATCH");
-      return res.status(hasScope ? 403 : 400).json({
-        success: false,
+      return res.json({
+        success: true,
         partialSuccess: false,
-        count: 0,
-        failedCount: failed.length,
-        error: failed[0].error || "Seluruh proses Bulk Reassign gagal.",
-        code: failed[0].code || "BULK_REASSIGN_FAILED",
-        reassigned,
-        failed
-      });
-    }
-    if (failed.length > 0 && reassigned.length > 0) {
-      return res.status(207).json({
-        success: false,
-        partialSuccess: true,
         count: reassigned.length,
-        failedCount: failed.length,
-        error: failed[0].error,
-        code: "PARTIAL_BULK_REASSIGN_FAILURE",
+        failedCount: 0,
         reassigned,
         failed,
-        message: `Sebagian Bulk Reassign selesai: ${reassigned.length} Work Order berhasil dialihkan ke ${resolvedBulkLabel}, ${failed.length} gagal.`
+        message: `Berhasil mereassign ${reassigned.length} Work Order ke ${resolvedBulkLabel}.`
+      });
+    } catch (err) {
+      console.error(`[WO_BULK_REASSIGN_HTTP_FATAL] req=${requestId} unexpected exception:`, err?.stack || err);
+      return res.status(500).json({
+        success: false,
+        error: "Terjadi kesalahan internal saat memproses bulk reassign Work Order.",
+        code: "INTERNAL_ERROR",
+        requestId
       });
     }
-    return res.json({
-      success: true,
-      partialSuccess: false,
-      count: reassigned.length,
-      failedCount: 0,
-      reassigned,
-      failed,
-      message: `Berhasil mereassign ${reassigned.length} Work Order ke ${resolvedBulkLabel}.`
-    });
   });
   app.get("/api/leader/assignment-feed", requireAuth, async (req, res) => {
     try {

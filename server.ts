@@ -99,6 +99,7 @@ import {
   getWaTemplatesFromSupabase,
   insertWaTemplateToSupabase,
   deleteWaTemplateInSupabase,
+  postgresRowToWaTemplate,
   getUserPreferencesFromSupabase,
   saveUserPreferencesToSupabase,
   insertSystemErrorLogToSupabase,
@@ -4325,7 +4326,7 @@ export async function createExpressApp(options?: {
         unreadSummary,
         contractors: db.contractors,
         coverageAreas: db.coverageAreas,
-        templates: isCriticalMode ? [] : db.templates,
+        templates: isCriticalMode ? [] : (db.templates || []).map(postgresRowToWaTemplate),
         globalConfig: db.appSettings?.global_config || db.globalConfig,
         rolePermissions: rolePermBundle?.permissions,
         sheetsConfig: (!isCriticalMode && user?.role === 'super_admin') ? (db.appSettings?.google_sheets_config || db.sheetsConfig) : undefined,
@@ -4400,7 +4401,9 @@ export async function createExpressApp(options?: {
         }
       }
 
-      templatesList = (sbTemplates.success && sbTemplates.data) ? sbTemplates.data : (isLocalJsonModeAllowed() && !isCriticalMode ? db.templates : []);
+      templatesList = (sbTemplates.success && sbTemplates.data)
+        ? sbTemplates.data.map(postgresRowToWaTemplate)
+        : (isLocalJsonModeAllowed() && !isCriticalMode ? (db.templates || []).map(postgresRowToWaTemplate) : []);
     } catch {
       if (!isLocalJsonModeAllowed()) {
         return res.status(503).json({
@@ -4412,7 +4415,7 @@ export async function createExpressApp(options?: {
       baseTickets = db.tickets;
       contractorsList = isSecondaryMode ? [] : db.contractors;
       coverageAreasList = isSecondaryMode ? [] : db.coverageAreas;
-      templatesList = isCriticalMode ? [] : db.templates;
+      templatesList = isCriticalMode ? [] : (db.templates || []).map(postgresRowToWaTemplate);
     }
 
     const todayWIB = getJakartaDateStringServer(getNow());
@@ -7227,16 +7230,35 @@ export async function createExpressApp(options?: {
   // Assign Ticket Personnel (Strictly Leader Role ONLY)
   app.post('/api/tickets/assign', requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
     const requestId = `req_assign_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const { ticketId, ticketIds, woNumber, installerId, installerName, slotTime, remarks, reason } = req.body || {};
-    const requireUnassigned = req.body?.requireUnassigned !== false;
+    try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { ticketId, ticketIds, woNumber, installerId, installerName, slotTime, remarks, reason } = body;
+    const requireUnassigned = body.requireUnassigned !== false;
     const rawIdemHeader = req.headers['x-idempotency-key'];
     const idempotencyKey =
-      typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.trim()
-        ? req.body.idempotencyKey.trim()
+      typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim()
+        ? body.idempotencyKey.trim()
         : typeof rawIdemHeader === 'string' && rawIdemHeader.trim()
         ? rawIdemHeader.trim()
         : undefined;
-    const effInstallerInput = String(installerName || installerId || '').trim();
+
+    if (
+      (installerId !== undefined && installerId !== null && typeof installerId !== 'string') ||
+      (installerName !== undefined && installerName !== null && typeof installerName !== 'string')
+    ) {
+      return res.status(400).json({ success: false, error: 'Format ID atau nama teknisi tujuan tidak valid.', code: 'INVALID_INPUT', requestId });
+    }
+    if (
+      (slotTime !== undefined && slotTime !== null && typeof slotTime !== 'string') ||
+      (remarks !== undefined && remarks !== null && typeof remarks !== 'string') ||
+      (reason !== undefined && reason !== null && typeof reason !== 'string')
+    ) {
+      return res.status(400).json({ success: false, error: 'Format field opsional (slotTime/remarks/reason) harus berupa teks.', code: 'INVALID_INPUT', requestId });
+    }
+
+    const cleanInstallerId = typeof installerId === 'string' ? installerId.replace(/\s+/g, ' ').trim() : '';
+    const cleanInstallerName = typeof installerName === 'string' ? installerName.replace(/\s+/g, ' ').trim() : '';
+    const effInstallerInput = cleanInstallerName || cleanInstallerId;
     if (!effInstallerInput) {
       return res.status(400).json({ success: false, error: 'ID atau nama teknisi tujuan wajib diisi.', code: 'INVALID_INPUT', requestId });
     }
@@ -7250,18 +7272,34 @@ export async function createExpressApp(options?: {
       });
     }
 
+    if (ticketIds !== undefined && !Array.isArray(ticketIds)) {
+      return res.status(400).json({ success: false, error: 'Daftar ID Work Order harus berupa array.', code: 'INVALID_ID', requestId });
+    }
+    if (Array.isArray(ticketIds) && ticketIds.some(x => x !== null && x !== undefined && typeof x !== 'string')) {
+      return res.status(400).json({ success: false, error: 'Setiap item ID Work Order wajib berupa string yang valid.', code: 'INVALID_ID', requestId });
+    }
+    if (
+      (ticketId !== undefined && ticketId !== null && typeof ticketId !== 'string') ||
+      (woNumber !== undefined && woNumber !== null && typeof woNumber !== 'string')
+    ) {
+      return res.status(400).json({ success: false, error: 'Format ID atau nomor WO wajib berupa string yang valid.', code: 'INVALID_ID', requestId });
+    }
+
     const rawIds: string[] = Array.isArray(ticketIds)
-      ? ticketIds.map(x => String(x || '').trim()).filter(Boolean)
-      : ticketId
-      ? [String(ticketId).trim()]
-      : woNumber
-      ? [String(woNumber).trim()]
+      ? ticketIds.filter((x): x is string => typeof x === 'string').map(x => x.trim()).filter(Boolean)
+      : typeof ticketId === 'string' && ticketId.trim()
+      ? [ticketId.trim()]
+      : typeof woNumber === 'string' && woNumber.trim()
+      ? [woNumber.trim()]
       : [];
     const assignedIds = Array.from(new Set(rawIds));
     if (assignedIds.length === 0) {
       return res.status(400).json({ success: false, error: 'Daftar ID atau nomor WO wajib disertakan.', code: 'INVALID_ID', requestId });
     }
 
+    const cleanSlotTime = typeof slotTime === 'string' && slotTime.trim() ? slotTime.trim() : undefined;
+    const cleanRemarks = typeof remarks === 'string' && remarks.trim() ? remarks.trim() : undefined;
+    const cleanReason = typeof reason === 'string' && reason.trim() ? reason.trim() : undefined;
     const now = new Date().toISOString();
 
     if (isSupabaseMode()) {
@@ -7303,11 +7341,11 @@ export async function createExpressApp(options?: {
         }
         const assignRes = await assignTicketInSupabase({
           workOrderIdOrWoNumber: id,
-          installerId: installerId ? String(installerId).trim() : undefined,
-          installerName: installerName ? String(installerName).trim() : undefined,
-          slotTime,
-          remarks,
-          reason,
+          installerId: cleanInstallerId || undefined,
+          installerName: cleanInstallerName || undefined,
+          slotTime: cleanSlotTime,
+          remarks: cleanRemarks,
+          reason: cleanReason,
           performedBy: req.user!.name,
           performedByRole: req.user!.role,
           performedById: req.user!.id,
@@ -7343,7 +7381,7 @@ export async function createExpressApp(options?: {
             : (err.code === 'SCOPE_MISMATCH' || err.code === 'REQUIRE_LEADER_ROLE' || err.code === 'PROTECTED_RECORD' || err.code === 'PROTECTED_PRODUCTION_RECORD') ? 403
             : err.code === 'NOT_FOUND' ? 404
             : (err.code === 'WO_DELETED_OR_ARCHIVED' || err.code === 'WO_ALREADY_ASSIGNED' || err.code === 'WO_COMPLETED_OR_CLOSED') ? 409
-            : (err.code === 'INVALID_INPUT' || err.code === 'INVALID_ID') ? 400
+            : (err.code === 'INVALID_INPUT' || err.code === 'INVALID_ID' || err.code === 'INVALID_WO_NUMBER') ? 400
             : (err.code === 'ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT') ? 500
             : 500;
           console.warn(`[WO_ASSIGN_HTTP] req=${requestId} endpoint=/api/tickets/assign status=${status} code=${err.code} wo=${err.woNumber || err.id} stage=${err.stage || '-'}`);
@@ -7368,7 +7406,7 @@ export async function createExpressApp(options?: {
             e.code === 'WO_ALREADY_ASSIGNED' ||
             e.code === 'WO_COMPLETED_OR_CLOSED'
         );
-        const hasInvalid = errors.some(e => e.code === 'INVALID_INPUT' || e.code === 'INVALID_ID');
+        const hasInvalid = errors.some(e => e.code === 'INVALID_INPUT' || e.code === 'INVALID_ID' || e.code === 'INVALID_WO_NUMBER');
         const hasPartialFailure = errors.some(e => e.code === 'ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT');
         const status = hasUnavailable ? 503 : hasScope ? 403 : hasConflict ? 409 : hasInvalid ? 400 : 500;
         const topErr = hasPartialFailure
@@ -7628,24 +7666,45 @@ export async function createExpressApp(options?: {
 
     return res.status(503).json({
       error: 'Database authoritative Supabase tidak tersedia.',
-      code: 'DATABASE_UNAVAILABLE'
+      code: 'DATABASE_UNAVAILABLE',
+      requestId
     });
+    } catch (err: any) {
+      console.error(`[WO_ASSIGN_HTTP_FATAL] req=${requestId} unexpected exception:`, err?.stack || err);
+      return res.status(500).json({
+        success: false,
+        error: 'Terjadi kesalahan internal saat menyimpan penugasan Work Order.',
+        code: 'INTERNAL_ERROR',
+        requestId
+      });
+    }
   });
 
   // Reassign WO (Strictly Leader Role ONLY within Contractor + Area scope)
   app.post('/api/tickets/reassign', requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
-    const { ticketId, woNumber, previousInstallerName, newInstallerId, installerId, newInstallerName, reason, contractorName } = req.body;
-    const effNewInstId = (newInstallerId || installerId || '').trim() || undefined;
-    const effNewInstName = (newInstallerName || '').trim() || undefined;
+    const requestId = `req_reassign_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { ticketId, woNumber, previousInstallerName, newInstallerId, installerId, newInstallerName, reason, contractorName } = body;
+    if (
+      (newInstallerId !== undefined && newInstallerId !== null && typeof newInstallerId !== 'string') ||
+      (installerId !== undefined && installerId !== null && typeof installerId !== 'string') ||
+      (newInstallerName !== undefined && newInstallerName !== null && typeof newInstallerName !== 'string') ||
+      (reason !== undefined && reason !== null && typeof reason !== 'string')
+    ) {
+      return res.status(400).json({ success: false, error: 'Format payload reassign tidak valid.', code: 'INVALID_INPUT', requestId });
+    }
+    const effNewInstId = (typeof newInstallerId === 'string' ? newInstallerId : typeof installerId === 'string' ? installerId : '').trim() || undefined;
+    const effNewInstName = (typeof newInstallerName === 'string' ? newInstallerName : '').trim() || undefined;
 
     if (!woNumber && !ticketId) {
-      return res.status(400).json({ success: false, error: 'WO Number atau ID Tiket wajib disertakan.', code: 'INVALID_ID' });
+      return res.status(400).json({ success: false, error: 'WO Number atau ID Tiket wajib disertakan.', code: 'INVALID_ID', requestId });
     }
     if (!effNewInstId && !effNewInstName) {
-      return res.status(400).json({ success: false, error: 'Teknisi baru tujuan wajib dipilih.', code: 'INVALID_INPUT' });
+      return res.status(400).json({ success: false, error: 'Teknisi baru tujuan wajib dipilih.', code: 'INVALID_INPUT', requestId });
     }
     if (!reason || reason.trim().length < 5) {
-      return res.status(400).json({ success: false, error: 'Alasan reassign wajib diisi minimal 5 karakter untuk keperluan audit.', code: 'INVALID_REASON' });
+      return res.status(400).json({ success: false, error: 'Alasan reassign wajib diisi minimal 5 karakter untuk keperluan audit.', code: 'INVALID_REASON', requestId });
     }
 
     if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
@@ -7656,7 +7715,6 @@ export async function createExpressApp(options?: {
       });
     }
 
-    const requestId = `req_reassign_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const now = new Date().toISOString();
 
     if (isSupabaseMode()) {
@@ -7859,8 +7917,18 @@ export async function createExpressApp(options?: {
 
     return res.status(503).json({
       error: 'Database authoritative Supabase tidak tersedia.',
-      code: 'DATABASE_UNAVAILABLE'
+      code: 'DATABASE_UNAVAILABLE',
+      requestId
     });
+    } catch (err: any) {
+      console.error(`[WO_REASSIGN_HTTP_FATAL] req=${requestId} unexpected exception:`, err?.stack || err);
+      return res.status(500).json({
+        success: false,
+        error: 'Terjadi kesalahan internal saat memproses reassign Work Order.',
+        code: 'INTERNAL_ERROR',
+        requestId
+      });
+    }
   });
 
   // Save Technical Report
@@ -17387,16 +17455,16 @@ export async function createExpressApp(options?: {
         if (!isLocalJsonModeAllowed()) {
           return res.status(503).json({ success: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Database authoritative Supabase tidak tersedia.' } });
         }
-        return res.json({ success: true, data: db.templates || [] });
+        return res.json({ success: true, data: (db.templates || []).map(postgresRowToWaTemplate) });
       }
       const result = await getWaTemplatesFromSupabase();
       if (!result.success) {
         if (!isLocalJsonModeAllowed()) {
           return res.status(503).json({ success: false, error: result.error || { code: 'DATABASE_UNAVAILABLE', message: 'Database authoritative Supabase tidak tersedia.' } });
         }
-        return res.json({ success: true, data: db.templates || [] });
+        return res.json({ success: true, data: (db.templates || []).map(postgresRowToWaTemplate) });
       }
-      return res.json({ success: true, data: result.data || [] });
+      return res.json({ success: true, data: (result.data || []).map(postgresRowToWaTemplate) });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: { code: 'INTERNAL_ERROR', message: err?.message } });
     }
@@ -20326,19 +20394,29 @@ export async function createExpressApp(options?: {
   });
 
   app.post('/api/tickets/bulk-reassign', requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res: Response) => {
+    const requestId = `req_bulk_reassign_${Date.now().toString(36)}`;
+    try {
     const user = req.user!;
-    const { ticketIds, newInstallerName, newInstallerId, reason } = req.body || {};
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { ticketIds, newInstallerName, newInstallerId, reason } = body;
 
-    if (!Array.isArray(ticketIds) || ticketIds.length === 0) {
-      return res.status(400).json({ success: false, error: 'Daftar ID Work Order wajib dipilih minimal 1 tiket.', code: 'INVALID_ID' });
+    if (!Array.isArray(ticketIds) || ticketIds.length === 0 || ticketIds.some(x => x !== null && x !== undefined && typeof x !== 'string')) {
+      return res.status(400).json({ success: false, error: 'Daftar ID Work Order wajib dipilih minimal 1 tiket yang valid.', code: 'INVALID_ID', requestId });
     }
-    const cleanTargetName = String(newInstallerName || '').trim();
-    const cleanTargetId = String(newInstallerId || '').trim();
+    if (
+      (newInstallerName !== undefined && newInstallerName !== null && typeof newInstallerName !== 'string') ||
+      (newInstallerId !== undefined && newInstallerId !== null && typeof newInstallerId !== 'string') ||
+      (reason !== undefined && reason !== null && typeof reason !== 'string')
+    ) {
+      return res.status(400).json({ success: false, error: 'Format payload bulk reassign tidak valid.', code: 'INVALID_INPUT', requestId });
+    }
+    const cleanTargetName = typeof newInstallerName === 'string' ? newInstallerName.trim() : '';
+    const cleanTargetId = typeof newInstallerId === 'string' ? newInstallerId.trim() : '';
     if (!cleanTargetName && !cleanTargetId) {
-      return res.status(400).json({ success: false, error: 'Teknisi tujuan baru wajib dipilih.', code: 'INVALID_INPUT' });
+      return res.status(400).json({ success: false, error: 'Teknisi tujuan baru wajib dipilih.', code: 'INVALID_INPUT', requestId });
     }
-    if (!reason || String(reason).trim().length < 5) {
-      return res.status(400).json({ success: false, error: 'Alasan bulk reassign wajib diisi minimal 5 karakter untuk keperluan audit.', code: 'INVALID_REASON' });
+    if (!reason || reason.trim().length < 5) {
+      return res.status(400).json({ success: false, error: 'Alasan bulk reassign wajib diisi minimal 5 karakter untuk keperluan audit.', code: 'INVALID_REASON', requestId });
     }
     if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
       return res.status(503).json({
@@ -20546,6 +20624,15 @@ export async function createExpressApp(options?: {
       failed,
       message: `Berhasil mereassign ${reassigned.length} Work Order ke ${resolvedBulkLabel}.`
     });
+    } catch (err: any) {
+      console.error(`[WO_BULK_REASSIGN_HTTP_FATAL] req=${requestId} unexpected exception:`, err?.stack || err);
+      return res.status(500).json({
+        success: false,
+        error: 'Terjadi kesalahan internal saat memproses bulk reassign Work Order.',
+        code: 'INTERNAL_ERROR',
+        requestId
+      });
+    }
   });
 
   app.get('/api/leader/assignment-feed', requireAuth, async (req: AuthenticatedRequest, res: Response) => {

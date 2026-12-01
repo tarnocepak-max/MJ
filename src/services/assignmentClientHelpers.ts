@@ -188,7 +188,23 @@ export function validateBulkAssignSelection(params: {
     };
   }
 
-  const uniqueIds = Array.from(new Set((selectedIds || []).map(id => String(id || '').trim()).filter(Boolean)));
+  const rawSelected = Array.isArray(selectedIds) ? selectedIds : [];
+  const hasInvalidIdItem = rawSelected.some(id => typeof id !== 'string' || !id.trim());
+  if (hasInvalidIdItem && rawSelected.length > 0) {
+    const hasNonString = rawSelected.some(id => id !== null && id !== undefined && typeof id !== 'string');
+    if (hasNonString) {
+      return {
+        valid: false,
+        code: 'INVALID_ID',
+        error: 'Format ID Work Order yang dipilih tidak valid.',
+        eligibleTickets: [],
+        ineligibleTickets: []
+      };
+    }
+  }
+  const uniqueIds = Array.from(
+    new Set(rawSelected.filter((id): id is string => typeof id === 'string').map(id => id.trim()).filter(Boolean))
+  );
   if (uniqueIds.length === 0) {
     return {
       valid: false,
@@ -199,8 +215,8 @@ export function validateBulkAssignSelection(params: {
     };
   }
 
-  const cleanInstName = String(installerName || '').trim();
-  const cleanInstId = String(installerId || '').trim();
+  const cleanInstName = typeof installerName === 'string' ? installerName.trim() : '';
+  const cleanInstId = typeof installerId === 'string' ? installerId.trim() : '';
   if (!cleanInstName && !cleanInstId) {
     return {
       valid: false,
@@ -229,7 +245,7 @@ export function validateBulkAssignSelection(params: {
     };
   }
 
-  const resolvedInstId = String(matchedInstaller.id || '').trim();
+  const resolvedInstId = typeof matchedInstaller.id === 'string' ? matchedInstaller.id.trim() : '';
   if (!resolvedInstId || /^inst-\d{10,}$/.test(resolvedInstId)) {
     return {
       valid: false,
@@ -291,6 +307,14 @@ export function validateBulkAssignSelection(params: {
     const t = ticketMap.get(id);
     if (!t) {
       missingIds.push(id);
+      continue;
+    }
+    if (typeof t.woNumber !== 'string' || !t.woNumber.trim()) {
+      ineligibleTickets.push({
+        ticket: t,
+        code: 'INVALID_WO_NUMBER',
+        reason: `Work Order (${t.id}) tidak memiliki Nomor WO yang valid.`
+      });
       continue;
     }
     if (!isTicketInLeaderScope(t, leader)) {

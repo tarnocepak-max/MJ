@@ -1952,7 +1952,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCoverageAreas(data.coverageAreas);
     }
     if (Array.isArray(data.templates) && data.templates.length > 0) {
-      setTemplates(data.templates);
+      setTemplates(
+        data.templates
+          .filter((tpl: any) => tpl && typeof tpl === 'object')
+          .map((tpl: any) => {
+            const payload = tpl.payload && typeof tpl.payload === 'object' ? tpl.payload : {};
+            const resolvedBody =
+              typeof tpl.messageBody === 'string'
+                ? tpl.messageBody
+                : typeof tpl.body === 'string'
+                ? tpl.body
+                : typeof payload.messageBody === 'string'
+                ? payload.messageBody
+                : '';
+            return {
+              id: String(tpl.id || payload.id || ''),
+              name: typeof tpl.name === 'string' ? tpl.name : String(payload.name || ''),
+              description: typeof tpl.description === 'string' ? tpl.description : String(payload.description || ''),
+              category: typeof tpl.category === 'string' ? tpl.category : String(payload.category || ''),
+              messageBody: resolvedBody,
+              availableVariables: Array.isArray(tpl.availableVariables)
+                ? tpl.availableVariables
+                : Array.isArray(payload.availableVariables)
+                ? payload.availableVariables
+                : [],
+              isDefault: typeof tpl.isDefault === 'boolean' ? tpl.isDefault : Boolean(payload.isDefault),
+              active: tpl.active !== false,
+              editableByRole: Array.isArray(tpl.editableByRole)
+                ? tpl.editableByRole
+                : Array.isArray(payload.editableByRole)
+                ? payload.editableByRole
+                : ['super_admin', 'dispatch', 'leader'],
+              createdBy: tpl.createdBy || tpl.created_by || payload.createdBy || 'System',
+              updatedBy: tpl.updatedBy || tpl.updated_by || payload.updatedBy || 'System',
+              version: typeof tpl.version === 'number' ? tpl.version : typeof payload.version === 'number' ? payload.version : 1,
+              lastUpdated: tpl.lastUpdated || tpl.updated_at || payload.lastUpdated || new Date().toISOString()
+            } as WhatsAppTemplate;
+          })
+      );
     }
 
     if (data.serverTime) {
@@ -7047,10 +7084,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
 
+    if (typeof ticketId !== 'string' || !ticketId.trim()) {
+      const errMsg = 'ID Work Order tidak valid.';
+      toast.error(errMsg, 'Validasi Gagal');
+      return { success: false, count: 0, error: errMsg };
+    }
+
     const targetTicket = getTicketById(ticketId);
     if (!targetTicket) {
       const errMsg = `Work Order (${ticketId}) tidak ditemukan di state lokal.`;
       toast.error(errMsg, 'Penugasan Gagal');
+      return { success: false, count: 0, error: errMsg };
+    }
+
+    if (typeof targetTicket.woNumber !== 'string' || !targetTicket.woNumber.trim()) {
+      const errMsg = `Work Order (${targetTicket.id}) tidak memiliki Nomor WO yang valid.`;
+      toast.error(errMsg, 'Validasi Gagal');
       return { success: false, count: 0, error: errMsg };
     }
 
@@ -7069,8 +7118,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     // Validate active installer ID & account in Leader scope
-    const cleanInstName = String(installerName || '').trim();
-    const cleanInstId = String(installerId || '').trim();
+    const cleanInstName = typeof installerName === 'string' ? installerName.trim() : '';
+    const cleanInstId = typeof installerId === 'string' ? installerId.trim() : '';
     if (!cleanInstName && !cleanInstId) {
       const errMsg = 'Nama atau ID teknisi tujuan wajib dipilih.';
       toast.error(errMsg, 'Validasi Gagal');
@@ -7180,22 +7229,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, count: 0, failedCount: 1, error: errMsg, requestId: json?.requestId };
       }
 
-      const wfRes = executeWorkflowsOnTicket(
-        { ...targetTicket, ...authoritativeWo },
-        'installer_assigned',
-        workflowRules,
-        templates,
-        currentUser.name,
-        currentUser.role
-      );
-      if (wfRes.logs.length > 0) {
-        setTicketActivities(act => [...wfRes.logs, ...act]);
-      }
-
-      const committedWo: Ticket = {
-        ...wfRes.ticket,
+      let committedWo: Ticket = {
+        ...targetTicket,
         ...authoritativeWo
       };
+      try {
+        const wfRes = executeWorkflowsOnTicket(
+          committedWo,
+          'installer_assigned',
+          workflowRules,
+          templates,
+          currentUser.name,
+          currentUser.role
+        );
+        if (wfRes.logs.length > 0) {
+          setTicketActivities(act => [...wfRes.logs, ...act]);
+        }
+        committedWo = {
+          ...wfRes.ticket,
+          ...authoritativeWo
+        };
+      } catch (wfErr) {
+        console.warn('[WO_ASSIGN] Post-commit workflow execution warning:', wfErr);
+      }
+
       setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...committedWo } : t)));
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
@@ -7247,15 +7304,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
 
-    const cleanIds = Array.from(new Set((ticketIds || []).map(id => String(id || '').trim()).filter(Boolean)));
+    const rawTicketIds = Array.isArray(ticketIds) ? ticketIds : [];
+    if (rawTicketIds.some(id => id !== null && id !== undefined && typeof id !== 'string')) {
+      const errMsg = 'Format ID Work Order yang dipilih tidak valid.';
+      toast.error(errMsg, 'Validasi Gagal');
+      return { success: false, count: 0, error: errMsg };
+    }
+    const cleanIds = Array.from(
+      new Set(rawTicketIds.filter((id): id is string => typeof id === 'string').map(id => id.trim()).filter(Boolean))
+    );
     if (cleanIds.length === 0) {
       const errMsg = 'Pilih minimal 1 Work Order yang akan ditugaskan.';
       toast.warning(errMsg, 'Pilih Work Order');
       return { success: false, count: 0, error: errMsg };
     }
 
-    const cleanInstName = String(installerName || '').trim();
-    const cleanInstId = String(installerId || '').trim();
+    const cleanInstName = typeof installerName === 'string' ? installerName.trim() : '';
+    const cleanInstId = typeof installerId === 'string' ? installerId.trim() : '';
     if (!cleanInstName && !cleanInstId) {
       const errMsg = 'Teknisi tujuan penugasan wajib dipilih.';
       toast.warning(errMsg, 'Validasi Gagal');
@@ -7309,6 +7374,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toast.error(errMsg, 'WO Tidak Ditemukan');
         return { success: false, count: 0, error: errMsg };
       }
+      if (typeof t.woNumber !== 'string' || !t.woNumber.trim()) {
+        const errMsg = `Work Order (${t.id}) tidak memiliki Nomor WO yang valid.`;
+        toast.error(errMsg, 'Validasi Gagal');
+        return { success: false, count: 0, error: errMsg };
+      }
       if (!isTicketInLeaderScope(t, currentUser)) {
         const errMsg = `Akses Ditolak: WO ${t.woNumber} berada di luar cakupan Contractor/Area Anda.`;
         toast.error(errMsg, 'Di Luar Cakupan');
@@ -7330,8 +7400,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
 
-    const resolvedInstName = matchedInstaller.name;
-    const resolvedInstId = matchedInstaller.id;
+    const resolvedInstName = typeof matchedInstaller.name === 'string' && matchedInstaller.name.trim()
+      ? matchedInstaller.name.trim()
+      : cleanInstName;
+    const resolvedInstId = typeof matchedInstaller.id === 'string' ? matchedInstaller.id.trim() : '';
+    if (!resolvedInstId || !resolvedInstName) {
+      const errMsg = 'Data akun teknisi tidak valid (ID atau nama teknisi kosong).';
+      toast.error(errMsg, 'Teknisi Tidak Valid');
+      return { success: false, count: 0, error: errMsg };
+    }
+    const cleanSlotTime = typeof slotTime === 'string' && slotTime.trim() ? slotTime.trim() : undefined;
+    const cleanRemarks = typeof remarks === 'string' && remarks.trim() ? remarks.trim() : undefined;
+    const cleanInstContact = typeof matchedInstaller.phone === 'string' && matchedInstaller.phone.trim() ? matchedInstaller.phone.trim() : undefined;
+
     targetTickets.forEach(t => inFlightAssignmentKeysRef.current.add(t.id));
     setSyncStatus('SYNCING');
     const idempotencyKey = `bulk_assign_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -7346,9 +7427,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ticketIds: targetTickets.map(t => t.id),
           installerName: resolvedInstName,
           installerId: resolvedInstId,
-          installerContact: matchedInstaller.phone,
-          slotTime,
-          remarks,
+          ...(cleanInstContact ? { installerContact: cleanInstContact } : {}),
+          ...(cleanSlotTime ? { slotTime: cleanSlotTime } : {}),
+          ...(cleanRemarks ? { remarks: cleanRemarks } : {}),
           requireUnassigned: true,
           idempotencyKey
         })
@@ -7431,16 +7512,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const committedById = new Map<string, Ticket>();
       for (const wo of returnedWorkOrders) {
         const prevItem = currentTicketsMap.get(wo.id);
-        const wfRes = executeWorkflowsOnTicket(
-          { ...(prevItem || {}), ...wo } as Ticket,
-          'installer_assigned',
-          workflowRules,
-          templates,
-          currentUser.name,
-          currentUser.role
-        );
-        if (wfRes.logs.length > 0) workflowLogs.push(...wfRes.logs);
-        committedById.set(wo.id, { ...wfRes.ticket, ...wo });
+        const baseMerged = { ...(prevItem || {}), ...wo } as Ticket;
+        try {
+          const wfRes = executeWorkflowsOnTicket(
+            baseMerged,
+            'installer_assigned',
+            workflowRules,
+            templates,
+            currentUser.name,
+            currentUser.role
+          );
+          if (wfRes.logs.length > 0) workflowLogs.push(...wfRes.logs);
+          committedById.set(wo.id, { ...wfRes.ticket, ...wo });
+        } catch (wfErr) {
+          console.warn(`[WO_BULK_ASSIGN] Post-commit workflow execution warning for ${wo.id}:`, wfErr);
+          committedById.set(wo.id, baseMerged);
+        }
       }
 
       if (workflowLogs.length > 0) {
