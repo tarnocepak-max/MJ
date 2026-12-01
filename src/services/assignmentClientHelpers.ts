@@ -98,6 +98,278 @@ export function isTicketInLeaderScope(
   return isScopeStringMatch(ticketArea, leaderArea);
 }
 
+export function isTicketAssignedName(installerName?: string | null): boolean {
+  const n = String(installerName || '').trim().toLowerCase();
+  return Boolean(n && n !== 'unassigned' && n !== '-');
+}
+
+export function isTicketUnassignedForInitialAssign(
+  ticket: Pick<
+    Ticket,
+    'id' | 'woNumber' | 'installerName' | 'installerId' | 'statusWOInstaller' | 'statusWOAgent' | 'ticketResult' | 'isDeleted' | 'isArchived'
+  > & { installerUid?: string; assignedTo?: string; assignedToUid?: string }
+): { unassigned: boolean; code?: string; reason?: string } {
+  if (!ticket) {
+    return { unassigned: false, code: 'NOT_FOUND', reason: 'Work Order tidak ditemukan.' };
+  }
+  const woLabel = ticket.woNumber || ticket.id;
+  if (ticket.isDeleted || ticket.isArchived) {
+    return {
+      unassigned: false,
+      code: 'WO_DELETED_OR_ARCHIVED',
+      reason: `WO ${woLabel} sudah dihapus atau diarsipkan.`
+    };
+  }
+  if (
+    ticket.statusWOInstaller === 'Completed' ||
+    ticket.statusWOInstaller === 'Installed' ||
+    ticket.statusWOAgent === 'Done' ||
+    ticket.statusWOAgent === 'Closed' ||
+    ticket.ticketResult === 'Closed'
+  ) {
+    return {
+      unassigned: false,
+      code: 'WO_COMPLETED_OR_CLOSED',
+      reason: `WO ${woLabel} sudah selesai atau ditutup sehingga tidak dapat ditugaskan.`
+    };
+  }
+
+  const instId = String(ticket.installerId || ticket.installerUid || ticket.assignedToUid || '').trim();
+  const statusNorm = String(ticket.statusWOInstaller || '').trim().toLowerCase();
+  if (
+    isTicketAssignedName(ticket.installerName) ||
+    Boolean(instId) ||
+    (Boolean(statusNorm) && statusNorm !== 'unassigned')
+  ) {
+    const owner = isTicketAssignedName(ticket.installerName)
+      ? String(ticket.installerName).trim()
+      : instId || ticket.statusWOInstaller || 'teknisi lain';
+    return {
+      unassigned: false,
+      code: 'WO_ALREADY_ASSIGNED',
+      reason: `WO ${woLabel} sudah ditugaskan ke ${owner}. Gunakan fitur Reassign WO untuk mengalihkan teknisi.`
+    };
+  }
+
+  return { unassigned: true };
+}
+
+export interface BulkAssignSelectionValidationResult {
+  valid: boolean;
+  code?: string;
+  error?: string;
+  installer?: User;
+  eligibleTickets: Ticket[];
+  ineligibleTickets: Array<{ ticket: Ticket; code: string; reason: string }>;
+}
+
+export function validateBulkAssignSelection(params: {
+  selectedIds: string[];
+  allTickets: Ticket[];
+  users: User[];
+  leader: Pick<User, 'id' | 'name' | 'role' | 'contractorId' | 'contractor' | 'area'>;
+  installerName?: string | null;
+  installerId?: string | null;
+  quotaInfo?: {
+    enforceStrictLimit: boolean;
+    assignedCount: number;
+    maxLimit: number;
+  };
+}): BulkAssignSelectionValidationResult {
+  const { selectedIds, allTickets, users, leader, installerName, installerId, quotaInfo } = params;
+
+  if (String(leader?.role || '').trim().toLowerCase() !== 'leader') {
+    return {
+      valid: false,
+      code: 'REQUIRE_LEADER_ROLE',
+      error: 'Akses Ditolak: Hanya akun dengan role Leader yang berwenang melakukan assignment WO.',
+      eligibleTickets: [],
+      ineligibleTickets: []
+    };
+  }
+
+  const uniqueIds = Array.from(new Set((selectedIds || []).map(id => String(id || '').trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    return {
+      valid: false,
+      code: 'NO_WO_SELECTED',
+      error: 'Pilih minimal 1 Work Order sebelum menekan tombol Tugaskan.',
+      eligibleTickets: [],
+      ineligibleTickets: []
+    };
+  }
+
+  const cleanInstName = String(installerName || '').trim();
+  const cleanInstId = String(installerId || '').trim();
+  if (!cleanInstName && !cleanInstId) {
+    return {
+      valid: false,
+      code: 'NO_INSTALLER_SELECTED',
+      error: 'Pilih teknisi tujuan terlebih dahulu sebelum menekan tombol Tugaskan.',
+      eligibleTickets: [],
+      ineligibleTickets: []
+    };
+  }
+
+  const matchedInstaller = resolveTargetInstallerClient(
+    users,
+    cleanInstName,
+    leader.contractorId,
+    leader.contractor,
+    cleanInstId || undefined
+  );
+
+  if (!matchedInstaller) {
+    return {
+      valid: false,
+      code: 'INSTALLER_NOT_FOUND',
+      error: `Akun teknisi "${cleanInstName || cleanInstId}" tidak ditemukan di direktori Installer aktif.`,
+      eligibleTickets: [],
+      ineligibleTickets: []
+    };
+  }
+
+  const resolvedInstId = String(matchedInstaller.id || '').trim();
+  if (!resolvedInstId || /^inst-\d{10,}$/.test(resolvedInstId)) {
+    return {
+      valid: false,
+      code: 'INSTALLER_ID_INVALID',
+      error: `Akun teknisi "${matchedInstaller.name}" tidak memiliki ID akun Supabase yang valid.`,
+      eligibleTickets: [],
+      ineligibleTickets: []
+    };
+  }
+
+  if (matchedInstaller.active === false || matchedInstaller.isDeleted || matchedInstaller.isArchived) {
+    return {
+      valid: false,
+      code: 'INSTALLER_INACTIVE',
+      error: `Teknisi "${matchedInstaller.name}" sedang tidak aktif atau telah dihapus/diarsipkan dari sistem.`,
+      eligibleTickets: [],
+      ineligibleTickets: []
+    };
+  }
+
+  if (
+    (leader.contractorId || leader.contractor) &&
+    !isContractorScopeMatchClient(
+      leader.contractorId,
+      leader.contractor,
+      matchedInstaller.contractorId,
+      matchedInstaller.contractor
+    )
+  ) {
+    return {
+      valid: false,
+      code: 'SCOPE_MISMATCH',
+      error: `Akses Ditolak: Teknisi "${matchedInstaller.name}" berasal dari vendor lain (${matchedInstaller.contractor || matchedInstaller.contractorId || '-'}).`,
+      eligibleTickets: [],
+      ineligibleTickets: []
+    };
+  }
+
+  if (leader.area && matchedInstaller.area && !isScopeStringMatch(leader.area, matchedInstaller.area)) {
+    return {
+      valid: false,
+      code: 'SCOPE_MISMATCH',
+      error: `Akses Ditolak: Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${leader.area}).`,
+      eligibleTickets: [],
+      ineligibleTickets: []
+    };
+  }
+
+  const ticketMap = new Map<string, Ticket>();
+  for (const t of allTickets || []) {
+    if (t?.id) ticketMap.set(t.id, t);
+  }
+
+  const eligibleTickets: Ticket[] = [];
+  const ineligibleTickets: Array<{ ticket: Ticket; code: string; reason: string }> = [];
+  const missingIds: string[] = [];
+
+  for (const id of uniqueIds) {
+    const t = ticketMap.get(id);
+    if (!t) {
+      missingIds.push(id);
+      continue;
+    }
+    if (!isTicketInLeaderScope(t, leader)) {
+      ineligibleTickets.push({
+        ticket: t,
+        code: 'SCOPE_MISMATCH',
+        reason: `WO ${t.woNumber || t.id} berada di luar cakupan Contractor/Area Anda.`
+      });
+      continue;
+    }
+    const check = isTicketUnassignedForInitialAssign(t);
+    if (!check.unassigned) {
+      ineligibleTickets.push({
+        ticket: t,
+        code: check.code || 'WO_ALREADY_ASSIGNED',
+        reason: check.reason || `WO ${t.woNumber || t.id} tidak berstatus Unassigned.`
+      });
+      continue;
+    }
+    eligibleTickets.push(t);
+  }
+
+  if (missingIds.length > 0 && eligibleTickets.length === 0 && ineligibleTickets.length === 0) {
+    return {
+      valid: false,
+      code: 'NOT_FOUND',
+      error: 'Work Order yang dipilih tidak ditemukan. Silakan muat ulang daftar WO.',
+      installer: matchedInstaller,
+      eligibleTickets,
+      ineligibleTickets
+    };
+  }
+
+  if (ineligibleTickets.length > 0) {
+    const first = ineligibleTickets[0];
+    return {
+      valid: false,
+      code: first.code,
+      error:
+        ineligibleTickets.length === 1
+          ? first.reason
+          : `${ineligibleTickets.length} WO terpilih tidak memenuhi syarat assign: ${first.reason}`,
+      installer: matchedInstaller,
+      eligibleTickets,
+      ineligibleTickets
+    };
+  }
+
+  if (eligibleTickets.length === 0) {
+    return {
+      valid: false,
+      code: 'NO_WO_SELECTED',
+      error: 'Tidak ada Work Order valid yang dapat ditugaskan.',
+      installer: matchedInstaller,
+      eligibleTickets,
+      ineligibleTickets
+    };
+  }
+
+  if (quotaInfo?.enforceStrictLimit && quotaInfo.assignedCount + eligibleTickets.length > quotaInfo.maxLimit) {
+    const remaining = Math.max(0, quotaInfo.maxLimit - quotaInfo.assignedCount);
+    return {
+      valid: false,
+      code: 'QUOTA_EXCEEDED',
+      error: `Kuota Tidak Mencukupi: ${matchedInstaller.name} hanya memiliki ${remaining} slot kosong (${quotaInfo.assignedCount}/${quotaInfo.maxLimit} WO).`,
+      installer: matchedInstaller,
+      eligibleTickets,
+      ineligibleTickets
+    };
+  }
+
+  return {
+    valid: true,
+    installer: matchedInstaller,
+    eligibleTickets,
+    ineligibleTickets
+  };
+}
+
 /**
  * Deterministically resolves the target installer account for a Leader assignment.
  * Prefers active, non-deleted installers within the Leader's contractor scope.

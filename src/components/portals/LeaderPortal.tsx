@@ -107,7 +107,9 @@ import { LeaderTwoStepReassignModal } from './LeaderTwoStepReassignModal';
 import { StitchLeaderCommandHub } from './StitchLeaderCommandHub';
 import {
   isContractorScopeMatchClient,
-  isTicketInLeaderScope
+  isTicketAssignedName,
+  isTicketInLeaderScope,
+  validateBulkAssignSelection
 } from '../../services/assignmentClientHelpers';
 import {
   fetchLeaderQuotaConfig,
@@ -431,6 +433,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const [slotFilter, setSlotFilter] = useState<string>('ALL');
   const [clusterFilter, setClusterFilter] = useState<string>('ALL');
   const [bulkQuickInstaller, setBulkQuickInstaller] = useState<string>('');
+  const [bulkQuickInstallerId, setBulkQuickInstallerId] = useState<string>('');
 
   // Date Filter for Assign WO (Strict Asia/Jakarta Appointment Date === todayWIB, auto-resets at 00:00 WIB)
   const [dateFilterType, setDateFilterTypeState] = useState<'today'>('today');
@@ -504,6 +507,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
   const [isAuditTrailModalOpen, setIsAuditTrailModalOpen] = useState(false);
   const [bulkTargetInstaller, setBulkTargetInstaller] = useState<string>('');
+  const [bulkTargetInstallerId, setBulkTargetInstallerId] = useState<string>('');
   const [bulkSlotTime, setBulkSlotTime] = useState<string>('');
 
   // Post-Assignment WhatsApp Notification Modal State
@@ -682,8 +686,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   };
 
   const isTicketAssigned = (t: Ticket): boolean => {
-    const n = String(t.installerName || '').trim().toLowerCase();
-    return Boolean(n && n !== 'unassigned' && n !== '-');
+    return isTicketAssignedName(t.installerName);
   };
 
   // Operational Status Classification Helper
@@ -1016,11 +1019,11 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         }
         if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
       } else if (activeTab === 'wo_assignment') {
-        // Default Assign WO view strictly displays unassigned WOs (!t.installerName)
-        if (t.installerName) return false;
+        // Default Assign WO view strictly displays unassigned WOs (!isTicketAssigned(t))
+        if (isTicketAssigned(t)) return false;
       } else {
-        if (statusFilter === 'unassigned' && t.installerName) return false;
-        if (statusFilter === 'assigned' && !t.installerName) return false;
+        if (statusFilter === 'unassigned' && isTicketAssigned(t)) return false;
+        if (statusFilter === 'assigned' && !isTicketAssigned(t)) return false;
         if (statusFilter === 'waiting' && category !== 'waiting') return false;
         if (statusFilter === 'in_progress' && category !== 'in_progress') return false;
         if (statusFilter === 'completed' && category !== 'completed') return false;
@@ -1234,6 +1237,24 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     return sortedTickets.slice(start, start + rowsPerPage);
   }, [sortedTickets, currentPage, rowsPerPage]);
 
+  // Prune stale IDs (deleted or already assigned while in default Assign WO view) from selection
+  useEffect(() => {
+    if (isSubmittingAssign) return;
+    setSelectedTicketIds(prev => {
+      if (prev.length === 0) return prev;
+      const byId = new Map(contractorTickets.map(t => [t.id, t]));
+      const next = prev.filter(id => {
+        const t = byId.get(id);
+        if (!t) return false;
+        if (activeTab === 'wo_assignment' && !activeKpiDrilldown && isTicketAssigned(t)) {
+          return false;
+        }
+        return true;
+      });
+      return next.length === prev.length ? prev : next;
+    });
+  }, [contractorTickets, activeTab, activeKpiDrilldown, isSubmittingAssign]);
+
   // Checkbox selection helpers (Realtime "Selected Data: N")
   const isAllPageSelected =
     paginatedTickets.length > 0 &&
@@ -1241,7 +1262,11 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
-      const pageIds = paginatedTickets.map(t => t.id);
+      const selectable =
+        activeTab === 'wo_assignment' && !activeKpiDrilldown
+          ? paginatedTickets.filter(t => !isTicketAssigned(t))
+          : paginatedTickets;
+      const pageIds = selectable.map(t => t.id);
       setSelectedTicketIds(prev => Array.from(new Set([...prev, ...pageIds])));
     } else {
       const pageIdSet = new Set(paginatedTickets.map(t => t.id));
@@ -1366,6 +1391,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       }
 
       const persistedTicket = res.workOrders?.[0] || ticket;
+      void reloadAssignmentFeed();
       triggerNotice(
         'success',
         `WO ${persistedTicket.woNumber} berhasil ditugaskan ke teknisi ${persistedTicket.installerName || installerUser.name}!`
@@ -1393,38 +1419,45 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       return;
     }
     if (assignInFlightRef.current || isSubmittingAssign) return;
-    if (!bulkTargetInstaller) {
-      toast.error('Pilih teknisi tujuan penugasan.', 'Validasi Gagal');
-      return;
-    }
-
-    if (selectedTicketIds.length === 0) {
-      toast.error('Tidak ada Work Order yang dipilih.', 'Validasi Gagal');
-      return;
-    }
 
     const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const targetInst = myInstallers.find(
-      u => normStr(u.name) === normStr(bulkTargetInstaller) || normStr(u.username) === normStr(bulkTargetInstaller)
+    const summaryForModal = technicianSummaries.find(
+      s =>
+        (bulkTargetInstallerId ? s.installer.id === bulkTargetInstallerId : false) ||
+        normStr(s.installer.name) === normStr(bulkTargetInstaller) ||
+        normStr(s.installer.username) === normStr(bulkTargetInstaller)
     );
-    if (!targetInst || !targetInst.id) {
-      toast.error(`Akun teknisi "${bulkTargetInstaller}" tidak ditemukan atau tidak aktif.`, 'Teknisi Tidak Valid');
+
+    const validation = validateBulkAssignSelection({
+      selectedIds: selectedTicketIds,
+      allTickets: contractorTickets,
+      users,
+      leader: currentUser,
+      installerName: bulkTargetInstaller,
+      installerId: bulkTargetInstallerId || summaryForModal?.installer.id,
+      quotaInfo: summaryForModal
+        ? {
+            enforceStrictLimit: quotaSettings.enforceStrictLimit,
+            assignedCount: summaryForModal.assignedCount,
+            maxLimit: summaryForModal.maxLimit
+          }
+        : undefined
+    });
+
+    if (!validation.valid || !validation.installer) {
+      const errMsg = validation.error || 'Validasi bulk assign gagal.';
+      if (validation.code === 'NO_WO_SELECTED' || validation.code === 'NO_INSTALLER_SELECTED') {
+        toast.warning(errMsg, 'Validasi Gagal');
+        triggerNotice('warning', errMsg);
+      } else {
+        toast.error(errMsg, 'Validasi Gagal');
+        triggerNotice('error', errMsg);
+      }
       return;
     }
 
-    const techSummary = technicianSummaries.find(s => s.installer.id === targetInst.id);
-    const currentAssigned = techSummary ? techSummary.assignedCount : getInstallerWOCountForDate(targetInst.name, scheduleDate);
-    const maxLimit = techSummary ? techSummary.maxLimit : getMaxQuotaForInstaller(targetInst.name);
-    if (quotaSettings.enforceStrictLimit && currentAssigned + selectedTicketIds.length > maxLimit) {
-      const remaining = Math.max(0, maxLimit - currentAssigned);
-      toast.error(
-        `Kuota Tidak Mencukupi: ${targetInst.name} hanya memiliki ${remaining} slot kosong (${currentAssigned}/${maxLimit} WO).`,
-        'Batas Kuota Tercapai'
-      );
-      return;
-    }
-
-    const targetIdsSnapshot = [...selectedTicketIds];
+    const targetInst = validation.installer;
+    const targetIdsSnapshot = validation.eligibleTickets.map(t => t.id);
 
     assignInFlightRef.current = true;
     setIsSubmittingAssign(true);
@@ -1446,6 +1479,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           setSelectedTicketIds(prev =>
             prev.filter(id => failedIdSet.has(id) || (failedIdSet.size === 0 && !succeededIdSet.has(id)))
           );
+          void reloadAssignmentFeed();
           triggerNotice(
             'warning',
             `Penugasan sebagian selesai: ${res.count} WO berhasil, ${res.failedCount || res.failed?.length || 0} gagal. ${res.error || ''}`.trim()
@@ -1458,7 +1492,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
       triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke teknisi ${targetInst.name}.`);
       setSelectedTicketIds([]);
+      setBulkTargetInstaller('');
+      setBulkTargetInstallerId('');
       setIsBulkAssignModalOpen(false);
+      void reloadAssignmentFeed();
 
       if (targetIdsSnapshot.length === 1) {
         const t = res.workOrders?.[0] || contractorTickets.find(item => item.id === targetIdsSnapshot[0]);
@@ -1478,58 +1515,94 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     }
   };
 
-  // Inline Matrix Bulk Quick Assign
+  // Inline Matrix Bulk Quick Assign ("Tugaskan" button in TableSelectionToolbar)
   const handleExecuteBulkQuickAssign = async () => {
     if (!isLeaderRole) {
-      toast.error('Akses Ditolak: Hanya Leader yang berwenang menugaskan WO.', 'Akses Ditolak');
+      const errMsg = 'Akses Ditolak: Hanya Leader yang berwenang menugaskan WO.';
+      toast.error(errMsg, 'Akses Ditolak');
+      triggerNotice('error', errMsg);
       return;
     }
     if (assignInFlightRef.current || isSubmittingAssign) return;
-    if (!bulkQuickInstaller) {
-      toast.warning('Pilih teknisi tujuan dari dropdown terlebih dahulu.', 'Pilih Teknisi');
-      return;
-    }
-    if (selectedTicketIds.length === 0) {
-      toast.warning('Centang minimal 1 Work Order yang ingin ditugaskan.', 'Pilih Work Order');
-      return;
-    }
 
     const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const tech = technicianSummaries.find(
       s =>
+        (bulkQuickInstallerId ? s.installer.id === bulkQuickInstallerId : false) ||
         normStr(s.installer.name) === normStr(bulkQuickInstaller) ||
         normStr(s.installer.username) === normStr(bulkQuickInstaller) ||
         s.installer.id === bulkQuickInstaller
     );
-    const resolvedTechName = tech?.installer.name || bulkQuickInstaller;
-    if (tech && quotaSettings.enforceStrictLimit && tech.assignedCount + selectedTicketIds.length > tech.maxLimit) {
-      toast.error(
-        `Kuota Tidak Mencukupi: ${resolvedTechName} hanya memiliki ${tech.remainingSlots} slot kosong (${tech.assignedCount}/${tech.maxLimit}).`,
-        'Batas Kuota Ketat'
-      );
+
+    const validation = validateBulkAssignSelection({
+      selectedIds: selectedTicketIds,
+      allTickets: contractorTickets,
+      users,
+      leader: currentUser,
+      installerName: bulkQuickInstaller,
+      installerId: bulkQuickInstallerId || tech?.installer.id,
+      quotaInfo: tech
+        ? {
+            enforceStrictLimit: quotaSettings.enforceStrictLimit,
+            assignedCount: tech.assignedCount,
+            maxLimit: tech.maxLimit
+          }
+        : undefined
+    });
+
+    if (!validation.valid || !validation.installer) {
+      const errMsg = validation.error || 'Validasi penugasan gagal.';
+      if (validation.code === 'NO_WO_SELECTED' || validation.code === 'NO_INSTALLER_SELECTED') {
+        toast.warning(errMsg, validation.code === 'NO_WO_SELECTED' ? 'Pilih Work Order' : 'Pilih Teknisi');
+        triggerNotice('warning', errMsg);
+      } else {
+        toast.error(errMsg, 'Penugasan Ditolak');
+        triggerNotice('error', errMsg);
+      }
       return;
     }
+
+    const targetInst = validation.installer;
+    const targetIdsSnapshot = validation.eligibleTickets.map(t => t.id);
 
     assignInFlightRef.current = true;
     setIsSubmittingAssign(true);
     try {
-      const res = await withFloatingLoading('leader_quick_assign', 'Menyimpan penugasan cepat...', () =>
-        bulkAssignPersonnel(
-          selectedTicketIds,
-          currentUser.name,
-          resolvedTechName,
-          undefined,
-          undefined,
-          tech?.installer.id
-        )
+      const res = await withFloatingLoading(
+        'leader_quick_assign',
+        `Menugaskan ${targetIdsSnapshot.length} WO ke ${targetInst.name}...`,
+        () =>
+          bulkAssignPersonnel(
+            targetIdsSnapshot,
+            currentUser.name,
+            targetInst.name,
+            undefined,
+            undefined,
+            targetInst.id
+          )
       );
       if (!res.success) {
-        triggerNotice('error', res.error || 'Penugasan massal gagal disimpan ke server.');
+        if ((res.count || 0) > 0) {
+          const failedIdSet = new Set((res.failed || []).map(f => String(f.id || '')));
+          const succeededIdSet = new Set((res.workOrders || []).map(w => String(w.id || '')));
+          setSelectedTicketIds(prev =>
+            prev.filter(id => failedIdSet.has(id) || (failedIdSet.size === 0 && !succeededIdSet.has(id)))
+          );
+          void reloadAssignmentFeed();
+          triggerNotice(
+            'warning',
+            `Penugasan sebagian selesai: ${res.count} WO berhasil, ${res.failedCount || res.failed?.length || 0} gagal. ${res.error || ''}`.trim()
+          );
+        } else {
+          triggerNotice('error', res.error || 'Penugasan massal gagal disimpan ke server.');
+        }
         return;
       }
       setSelectedTicketIds([]);
       setBulkQuickInstaller('');
-      triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke ${resolvedTechName}.`);
+      setBulkQuickInstallerId('');
+      void reloadAssignmentFeed();
+      triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke ${targetInst.name}.`);
     } finally {
       assignInFlightRef.current = false;
       setIsSubmittingAssign(false);
@@ -2921,7 +2994,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             <div className={isCompactUI ? 'min-w-0' : 'xl:col-span-8 min-w-0'}>
               <LeaderAssignMatrixPanel
                 totalScopedCount={summaryMetrics.unassigned}
-                slotTicketsSource={todayContractorTickets.filter(t => !t.installerName)}
+                slotTicketsSource={todayContractorTickets.filter(t => !isTicketAssigned(t))}
                 filteredTickets={filteredTickets}
                 paginatedTickets={paginatedTickets}
                 unassignedCount={summaryMetrics.unassigned}
@@ -3012,11 +3085,15 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 }}
                 onClearSelection={() => setSelectedTicketIds([])}
                 bulkQuickInstaller={bulkQuickInstaller}
-                onBulkQuickInstallerChange={setBulkQuickInstaller}
+                onBulkQuickInstallerChange={(name, instId) => {
+                  setBulkQuickInstaller(name);
+                  setBulkQuickInstallerId(instId || '');
+                }}
                 onExecuteBulkQuickAssign={handleExecuteBulkQuickAssign}
               isLeaderRole={isLeaderRole}
               isSubmittingAssign={isSubmittingAssign}
               isLoadingInstallers={isDataLoading}
+              enforceStrictQuotaLimit={quotaSettings.enforceStrictLimit}
               onInlineAssign={(ticket, installerName, installerId) => {
                 void handleAssignTicket(ticket, installerName, ticket.slotTime, false, installerId);
               }}
@@ -3090,7 +3167,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       {/* ============================================================ */}
       {activeTab === 'reassign_wo' && (
         <LeaderReassignView
-          todayTickets={todayContractorTickets.filter(t => Boolean(t.installerName))}
+          todayTickets={todayContractorTickets.filter(t => isTicketAssigned(t))}
           todayWIB={todayWIB}
           todayAppointmentDisplay={todayAppointmentDisplay}
           displayContractor={displayContractor}
@@ -3149,6 +3226,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           onSelectTechnicianDetail={inst => setSelectedInstallerForDetail(inst)}
           onAssignWorkOrderToTechnician={inst => {
             setBulkQuickInstaller(inst.name);
+            setBulkQuickInstallerId(inst.id);
             setStatusFilter('all');
             setActiveTab('wo_assignment');
             setCurrentPage(1);
@@ -3469,7 +3547,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 </label>
                 <SearchableInstallerSelect
                   value={bulkTargetInstaller}
-                  onChange={val => setBulkTargetInstaller(val)}
+                  onChange={(val, opt) => {
+                    setBulkTargetInstaller(val);
+                    setBulkTargetInstallerId(opt?.id || '');
+                  }}
                   options={myInstallers.map<SearchableInstallerOption>(inst => {
                     const currentCount = getInstallerWOCountForDate(inst.name, scheduleDate);
                     const maxLimit = getMaxQuotaForInstaller(inst.name);

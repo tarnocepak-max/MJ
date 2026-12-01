@@ -13,7 +13,8 @@ import {
   Phone,
   GitBranch,
   ChevronDown,
-  AlertTriangle
+  AlertTriangle,
+  Loader2
 } from 'lucide-react';
 import { Ticket } from '../../types/index.ts';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
@@ -36,6 +37,7 @@ import {
 } from '../../services/leaderQuotaService';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
 import { getTicketWorkStatus, formatJakartaTimeOnly } from '../../services/workSessionService';
+import { isTicketAssignedName } from '../../services/assignmentClientHelpers';
 import { getNeonBadgeToneClasses, resolveUnifiedStatusVisual } from '../common/Badge';
 
 interface LeaderAssignMatrixPanelProps {
@@ -76,13 +78,14 @@ interface LeaderAssignMatrixPanelProps {
   onSelectAllUnassigned: (checked: boolean) => void;
   onClearSelection: () => void;
   bulkQuickInstaller: string;
-  onBulkQuickInstallerChange: (name: string) => void;
+  onBulkQuickInstallerChange: (name: string, installerId?: string) => void;
   onExecuteBulkQuickAssign: () => void;
 
   // Per-card actions
   isLeaderRole: boolean;
   isSubmittingAssign?: boolean;
   isLoadingInstallers?: boolean;
+  enforceStrictQuotaLimit?: boolean;
   onInlineAssign: (ticket: Ticket, installerName: string, installerId?: string) => void;
   onOpenReassignModal: (ticket: Ticket) => void;
   onOpenWhatsAppModal: (ticket: Ticket) => void;
@@ -124,11 +127,6 @@ function getCustomerInitials(name?: string): string {
   if (parts.length === 0) return 'PL';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[1][0]).toUpperCase();
-}
-
-function isTicketAssignedName(installerName?: string): boolean {
-  const norm = String(installerName || '').trim().toLowerCase();
-  return Boolean(norm && norm !== 'unassigned' && norm !== '-');
 }
 
 function getInstallerBadgeInfo(ticket: Ticket): { label: string; cls: string; dot?: string } {
@@ -211,6 +209,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
   isLeaderRole,
   isSubmittingAssign = false,
   isLoadingInstallers = false,
+  enforceStrictQuotaLimit = false,
   onInlineAssign,
   onOpenReassignModal,
   onOpenWhatsAppModal,
@@ -233,7 +232,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
   const [pendingInlineChoice, setPendingInlineChoice] = useState<Record<string, string>>({});
   const { isCompactUI } = useResponsiveViewport();
 
-  const unassignedTicketsOnPage = paginatedTickets.filter(t => !t.installerName);
+  const unassignedTicketsOnPage = paginatedTickets.filter(t => !isTicketAssignedName(t.installerName));
   const allUnassignedChecked =
     unassignedTicketsOnPage.length > 0 &&
     unassignedTicketsOnPage.every(t => selectedTicketIds.includes(t.id));
@@ -482,7 +481,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <SearchableInstallerSelect
               value={bulkQuickInstaller}
-              onChange={val => onBulkQuickInstallerChange(val)}
+              onChange={(val, opt) => onBulkQuickInstallerChange(val, opt?.id)}
               options={technicians.map<SearchableInstallerOption>(tech => ({
                 id: tech.installer.id,
                 name: tech.installer.name,
@@ -495,7 +494,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
               placeholder="Tugaskan Terpilih Ke..."
               searchPlaceholder="Cari nama atau username..."
               isLoading={isLoadingInstallers}
-              disableFullOptions
+              disableFullOptions={enforceStrictQuotaLimit}
               compact
               allowEmptyOption
               emptyOptionLabel="Tugaskan Terpilih Ke..."
@@ -506,11 +505,19 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
             <button
               type="button"
-              disabled={!bulkQuickInstaller || selectedTicketIds.length === 0 || isSubmittingAssign}
+              data-testid="leader-bulk-quick-assign-btn"
+              aria-busy={isSubmittingAssign}
+              disabled={isSubmittingAssign || !isLeaderRole}
               onClick={onExecuteBulkQuickAssign}
-              className="mj-btn-leader-primary mj-btn-compact px-3.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+              className={`mj-btn-leader-primary mj-btn-compact px-3.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed ${
+                isSubmittingAssign ? 'mj-btn-loading' : ''
+              }`}
             >
-              <UserCheck className="w-3.5 h-3.5" />
+              {isSubmittingAssign ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <UserCheck className="w-3.5 h-3.5" />
+              )}
               <span>{isSubmittingAssign ? 'Menyimpan...' : 'Tugaskan'}</span>
             </button>
           </div>

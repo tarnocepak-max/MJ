@@ -7228,6 +7228,14 @@ export async function createExpressApp(options?: {
   app.post('/api/tickets/assign', requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
     const requestId = `req_assign_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const { ticketId, ticketIds, woNumber, installerId, installerName, slotTime, remarks, reason } = req.body || {};
+    const requireUnassigned = req.body?.requireUnassigned !== false;
+    const rawIdemHeader = req.headers['x-idempotency-key'];
+    const idempotencyKey =
+      typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.trim()
+        ? req.body.idempotencyKey.trim()
+        : typeof rawIdemHeader === 'string' && rawIdemHeader.trim()
+        ? rawIdemHeader.trim()
+        : undefined;
     const effInstallerInput = String(installerName || installerId || '').trim();
     if (!effInstallerInput) {
       return res.status(400).json({ success: false, error: 'ID atau nama teknisi tujuan wajib diisi.', code: 'INVALID_INPUT', requestId });
@@ -7307,7 +7315,9 @@ export async function createExpressApp(options?: {
           userContractorId: req.user!.contractorId,
           userArea: req.user!.area,
           userRole: req.user!.role,
-          requestId
+          requestId,
+          requireUnassigned,
+          idempotencyKey
         });
 
         if (assignRes.success && assignRes.data) {
@@ -7332,7 +7342,7 @@ export async function createExpressApp(options?: {
           const status = err.isUnavailable ? 503
             : (err.code === 'SCOPE_MISMATCH' || err.code === 'REQUIRE_LEADER_ROLE' || err.code === 'PROTECTED_RECORD' || err.code === 'PROTECTED_PRODUCTION_RECORD') ? 403
             : err.code === 'NOT_FOUND' ? 404
-            : err.code === 'WO_DELETED_OR_ARCHIVED' ? 409
+            : (err.code === 'WO_DELETED_OR_ARCHIVED' || err.code === 'WO_ALREADY_ASSIGNED' || err.code === 'WO_COMPLETED_OR_CLOSED') ? 409
             : (err.code === 'INVALID_INPUT' || err.code === 'INVALID_ID') ? 400
             : (err.code === 'ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT') ? 500
             : 500;
@@ -7352,9 +7362,15 @@ export async function createExpressApp(options?: {
       if (results.length === 0 && errors.length > 0 && !isLocalJsonModeAllowed()) {
         const hasUnavailable = errors.some(e => e.isUnavailable);
         const hasScope = errors.some(e => e.code === 'SCOPE_MISMATCH');
+        const hasConflict = errors.some(
+          e =>
+            e.code === 'WO_DELETED_OR_ARCHIVED' ||
+            e.code === 'WO_ALREADY_ASSIGNED' ||
+            e.code === 'WO_COMPLETED_OR_CLOSED'
+        );
         const hasInvalid = errors.some(e => e.code === 'INVALID_INPUT' || e.code === 'INVALID_ID');
         const hasPartialFailure = errors.some(e => e.code === 'ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT');
-        const status = hasUnavailable ? 503 : hasScope ? 403 : hasInvalid ? 400 : 500;
+        const status = hasUnavailable ? 503 : hasScope ? 403 : hasConflict ? 409 : hasInvalid ? 400 : 500;
         const topErr = hasPartialFailure
           ? 'Penugasan Work Order mengalami kegagalan sebagian (partial failure) dan rollback gagal.'
           : errors[0]?.error || 'Seluruh penugasan Work Order gagal diproses di Supabase.';
@@ -7472,8 +7488,45 @@ export async function createExpressApp(options?: {
           return res.status(403).json({
             success: false,
             error: `Akses Ditolak: WO ${t.woNumber || t.id} berada di luar cakupan Contractor/Area Anda.`,
-            code: 'SCOPE_MISMATCH'
+            code: 'SCOPE_MISMATCH',
+            requestId
           });
+        }
+        if (t.isDeleted || t.isArchived) {
+          return res.status(409).json({
+            success: false,
+            error: `Work Order ${t.woNumber || t.id} sudah dihapus atau diarsipkan.`,
+            code: 'WO_DELETED_OR_ARCHIVED',
+            requestId
+          });
+        }
+        if (
+          t.statusWOInstaller === 'Completed' ||
+          t.statusWOInstaller === 'Installed' ||
+          t.statusWOAgent === 'Done' ||
+          t.statusWOAgent === 'Closed' ||
+          t.ticketResult === 'Closed'
+        ) {
+          return res.status(409).json({
+            success: false,
+            error: `Work Order ${t.woNumber || t.id} sudah selesai atau ditutup.`,
+            code: 'WO_COMPLETED_OR_CLOSED',
+            requestId
+          });
+        }
+        if (requireUnassigned) {
+          const instNameRaw = String(t.installerName || '').trim();
+          const hasInstName = Boolean(instNameRaw && instNameRaw.toLowerCase() !== 'unassigned' && instNameRaw !== '-');
+          const instIdRaw = String(t.installerId || (t as any).installerUid || t.assignedToUid || '').trim();
+          const statusNorm = String(t.statusWOInstaller || '').trim().toLowerCase();
+          if (hasInstName || Boolean(instIdRaw) || (Boolean(statusNorm) && statusNorm !== 'unassigned')) {
+            return res.status(409).json({
+              success: false,
+              error: `Work Order ${t.woNumber || t.id} sudah ditugaskan ke ${instNameRaw || instIdRaw || t.statusWOInstaller}. Gunakan fitur Reassign WO untuk mengalihkan teknisi.`,
+              code: 'WO_ALREADY_ASSIGNED',
+              requestId
+            });
+          }
         }
       }
 
@@ -19011,6 +19064,14 @@ export async function createExpressApp(options?: {
   app.post(['/api/work-orders/:id/assign', '/api/tickets/:id/assign'], requireLeaderOrAdminForAssignment, async (req: AuthenticatedRequest, res) => {
     const id = req.params.id;
     const { installerId, installerName, slotTime, remarks, reason } = req.body;
+    const requireUnassigned = req.body?.requireUnassigned !== false;
+    const rawIdemHeader = req.headers['x-idempotency-key'];
+    const idempotencyKey =
+      typeof req.body?.idempotencyKey === 'string' && req.body.idempotencyKey.trim()
+        ? req.body.idempotencyKey.trim()
+        : typeof rawIdemHeader === 'string' && rawIdemHeader.trim()
+        ? rawIdemHeader.trim()
+        : undefined;
     const effInstallerInput = (installerName || installerId || '').trim();
     if (!effInstallerInput) {
       return res.status(400).json({ error: 'ID atau nama teknisi tujuan wajib diisi.' });
@@ -19039,7 +19100,9 @@ export async function createExpressApp(options?: {
         userContractor: req.user!.contractor,
         userContractorId: req.user!.contractorId,
         userArea: req.user!.area,
-        userRole: req.user!.role
+        userRole: req.user!.role,
+        requireUnassigned,
+        idempotencyKey
       });
 
       if (!assignRes.success) {
@@ -19048,7 +19111,7 @@ export async function createExpressApp(options?: {
           const status = assignRes.error?.isUnavailable ? 503
             : (errCode === 'SCOPE_MISMATCH' || errCode === 'REQUIRE_LEADER_ROLE' || errCode === 'PROTECTED_RECORD' || errCode === 'PROTECTED_PRODUCTION_RECORD') ? 403
             : errCode === 'NOT_FOUND' ? 404
-            : errCode === 'WO_DELETED_OR_ARCHIVED' ? 409
+            : (errCode === 'WO_DELETED_OR_ARCHIVED' || errCode === 'WO_ALREADY_ASSIGNED' || errCode === 'WO_COMPLETED_OR_CLOSED') ? 409
             : errCode === 'INVALID_INPUT' ? 400
             : 500;
           return res.status(status).json({

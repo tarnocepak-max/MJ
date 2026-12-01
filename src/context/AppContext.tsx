@@ -47,11 +47,11 @@ import { installerGpsTracker } from '../services/installerGpsTrackingService';
 import {
   AssignmentActionResult,
   ReassignActionResult,
-  buildAssignmentPatchPlan,
   executeReassignWorkOrderRequest,
   formatAssignmentFailureMessage,
   isContractorScopeMatchClient,
   isTicketInLeaderScope,
+  isTicketUnassignedForInitialAssign,
   resolveTargetInstallerClient
 } from '../services/assignmentClientHelpers';
 import {
@@ -7054,8 +7054,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
 
-    if (targetTicket.isDeleted || targetTicket.isArchived) {
-      const errMsg = `Work Order ${targetTicket.woNumber} sudah dihapus atau diarsipkan.`;
+    const unassignedCheck = isTicketUnassignedForInitialAssign(targetTicket);
+    if (!unassignedCheck.unassigned) {
+      const errMsg = unassignedCheck.reason || `Work Order ${targetTicket.woNumber} tidak berstatus Unassigned.`;
       toast.error(errMsg, 'Penugasan Ditolak');
       return { success: false, count: 0, error: errMsg };
     }
@@ -7067,9 +7068,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
 
-    // Validate active installer in Leader scope
+    // Validate active installer ID & account in Leader scope
     const cleanInstName = String(installerName || '').trim();
-    if (!cleanInstName && !installerId) {
+    const cleanInstId = String(installerId || '').trim();
+    if (!cleanInstName && !cleanInstId) {
       const errMsg = 'Nama atau ID teknisi tujuan wajib dipilih.';
       toast.error(errMsg, 'Validasi Gagal');
       return { success: false, count: 0, error: errMsg };
@@ -7080,15 +7082,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cleanInstName,
       currentUser.contractorId,
       currentUser.contractor,
-      installerId
+      cleanInstId || undefined
     );
-    if (matchedInstaller && (!matchedInstaller.active || matchedInstaller.isDeleted)) {
+    if (!matchedInstaller) {
+      const errMsg = `Akun teknisi "${cleanInstName || cleanInstId}" tidak ditemukan di direktori Installer aktif.`;
+      toast.error(errMsg, 'Teknisi Tidak Valid');
+      return { success: false, count: 0, error: errMsg };
+    }
+    if (!matchedInstaller.id || /^inst-\d{10,}$/.test(String(matchedInstaller.id).trim())) {
+      const errMsg = `Akun teknisi "${matchedInstaller.name}" tidak memiliki ID akun Supabase yang valid.`;
+      toast.error(errMsg, 'Teknisi Tidak Valid');
+      return { success: false, count: 0, error: errMsg };
+    }
+    if (matchedInstaller.active === false || matchedInstaller.isDeleted || matchedInstaller.isArchived) {
       const errMsg = `Teknisi ${matchedInstaller.name} sedang tidak aktif atau dihapus dari sistem.`;
       toast.error(errMsg, 'Teknisi Nonaktif');
       return { success: false, count: 0, error: errMsg };
     }
     if (
-      matchedInstaller &&
       (currentUser.contractorId || currentUser.contractor) &&
       !isContractorScopeMatchClient(
         currentUser.contractorId,
@@ -7102,21 +7113,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
 
-    const norm = (v?: string) => String(v || '').toLowerCase().trim();
-    const resolvedInstName = matchedInstaller?.name || cleanInstName;
-    const resolvedInstId = matchedInstaller?.id || installerId;
+    const resolvedInstName = matchedInstaller.name;
+    const resolvedInstId = matchedInstaller.id;
     const cleanSlotTime = typeof slotTime === 'string' && slotTime.trim() ? slotTime.trim() : undefined;
-
-    // Guard: skip redundant request/notification only if installer, installerId, status, and slotTime all already match
-    if (
-      resolvedInstName &&
-      norm(targetTicket.installerName) === norm(resolvedInstName) &&
-      (!resolvedInstId || targetTicket.installerId === resolvedInstId) &&
-      (!cleanSlotTime || norm(targetTicket.slotTime) === norm(cleanSlotTime)) &&
-      norm(targetTicket.statusWOInstaller) !== 'unassigned'
-    ) {
-      return { success: true, count: 1, workOrders: [targetTicket] };
-    }
 
     if (inFlightAssignmentKeysRef.current.has(ticketId)) {
       const errMsg = `Penugasan untuk WO ${targetTicket.woNumber} sedang diproses. Mohon tunggu hingga selesai.`;
@@ -7125,36 +7124,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     inFlightAssignmentKeysRef.current.add(ticketId);
-    const nowIso = new Date().toISOString();
-    const plan = buildAssignmentPatchPlan({
-      allTickets: ticketsRef.current,
-      targetIds: [ticketId],
-      installer: matchedInstaller,
-      installerNameInput: resolvedInstName,
-      leader: currentUser,
-      slotTime: cleanSlotTime,
-      nowIso
-    });
-
-    const optimisticTicket = plan.updatedTicketsList[0];
-    let finalTicketItem: Ticket = optimisticTicket || targetTicket;
-    if (resolvedInstName && optimisticTicket) {
-      const wfRes = executeWorkflowsOnTicket(
-        optimisticTicket,
-        'installer_assigned',
-        workflowRules,
-        templates,
-        currentUser.name,
-        currentUser.role
-      );
-      finalTicketItem = wfRes.ticket;
-      if (wfRes.logs.length > 0) {
-        setTicketActivities(act => [...wfRes.logs, ...act]);
-      }
-    }
-
-    setTickets(prev => prev.map(t => (t.id === ticketId ? finalTicketItem : t)));
     setSyncStatus('SYNCING');
+    const idempotencyKey = `assign_${ticketId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
     try {
       const apiRes = await apiFetchJson<any>('/api/tickets/assign', {
@@ -7163,11 +7134,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         timeoutMs: HEAVY_API_TIMEOUT_MS,
         fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS }),
         body: JSON.stringify({
-          ticketId: finalTicketItem.id,
-          woNumber: finalTicketItem.woNumber,
+          ticketId: targetTicket.id,
+          woNumber: targetTicket.woNumber,
           installerName: resolvedInstName,
           installerId: resolvedInstId,
-          installerContact: matchedInstaller?.phone,
+          installerContact: matchedInstaller.phone,
+          requireUnassigned: true,
+          idempotencyKey,
           ...(cleanSlotTime ? { slotTime: cleanSlotTime } : {})
         })
       });
@@ -7184,7 +7157,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               totalCount: 1,
               httpStatus: apiRes.status
             });
-        setTickets(prev => prev.map(t => (t.id === ticketId ? targetTicket : t)));
         setSyncStatus('ERROR');
         toast.error(detailedErr, 'Penugasan Gagal');
         return {
@@ -7201,9 +7173,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         json.ticket ||
         (Array.isArray(json.workOrders) ? json.workOrders.find((w: any) => w?.id === ticketId) : undefined);
 
-      if (authoritativeWo && authoritativeWo.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...authoritativeWo } : t)));
+      if (!authoritativeWo || !authoritativeWo.id) {
+        const errMsg = 'Server tidak mengembalikan konfirmasi data Work Order yang tersimpan.';
+        setSyncStatus('ERROR');
+        toast.error(errMsg, 'Penugasan Gagal');
+        return { success: false, count: 0, failedCount: 1, error: errMsg, requestId: json?.requestId };
       }
+
+      const wfRes = executeWorkflowsOnTicket(
+        { ...targetTicket, ...authoritativeWo },
+        'installer_assigned',
+        workflowRules,
+        templates,
+        currentUser.name,
+        currentUser.role
+      );
+      if (wfRes.logs.length > 0) {
+        setTicketActivities(act => [...wfRes.logs, ...act]);
+      }
+
+      const committedWo: Ticket = {
+        ...wfRes.ticket,
+        ...authoritativeWo
+      };
+      setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...committedWo } : t)));
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
       scheduleKpiRefreshRef.current?.();
@@ -7211,20 +7204,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'Personnel Assigned',
         'ticket',
         ticketId,
-        `Leader ${currentUser.name} assigned Installer: ${authoritativeWo?.installerName || resolvedInstName || '-'}`
+        `Leader ${currentUser.name} assigned Installer: ${committedWo.installerName || resolvedInstName} (${resolvedInstId})`
       );
       toast.success(
-        `Teknisi ${authoritativeWo?.installerName || resolvedInstName} berhasil ditugaskan ke WO ${targetTicket.woNumber}!`,
+        `Teknisi ${committedWo.installerName || resolvedInstName} berhasil ditugaskan ke WO ${targetTicket.woNumber}!`,
         'Penugasan Berhasil'
       );
       return {
         success: true,
         count: 1,
         requestId: json?.requestId,
-        workOrders: authoritativeWo ? [authoritativeWo] : [finalTicketItem]
+        workOrders: [committedWo]
       };
     } catch (err: any) {
-      setTickets(prev => prev.map(t => (t.id === ticketId ? targetTicket : t)));
       setSyncStatus('ERROR');
       const errMsg = formatApiTransportError(err, 'Gagal menghubungi server penugasan.').message;
       toast.error(errMsg, 'Penugasan Gagal');
@@ -7263,9 +7255,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const cleanInstName = String(installerName || '').trim();
-    if (!cleanInstName && !installerId) {
+    const cleanInstId = String(installerId || '').trim();
+    if (!cleanInstName && !cleanInstId) {
       const errMsg = 'Teknisi tujuan penugasan wajib dipilih.';
-      toast.error(errMsg, 'Validasi Gagal');
+      toast.warning(errMsg, 'Validasi Gagal');
       return { success: false, count: 0, error: errMsg };
     }
 
@@ -7274,15 +7267,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cleanInstName,
       currentUser.contractorId,
       currentUser.contractor,
-      installerId
+      cleanInstId || undefined
     );
-    if (matchedInstaller && (!matchedInstaller.active || matchedInstaller.isDeleted)) {
+    if (!matchedInstaller) {
+      const errMsg = `Akun teknisi "${cleanInstName || cleanInstId}" tidak ditemukan di direktori Installer aktif.`;
+      toast.error(errMsg, 'Teknisi Tidak Valid');
+      return { success: false, count: 0, error: errMsg };
+    }
+    if (!matchedInstaller.id || /^inst-\d{10,}$/.test(String(matchedInstaller.id).trim())) {
+      const errMsg = `Akun teknisi "${matchedInstaller.name}" tidak memiliki ID akun Supabase yang valid.`;
+      toast.error(errMsg, 'Teknisi Tidak Valid');
+      return { success: false, count: 0, error: errMsg };
+    }
+    if (matchedInstaller.active === false || matchedInstaller.isDeleted || matchedInstaller.isArchived) {
       const errMsg = `Teknisi ${matchedInstaller.name} sedang tidak aktif atau dihapus dari sistem.`;
       toast.error(errMsg, 'Teknisi Nonaktif');
       return { success: false, count: 0, error: errMsg };
     }
     if (
-      matchedInstaller &&
       (currentUser.contractorId || currentUser.contractor) &&
       !isContractorScopeMatchClient(
         currentUser.contractorId,
@@ -7296,61 +7298,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: errMsg };
     }
 
-    const lockedId = cleanIds.find(id => inFlightAssignmentKeysRef.current.has(id));
+    const currentTicketsMap = new Map<string, Ticket>(
+      (ticketsRef.current || []).map(t => [t.id, t])
+    );
+    const targetTickets: Ticket[] = [];
+    for (const id of cleanIds) {
+      const t = currentTicketsMap.get(id);
+      if (!t) {
+        const errMsg = `Work Order (${id}) tidak ditemukan di daftar aktif. Silakan muat ulang data.`;
+        toast.error(errMsg, 'WO Tidak Ditemukan');
+        return { success: false, count: 0, error: errMsg };
+      }
+      if (!isTicketInLeaderScope(t, currentUser)) {
+        const errMsg = `Akses Ditolak: WO ${t.woNumber} berada di luar cakupan Contractor/Area Anda.`;
+        toast.error(errMsg, 'Di Luar Cakupan');
+        return { success: false, count: 0, error: errMsg };
+      }
+      const unassignedCheck = isTicketUnassignedForInitialAssign(t);
+      if (!unassignedCheck.unassigned) {
+        const errMsg = unassignedCheck.reason || `WO ${t.woNumber} tidak berstatus Unassigned.`;
+        toast.error(errMsg, 'Penugasan Ditolak');
+        return { success: false, count: 0, error: errMsg };
+      }
+      targetTickets.push(t);
+    }
+
+    const lockedId = targetTickets.find(t => inFlightAssignmentKeysRef.current.has(t.id));
     if (lockedId) {
-      const errMsg = 'Penugasan untuk sebagian Work Order terpilih masih sedang diproses. Mohon tunggu sebentar.';
+      const errMsg = `Penugasan untuk WO ${lockedId.woNumber || lockedId.id} masih sedang diproses. Mohon tunggu sebentar.`;
       toast.info(errMsg, 'Sedang Diproses');
       return { success: false, count: 0, error: errMsg };
     }
 
-    const resolvedInstName = matchedInstaller?.name || cleanInstName;
-    const resolvedInstId = matchedInstaller?.id || installerId;
-    const nowIso = new Date().toISOString();
-
-    const plan = buildAssignmentPatchPlan({
-      allTickets: ticketsRef.current,
-      targetIds: cleanIds,
-      installer: matchedInstaller,
-      installerNameInput: resolvedInstName,
-      leader: currentUser,
-      slotTime,
-      remarks,
-      nowIso
-    });
-
-    if (plan.updatedTicketsList.length === 0) {
-      const errMsg = 'Tidak ada tiket dalam cakupan Contractor & Area Anda untuk ditugaskan.';
-      toast.warning(errMsg, 'Di Luar Cakupan');
-      return { success: false, count: 0, error: errMsg };
-    }
-
-    const workflowLogs: TicketActivity[] = [];
-    const finalUpdatedById = new Map<string, Ticket>();
-    for (const item of plan.updatedTicketsList) {
-      if (resolvedInstName) {
-        const wfRes = executeWorkflowsOnTicket(
-          item,
-          'installer_assigned',
-          workflowRules,
-          templates,
-          currentUser.name,
-          currentUser.role
-        );
-        finalUpdatedById.set(item.id, wfRes.ticket);
-        if (wfRes.logs.length > 0) workflowLogs.push(...wfRes.logs);
-      } else {
-        finalUpdatedById.set(item.id, item);
-      }
-    }
-
-    const updatedTicketsList = Array.from(finalUpdatedById.values());
-    updatedTicketsList.forEach(t => inFlightAssignmentKeysRef.current.add(t.id));
-
-    if (workflowLogs.length > 0) {
-      setTicketActivities(act => [...workflowLogs, ...act]);
-    }
-    setTickets(prev => prev.map(t => finalUpdatedById.get(t.id) || t));
+    const resolvedInstName = matchedInstaller.name;
+    const resolvedInstId = matchedInstaller.id;
+    targetTickets.forEach(t => inFlightAssignmentKeysRef.current.add(t.id));
     setSyncStatus('SYNCING');
+    const idempotencyKey = `bulk_assign_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
     try {
       const apiRes = await apiFetchJson<any>('/api/tickets/assign', {
@@ -7359,12 +7343,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         timeoutMs: 28_000,
         fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 28_000 }),
         body: JSON.stringify({
-          ticketIds: updatedTicketsList.map(t => t.id),
+          ticketIds: targetTickets.map(t => t.id),
           installerName: resolvedInstName,
           installerId: resolvedInstId,
-          installerContact: matchedInstaller?.phone,
+          installerContact: matchedInstaller.phone,
           slotTime,
-          remarks
+          remarks,
+          requireUnassigned: true,
+          idempotencyKey
         })
       });
       const json = apiRes.data || {};
@@ -7382,27 +7368,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const failedIds = new Set<string>(
           failedEntries.length > 0
             ? failedEntries.map((f: any) => String(f.id || '')).filter(Boolean)
-            : updatedTicketsList
+            : targetTickets
                 .filter(t => !returnedById.has(t.id))
                 .map(t => t.id)
         );
         if (failedIds.size === 0) {
-          updatedTicketsList.forEach(t => failedIds.add(t.id));
+          targetTickets.forEach(t => failedIds.add(t.id));
         }
 
-        // Revert only failed tickets, preserve authoritative DB state for any succeeded tickets
-        setTickets(prev =>
-          prev.map(t => {
-            if (returnedById.has(t.id)) return { ...t, ...returnedById.get(t.id)! };
-            if (failedIds.has(t.id) && plan.prevSnapshots.has(t.id)) {
-              return plan.prevSnapshots.get(t.id)!;
-            }
-            return t;
-          })
-        );
+        // Only update rows confirmed persisted by Supabase; keep failed rows strictly unchanged (Unassigned)
+        if (returnedById.size > 0) {
+          setTickets(prev =>
+            prev.map(t => (returnedById.has(t.id) ? { ...t, ...returnedById.get(t.id)! } : t))
+          );
+          scheduleKpiRefreshRef.current?.();
+        }
         setSyncStatus('ERROR');
 
-        const okCount = Math.max(0, updatedTicketsList.length - failedIds.size);
+        const okCount = returnedById.size;
         const detailedError = apiRes.isHtmlError || apiRes.timedOut || apiRes.status === 0
           ? (apiRes.error || 'Koneksi timeout saat memproses penugasan massal.')
           : formatAssignmentFailureMessage({
@@ -7411,11 +7394,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               topLevelMessage: json?.message,
               topLevelCode: json?.code || apiRes.code,
               requestId: json?.requestId,
-              totalCount: updatedTicketsList.length,
+              totalCount: targetTickets.length,
               successCount: okCount,
               httpStatus: apiRes.status
             });
-        toast.error(detailedError, 'Penugasan Massal Gagal');
+        if (okCount > 0) {
+          toast.warning(detailedError, 'Penugasan Sebagian Selesai');
+        } else {
+          toast.error(detailedError, 'Penugasan Massal Gagal');
+        }
         return {
           success: false,
           count: okCount,
@@ -7427,31 +7414,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
 
-      if (returnedById.size > 0) {
-        setTickets(prev => prev.map(t => (returnedById.has(t.id) ? { ...t, ...returnedById.get(t.id)! } : t)));
+      if (returnedById.size === 0) {
+        const errMsg = 'Server tidak mengembalikan konfirmasi data Work Order yang tersimpan.';
+        setSyncStatus('ERROR');
+        toast.error(errMsg, 'Penugasan Massal Gagal');
+        return {
+          success: false,
+          count: 0,
+          failedCount: targetTickets.length,
+          error: errMsg,
+          requestId: json?.requestId
+        };
       }
+
+      const workflowLogs: TicketActivity[] = [];
+      const committedById = new Map<string, Ticket>();
+      for (const wo of returnedWorkOrders) {
+        const prevItem = currentTicketsMap.get(wo.id);
+        const wfRes = executeWorkflowsOnTicket(
+          { ...(prevItem || {}), ...wo } as Ticket,
+          'installer_assigned',
+          workflowRules,
+          templates,
+          currentUser.name,
+          currentUser.role
+        );
+        if (wfRes.logs.length > 0) workflowLogs.push(...wfRes.logs);
+        committedById.set(wo.id, { ...wfRes.ticket, ...wo });
+      }
+
+      if (workflowLogs.length > 0) {
+        setTicketActivities(act => [...workflowLogs, ...act]);
+      }
+      setTickets(prev => prev.map(t => (committedById.has(t.id) ? { ...t, ...committedById.get(t.id)! } : t)));
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
       scheduleKpiRefreshRef.current?.();
       addAuditLog(
         'Bulk Personnel Assigned',
         'ticket',
-        `${updatedTicketsList.length} tickets`,
-        `Bulk assigned ${updatedTicketsList.length} tickets by Leader ${currentUser.name}. Installer: ${resolvedInstName || '-'}, Slot: ${slotTime || 'Original'}`
+        `${committedById.size} tickets`,
+        `Bulk assigned ${committedById.size} tickets by Leader ${currentUser.name}. Installer: ${resolvedInstName} (${resolvedInstId}), Slot: ${slotTime || 'Original'}`
       );
       toast.success(
-        `Berhasil menyimpan penugasan ${updatedTicketsList.length} Work Order ke teknisi ${resolvedInstName}.`,
+        `Berhasil menyimpan penugasan ${committedById.size} Work Order ke teknisi ${resolvedInstName}.`,
         'Penugasan Berhasil'
       );
       return {
         success: true,
-        count: updatedTicketsList.length,
+        count: committedById.size,
         failedCount: 0,
         requestId: json?.requestId,
-        workOrders: returnedWorkOrders.length > 0 ? returnedWorkOrders : updatedTicketsList
+        workOrders: Array.from(committedById.values())
       };
     } catch (err: any) {
-      setTickets(prev => prev.map(t => plan.prevSnapshots.get(t.id) || t));
       setSyncStatus('ERROR');
       const errMsg =
         err?.name === 'AbortError'
@@ -7461,11 +7477,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return {
         success: false,
         count: 0,
-        failedCount: updatedTicketsList.length,
+        failedCount: targetTickets.length,
         error: errMsg
       };
     } finally {
-      updatedTicketsList.forEach(t => inFlightAssignmentKeysRef.current.delete(t.id));
+      targetTickets.forEach(t => inFlightAssignmentKeysRef.current.delete(t.id));
     }
   };
 

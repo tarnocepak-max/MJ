@@ -6237,6 +6237,8 @@ export interface AssignTicketOptions {
   userArea?: string | null;
   userRole?: string;
   requestId?: string;
+  requireUnassigned?: boolean;
+  idempotencyKey?: string;
 }
 
 export interface ReassignTicketOptions {
@@ -6265,11 +6267,97 @@ export interface ConsistentAssignmentResult {
   idempotent?: boolean;
 }
 
+const inFlightAssignLocks = new Map<string, Promise<SupabaseOpResult<ConsistentAssignmentResult>>>();
+const recentAssignIdempotencyCache = new Map<
+  string,
+  { expiresAt: number; result: SupabaseOpResult<ConsistentAssignmentResult> }
+>();
+
+function readAssignIdempotencyCache(
+  idempotencyKey?: string,
+  targetKey?: string
+): SupabaseOpResult<ConsistentAssignmentResult> | null {
+  const idem = String(idempotencyKey || '').trim();
+  const key = String(targetKey || '').trim().toLowerCase();
+  if (!idem || !key) return null;
+  const cacheKey = `${idem}::${key}`;
+  const hit = recentAssignIdempotencyCache.get(cacheKey);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    recentAssignIdempotencyCache.delete(cacheKey);
+    return null;
+  }
+  return {
+    success: true,
+    data: {
+      ...(hit.result.data as ConsistentAssignmentResult),
+      idempotent: true
+    }
+  };
+}
+
+function writeAssignIdempotencyCache(
+  idempotencyKey: string | undefined,
+  keys: string[],
+  result: SupabaseOpResult<ConsistentAssignmentResult>
+) {
+  const idem = String(idempotencyKey || '').trim();
+  if (!idem || !result.success || !result.data) return;
+  const nowMs = Date.now();
+  if (recentAssignIdempotencyCache.size > 500) {
+    for (const [k, v] of recentAssignIdempotencyCache.entries()) {
+      if (v.expiresAt <= nowMs) recentAssignIdempotencyCache.delete(k);
+    }
+  }
+  const expiresAt = nowMs + 60_000;
+  for (const rawKey of keys) {
+    const clean = String(rawKey || '').trim().toLowerCase();
+    if (!clean) continue;
+    recentAssignIdempotencyCache.set(`${idem}::${clean}`, { expiresAt, result });
+  }
+}
+
 /**
  * Hardened atomic-like assignment with compensating rollback.
- * Strictly enforces Leader-only assignment, Contractor + Area scope, active Installer check, and soft-deleted protected WOs.
+ * Strictly enforces Leader-only assignment, Contractor + Area scope, active Installer check,
+ * per-WO serialization lock against double-click races, and optional strict Unassigned-only guard.
  */
 export async function assignTicketInSupabase(
+  options: AssignTicketOptions
+): Promise<SupabaseOpResult<ConsistentAssignmentResult>> {
+  const cleanLockKey = String(options.workOrderIdOrWoNumber || options.ticketIdOrWoNumber || '').trim().toLowerCase();
+  if (!cleanLockKey) {
+    return assignTicketInSupabaseCore(options);
+  }
+
+  const cachedHit = readAssignIdempotencyCache(options.idempotencyKey, cleanLockKey);
+  if (cachedHit) {
+    return cachedHit;
+  }
+
+  const previousLock = inFlightAssignLocks.get(cleanLockKey);
+  const currentRun = (async (): Promise<SupabaseOpResult<ConsistentAssignmentResult>> => {
+    if (previousLock) {
+      await previousLock.catch(() => null);
+    }
+    const postWaitHit = readAssignIdempotencyCache(options.idempotencyKey, cleanLockKey);
+    if (postWaitHit) {
+      return postWaitHit;
+    }
+    return assignTicketInSupabaseCore(options);
+  })();
+
+  inFlightAssignLocks.set(cleanLockKey, currentRun);
+  try {
+    return await currentRun;
+  } finally {
+    if (inFlightAssignLocks.get(cleanLockKey) === currentRun) {
+      inFlightAssignLocks.delete(cleanLockKey);
+    }
+  }
+}
+
+async function assignTicketInSupabaseCore(
   options: AssignTicketOptions
 ): Promise<SupabaseOpResult<ConsistentAssignmentResult>> {
   const {
@@ -6287,7 +6375,9 @@ export async function assignTicketInSupabase(
     userContractorId,
     userArea,
     userRole,
-    requestId
+    requestId,
+    requireUnassigned = false,
+    idempotencyKey
   } = options;
 
   const logFail = (stage: string, code: string, message: string, extra?: Record<string, any>) => {
@@ -6403,6 +6493,26 @@ export async function assignTicketInSupabase(
       success: false,
       error: {
         code: 'WO_DELETED_OR_ARCHIVED',
+        httpStatus: 409,
+        message: msg,
+        details: { stage: 'WO_STATE_CHECK', workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
+      }
+    };
+  }
+
+  if (
+    targetWO.statusWOInstaller === 'Completed' ||
+    targetWO.statusWOInstaller === 'Installed' ||
+    targetWO.statusWOAgent === 'Done' ||
+    targetWO.statusWOAgent === 'Closed' ||
+    targetWO.ticketResult === 'Closed'
+  ) {
+    const msg = `Work Order ${targetWO.woNumber || targetWO.id} telah selesai atau ditutup sehingga tidak dapat ditugaskan.`;
+    logFail('WO_STATE_CHECK', 'WO_COMPLETED_OR_CLOSED', msg);
+    return {
+      success: false,
+      error: {
+        code: 'WO_COMPLETED_OR_CLOSED',
         httpStatus: 409,
         message: msg,
         details: { stage: 'WO_STATE_CHECK', workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
@@ -6581,9 +6691,56 @@ export async function assignTicketInSupabase(
   resolvedInstallerId = matchedInstaller.id;
   resolvedInstallerName = matchedInstaller.name;
 
-  // 2c. Safe idempotency guard against accidental duplicate clicks for exact same active assignment
+  // 2c. Re-check per-request idempotency cache (including by resolved WO id) and strict Unassigned-only guard
+  const resolvedIdemHit = readAssignIdempotencyCache(idempotencyKey, targetWO.id);
+  if (resolvedIdemHit) {
+    return resolvedIdemHit;
+  }
+
+  const existingInstNameRaw = String(targetWO.installerName || '').trim();
+  const hasExistingInstName = Boolean(
+    existingInstNameRaw &&
+    existingInstNameRaw.toLowerCase() !== 'unassigned' &&
+    existingInstNameRaw !== '-'
+  );
   const existingInstallerId = String(targetWO.installerId || targetWO.installerUid || targetWO.assignedToUid || '').trim();
-  const existingInstallerName = String(targetWO.installerName || '').trim().toLowerCase();
+  const existingInstallerName = existingInstNameRaw.toLowerCase();
+  const existingStatusNorm = String(targetWO.statusWOInstaller || '').trim().toLowerCase();
+  const isAlreadyAssigned =
+    hasExistingInstName ||
+    Boolean(existingInstallerId) ||
+    (Boolean(existingStatusNorm) && existingStatusNorm !== 'unassigned');
+
+  if (requireUnassigned && isAlreadyAssigned) {
+    const currentOwner = hasExistingInstName
+      ? existingInstNameRaw
+      : existingInstallerId || targetWO.statusWOInstaller || 'teknisi lain';
+    const msg = `Work Order ${targetWO.woNumber || targetWO.id} sudah ditugaskan kepada ${currentOwner}. Gunakan fitur Reassign WO untuk mengalihkan teknisi.`;
+    logFail('WO_ASSIGNED_GUARD', 'WO_ALREADY_ASSIGNED', msg, {
+      workOrderId: targetWO.id,
+      woNumber: targetWO.woNumber,
+      existingInstallerId,
+      existingInstallerName: existingInstNameRaw,
+      statusWOInstaller: targetWO.statusWOInstaller
+    });
+    return {
+      success: false,
+      error: {
+        code: 'WO_ALREADY_ASSIGNED',
+        httpStatus: 409,
+        message: msg,
+        details: {
+          stage: 'WO_ASSIGNED_GUARD',
+          workOrderId: targetWO.id,
+          woNumber: targetWO.woNumber,
+          currentInstallerName: existingInstNameRaw || null,
+          currentInstallerId: existingInstallerId || null,
+          requestId
+        }
+      }
+    };
+  }
+
   const requestedSlot = String(slotTime || '').trim();
   const existingSlot = String(targetWO.slotTime || '').trim();
   const hasNewRemarks = Boolean(remarks && String(remarks).trim());
@@ -6593,7 +6750,7 @@ export async function assignTicketInSupabase(
     existingInstallerName === resolvedInstallerName.trim().toLowerCase() &&
     (!requestedSlot || requestedSlot === existingSlot) &&
     !hasNewRemarks &&
-    String(targetWO.statusWOInstaller || '').trim().toLowerCase() !== 'unassigned'
+    existingStatusNorm !== 'unassigned'
   ) {
     return {
       success: true,
@@ -6743,13 +6900,19 @@ export async function assignTicketInSupabase(
     };
   }
 
-  return {
+  const successResult: SupabaseOpResult<ConsistentAssignmentResult> = {
     success: true,
     data: {
       workOrder: updateRes.data,
       history: histRes.data
     }
   };
+  writeAssignIdempotencyCache(
+    idempotencyKey,
+    [cleanKey, String(targetWO.id || ''), String(targetWO.woNumber || '')],
+    successResult
+  );
+  return successResult;
 }
 
 /**
