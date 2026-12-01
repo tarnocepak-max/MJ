@@ -57,6 +57,11 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
   const [sortState, setSortState] = useState<SortState>({ column: 'submittedAt', direction: 'desc' });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number | 'ALL'>(20);
+  const [expandedRemarksIds, setExpandedRemarksIds] = useState<Record<string, boolean>>({});
+
+  const toggleRemarksExpand = (rowId: string) => {
+    setExpandedRemarksIds(prev => ({ ...prev, [rowId]: !prev[rowId] }));
+  };
 
   const loadHistory = useCallback(async () => {
     setIsLoading(true);
@@ -135,6 +140,7 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
       }
       if (approvalFilter !== 'ALL') {
         if (approvalFilter === 'WAITING APPROVAL' && item.approvalStatus !== 'WAITING APPROVAL') return false;
+        if (approvalFilter === 'VERIFIED' && item.approvalStatus !== 'VERIFIED' && item.actionType !== 'VERIFIED') return false;
         if (approvalFilter === 'APPROVED' && item.approvalStatus !== 'APPROVED') return false;
         if (approvalFilter === 'REVISION' && item.approvalStatus !== 'REVISION / REJECTED') return false;
       }
@@ -158,12 +164,12 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
       }
       if (remarksSearch.trim()) {
         const q = remarksSearch.trim().toLowerCase();
-        const hay = `${item.reasonReport || ''} ${item.remarks || ''}`.toLowerCase();
+        const hay = `${item.reasonReport || ''} ${item.remarks || ''} ${item.verificationNotes || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (approverSearch.trim()) {
         const q = approverSearch.trim().toLowerCase();
-        const hay = `${item.dispatchApprover || ''} ${item.revisionReason || ''} ${item.approvalNotes || ''}`.toLowerCase();
+        const hay = `${item.dispatchApprover || ''} ${item.actorUsername || ''} ${item.actorRole || ''} ${item.revisionReason || ''} ${item.approvalNotes || ''} ${item.verificationNotes || ''} ${item.actionType || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -218,6 +224,8 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
     const headers = [
       'WO Number',
       'Versi',
+      'Action Type',
+      'Transisi Status',
       'Appointment Date',
       'Slot Time',
       'Customer',
@@ -226,12 +234,14 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
       'Area',
       'Report Status',
       'Reason Report',
-      'Remarks',
+      'Remarks Laporan',
       'Waktu Laporan',
       'Approval Status',
-      'Dispatch Approver',
-      'Waktu Approval',
-      'Catatan / Alasan Revisi',
+      'Actor Name',
+      'Actor Username',
+      'Actor Role',
+      'Waktu Verifikasi / Approval',
+      'Remarks Verifikasi / Approval / Revisi',
       'Status Akhir WO Agent',
       'Dispatch Approval Outcome',
       'Ticket Result'
@@ -243,6 +253,8 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
     const rows = filteredItems.map(r => [
       r.woNumber,
       `v${r.versionNumber}`,
+      r.actionType || (r.approvalStatus === 'VERIFIED' ? 'VERIFIED' : r.approvalStatus === 'APPROVED' ? 'APPROVED' : r.revisionReason ? 'REVISION_REQUESTED' : 'REPORT_SUBMITTED'),
+      r.previousStatus && r.newStatus ? `${r.previousStatus} -> ${r.newStatus}` : '-',
       r.appointmentDate,
       r.slotTime || '-',
       r.customerName,
@@ -255,8 +267,10 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
       r.submittedAt ? formatJakartaTimestamp(r.submittedAt) : '-',
       r.approvalStatus,
       r.dispatchApprover || '-',
+      r.actorUsername || '-',
+      r.actorRole || '-',
       r.approvalTimestamp ? formatJakartaTimestamp(r.approvalTimestamp) : '-',
-      r.revisionReason || r.approvalNotes || '-',
+      r.revisionReason || r.verificationNotes || r.approvalNotes || 'Tidak ada remarks (histori lama)',
       r.finalWoStatus,
       r.dispatchApprovalStatus || '-',
       r.ticketResult || (r.approvalStatus === 'APPROVED' ? 'Closed' : 'Open')
@@ -526,7 +540,7 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
       },
       {
         key: 'approvalStatus',
-        label: 'Approval Status',
+        label: 'Aksi & Approval',
         sortable: true,
         priority: 'hidden_mobile',
         tdClassName: 'whitespace-nowrap',
@@ -539,51 +553,121 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
               options: [
                 { value: 'ALL', label: 'Semua Approval Status' },
                 { value: 'WAITING APPROVAL', label: 'WAITING APPROVAL' },
+                { value: 'VERIFIED', label: 'VERIFIED' },
                 { value: 'APPROVED', label: 'APPROVED' },
                 { value: 'REVISION', label: 'REVISION / REJECTED' }
               ],
               onChange: setApprovalFilter
             }
           : undefined,
-        render: item => <StatusBadge status={item.approvalStatus} variant="approval" size="xs" />
+        render: item => (
+          <div className="flex flex-col items-start gap-1">
+            <StatusBadge status={item.approvalStatus} variant="approval" size="xs" />
+            {item.actionType && (
+              <span
+                className={`px-1.5 py-0.5 rounded font-mono text-[9.5px] font-extrabold uppercase tracking-wide border ${
+                  item.actionType === 'VERIFIED'
+                    ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-200 dark:border-sky-700/60'
+                    : item.actionType === 'REVISION_REQUESTED'
+                    ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-700/60'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-200 dark:border-emerald-700/60'
+                }`}
+              >
+                {item.actionType}
+              </span>
+            )}
+            {item.previousStatus && item.newStatus && (
+              <span className="font-mono text-[9.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+                {item.previousStatus} → {item.newStatus}
+              </span>
+            )}
+          </div>
+        )
       },
       {
         key: 'approverNotes',
-        label: 'Dispatch Approver & Catatan',
+        label: 'Actor & Mandatory Remarks',
         priority: 'secondary',
-        widthClass: 'min-w-[170px] max-w-[240px]',
+        widthClass: 'min-w-[220px] max-w-[340px]',
         headerControl: !ticketId
           ? {
               kind: 'search',
               value: approverSearch,
               onChange: setApproverSearch,
-              placeholder: 'Cari approver / catatan...'
+              placeholder: 'Cari actor / remarks...'
             }
           : undefined,
-        render: item =>
-          item.dispatchApprover ? (
-            <div className="space-y-0.5">
-              <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white">{item.dispatchApprover}</div>
+        render: item => {
+          const dispatchRemark = (item.revisionReason || item.verificationNotes || item.approvalNotes || '').trim();
+          const hasDecided =
+            Boolean(item.dispatchApprover) ||
+            item.approvalStatus === 'VERIFIED' ||
+            item.approvalStatus === 'APPROVED' ||
+            item.approvalStatus === 'REVISION / REJECTED';
+          const isLong = dispatchRemark.length > 140;
+          const isExpanded = Boolean(expandedRemarksIds[item.id]);
+          const shownRemark =
+            isLong && !isExpanded ? `${dispatchRemark.slice(0, 140)}...` : dispatchRemark;
+
+          if (!hasDecided) {
+            return (
+              <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+                Menunggu review Dispatch
+              </span>
+            );
+          }
+
+          return (
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white">
+                  {item.dispatchApprover || 'Dispatch'}
+                </span>
+                {item.actorUsername && (
+                  <span className="font-mono text-[10px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+                    @{item.actorUsername}
+                  </span>
+                )}
+                {item.actorRole && (
+                  <span className="px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2E1654] text-[9.5px] font-bold uppercase text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
+                    {item.actorRole}
+                  </span>
+                )}
+              </div>
               {item.approvalTimestamp && (
                 <div className="text-[10px] font-mono tabular-nums text-[var(--theme-text-muted)] dark:text-[#A493C2]">
                   {formatJakartaTimestamp(item.approvalTimestamp)}
                 </div>
               )}
-              {(item.revisionReason || item.approvalNotes) && (
+              {dispatchRemark ? (
                 <div
-                  className={`text-[11px] rounded px-1.5 py-0.5 mt-1 ${
+                  className={`text-[11px] rounded-lg px-2 py-1.5 mt-1 border whitespace-pre-wrap break-words ${
                     item.revisionReason
-                      ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
-                      : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                      ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800/50 text-rose-800 dark:text-rose-200'
+                      : item.actionType === 'VERIFIED' || item.approvalStatus === 'VERIFIED'
+                      ? 'bg-sky-50 dark:bg-sky-950/50 border-sky-200 dark:border-sky-800/50 text-sky-900 dark:text-sky-200'
+                      : 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-200'
                   }`}
                 >
-                  {item.revisionReason || item.approvalNotes}
+                  <div>{shownRemark}</div>
+                  {isLong && (
+                    <button
+                      type="button"
+                      onClick={() => toggleRemarksExpand(item.id)}
+                      className="mt-1 text-[10px] font-bold underline cursor-pointer"
+                    >
+                      {isExpanded ? 'Tutup' : 'Lihat selengkapnya'}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="text-[11px] italic text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+                  Tidak ada remarks (histori lama)
                 </div>
               )}
             </div>
-          ) : (
-            <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">Menunggu review Dispatch</span>
-          )
+          );
+        }
       },
       {
         key: 'finalWoStatus',
@@ -617,7 +701,8 @@ export const HistoryProgressReportView: React.FC<HistoryProgressReportViewProps>
       reportStatusFilter,
       remarksSearch,
       approvalFilter,
-      approverSearch
+      approverSearch,
+      expandedRemarksIds
     ]
   );
 

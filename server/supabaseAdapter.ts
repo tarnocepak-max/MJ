@@ -836,6 +836,7 @@ export function postgresRowToTicket(row: any): any {
     dispatchApprovalStatus: payload.dispatchApprovalStatus || undefined,
     ticketResult: payload.ticketResult || (payload.approvalStatus === 'APPROVED' ? 'Closed' : undefined),
     approvalNotes: payload.approvalNotes || undefined,
+    verificationNotes: payload.verificationNotes || undefined,
     approvedAt: payload.approvedAt || undefined,
     approvedBy: payload.approvedBy || undefined,
     approvedById: payload.approvedById || undefined,
@@ -873,8 +874,9 @@ export function postgresRowToTicket(row: any): any {
     reopenCount: typeof payload.reopenCount === 'number' ? payload.reopenCount : undefined,
     reopenHistory: Array.isArray(payload.reopenHistory) ? payload.reopenHistory : [],
     approvalHistory: Array.isArray(payload.approvalHistory) ? payload.approvalHistory : [],
+    verificationHistory: Array.isArray(payload.verificationHistory) ? payload.verificationHistory : [],
 
-    technicalReport: row.technical_report || undefined,
+    technicalReport: row.technical_report || payload.technicalReport || undefined,
     rosetRedamanDbm: payload.rosetRedamanDbm ?? undefined,
     fatRedamanDbm: payload.fatRedamanDbm ?? undefined,
     dropcoreLengthMeter: payload.dropcoreLengthMeter ?? undefined,
@@ -1980,7 +1982,11 @@ export function stripHeavyFieldsForCriticalPhase(ticket: any): any {
         opticalPowerDbm: ticket.technicalReport.opticalPowerDbm,
         submittedBy: ticket.technicalReport.submittedBy,
         submittedAt: ticket.technicalReport.submittedAt,
-        verifiedByDispatch: ticket.technicalReport.verifiedByDispatch
+        verifiedByDispatch: ticket.technicalReport.verifiedByDispatch,
+        verifiedAt: ticket.technicalReport.verifiedAt,
+        verifiedBy: ticket.technicalReport.verifiedBy,
+        verifiedById: ticket.technicalReport.verifiedById,
+        verificationNotes: ticket.technicalReport.verificationNotes
       }
     : undefined;
 
@@ -3101,6 +3107,7 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
     if (updates.dispatchApprovalStatus !== undefined) mergedPayload.dispatchApprovalStatus = updates.dispatchApprovalStatus;
     if (updates.ticketResult !== undefined) mergedPayload.ticketResult = updates.ticketResult;
     if (updates.approvalNotes !== undefined) mergedPayload.approvalNotes = updates.approvalNotes;
+    if (updates.verificationNotes !== undefined) mergedPayload.verificationNotes = updates.verificationNotes;
     if (updates.approvedAt !== undefined) mergedPayload.approvedAt = updates.approvedAt;
     if (updates.approvedBy !== undefined) mergedPayload.approvedBy = updates.approvedBy;
     if (updates.approvedById !== undefined) mergedPayload.approvedById = updates.approvedById;
@@ -3122,6 +3129,7 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
     if (updates.distributedBy !== undefined) mergedPayload.distributedBy = updates.distributedBy;
     if (updates.closedById !== undefined) mergedPayload.closedById = updates.closedById;
     if (updates.approvalHistory !== undefined) mergedPayload.approvalHistory = updates.approvalHistory;
+    if (updates.verificationHistory !== undefined) mergedPayload.verificationHistory = updates.verificationHistory;
     if (updates.reopenReason !== undefined) mergedPayload.reopenReason = updates.reopenReason;
     if (updates.reopenedAt !== undefined) mergedPayload.reopenedAt = updates.reopenedAt;
     if (updates.reopenedBy !== undefined) mergedPayload.reopenedBy = updates.reopenedBy;
@@ -3238,9 +3246,9 @@ export async function appendProgressReportHistoryToSupabase(entry: {
   finalWoStatus: string;
   isCheckOutTriggered?: boolean;
   payload?: Record<string, any>;
-}): Promise<{ persisted: boolean; skippedSchemaPending?: boolean }> {
+}): Promise<{ persisted: boolean; skippedSchemaPending?: boolean; error?: SupabaseOpError }> {
   const client = getSupabaseBackendClient();
-  if (!client) return { persisted: false };
+  if (!client) return { persisted: false, error: classifySupabaseError({ message: 'Supabase client unavailable' }, { table: 'wo_progress_report_history', operation: 'INSERT' }) };
   try {
     const { error } = await client.from('wo_progress_report_history').insert([
       {
@@ -3278,12 +3286,45 @@ export async function appendProgressReportHistoryToSupabase(entry: {
       if (code === '42P01' || code === 'PGRST205' || String(error.message || '').includes('does not exist')) {
         return { persisted: false, skippedSchemaPending: true };
       }
-      console.warn('[Supabase DAL] appendProgressReportHistory warning:', error.message);
-      return { persisted: false };
+      const classified = classifySupabaseError(error, { table: 'wo_progress_report_history', operation: 'INSERT' });
+      console.warn('[Supabase DAL] appendProgressReportHistory error:', classified.code, classified.message);
+      return { persisted: false, error: classified };
     }
     return { persisted: true };
-  } catch {
-    return { persisted: false };
+  } catch (err: any) {
+    const classified = classifySupabaseError(err, { table: 'wo_progress_report_history', operation: 'INSERT' });
+    return { persisted: false, error: classified };
+  }
+}
+
+export async function getProgressReportHistoryFromSupabase(options?: {
+  ticketId?: string;
+  limit?: number;
+}): Promise<{ success: boolean; data: any[]; skippedSchemaPending?: boolean; error?: SupabaseOpError }> {
+  const client = getSupabaseBackendClient();
+  if (!client) return { success: false, data: [] };
+  try {
+    let query = client
+      .from('wo_progress_report_history')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(options?.limit || 1000);
+    if (options?.ticketId) {
+      query = query.eq('ticket_id', options.ticketId);
+    }
+    const { data, error } = await query;
+    if (error) {
+      const code = String(error.code || '');
+      if (code === '42P01' || code === 'PGRST205' || String(error.message || '').includes('does not exist')) {
+        return { success: true, data: [], skippedSchemaPending: true };
+      }
+      const classified = classifySupabaseError(error, { table: 'wo_progress_report_history', operation: 'SELECT' });
+      return { success: false, data: [], error: classified };
+    }
+    return { success: true, data: Array.isArray(data) ? data : [] };
+  } catch (err: any) {
+    const classified = classifySupabaseError(err, { table: 'wo_progress_report_history', operation: 'SELECT' });
+    return { success: false, data: [], error: classified };
   }
 }
 

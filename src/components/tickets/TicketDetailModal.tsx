@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import { WoVerificationRemarksModal } from './WoVerificationRemarksModal';
 import { StatusAgentBadge, StatusApprovalBadge } from '../common/Badge';
 import {
   SearchableInstallerSelect,
@@ -140,6 +141,8 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const [isRejecting, setIsRejecting] = useState(false);
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [isAssigningInstaller, setIsAssigningInstaller] = useState(false);
+  const [confirmRemarksAction, setConfirmRemarksAction] = useState<'APPROVED' | 'REVISION_REQUESTED' | null>(null);
+  const [confirmRemarksError, setConfirmRemarksError] = useState<string | null>(null);
 
   const scopedInstallers = useMemo(() => {
     const activeInstallers = (users || []).filter(
@@ -405,37 +408,53 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
     }
   };
 
-  const handleConfirmApprove = async () => {
-    if (isApproving || ticket.approvalStatus !== 'BUTUH APPROVAL') return;
+  const handleOpenApproveConfirm = () => {
+    if (isApproving || isRejecting || ticket.approvalStatus !== 'BUTUH APPROVAL') return;
     setDecisionError(null);
-    setIsApproving(true);
-    const trimmedNotes = decisionNotes.trim();
-    const result = await approveProgressReport(ticket.id, trimmedNotes || undefined, {
-      woAgentStatus: selectedWoAgentStatus,
-      remarksAgent: trimmedNotes || undefined
-    });
-    setIsApproving(false);
-    if (result && result.success) {
-      setDecisionNotes('');
-      onClose();
-      onApprovedAndClosed?.();
-    } else if (result?.error) {
-      setDecisionError(result.error);
-      toast.error(result.error, 'Gagal Dispatch Approval');
-    }
+    setConfirmRemarksError(null);
+    setConfirmRemarksAction('APPROVED');
   };
 
-  const handleConfirmReject = async () => {
-    if (isRejecting) return;
-    if (decisionNotes.trim().length < 3) {
-      setDecisionError('Catatan pemeriksaan / alasan revisi wajib diisi minimal 3 karakter sebelum menolak laporan.');
+  const handleOpenRejectConfirm = () => {
+    if (isApproving || isRejecting || ticket.approvalStatus !== 'BUTUH APPROVAL') return;
+    setDecisionError(null);
+    setConfirmRemarksError(null);
+    setConfirmRemarksAction('REVISION_REQUESTED');
+  };
+
+  const handleConfirmRemarksModal = async (trimmedRemarks: string) => {
+    if (!confirmRemarksAction || isApproving || isRejecting) return;
+    setConfirmRemarksError(null);
+    setDecisionError(null);
+
+    if (confirmRemarksAction === 'APPROVED') {
+      setIsApproving(true);
+      const result = await approveProgressReport(ticket.id, trimmedRemarks, {
+        woAgentStatus: selectedWoAgentStatus,
+        remarksAgent: trimmedRemarks
+      });
+      setIsApproving(false);
+      if (result && result.success) {
+        setConfirmRemarksAction(null);
+        setDecisionNotes('');
+        onClose();
+        onApprovedAndClosed?.();
+      } else if (result?.error) {
+        setConfirmRemarksError(result.error);
+        setDecisionError(result.error);
+        toast.error(result.error, 'Gagal Dispatch Approval');
+      }
       return;
     }
-    setDecisionError(null);
+
     setIsRejecting(true);
-    const res = await rejectProgressReport(ticket.id, decisionNotes.trim());
+    const res = await rejectProgressReport(ticket.id, trimmedRemarks);
     setIsRejecting(false);
-    if (res && !res.success && res.error) {
+    if (res && res.success) {
+      setConfirmRemarksAction(null);
+      setDecisionNotes('');
+    } else if (res?.error) {
+      setConfirmRemarksError(res.error);
       setDecisionError(res.error);
     }
   };
@@ -1227,7 +1246,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                 <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={handleConfirmReject}
+                    onClick={handleOpenRejectConfirm}
                     disabled={isRejecting || isApproving}
                     className="btn-3d-danger flex-1 sm:flex-initial px-3.5 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
@@ -1247,7 +1266,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
 
                   <button
                     type="button"
-                    onClick={handleConfirmApprove}
+                    onClick={handleOpenApproveConfirm}
                     disabled={isApproving || isRejecting}
                     className="btn-3d-success flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
@@ -1872,7 +1891,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
                 type="button"
                 onClick={() => {
                   if (ticket.approvalStatus === 'BUTUH APPROVAL') {
-                    void handleConfirmApprove();
+                    handleOpenApproveConfirm();
                   }
                 }}
                 disabled={isApproving || isRejecting || isTicketClosed || ticket.approvalStatus !== 'BUTUH APPROVAL'}
@@ -1975,6 +1994,42 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
           </div>
         </div>
       )}
+
+      <WoVerificationRemarksModal
+        isOpen={Boolean(confirmRemarksAction)}
+        onClose={() => {
+          if (!isApproving && !isRejecting) {
+            setConfirmRemarksAction(null);
+            setConfirmRemarksError(null);
+          }
+        }}
+        actionType={confirmRemarksAction || 'APPROVED'}
+        actionLabel={
+          confirmRemarksAction === 'REVISION_REQUESTED'
+            ? 'Tolak / Minta Revisi Laporan WO'
+            : `Approve (${selectedWoAgentStatus}) & Close Ticket`
+        }
+        woNumbers={[ticket.woNumber || ticket.id]}
+        actorName={currentUser.name}
+        actorUsername={currentUser.username}
+        actorRole={currentUser.role}
+        initialRemarks={decisionNotes.trim()}
+        woAgentStatusOptions={
+          confirmRemarksAction === 'APPROVED'
+            ? {
+                selected: selectedWoAgentStatus,
+                options: DISPATCH_APPROVAL_OPTIONS.map(opt => ({
+                  value: opt.woAgentStatus,
+                  label: `${opt.dispatchApprovalLabel} (WO: ${opt.woAgentStatus})`
+                })),
+                onChange: setSelectedWoAgentStatus
+              }
+            : undefined
+        }
+        isSubmitting={isApproving || isRejecting}
+        serverError={confirmRemarksError}
+        onConfirm={handleConfirmRemarksModal}
+      />
     </div>
   );
 

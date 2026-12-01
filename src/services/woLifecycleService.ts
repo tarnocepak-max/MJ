@@ -633,6 +633,8 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
     if (!t || t.isDeleted) return;
     const reports = Array.isArray(t.progressReports) ? t.progressReports : [];
     const totalVersions = reports.length;
+    const approvalHistList = Array.isArray(t.approvalHistory) ? t.approvalHistory : [];
+    const verificationHistList = Array.isArray(t.verificationHistory) ? t.verificationHistory : [];
 
     reports.forEach((rep: any, idx: number) => {
       if (!rep) return;
@@ -654,6 +656,24 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
         normalizeDispatchWoAgentStatus(rep.finalWoStatus) ||
         normalizeDispatchWoAgentStatus(rep.dispatchApprovalStatus) ||
         (repApproval === 'APPROVED' ? approvedOutcome || 'Done' : null);
+
+      const matchingApprovalHist =
+        repApproval === 'APPROVED'
+          ? approvalHistList.find(
+              (ah: any) =>
+                ah &&
+                (ah.timestamp === rep.approvedAt ||
+                  (isLatest && ah.timestamp === t.approvedAt) ||
+                  ah.reportVersionNumber === versionNumber)
+            ) || (isLatest ? approvalHistList[0] : undefined)
+          : undefined;
+
+      const actionType =
+        repApproval === 'APPROVED'
+          ? 'APPROVED'
+          : repApproval === 'REJECTED' || repApproval === 'REVISI'
+          ? 'REVISION_REQUESTED'
+          : 'REPORT_SUBMITTED';
 
       items.push({
         id: rep.id || `${t.id}_v${versionNumber}`,
@@ -694,6 +714,10 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
               ? t.rejectedBy
               : undefined
             : undefined),
+        dispatchApproverId:
+          rep.approvedById ||
+          rep.rejectedById ||
+          (isLatest ? (repApproval === 'APPROVED' ? t.approvedById : t.rejectedById) : undefined),
         approvalTimestamp:
           rep.approvedAt ||
           rep.rejectedAt ||
@@ -716,9 +740,150 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
         finalWoStatus:
           repApproval === 'APPROVED'
             ? repOutcome || 'Done'
-            : normalizeDispatchWoAgentStatus(rep.finalWoStatus) || t.statusWOAgent || 'In Progress'
+            : normalizeDispatchWoAgentStatus(rep.finalWoStatus) || t.statusWOAgent || 'In Progress',
+        actionType,
+        previousStatus:
+          rep.previousStatus ||
+          matchingApprovalHist?.previousStatus ||
+          (actionType === 'APPROVED' || actionType === 'REVISION_REQUESTED' ? 'BUTUH APPROVAL' : undefined),
+        newStatus:
+          rep.newStatus ||
+          matchingApprovalHist?.newStatus ||
+          (actionType === 'APPROVED' ? 'APPROVED' : actionType === 'REVISION_REQUESTED' ? 'REJECTED' : undefined),
+        actorUserId:
+          rep.actorUserId ||
+          matchingApprovalHist?.actorUserId ||
+          rep.approvedById ||
+          rep.rejectedById ||
+          undefined,
+        actorUsername: rep.actorUsername || matchingApprovalHist?.actorUsername || undefined,
+        actorRole:
+          rep.actorRole ||
+          matchingApprovalHist?.actorRole ||
+          (actionType !== 'REPORT_SUBMITTED' ? 'dispatch' : rep.userRole || 'installer')
       });
     });
+
+    verificationHistList.forEach((vh: any, idx: number) => {
+      if (!vh || vh.actionType !== 'VERIFIED') return;
+      const verTimestamp = vh.timestamp || t.technicalReport?.verifiedAt || t.updatedAt || t.createdAt;
+      const canonicalReport = normalizeCanonicalReportStatus(t.reportStatusLabel || t.statusWOInstaller);
+      items.push({
+        id: vh.id || `ver_${t.id}_${idx}`,
+        ticketId: t.id,
+        woNumber: vh.woNumber || t.woNumber || t.workOrderNumber || '',
+        appointmentDate: getTicketAppointmentDate(t),
+        slotTime: t.slotTime || '',
+        customerName: t.customerName || '',
+        installerName: t.technicalReport?.submittedBy || t.installerName || '-',
+        installerId: t.installerId || undefined,
+        vendorName: t.contactorName || t.contractorName || '-',
+        area: t.area || '-',
+        leaderName: t.leaderName || '-',
+        versionNumber: totalVersions > 0 ? totalVersions : 1,
+        reportStatus: canonicalReport !== 'NONE' ? canonicalReport : 'COMPLETE',
+        reasonReport: t.reasonReportLabel || t.technicalReport?.workResult || 'Verifikasi Laporan Teknis',
+        rootCause: t.rootcauseLabel || t.technicalReport?.rootCause || '',
+        remarks: vh.remarks || t.verificationNotes || t.technicalReport?.verificationNotes || '-',
+        submittedAt: verTimestamp,
+        submittedBy: vh.actorName || vh.actorUsername || 'Dispatch',
+        approvalStatus: 'VERIFIED',
+        dispatchApprovalStatus: 'VERIFIED',
+        dispatchApprover: vh.actorName || vh.actorUsername || t.technicalReport?.verifiedBy,
+        dispatchApproverId: vh.actorUserId || t.technicalReport?.verifiedById,
+        approvalTimestamp: verTimestamp,
+        approvalNotes: vh.remarks,
+        verificationNotes: vh.remarks,
+        finalWoStatus: t.statusWOAgent || 'In Progress',
+        actionType: 'VERIFIED',
+        previousStatus: vh.previousStatus || 'BELUM VERIFIKASI',
+        newStatus: vh.newStatus || 'TERVERIFIKASI',
+        actorUserId: vh.actorUserId,
+        actorUsername: vh.actorUsername,
+        actorRole: vh.actorRole || 'dispatch'
+      });
+    });
+
+    if (
+      t.technicalReport?.verifiedByDispatch &&
+      !verificationHistList.some((vh: any) => vh && vh.actionType === 'VERIFIED')
+    ) {
+      const verTs = t.technicalReport.verifiedAt || t.updatedAt || t.createdAt;
+      const verRemarks = t.technicalReport.verificationNotes || t.verificationNotes || '';
+      items.push({
+        id: `ver_legacy_${t.id}`,
+        ticketId: t.id,
+        woNumber: t.woNumber || t.workOrderNumber || '',
+        appointmentDate: getTicketAppointmentDate(t),
+        slotTime: t.slotTime || '',
+        customerName: t.customerName || '',
+        installerName: t.technicalReport.submittedBy || t.installerName || '-',
+        installerId: t.installerId || undefined,
+        vendorName: t.contactorName || t.contractorName || '-',
+        area: t.area || '-',
+        leaderName: t.leaderName || '-',
+        versionNumber: totalVersions > 0 ? totalVersions : 1,
+        reportStatus: normalizeCanonicalReportStatus(t.reportStatusLabel) !== 'NONE' ? normalizeCanonicalReportStatus(t.reportStatusLabel) : 'COMPLETE',
+        reasonReport: t.technicalReport.workResult || 'Verifikasi Laporan Teknis',
+        rootCause: t.technicalReport.rootCause || '',
+        remarks: verRemarks || t.technicalReport.technicalDescription || '-',
+        submittedAt: verTs,
+        submittedBy: t.technicalReport.verifiedBy || 'Dispatch',
+        approvalStatus: 'VERIFIED',
+        dispatchApprovalStatus: 'VERIFIED',
+        dispatchApprover: t.technicalReport.verifiedBy,
+        dispatchApproverId: t.technicalReport.verifiedById,
+        approvalTimestamp: verTs,
+        approvalNotes: verRemarks || undefined,
+        verificationNotes: verRemarks || undefined,
+        finalWoStatus: t.statusWOAgent || 'In Progress',
+        actionType: 'VERIFIED',
+        previousStatus: 'BELUM VERIFIKASI',
+        newStatus: 'TERVERIFIKASI',
+        actorUserId: t.technicalReport.verifiedById,
+        actorRole: 'dispatch'
+      });
+    }
+
+    if (reports.length === 0 && approvalHistList.length > 0) {
+      approvalHistList.forEach((ah: any, idx: number) => {
+        if (!ah) return;
+        items.push({
+          id: ah.id || `app_legacy_${t.id}_${idx}`,
+          ticketId: t.id,
+          woNumber: t.woNumber || t.workOrderNumber || '',
+          appointmentDate: getTicketAppointmentDate(t),
+          slotTime: t.slotTime || '',
+          customerName: t.customerName || '',
+          installerName: t.technicalReport?.submittedBy || t.installerName || '-',
+          installerId: t.installerId || undefined,
+          vendorName: t.contactorName || t.contractorName || '-',
+          area: t.area || '-',
+          leaderName: t.leaderName || '-',
+          versionNumber: ah.reportVersionNumber || 1,
+          reportStatus: ah.reportStatusLabel || 'COMPLETE',
+          reasonReport: t.reasonReportLabel || t.technicalReport?.workResult || '',
+          rootCause: t.rootcauseLabel || '',
+          remarks: ah.approvalNotes || t.remarksWOInstaller || '-',
+          submittedAt: ah.timestamp || t.approvedAt || t.updatedAt,
+          submittedBy: ah.approvedBy || t.approvedBy || '-',
+          approvalStatus: 'APPROVED',
+          dispatchApprovalStatus: ah.dispatchApprovalStatus || t.dispatchApprovalStatus,
+          ticketResult: ah.ticketResult || 'Closed',
+          dispatchApprover: ah.approvedBy,
+          dispatchApproverId: ah.actorUserId || ah.approvedById,
+          approvalTimestamp: ah.timestamp,
+          approvalNotes: ah.approvalNotes,
+          finalWoStatus: ah.woAgentStatus || t.statusWOAgent || 'Done',
+          actionType: ah.actionType || 'APPROVED',
+          previousStatus: ah.previousStatus || 'BUTUH APPROVAL',
+          newStatus: ah.newStatus || 'APPROVED',
+          actorUserId: ah.actorUserId || ah.approvedById,
+          actorUsername: ah.actorUsername,
+          actorRole: ah.actorRole || 'dispatch'
+        });
+      });
+    }
   });
 
   return items.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());

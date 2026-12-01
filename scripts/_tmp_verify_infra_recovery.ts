@@ -129,7 +129,7 @@ async function main() {
   const serverMod = await import('../server.ts');
   const { createExpressApp, db, SERVER_SESSIONS } = serverMod;
 
-  const mkUser = (id: string, role: string, extra: Record<string, any> = {}) => {
+  const mkUser = (id: string, role: 'super_admin' | 'dispatch' | 'leader' | 'installer', extra: Record<string, any> = {}) => {
     let u = db.users.find((x: any) => x.id === id);
     if (!u) {
       u = {

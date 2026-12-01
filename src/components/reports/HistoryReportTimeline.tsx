@@ -136,6 +136,20 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                       v{entry.versionNumber}
                     </span>
 
+                    {entry.actionType && (
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-md font-mono text-[10px] font-extrabold uppercase tracking-wide border shrink-0 ${
+                          entry.actionType === 'VERIFIED'
+                            ? 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/65 dark:text-sky-200 dark:border-sky-700/60'
+                            : entry.actionType === 'REVISION_REQUESTED'
+                            ? 'bg-rose-50 text-rose-800 border-rose-200 dark:bg-rose-950/65 dark:text-rose-200 dark:border-rose-700/60'
+                            : 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/65 dark:text-emerald-200 dark:border-emerald-700/60'
+                        }`}
+                      >
+                        {entry.actionType}
+                      </span>
+                    )}
+
                     <span
                       title={entry.timestampFullWib}
                       className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#C5B3DF] tabular-nums"
@@ -189,14 +203,17 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                       <div className="space-y-1 min-w-0">
                         {entry.hasRemarksDispatch && (
                           <p
-                            className={`text-[11px] truncate font-medium ${
+                            className={`text-[11px] break-words font-medium ${
                               entry.remarksDispatchType === 'revision'
                                 ? 'text-[#9B2C37] dark:text-rose-300'
+                                : entry.remarksDispatchType === 'verified'
+                                ? 'text-[#0369A1] dark:text-sky-300'
                                 : 'text-[#047857] dark:text-emerald-300'
                             }`}
                             title={entry.remarksDispatch}
                           >
-                            Dispatch: &ldquo;{entry.remarksDispatch}&rdquo;
+                            {entry.actionType ? `[${entry.actionType}] ` : 'Dispatch: '}
+                            &ldquo;{entry.remarksDispatch}&rdquo;
                           </p>
                         )}
                         {(entry.hasRemarks || entry.hasPicDispatch) && (
@@ -246,6 +263,16 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                         </div>
                         <div className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] break-words">
                           {entry.hasPicDispatch ? entry.picDispatch : 'Menunggu review Dispatch'}
+                          {entry.actorUsername && (
+                            <span className="ml-1.5 font-mono text-[10.5px] font-normal text-[#64748B] dark:text-[#A79BC0]">
+                              @{entry.actorUsername}
+                            </span>
+                          )}
+                          {entry.actorRole && (
+                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[9.5px] font-bold uppercase text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                              {entry.actorRole}
+                            </span>
+                          )}
                         </div>
                         {entry.approvalTimestamp && (
                           <div className="font-mono text-[10px] text-[#64748B] dark:text-[#A79BC0] tabular-nums">
@@ -268,6 +295,11 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                             reportStatus={entry.reportStatus}
                             size="xs"
                           />
+                          {entry.previousStatus && entry.newStatus && (
+                            <span className="font-mono text-[10px] text-[#64748B] dark:text-[#C5B3DF]">
+                              {entry.previousStatus} → {entry.newStatus}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -277,6 +309,8 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                         className={`rounded-xl p-2.5 border space-y-1 min-w-0 ${
                           entry.hasRemarksDispatch && entry.remarksDispatchType === 'revision'
                             ? 'bg-[#FFF5F6]/90 dark:bg-rose-950/35 border-[#F4C7CE] dark:border-rose-800/55'
+                            : entry.hasRemarksDispatch && entry.remarksDispatchType === 'verified'
+                            ? 'bg-[#F0F9FF]/90 dark:bg-sky-950/35 border-[#BAE6FD] dark:border-sky-800/55'
                             : entry.hasRemarksDispatch && entry.remarksDispatchType === 'approval'
                             ? 'bg-[#F2FBF7]/90 dark:bg-emerald-950/30 border-[#BDE8D3] dark:border-emerald-800/50'
                             : 'bg-[#FAF7FF]/90 dark:bg-[#1E1238] border-[#EAE0FA] dark:border-[#35105E]'
@@ -286,6 +320,8 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                           className={`flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-wider ${
                             entry.hasRemarksDispatch && entry.remarksDispatchType === 'revision'
                               ? 'text-[#BE123C] dark:text-rose-300'
+                              : entry.hasRemarksDispatch && entry.remarksDispatchType === 'verified'
+                              ? 'text-[#0369A1] dark:text-sky-300'
                               : entry.hasRemarksDispatch && entry.remarksDispatchType === 'approval'
                               ? 'text-[#047857] dark:text-emerald-300'
                               : 'text-[#6E5C94] dark:text-[#A79BC0]'
@@ -299,11 +335,13 @@ export const HistoryReportTimeline: React.FC<HistoryReportTimelineProps> = ({
                             entry.hasRemarksDispatch
                               ? entry.remarksDispatchType === 'revision'
                                 ? 'font-medium text-[#881337] dark:text-rose-100'
+                                : entry.remarksDispatchType === 'verified'
+                                ? 'font-medium text-[#0C4A6E] dark:text-sky-100'
                                 : 'font-medium text-[#065F46] dark:text-emerald-100'
                               : 'text-[var(--theme-text-muted)] dark:text-[#A79BC0] italic'
                           }`}
                         >
-                          {entry.hasRemarksDispatch ? entry.remarksDispatch : 'Tidak ada remarks Dispatch'}
+                          {entry.hasRemarksDispatch ? entry.remarksDispatch : 'Tidak ada remarks Dispatch (histori lama)'}
                         </p>
                       </div>
                     </div>

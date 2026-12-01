@@ -202,6 +202,8 @@ export interface TechnicalReport {
   verifiedByDispatch?: boolean;
   verifiedAt?: string;
   verifiedBy?: string;
+  verifiedById?: string;
+  verificationNotes?: string;
   submittedBy: string;
   submittedAt: string;
   updatedAt?: string;
@@ -506,6 +508,7 @@ export interface Ticket {
   dispatchApprovalStatus?: DispatchApprovalOutcome | string;
   ticketResult?: 'Closed' | 'Open' | string;
   approvalNotes?: string;
+  verificationNotes?: string;
   approvedAt?: string;
   approvedBy?: string;
   approvedById?: string;
@@ -514,6 +517,7 @@ export interface Ticket {
   rejectedById?: string;
   rejectionReason?: string;
   approvalHistory?: DispatchApprovalHistoryEntry[];
+  verificationHistory?: VerificationHistoryEntry[];
 
   // --- I. Closure & Completion ---
   closedAt?: string;
@@ -636,6 +640,27 @@ export interface DispatchApprovalHistoryEntry {
   approvalNotes?: string;
   reportStatusLabel?: string;
   reportVersionNumber?: number;
+  actionType?: 'APPROVED' | 'VERIFIED' | 'REVISION_REQUESTED' | string;
+  previousStatus?: string;
+  newStatus?: string;
+  actorUserId?: string;
+  actorUsername?: string;
+  actorRole?: UserRole | string;
+}
+
+export interface VerificationHistoryEntry {
+  id: string;
+  ticketId: string;
+  woNumber: string;
+  actionType: 'VERIFIED' | 'APPROVED' | 'REVISION_REQUESTED';
+  previousStatus: string;
+  newStatus: string;
+  remarks: string;
+  actorUserId: string;
+  actorUsername: string;
+  actorName: string;
+  actorRole: UserRole | string;
+  timestamp: string;
 }
 
 export interface ReopenHistoryEntry {
@@ -1485,8 +1510,15 @@ export interface ProgressReportHistoryItem {
   dispatchApproverId?: string;
   approvalTimestamp?: string;
   approvalNotes?: string;
+  verificationNotes?: string;
   revisionReason?: string;
   finalWoStatus: string;
+  actionType?: 'VERIFIED' | 'APPROVED' | 'REVISION_REQUESTED' | 'REPORT_SUBMITTED' | string;
+  previousStatus?: string;
+  newStatus?: string;
+  actorUserId?: string;
+  actorUsername?: string;
+  actorRole?: string;
 }
 
 export type WoClassification = 'TODAY' | 'UPCOMING' | 'OVERDUE' | 'COMPLETED' | 'EXCEPTION';

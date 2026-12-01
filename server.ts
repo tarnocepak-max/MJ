@@ -119,6 +119,7 @@ import {
   getRolesFromSupabase,
   updateRolePermissionsInSupabase,
   appendProgressReportHistoryToSupabase,
+  getProgressReportHistoryFromSupabase,
   appendDistributionLogToSupabase,
   insertKendalaReportToSupabase,
   getKendalaReportsByTicketFromSupabase,
@@ -142,6 +143,10 @@ import {
 } from './src/utils/photoEvidenceValidation.ts';
 import { validateHierarchicalDroplistSelection } from './src/utils/hierarchicalValidation.ts';
 import { INITIAL_HIERARCHICAL_DROPLISTS } from './src/constants/hierarchicalDroplists.ts';
+import {
+  extractMandatoryRemarksFromBody,
+  validateMandatoryRemarks
+} from './src/utils/verificationRemarksHelpers.ts';
 import {
   resolveLeaderForWorkOrder,
   isContractorMatch,
@@ -6396,6 +6401,34 @@ export async function createExpressApp(options?: {
       });
     }
 
+    const isDirectApprovalAttempt =
+      (updates.approvalStatus !== undefined &&
+        String(updates.approvalStatus).trim().toUpperCase() === 'APPROVED' &&
+        String(currentTicket.approvalStatus || '').trim().toUpperCase() !== 'APPROVED') ||
+      (updates.dispatchApprovalStatus !== undefined &&
+        updates.dispatchApprovalStatus !== currentTicket.dispatchApprovalStatus &&
+        String(updates.dispatchApprovalStatus || '').trim() !== '');
+
+    if (isDirectApprovalAttempt) {
+      return res.status(400).json({
+        error: 'Approval WO wajib melalui endpoint resmi Dispatch Approval dengan Confirmation Remarks.',
+        code: 'USE_DISPATCH_APPROVAL_WORKFLOW'
+      });
+    }
+
+    const isDirectVerifyAttempt =
+      updates.technicalReport &&
+      typeof updates.technicalReport === 'object' &&
+      Boolean(updates.technicalReport.verifiedByDispatch) &&
+      !Boolean(currentTicket.technicalReport?.verifiedByDispatch);
+
+    if (isDirectVerifyAttempt) {
+      return res.status(400).json({
+        error: 'Verifikasi Laporan Teknis wajib melalui endpoint resmi Verifikasi WO dengan Mandatory Remarks.',
+        code: 'USE_DISPATCH_VERIFY_WORKFLOW'
+      });
+    }
+
     const incomingRawAppt =
       updates.appointmentDate !== undefined
         ? updates.appointmentDate
@@ -9848,40 +9881,13 @@ export async function createExpressApp(options?: {
   });
 
   // ---------------------------------------------------------------------------
-  // DISPATCH APPROVAL (Atomic APPROVE -> Auto-Close WO preserving Report Status)
+  // MANDATORY REMARKS HELPER & ATOMIC VERIFICATION / APPROVAL / REVISION
   // ---------------------------------------------------------------------------
-  app.post('/api/work-orders/:id/approve-report', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    if (user.role !== 'dispatch' && user.role !== 'super_admin') {
-      await logServerAuditAsync(
-        'Access Denied: Dispatch Approval Restricted',
-        'rbac',
-        req.params.id,
-        `User ${user.name} (${user.role}) mencoba melakukan approve report WO ${req.params.id}`,
-        user
-      );
-      return res.status(403).json({
-        success: false,
-        code: 'REQUIRE_DISPATCH_ROLE',
-        error: 'Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang menyetujui laporan teknisi.'
-      });
-    }
+  type ActionResult =
+    | { ok: true; ticket: any; message: string; historyEntryId: string }
+    | { ok: false; status: number; code: string; error: string };
 
-    const cleanId = (req.params.id || '').trim();
-    const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : '';
-    const remarksAgentInput =
-      typeof req.body?.remarksAgent === 'string' ? req.body.remarksAgent.trim() : undefined;
-    const rawWoAgentStatus =
-      req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
-
-    if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
-      return res.status(403).json({
-        success: false,
-        code: 'PROTECTED_RECORD',
-        error: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah.'
-      });
-    }
-
+  const resolveWorkOrderByIdOrWo = async (cleanId: string): Promise<any | null> => {
     let ticket: any = null;
     if (isSupabaseMode()) {
       const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
@@ -9894,41 +9900,291 @@ export async function createExpressApp(options?: {
     if (!ticket && isLocalJsonModeAllowed()) {
       ticket = db.tickets.find(t => t.id === cleanId || t.woNumber === cleanId) || null;
     }
+    return ticket;
+  };
 
+  const syncLocalTicketSnapshot = (updatedTicket: any) => {
+    if (!isLocalJsonModeAllowed()) return;
+    const localIdx = db.tickets.findIndex(
+      t => t.id === updatedTicket.id || t.woNumber === updatedTicket.woNumber
+    );
+    if (localIdx !== -1) {
+      db.tickets[localIdx] = updatedTicket;
+    }
+    saveDatabaseToDisk();
+  };
+
+  const executeSingleVerifyWorkOrder = async (
+    rawTicketId: string,
+    user: NonNullable<AuthenticatedRequest['user']>,
+    remarks: string
+  ): Promise<ActionResult> => {
+    const cleanId = String(rawTicketId || '').trim();
+    if (!cleanId) {
+      return { ok: false, status: 400, code: 'INVALID_INPUT', error: 'ID Work Order tidak valid.' };
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'PROTECTED_RECORD',
+        error: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah.'
+      };
+    }
+
+    const ticket = await resolveWorkOrderByIdOrWo(cleanId);
     if (!ticket) {
-      return res.status(404).json({ success: false, code: 'NOT_FOUND', error: 'Work Order tidak ditemukan.' });
+      return { ok: false, status: 404, code: 'NOT_FOUND', error: `Work Order ${cleanId} tidak ditemukan.` };
     }
     if (PROTECTED_PRODUCTION_WO_IDS.has(ticket.id) || PROTECTED_PRODUCTION_WO_IDS.has(ticket.woNumber)) {
-      return res.status(403).json({
-        success: false,
+      return {
+        ok: false,
+        status: 403,
         code: 'PROTECTED_RECORD',
         error: 'Record WO produksi yang telah di-soft-delete dilindungi secara mutlak.'
+      };
+    }
+    if (ticket.isDeleted) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'WO_SOFT_DELETED',
+        error: `WO ${ticket.woNumber} berstatus soft-deleted dan tidak dapat diverifikasi.`
+      };
+    }
+    if (!ticket.technicalReport) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'REPORT_NOT_FOUND',
+        error: `Laporan teknis belum tersedia pada WO ${ticket.woNumber} untuk diverifikasi.`
+      };
+    }
+    if (ticket.technicalReport.verifiedByDispatch) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'ALREADY_VERIFIED',
+        error: `Laporan teknis WO ${ticket.woNumber} sudah diverifikasi sebelumnya.`
+      };
+    }
+
+    const now = new Date().toISOString();
+    const previousStatus = ticket.technicalReport?.verifiedByDispatch ? 'TERVERIFIKASI' : 'BELUM VERIFIKASI';
+    const newStatus = 'TERVERIFIKASI';
+    const existingReports = Array.isArray(ticket.progressReports) ? [...ticket.progressReports] : [];
+    const latestReport = existingReports[0] || {};
+    const preservedReportStatus = normalizeCanonicalReportStatus(
+      ticket.reportStatusLabel || latestReport.reportStatusLabel || latestReport.reportStatus || ticket.statusWOInstaller
+    );
+    const safeHistReportStatus = preservedReportStatus !== 'NONE' ? preservedReportStatus : 'COMPLETE';
+
+    const prevTechnicalReport = { ...ticket.technicalReport };
+    const prevVerificationHistory = Array.isArray(ticket.verificationHistory) ? [...ticket.verificationHistory] : [];
+    const prevVerificationNotes = ticket.verificationNotes;
+    const prevUpdatedAt = ticket.updatedAt;
+    const prevUpdatedBy = ticket.updatedBy;
+
+    const historyEntryId = `ver_${ticket.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const verificationEntry = {
+      id: historyEntryId,
+      ticketId: ticket.id,
+      woNumber: ticket.woNumber,
+      actionType: 'VERIFIED' as const,
+      previousStatus,
+      newStatus,
+      remarks,
+      actorUserId: user.id,
+      actorUsername: user.username,
+      actorName: user.name,
+      actorRole: user.role,
+      timestamp: now
+    };
+
+    const verifyUpdates: Record<string, any> = {
+      technicalReport: {
+        ...ticket.technicalReport,
+        verifiedByDispatch: true,
+        verifiedAt: now,
+        verifiedBy: user.name,
+        verifiedById: user.id,
+        verificationNotes: remarks
+      },
+      verificationNotes: remarks,
+      verificationHistory: [verificationEntry, ...prevVerificationHistory],
+      updatedAt: now,
+      updatedBy: user.name
+    };
+
+    let updatedTicket = { ...ticket, ...verifyUpdates };
+
+    if (isSupabaseMode()) {
+      const supaRes = await updateWorkOrderInSupabase(ticket.id, verifyUpdates);
+      if (!supaRes.success && !isLocalJsonModeAllowed()) {
+        return {
+          ok: false,
+          status: 503,
+          code: 'DATABASE_UNAVAILABLE',
+          error: supaRes.error?.message || 'Gagal menyimpan verifikasi ke Supabase.'
+        };
+      }
+      if (supaRes.success && supaRes.data) updatedTicket = supaRes.data;
+
+      const histRes = await appendProgressReportHistoryToSupabase({
+        id: historyEntryId,
+        ticketId: ticket.id,
+        woNumber: ticket.woNumber,
+        eventType: 'DISPATCH_APPROVED',
+        versionNumber: existingReports.length || 1,
+        contractorId: ticket.contractorId,
+        contractorName: ticket.contactorName || ticket.contractorName,
+        area: ticket.area,
+        leaderName: ticket.leaderName,
+        installerId: ticket.installerId,
+        installerName: ticket.installerName || ticket.technicalReport?.submittedBy || '-',
+        reportStatus: safeHistReportStatus,
+        reasonReport: ticket.reasonReportLabel || ticket.technicalReport?.workResult || 'Verifikasi Laporan Teknis',
+        rootcause: ticket.rootcauseLabel || ticket.technicalReport?.rootCause,
+        remarks,
+        reportSubmittedAt: ticket.technicalReport?.submittedAt || ticket.updatedAt || now,
+        reportSubmittedBy: ticket.technicalReport?.submittedBy || ticket.installerName || '-',
+        reportSubmittedById: ticket.installerId,
+        approvalStatus: 'VERIFIED',
+        approvalDecisionAt: now,
+        dispatchApproverId: user.id,
+        dispatchApproverName: user.name,
+        approvalNotes: remarks,
+        finalWoStatus: ticket.statusWOAgent || 'In Progress',
+        isCheckOutTriggered: Boolean(ticket.checkOutAt),
+        payload: {
+          actionType: 'VERIFIED',
+          previousStatus,
+          newStatus,
+          remarks,
+          actorUserId: user.id,
+          actorUsername: user.username,
+          actorName: user.name,
+          actorRole: user.role,
+          timestamp: now
+        }
       });
+
+      if (!histRes.persisted && !histRes.skippedSchemaPending) {
+        await updateWorkOrderInSupabase(ticket.id, {
+          technicalReport: prevTechnicalReport,
+          verificationNotes: prevVerificationNotes ?? null,
+          verificationHistory: prevVerificationHistory,
+          updatedAt: prevUpdatedAt,
+          updatedBy: prevUpdatedBy ?? null
+        });
+        return {
+          ok: false,
+          status: 500,
+          code: 'HISTORY_PERSISTENCE_FAILED',
+          error: `Gagal menyimpan histori verifikasi WO ${ticket.woNumber}. Perubahan dibatalkan agar data tetap konsisten.`
+        };
+      }
+    }
+
+    syncLocalTicketSnapshot(updatedTicket);
+    broadcastSupabaseChange('work_orders', 'UPDATE', updatedTicket, { previousRecord: ticket });
+    broadcastSupabaseChange(
+      'progress_reports',
+      'UPDATE',
+      {
+        ticketId: ticket.id,
+        woNumber: ticket.woNumber,
+        actionType: 'VERIFIED',
+        verifiedByDispatch: true
+      },
+      { scopeTicket: updatedTicket }
+    );
+
+    await logServerAuditAsync(
+      'Work Order Report Verified',
+      'work_order',
+      ticket.woNumber,
+      `User ${user.name} (${user.username} / ${user.role}) memverifikasi laporan teknis WO ${ticket.woNumber}. Remarks: "${remarks}"`,
+      user,
+      { level: 'critical' }
+    );
+
+    return {
+      ok: true,
+      ticket: updatedTicket,
+      historyEntryId,
+      message: `Laporan teknis WO ${ticket.woNumber} berhasil diverifikasi.`
+    };
+  };
+
+  const executeSingleApproveWorkOrder = async (
+    rawTicketId: string,
+    user: NonNullable<AuthenticatedRequest['user']>,
+    remarks: string,
+    options?: { rawWoAgentStatus?: unknown; remarksAgentInput?: string }
+  ): Promise<ActionResult> => {
+    const cleanId = String(rawTicketId || '').trim();
+    if (!cleanId) {
+      return { ok: false, status: 400, code: 'INVALID_INPUT', error: 'ID Work Order tidak valid.' };
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'PROTECTED_RECORD',
+        error: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah.'
+      };
+    }
+
+    const ticket = await resolveWorkOrderByIdOrWo(cleanId);
+    if (!ticket) {
+      return { ok: false, status: 404, code: 'NOT_FOUND', error: `Work Order ${cleanId} tidak ditemukan.` };
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS.has(ticket.id) || PROTECTED_PRODUCTION_WO_IDS.has(ticket.woNumber)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'PROTECTED_RECORD',
+        error: 'Record WO produksi yang telah di-soft-delete dilindungi secara mutlak.'
+      };
+    }
+    if (ticket.isDeleted) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'WO_SOFT_DELETED',
+        error: `WO ${ticket.woNumber} berstatus soft-deleted dan tidak dapat disetujui.`
+      };
     }
 
     const currentApproval = getTicketCanonicalApprovalStatus(ticket);
     if (currentApproval === 'APPROVED') {
-      return res.status(409).json({
-        success: false,
+      return {
+        ok: false,
+        status: 409,
         code: 'ALREADY_APPROVED',
         error: `WO ${ticket.woNumber} sudah selesai diverifikasi (${ticket.dispatchApprovalStatus || 'APPROVED'}) dengan hasil Ticket Closed. Approval ganda dicegah.`
-      });
+      };
     }
     if (currentApproval !== 'BUTUH APPROVAL') {
-      return res.status(400).json({
-        success: false,
+      return {
+        ok: false,
+        status: 400,
         code: 'APPROVAL_STATE_INVALID',
-        error: 'Validasi Gagal: Dispatch Approval hanya dapat diproses ketika laporan berstatus BUTUH APPROVAL / WAITING APPROVAL.'
-      });
+        error: `Validasi Gagal: Dispatch Approval untuk WO ${ticket.woNumber} hanya dapat diproses ketika laporan berstatus BUTUH APPROVAL / WAITING APPROVAL.`
+      };
     }
 
-    const hasReport = (Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0) || Boolean(ticket.technicalReport);
+    const hasReport =
+      (Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0) ||
+      Boolean(ticket.technicalReport);
     if (!hasReport) {
-      return res.status(400).json({
-        success: false,
+      return {
+        ok: false,
+        status: 400,
         code: 'REPORT_NOT_FOUND',
-        error: 'Laporan pengerjaan teknisi belum tersedia pada Work Order ini.'
-      });
+        error: `Laporan pengerjaan teknisi belum tersedia pada WO ${ticket.woNumber}.`
+      };
     }
 
     const now = new Date().toISOString();
@@ -9942,13 +10198,15 @@ export async function createExpressApp(options?: {
         ? preservedReportStatus
         : String(ticket.reportStatusLabel || latestReport.reportStatus || 'COMPLETE').toUpperCase();
 
+    const rawWoAgentStatus = options?.rawWoAgentStatus;
     let resolvedWoAgentStatus = normalizeDispatchWoAgentStatus(rawWoAgentStatus);
     if (rawWoAgentStatus !== undefined && String(rawWoAgentStatus).trim() !== '' && !resolvedWoAgentStatus) {
-      return res.status(400).json({
-        success: false,
+      return {
+        ok: false,
+        status: 400,
         code: 'INVALID_WO_AGENT_STATUS',
         error: 'Status WO Agent untuk Dispatch Approval wajib dipilih dari: Done, Pending, Reschedule, atau Cancel.'
-      });
+      };
     }
     if (!resolvedWoAgentStatus) {
       if (preservedReportStatus === 'PENDING') resolvedWoAgentStatus = 'Pending';
@@ -9958,6 +10216,8 @@ export async function createExpressApp(options?: {
     }
 
     const dispatchApprovalLabel = getDispatchApprovalOutcomeLabel(resolvedWoAgentStatus);
+    const previousStatus = currentApproval;
+    const newStatus = 'APPROVED';
 
     const updatedReports = existingReports.map((p: any, idx: number) =>
       idx === 0
@@ -9970,14 +10230,21 @@ export async function createExpressApp(options?: {
             approvedAt: now,
             approvedBy: user.name,
             approvedById: user.id,
-            approvalNotes: notes || p.approvalNotes || ''
+            approvalNotes: remarks,
+            actionType: 'APPROVED',
+            previousStatus,
+            newStatus,
+            actorUserId: user.id,
+            actorUsername: user.username,
+            actorRole: user.role
           }
         : p
     );
 
     const prevApprovalHistory = Array.isArray(ticket.approvalHistory) ? [...ticket.approvalHistory] : [];
+    const historyEntryId = `hist_app_${ticket.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const approvalHistoryEntry = {
-      id: `app_${ticket.id}_${Date.now()}`,
+      id: historyEntryId,
       timestamp: now,
       approvedBy: user.name,
       approvedById: user.id,
@@ -9985,38 +10252,42 @@ export async function createExpressApp(options?: {
       dispatchApprovalStatus: dispatchApprovalLabel,
       woAgentStatus: resolvedWoAgentStatus,
       ticketResult: 'Closed',
-      approvalNotes: notes || '',
+      approvalNotes: remarks,
       reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
-      reportVersionNumber: existingReports.length || 1
+      reportVersionNumber: existingReports.length || 1,
+      actionType: 'APPROVED',
+      previousStatus,
+      newStatus,
+      actorUserId: user.id,
+      actorUsername: user.username,
+      actorRole: user.role
     };
 
     const approvalUpdates: Record<string, any> = {
       approvalStatus: 'APPROVED',
       dispatchApprovalStatus: dispatchApprovalLabel,
       ticketResult: 'Closed',
-      approvalNotes: notes,
+      approvalNotes: remarks,
       approvedAt: now,
       approvedBy: user.name,
       approvedById: user.id,
       approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
-      ...(remarksAgentInput !== undefined ? { remarksAgent: remarksAgentInput } : {}),
+      ...(options?.remarksAgentInput !== undefined ? { remarksAgent: options.remarksAgentInput } : {}),
       progressReports: updatedReports,
-      // Pertahankan Report Status asli (PENDING / COMPLETE / RESCHEDULE / CANCEL) sebagai catatan historis
       reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
-      // Status WO Agent akhir mengikuti keputusan Dispatch Approval (Done / Pending / Reschedule / Cancel), sedangkan Ticket Result = Closed
       statusWOAgent: resolvedWoAgentStatus,
       closedAt: now,
       closedBy: user.name,
       closedById: user.id,
-      closeNotes:
-        notes ||
-        `${dispatchApprovalLabel} — Status WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed (Diverifikasi oleh ${user.name}).`,
+      closeNotes: remarks,
       technicalReport: ticket.technicalReport
         ? {
             ...ticket.technicalReport,
             verifiedByDispatch: true,
-            verifiedAt: now,
-            verifiedBy: user.name
+            verifiedAt: ticket.technicalReport.verifiedAt || now,
+            verifiedBy: ticket.technicalReport.verifiedBy || user.name,
+            verifiedById: ticket.technicalReport.verifiedById || user.id,
+            verificationNotes: ticket.technicalReport.verificationNotes || remarks
           }
         : undefined,
       updatedAt: now,
@@ -10028,16 +10299,17 @@ export async function createExpressApp(options?: {
     if (isSupabaseMode()) {
       const supaRes = await updateWorkOrderInSupabase(ticket.id, approvalUpdates);
       if (!supaRes.success && !isLocalJsonModeAllowed()) {
-        return res.status(503).json({
-          success: false,
+        return {
+          ok: false,
+          status: 503,
           code: 'DATABASE_UNAVAILABLE',
           error: supaRes.error?.message || 'Gagal menyimpan approval ke Supabase.'
-        });
+        };
       }
       if (supaRes.success && supaRes.data) updatedTicket = supaRes.data;
 
-      await appendProgressReportHistoryToSupabase({
-        id: `hist_app_${ticket.id}_${Date.now()}`,
+      const histRes = await appendProgressReportHistoryToSupabase({
+        id: historyEntryId,
         ticketId: ticket.id,
         woNumber: ticket.woNumber,
         eventType: 'DISPATCH_APPROVED',
@@ -10059,25 +10331,56 @@ export async function createExpressApp(options?: {
         approvalDecisionAt: now,
         dispatchApproverId: user.id,
         dispatchApproverName: user.name,
-        approvalNotes: notes,
+        approvalNotes: remarks,
         finalWoStatus: resolvedWoAgentStatus,
         isCheckOutTriggered: Boolean(ticket.checkOutAt),
         payload: {
           preservedReportStatus: displayReportStatus,
           dispatchApprovalStatus: dispatchApprovalLabel,
-          ticketResult: 'Closed'
+          ticketResult: 'Closed',
+          actionType: 'APPROVED',
+          previousStatus,
+          newStatus,
+          remarks,
+          actorUserId: user.id,
+          actorUsername: user.username,
+          actorName: user.name,
+          actorRole: user.role,
+          timestamp: now
         }
       });
-    }
 
-    if (isLocalJsonModeAllowed()) {
-      const localIdx = db.tickets.findIndex(t => t.id === ticket.id || t.woNumber === ticket.woNumber);
-      if (localIdx !== -1) {
-        db.tickets[localIdx] = updatedTicket;
+      if (!histRes.persisted && !histRes.skippedSchemaPending) {
+        await updateWorkOrderInSupabase(ticket.id, {
+          approvalStatus: ticket.approvalStatus ?? 'BUTUH APPROVAL',
+          dispatchApprovalStatus: ticket.dispatchApprovalStatus ?? null,
+          ticketResult: ticket.ticketResult ?? null,
+          approvalNotes: ticket.approvalNotes ?? null,
+          approvedAt: ticket.approvedAt ?? null,
+          approvedBy: ticket.approvedBy ?? null,
+          approvedById: ticket.approvedById ?? null,
+          approvalHistory: prevApprovalHistory,
+          remarksAgent: ticket.remarksAgent ?? null,
+          progressReports: existingReports,
+          statusWOAgent: ticket.statusWOAgent ?? 'In Progress',
+          closedAt: ticket.closedAt ?? null,
+          closedBy: ticket.closedBy ?? null,
+          closedById: ticket.closedById ?? null,
+          closeNotes: ticket.closeNotes ?? null,
+          technicalReport: ticket.technicalReport ?? null,
+          updatedAt: ticket.updatedAt,
+          updatedBy: ticket.updatedBy ?? null
+        });
+        return {
+          ok: false,
+          status: 500,
+          code: 'HISTORY_PERSISTENCE_FAILED',
+          error: `Gagal menyimpan histori approval WO ${ticket.woNumber}. Perubahan status dibatalkan agar data tetap konsisten.`
+        };
       }
-      saveDatabaseToDisk();
     }
 
+    syncLocalTicketSnapshot(updatedTicket);
     broadcastSupabaseChange('work_orders', 'UPDATE', updatedTicket, { previousRecord: ticket });
     broadcastSupabaseChange(
       'progress_reports',
@@ -10097,72 +10400,74 @@ export async function createExpressApp(options?: {
       'Dispatch Approval & Ticket Closed',
       'work_order',
       ticket.woNumber,
-      `Dispatch ${user.name} menyelesaikan verifikasi WO ${ticket.woNumber}: ${dispatchApprovalLabel} (WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed).`,
+      `User ${user.name} (${user.username} / ${user.role}) menyetujui WO ${ticket.woNumber}: ${dispatchApprovalLabel} (WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed). Remarks: "${remarks}"`,
       user,
       { level: 'critical' }
     );
 
-    return res.json({
-      success: true,
+    return {
+      ok: true,
       ticket: updatedTicket,
+      historyEntryId,
       message: `${dispatchApprovalLabel} tersimpan untuk WO ${ticket.woNumber}. Status WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed.`
-    });
-  });
+    };
+  };
 
-  // ---------------------------------------------------------------------------
-  // DISPATCH REVISION / REJECT (Kembalikan ke Teknisi untuk Revisi Tanpa Menimpa History)
-  // ---------------------------------------------------------------------------
-  app.post('/api/work-orders/:id/request-revision', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user!;
-    if (user.role !== 'dispatch' && user.role !== 'super_admin') {
-      return res.status(403).json({
-        success: false,
-        code: 'REQUIRE_DISPATCH_ROLE',
-        error: 'Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang meminta revisi laporan.'
-      });
+  const executeSingleRevisionWorkOrder = async (
+    rawTicketId: string,
+    user: NonNullable<AuthenticatedRequest['user']>,
+    remarks: string
+  ): Promise<ActionResult> => {
+    const cleanId = String(rawTicketId || '').trim();
+    if (!cleanId) {
+      return { ok: false, status: 400, code: 'INVALID_INPUT', error: 'ID Work Order tidak valid.' };
     }
-
-    const cleanId = (req.params.id || '').trim();
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
-    if (!reason || reason.length < 3) {
-      return res.status(400).json({
-        success: false,
-        code: 'INVALID_INPUT',
-        error: 'Alasan revisi / penolakan laporan wajib diisi minimal 3 karakter.'
-      });
-    }
-
     if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
-      return res.status(403).json({
-        success: false,
+      return {
+        ok: false,
+        status: 403,
         code: 'PROTECTED_RECORD',
         error: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak.'
-      });
+      };
     }
 
-    let ticket: any = null;
-    if (isSupabaseMode()) {
-      const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
-      if (supaGet.success && supaGet.data) ticket = supaGet.data;
-      else {
-        const supaByWo = await getWorkOrderByWoNumberFromSupabase(cleanId);
-        if (supaByWo.success && supaByWo.data) ticket = supaByWo.data;
-      }
-    }
-    if (!ticket && isLocalJsonModeAllowed()) {
-      ticket = db.tickets.find(t => t.id === cleanId || t.woNumber === cleanId) || null;
-    }
-
+    const ticket = await resolveWorkOrderByIdOrWo(cleanId);
     if (!ticket) {
-      return res.status(404).json({ success: false, code: 'NOT_FOUND', error: 'Work Order tidak ditemukan.' });
+      return { ok: false, status: 404, code: 'NOT_FOUND', error: `Work Order ${cleanId} tidak ditemukan.` };
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS.has(ticket.id) || PROTECTED_PRODUCTION_WO_IDS.has(ticket.woNumber)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'PROTECTED_RECORD',
+        error: 'Record WO produksi yang telah di-soft-delete dilindungi secara mutlak.'
+      };
+    }
+    if (ticket.isDeleted) {
+      return {
+        ok: false,
+        status: 409,
+        code: 'WO_SOFT_DELETED',
+        error: `WO ${ticket.woNumber} berstatus soft-deleted.`
+      };
     }
 
-    if (getTicketCanonicalApprovalStatus(ticket) === 'APPROVED') {
-      return res.status(409).json({
-        success: false,
+    const currentApproval = getTicketCanonicalApprovalStatus(ticket);
+    if (currentApproval === 'APPROVED') {
+      return {
+        ok: false,
+        status: 409,
         code: 'ALREADY_APPROVED',
         error: `WO ${ticket.woNumber} sudah berstatus APPROVED dan CLOSED.`
-      });
+      };
+    }
+    if (currentApproval !== 'BUTUH APPROVAL') {
+      return {
+        ok: false,
+        status: 400,
+        code: 'REVISION_STATE_INVALID',
+        error: `Permintaan revisi hanya dapat diproses ketika WO ${ticket.woNumber} berstatus BUTUH APPROVAL.`
+      };
     }
 
     const now = new Date().toISOString();
@@ -10171,6 +10476,8 @@ export async function createExpressApp(options?: {
     const preservedReportStatus = normalizeCanonicalReportStatus(
       ticket.reportStatusLabel || latestReport.reportStatusLabel || latestReport.reportStatus || ticket.statusWOInstaller
     );
+    const previousStatus = currentApproval;
+    const newStatus = 'REJECTED';
 
     const updatedReports = existingReports.map((p: any, idx: number) =>
       idx === 0
@@ -10180,15 +10487,21 @@ export async function createExpressApp(options?: {
             rejectedAt: now,
             rejectedBy: user.name,
             rejectedById: user.id,
-            rejectionReason: reason,
-            revisionReason: reason
+            rejectionReason: remarks,
+            revisionReason: remarks,
+            actionType: 'REVISION_REQUESTED',
+            previousStatus,
+            newStatus,
+            actorUserId: user.id,
+            actorUsername: user.username,
+            actorRole: user.role
           }
         : p
     );
 
     const revisionUpdates: Record<string, any> = {
       approvalStatus: 'REJECTED',
-      rejectionReason: reason,
+      rejectionReason: remarks,
       rejectedAt: now,
       rejectedBy: user.name,
       rejectedById: user.id,
@@ -10198,21 +10511,23 @@ export async function createExpressApp(options?: {
       updatedBy: user.name
     };
 
+    const historyEntryId = `hist_rev_${ticket.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     let updatedTicket = { ...ticket, ...revisionUpdates };
 
     if (isSupabaseMode()) {
       const supaRes = await updateWorkOrderInSupabase(ticket.id, revisionUpdates);
       if (!supaRes.success && !isLocalJsonModeAllowed()) {
-        return res.status(503).json({
-          success: false,
+        return {
+          ok: false,
+          status: 503,
           code: 'DATABASE_UNAVAILABLE',
           error: supaRes.error?.message || 'Gagal menyimpan permintaan revisi ke Supabase.'
-        });
+        };
       }
       if (supaRes.success && supaRes.data) updatedTicket = supaRes.data;
 
-      await appendProgressReportHistoryToSupabase({
-        id: `hist_rev_${ticket.id}_${Date.now()}`,
+      const histRes = await appendProgressReportHistoryToSupabase({
+        id: historyEntryId,
         ticketId: ticket.id,
         woNumber: ticket.woNumber,
         eventType: 'DISPATCH_REVISION_REQUESTED',
@@ -10234,21 +10549,45 @@ export async function createExpressApp(options?: {
         approvalDecisionAt: now,
         dispatchApproverId: user.id,
         dispatchApproverName: user.name,
-        revisionReason: reason,
+        revisionReason: remarks,
         finalWoStatus: 'In Progress',
         isCheckOutTriggered: Boolean(ticket.checkOutAt),
-        payload: { reason }
+        payload: {
+          reason: remarks,
+          remarks,
+          actionType: 'REVISION_REQUESTED',
+          previousStatus,
+          newStatus,
+          actorUserId: user.id,
+          actorUsername: user.username,
+          actorName: user.name,
+          actorRole: user.role,
+          timestamp: now
+        }
       });
-    }
 
-    if (isLocalJsonModeAllowed()) {
-      const localIdx = db.tickets.findIndex(t => t.id === ticket.id || t.woNumber === ticket.woNumber);
-      if (localIdx !== -1) {
-        db.tickets[localIdx] = updatedTicket;
+      if (!histRes.persisted && !histRes.skippedSchemaPending) {
+        await updateWorkOrderInSupabase(ticket.id, {
+          approvalStatus: ticket.approvalStatus ?? 'BUTUH APPROVAL',
+          rejectionReason: ticket.rejectionReason ?? null,
+          rejectedAt: ticket.rejectedAt ?? null,
+          rejectedBy: ticket.rejectedBy ?? null,
+          rejectedById: ticket.rejectedById ?? null,
+          progressReports: existingReports,
+          statusWOAgent: ticket.statusWOAgent ?? 'In Progress',
+          updatedAt: ticket.updatedAt,
+          updatedBy: ticket.updatedBy ?? null
+        });
+        return {
+          ok: false,
+          status: 500,
+          code: 'HISTORY_PERSISTENCE_FAILED',
+          error: `Gagal menyimpan histori revisi WO ${ticket.woNumber}. Perubahan dibatalkan agar data tetap konsisten.`
+        };
       }
-      saveDatabaseToDisk();
     }
 
+    syncLocalTicketSnapshot(updatedTicket);
     broadcastSupabaseChange('work_orders', 'UPDATE', updatedTicket, { previousRecord: ticket });
     broadcastSupabaseChange('progress_reports', 'UPDATE', { ticketId: ticket.id, woNumber: ticket.woNumber, approvalStatus: 'REJECTED' }, { scopeTicket: updatedTicket });
 
@@ -10256,15 +10595,308 @@ export async function createExpressApp(options?: {
       'Report Revision Requested',
       'work_order',
       ticket.woNumber,
-      `Dispatch ${user.name} mengembalikan laporan WO ${ticket.woNumber} untuk revisi: "${reason}"`,
+      `User ${user.name} (${user.username} / ${user.role}) mengembalikan laporan WO ${ticket.woNumber} untuk revisi: "${remarks}"`,
       user,
       { level: 'critical' }
     );
 
+    return {
+      ok: true,
+      ticket: updatedTicket,
+      historyEntryId,
+      message: `Permintaan revisi untuk WO ${ticket.woNumber} berhasil dikirim ke teknisi.`
+    };
+  };
+
+  // ---------------------------------------------------------------------------
+  // TECHNICAL REPORT VERIFICATION (Mandatory Remarks + Audit History)
+  // ---------------------------------------------------------------------------
+  app.post('/api/work-orders/:id/verify-report', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    if (user.role !== 'dispatch' && user.role !== 'super_admin') {
+      await logServerAuditAsync(
+        'Access Denied: Technical Verification Restricted',
+        'rbac',
+        req.params.id,
+        `User ${user.name} (${user.role}) mencoba melakukan verifikasi laporan WO ${req.params.id}`,
+        user
+      );
+      return res.status(403).json({
+        success: false,
+        code: 'REQUIRE_DISPATCH_ROLE',
+        error: 'Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang memverifikasi laporan WO.'
+      });
+    }
+
+    const remarksCheck = extractMandatoryRemarksFromBody(req.body);
+    if (!remarksCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        code: 'MANDATORY_REMARKS_REQUIRED',
+        error: remarksCheck.error
+      });
+    }
+
+    const result = await executeSingleVerifyWorkOrder(req.params.id, user, remarksCheck.trimmed);
+    if (result.ok === false) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error
+      });
+    }
+
     return res.json({
       success: true,
-      ticket: updatedTicket,
-      message: `Permintaan revisi untuk WO ${ticket.woNumber} berhasil dikirim ke teknisi.`
+      ticket: result.ticket,
+      historyEntryId: result.historyEntryId,
+      message: result.message
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // BULK VERIFY & BULK APPROVE (Mandatory Remarks + Per-WO Atomic History)
+  // ---------------------------------------------------------------------------
+  app.post('/api/work-orders/bulk-verify-report', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    if (user.role !== 'dispatch' && user.role !== 'super_admin') {
+      await logServerAuditAsync(
+        'Access Denied: Bulk Verification Restricted',
+        'rbac',
+        'bulk-verify',
+        `User ${user.name} (${user.role}) mencoba melakukan bulk verifikasi WO`,
+        user
+      );
+      return res.status(403).json({
+        success: false,
+        code: 'REQUIRE_DISPATCH_ROLE',
+        error: 'Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang melakukan bulk verifikasi WO.'
+      });
+    }
+
+    const remarksCheck = extractMandatoryRemarksFromBody(req.body);
+    if (!remarksCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        code: 'MANDATORY_REMARKS_REQUIRED',
+        error: remarksCheck.error
+      });
+    }
+
+    const rawIds = Array.isArray(req.body?.ticketIds) ? req.body.ticketIds : [];
+    const ticketIds: string[] = Array.from(
+      new Set(rawIds.map((id: unknown) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))
+    );
+    if (ticketIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_INPUT',
+        error: 'Pilih minimal satu Work Order untuk dilakukan verifikasi.'
+      });
+    }
+
+    const updatedTickets: any[] = [];
+    const results: Array<{ ticketId: string; success: boolean; historyEntryId?: string; error?: string; code?: string }> = [];
+    const errors: Array<{ ticketId: string; error: string; code: string }> = [];
+    let firstErrorStatus = 400;
+
+    for (const id of ticketIds) {
+      const r = await executeSingleVerifyWorkOrder(id, user, remarksCheck.trimmed);
+      if (r.ok === false) {
+        if (errors.length === 0) firstErrorStatus = r.status;
+        errors.push({ ticketId: id, error: r.error, code: r.code });
+        results.push({ ticketId: id, success: false, error: r.error, code: r.code });
+      } else {
+        updatedTickets.push(r.ticket);
+        results.push({ ticketId: id, success: true, historyEntryId: r.historyEntryId });
+      }
+    }
+
+    const status = updatedTickets.length === 0 ? firstErrorStatus : errors.length > 0 ? 207 : 200;
+    return res.status(status).json({
+      success: errors.length === 0,
+      processedCount: ticketIds.length,
+      succeededCount: updatedTickets.length,
+      failedCount: errors.length,
+      updatedTickets,
+      results,
+      errors,
+      message:
+        errors.length === 0
+          ? `${updatedTickets.length} Work Order berhasil diverifikasi dengan Remarks.`
+          : `${updatedTickets.length} berhasil diverifikasi, ${errors.length} gagal.`
+    });
+  });
+
+  app.post('/api/work-orders/bulk-approve-report', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    if (user.role !== 'dispatch' && user.role !== 'super_admin') {
+      await logServerAuditAsync(
+        'Access Denied: Bulk Approval Restricted',
+        'rbac',
+        'bulk-approve',
+        `User ${user.name} (${user.role}) mencoba melakukan bulk approval WO`,
+        user
+      );
+      return res.status(403).json({
+        success: false,
+        code: 'REQUIRE_DISPATCH_ROLE',
+        error: 'Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang melakukan bulk approval WO.'
+      });
+    }
+
+    const remarksCheck = extractMandatoryRemarksFromBody(req.body);
+    if (!remarksCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        code: 'MANDATORY_REMARKS_REQUIRED',
+        error: remarksCheck.error
+      });
+    }
+
+    const rawIds = Array.isArray(req.body?.ticketIds) ? req.body.ticketIds : [];
+    const ticketIds: string[] = Array.from(
+      new Set(rawIds.map((id: unknown) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))
+    );
+    if (ticketIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        code: 'INVALID_INPUT',
+        error: 'Pilih minimal satu Work Order untuk disetujui (Approve).'
+      });
+    }
+
+    const rawWoAgentStatus =
+      req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
+    const remarksAgentInput =
+      typeof req.body?.remarksAgent === 'string' ? req.body.remarksAgent.trim() : remarksCheck.trimmed;
+
+    const updatedTickets: any[] = [];
+    const results: Array<{ ticketId: string; success: boolean; historyEntryId?: string; error?: string; code?: string }> = [];
+    const errors: Array<{ ticketId: string; error: string; code: string }> = [];
+    let firstErrorStatus = 400;
+
+    for (const id of ticketIds) {
+      const r = await executeSingleApproveWorkOrder(id, user, remarksCheck.trimmed, {
+        rawWoAgentStatus,
+        remarksAgentInput
+      });
+      if (r.ok === false) {
+        if (errors.length === 0) firstErrorStatus = r.status;
+        errors.push({ ticketId: id, error: r.error, code: r.code });
+        results.push({ ticketId: id, success: false, error: r.error, code: r.code });
+      } else {
+        updatedTickets.push(r.ticket);
+        results.push({ ticketId: id, success: true, historyEntryId: r.historyEntryId });
+      }
+    }
+
+    const status = updatedTickets.length === 0 ? firstErrorStatus : errors.length > 0 ? 207 : 200;
+    return res.status(status).json({
+      success: errors.length === 0,
+      processedCount: ticketIds.length,
+      succeededCount: updatedTickets.length,
+      failedCount: errors.length,
+      updatedTickets,
+      results,
+      errors,
+      message:
+        errors.length === 0
+          ? `${updatedTickets.length} Work Order berhasil di-approve dengan Remarks.`
+          : `${updatedTickets.length} berhasil di-approve, ${errors.length} gagal.`
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // DISPATCH APPROVAL (Atomic APPROVE -> Auto-Close WO preserving Report Status)
+  // ---------------------------------------------------------------------------
+  app.post('/api/work-orders/:id/approve-report', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    if (user.role !== 'dispatch' && user.role !== 'super_admin') {
+      await logServerAuditAsync(
+        'Access Denied: Dispatch Approval Restricted',
+        'rbac',
+        req.params.id,
+        `User ${user.name} (${user.role}) mencoba melakukan approve report WO ${req.params.id}`,
+        user
+      );
+      return res.status(403).json({
+        success: false,
+        code: 'REQUIRE_DISPATCH_ROLE',
+        error: 'Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang menyetujui laporan teknisi.'
+      });
+    }
+
+    const remarksCheck = extractMandatoryRemarksFromBody(req.body);
+    if (!remarksCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        code: 'MANDATORY_REMARKS_REQUIRED',
+        error: remarksCheck.error
+      });
+    }
+
+    const remarksAgentInput =
+      typeof req.body?.remarksAgent === 'string' ? req.body.remarksAgent.trim() : remarksCheck.trimmed;
+    const rawWoAgentStatus =
+      req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
+
+    const result = await executeSingleApproveWorkOrder(req.params.id, user, remarksCheck.trimmed, {
+      rawWoAgentStatus,
+      remarksAgentInput
+    });
+    if (result.ok === false) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error
+      });
+    }
+
+    return res.json({
+      success: true,
+      ticket: result.ticket,
+      historyEntryId: result.historyEntryId,
+      message: result.message
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // DISPATCH REVISION / REJECT (Kembalikan ke Teknisi untuk Revisi Tanpa Menimpa History)
+  // ---------------------------------------------------------------------------
+  app.post('/api/work-orders/:id/request-revision', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    if (user.role !== 'dispatch' && user.role !== 'super_admin') {
+      return res.status(403).json({
+        success: false,
+        code: 'REQUIRE_DISPATCH_ROLE',
+        error: 'Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang meminta revisi laporan.'
+      });
+    }
+
+    const remarksCheck = extractMandatoryRemarksFromBody(req.body);
+    if (!remarksCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        code: 'MANDATORY_REMARKS_REQUIRED',
+        error: remarksCheck.error
+      });
+    }
+
+    const result = await executeSingleRevisionWorkOrder(req.params.id, user, remarksCheck.trimmed);
+    if (result.ok === false) {
+      return res.status(result.status).json({
+        success: false,
+        code: result.code,
+        error: result.error
+      });
+    }
+
+    return res.json({
+      success: true,
+      ticket: result.ticket,
+      historyEntryId: result.historyEntryId,
+      message: result.message
     });
   });
 
@@ -11130,6 +11762,113 @@ export async function createExpressApp(options?: {
       const scoped = scopeTicketsForUser(rawTickets, user, todayWIB);
       let history = extractProgressReportHistoryFromTickets(scoped);
 
+      if (isSupabaseMode()) {
+        const dbHistRes = await getProgressReportHistoryFromSupabase({
+          ticketId: ticketId.trim() || undefined,
+          limit: 1000
+        });
+        if (dbHistRes.success && Array.isArray(dbHistRes.data) && dbHistRes.data.length > 0) {
+          const scopedById = new Map(scoped.map(t => [t.id, t]));
+          const scopedByWo = new Map(scoped.map(t => [t.woNumber, t]));
+          const byId = new Map<string, any>(history.map(item => [item.id, item]));
+
+          for (const row of dbHistRes.data) {
+            if (!row) continue;
+            const matchedTicket = scopedById.get(row.ticket_id) || scopedByWo.get(row.wo_number);
+            if (!matchedTicket) continue;
+
+            const p = row.payload && typeof row.payload === 'object' ? row.payload : {};
+            const actionType =
+              p.actionType ||
+              (row.event_type === 'DISPATCH_REVISION_REQUESTED'
+                ? 'REVISION_REQUESTED'
+                : row.event_type === 'DISPATCH_APPROVED'
+                ? String(row.approval_status || '').toUpperCase() === 'VERIFIED'
+                  ? 'VERIFIED'
+                  : 'APPROVED'
+                : 'REPORT_SUBMITTED');
+
+            const mappedRow = {
+              id: row.id,
+              ticketId: row.ticket_id || matchedTicket.id,
+              woNumber: row.wo_number || matchedTicket.woNumber || '',
+              appointmentDate: matchedTicket.appointmentDate || '',
+              slotTime: matchedTicket.slotTime || '',
+              customerName: matchedTicket.customerName || '',
+              installerName: row.installer_name || matchedTicket.installerName || '-',
+              installerId: row.installer_id || matchedTicket.installerId || undefined,
+              vendorName: row.contractor_name || matchedTicket.contactorName || matchedTicket.contractorName || '-',
+              area: row.area || matchedTicket.area || '-',
+              leaderName: row.leader_name || matchedTicket.leaderName || '-',
+              versionNumber: Number(row.version_number) || 1,
+              reportStatus: row.report_status || '-',
+              reasonReport: row.reason_report || '',
+              rootCause: row.rootcause || '',
+              remarks: p.remarks || row.remarks || row.approval_notes || row.revision_reason || '-',
+              submittedAt: p.timestamp || row.approval_decision_at || row.report_submitted_at || row.created_at,
+              submittedBy: row.report_submitted_by || row.installer_name || '-',
+              approvalStatus: row.approval_status || 'WAITING APPROVAL',
+              dispatchApprovalStatus: p.dispatchApprovalStatus || undefined,
+              ticketResult: p.ticketResult || (row.approval_status === 'APPROVED' ? 'Closed' : undefined),
+              dispatchApprover: p.actorName || row.dispatch_approver_name || undefined,
+              dispatchApproverId: p.actorUserId || row.dispatch_approver_id || undefined,
+              approvalTimestamp: p.timestamp || row.approval_decision_at || undefined,
+              approvalNotes: row.approval_notes || (actionType !== 'REVISION_REQUESTED' ? p.remarks : undefined),
+              verificationNotes: actionType === 'VERIFIED' ? (p.remarks || row.approval_notes || undefined) : undefined,
+              revisionReason: row.revision_reason || (actionType === 'REVISION_REQUESTED' ? p.remarks : undefined),
+              finalWoStatus: row.final_wo_status || matchedTicket.statusWOAgent || 'In Progress',
+              actionType,
+              previousStatus: p.previousStatus || undefined,
+              newStatus: p.newStatus || undefined,
+              actorUserId: p.actorUserId || row.dispatch_approver_id || row.report_submitted_by_id || undefined,
+              actorUsername: p.actorUsername || undefined,
+              actorRole: p.actorRole || (actionType !== 'REPORT_SUBMITTED' ? 'dispatch' : 'installer')
+            };
+
+            if (byId.has(mappedRow.id)) {
+              byId.set(mappedRow.id, { ...byId.get(mappedRow.id), ...mappedRow });
+              continue;
+            }
+
+            // Avoid duplicating an identical action event already represented by ticket payload
+            const rowTs = new Date(mappedRow.approvalTimestamp || mappedRow.submittedAt || 0).getTime();
+            const existingSemantic = history.find(h => {
+              if (h.ticketId !== mappedRow.ticketId) return false;
+              if (actionType === 'REPORT_SUBMITTED' && h.versionNumber === mappedRow.versionNumber) return true;
+              if (h.actionType === actionType) {
+                const hTs = new Date(h.approvalTimestamp || h.submittedAt || 0).getTime();
+                if (Number.isFinite(rowTs) && Number.isFinite(hTs) && Math.abs(rowTs - hTs) <= 2000) return true;
+              }
+              return false;
+            });
+
+            if (existingSemantic) {
+              if (actionType !== 'REPORT_SUBMITTED') {
+                byId.set(existingSemantic.id, {
+                  ...existingSemantic,
+                  actorUserId: mappedRow.actorUserId || existingSemantic.actorUserId,
+                  actorUsername: mappedRow.actorUsername || existingSemantic.actorUsername,
+                  actorRole: mappedRow.actorRole || existingSemantic.actorRole,
+                  previousStatus: mappedRow.previousStatus || existingSemantic.previousStatus,
+                  newStatus: mappedRow.newStatus || existingSemantic.newStatus,
+                  approvalNotes: mappedRow.approvalNotes || existingSemantic.approvalNotes,
+                  revisionReason: mappedRow.revisionReason || existingSemantic.revisionReason
+                });
+              }
+              continue;
+            }
+
+            byId.set(mappedRow.id, mappedRow);
+          }
+
+          history = Array.from(byId.values()).sort(
+            (a, b) =>
+              new Date(b.approvalTimestamp || b.submittedAt || 0).getTime() -
+              new Date(a.approvalTimestamp || a.submittedAt || 0).getTime()
+          );
+        }
+      }
+
       if (ticketId.trim()) {
         history = history.filter(h => h.ticketId === ticketId.trim() || h.woNumber === ticketId.trim());
       }
@@ -11162,7 +11901,10 @@ export async function createExpressApp(options?: {
             String(h.vendorName || '').toLowerCase().includes(q) ||
             String(h.area || '').toLowerCase().includes(q) ||
             String(h.remarks || '').toLowerCase().includes(q) ||
-            String(h.dispatchApprover || '').toLowerCase().includes(q)
+            String(h.approvalNotes || '').toLowerCase().includes(q) ||
+            String(h.revisionReason || '').toLowerCase().includes(q) ||
+            String(h.dispatchApprover || '').toLowerCase().includes(q) ||
+            String(h.actorUsername || '').toLowerCase().includes(q)
         );
       }
 

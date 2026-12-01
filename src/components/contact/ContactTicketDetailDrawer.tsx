@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import { WoVerificationRemarksModal } from '../tickets/WoVerificationRemarksModal';
 
 interface ContactTicketDetailDrawerProps {
   ticket: Ticket;
@@ -59,12 +60,11 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
   const { currentUser, approveProgressReport, rejectProgressReport } = useApp();
   const { toast } = useToast();
 
-  const [approvalMode, setApprovalMode] = useState<'none' | 'approve' | 'reject'>('none');
+  const [confirmModalAction, setConfirmModalAction] = useState<'APPROVED' | 'REVISION_REQUESTED' | null>(null);
   const [woAgentStatus, setWoAgentStatus] = useState<DispatchApprovalWoAgentStatus>(() =>
     getRecommendedDispatchWoAgentStatus(ticket)
   );
-  const [approvalNotes, setApprovalNotes] = useState('');
-  const [rejectReason, setRejectReason] = useState('');
+  const [modalError, setModalError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
@@ -96,10 +96,9 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
   }, [isOpen, isNarrowViewport, isProcessing, onClose]);
 
   useEffect(() => {
-    setApprovalMode('none');
+    setConfirmModalAction(null);
+    setModalError(null);
     setWoAgentStatus(getRecommendedDispatchWoAgentStatus(ticket));
-    setApprovalNotes(ticket.remarksAgent || '');
-    setRejectReason('');
   }, [ticket.id]);
 
   if (!isOpen) return null;
@@ -138,31 +137,28 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
       ? ticket.progressReports[ticket.progressReports.length - 1]
       : null;
 
-  const handleConfirmApprove = async () => {
-    if (isProcessing || !canApproveOrReject) return;
+  const handleConfirmModalSubmit = async (trimmedRemarks: string) => {
+    if (isProcessing || !canApproveOrReject || !confirmModalAction) return;
+    setModalError(null);
     setIsProcessing(true);
     try {
-      const res = await approveProgressReport(ticket.id, approvalNotes.trim(), {
-        woAgentStatus,
-        remarksAgent: approvalNotes.trim() || undefined
-      });
-      if (res?.success) {
-        setApprovalMode('none');
-        setApprovalNotes('');
-      }
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handleConfirmReject = async () => {
-    if (isProcessing || !canApproveOrReject || !rejectReason.trim()) return;
-    setIsProcessing(true);
-    try {
-      const res = await rejectProgressReport(ticket.id, rejectReason.trim());
-      if (res?.success) {
-        setApprovalMode('none');
-        setRejectReason('');
+      if (confirmModalAction === 'APPROVED') {
+        const res = await approveProgressReport(ticket.id, trimmedRemarks, {
+          woAgentStatus,
+          remarksAgent: trimmedRemarks
+        });
+        if (res?.success) {
+          setConfirmModalAction(null);
+        } else {
+          setModalError(res?.error || 'Gagal menyimpan approval WO.');
+        }
+      } else {
+        const res = await rejectProgressReport(ticket.id, trimmedRemarks);
+        if (res?.success) {
+          setConfirmModalAction(null);
+        } else {
+          setModalError(res?.error || 'Gagal mengirim permintaan revisi WO.');
+        }
       }
     } finally {
       setIsProcessing(false);
@@ -262,11 +258,14 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
                 </div>
               )}
 
-              {canApproveOrReject && approvalMode === 'none' && (
+              {canApproveOrReject && (
                 <div className="flex items-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => setApprovalMode('approve')}
+                    onClick={() => {
+                      setModalError(null);
+                      setConfirmModalAction('APPROVED');
+                    }}
                     className="btn-3d-emerald flex-1 min-h-[44px] xl:min-h-[36px] py-2 px-3 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <ThumbsUp className="w-3.5 h-3.5" />
@@ -274,90 +273,15 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setApprovalMode('reject')}
+                    onClick={() => {
+                      setModalError(null);
+                      setConfirmModalAction('REVISION_REQUESTED');
+                    }}
                     className="btn-3d-crimson flex-1 min-h-[44px] xl:min-h-[36px] py-2 px-3 rounded-lg font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <ThumbsDown className="w-3.5 h-3.5" />
                     <span>Tolak / Revisi</span>
                   </button>
-                </div>
-              )}
-
-              {canApproveOrReject && approvalMode === 'approve' && (
-                <div className="space-y-2 pt-1">
-                  <div>
-                    <label
-                      htmlFor="drawer-wo-agent-status"
-                      className="block text-[10.5px] font-bold text-amber-900 dark:text-amber-200 mb-1"
-                    >
-                      Final Status WO Agent (Ticket → Closed)
-                    </label>
-                    <select
-                      id="drawer-wo-agent-status"
-                      value={woAgentStatus}
-                      onChange={e => setWoAgentStatus(e.target.value as DispatchApprovalWoAgentStatus)}
-                      className="tactile-debossed-input w-full min-h-[40px] xl:min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold text-[var(--theme-text-primary)] dark:text-white"
-                    >
-                      {DISPATCH_APPROVAL_OPTIONS.map(opt => (
-                        <option key={opt.woAgentStatus} value={opt.woAgentStatus}>
-                          {opt.dispatchApprovalLabel} (WO: {opt.woAgentStatus})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <input
-                    type="text"
-                    value={approvalNotes}
-                    onChange={e => setApprovalNotes(e.target.value)}
-                    placeholder="Catatan verifikasi Dispatch (opsional)..."
-                    className="tactile-debossed-input w-full min-h-[44px] xl:min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs text-[var(--theme-text-primary)] dark:text-white"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setApprovalMode('none')}
-                      className="btn-3d-ceramic min-h-[44px] xl:min-h-[34px] px-3 py-1.5 rounded-lg font-semibold cursor-pointer"
-                    >
-                      Batal
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isProcessing}
-                      onClick={handleConfirmApprove}
-                      className="btn-3d-emerald flex-1 min-h-[44px] xl:min-h-[34px] py-1.5 px-3 rounded-lg disabled:opacity-50 font-bold cursor-pointer"
-                    >
-                      {isProcessing ? 'Memproses...' : `Approve (${woAgentStatus}) & Close`}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {canApproveOrReject && approvalMode === 'reject' && (
-                <div className="space-y-2 pt-1">
-                  <input
-                    type="text"
-                    value={rejectReason}
-                    onChange={e => setRejectReason(e.target.value)}
-                    placeholder="Alasan penolakan / revisi wajib diisi..."
-                    className="tactile-debossed-input w-full min-h-[44px] xl:min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs text-[var(--theme-text-primary)] dark:text-white"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setApprovalMode('none')}
-                      className="btn-3d-ceramic min-h-[44px] xl:min-h-[34px] px-3 py-1.5 rounded-lg font-semibold cursor-pointer"
-                    >
-                      Batal
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isProcessing || !rejectReason.trim()}
-                      onClick={handleConfirmReject}
-                      className="btn-3d-crimson flex-1 min-h-[44px] xl:min-h-[34px] py-1.5 px-3 rounded-lg disabled:opacity-50 font-bold cursor-pointer"
-                    >
-                      {isProcessing ? 'Memproses...' : 'Kirim Revisi'}
-                    </button>
-                  </div>
                 </div>
               )}
             </section>
@@ -633,6 +557,42 @@ export const ContactTicketDetailDrawer: React.FC<ContactTicketDetailDrawerProps>
           </button>
         </div>
       </aside>
+
+      <WoVerificationRemarksModal
+        isOpen={Boolean(confirmModalAction)}
+        onClose={() => {
+          if (!isProcessing) {
+            setConfirmModalAction(null);
+            setModalError(null);
+          }
+        }}
+        actionType={confirmModalAction || 'APPROVED'}
+        actionLabel={
+          confirmModalAction === 'REVISION_REQUESTED'
+            ? 'Tolak / Permintaan Revisi Laporan WO'
+            : `Approve (${woAgentStatus}) & Close WO`
+        }
+        woNumbers={[ticket.woNumber || ticket.id]}
+        actorName={currentUser.name}
+        actorUsername={currentUser.username}
+        actorRole={currentUser.role}
+        initialRemarks={ticket.remarksAgent || ''}
+        woAgentStatusOptions={
+          confirmModalAction === 'APPROVED'
+            ? {
+                selected: woAgentStatus,
+                options: DISPATCH_APPROVAL_OPTIONS.map(opt => ({
+                  value: opt.woAgentStatus,
+                  label: `${opt.dispatchApprovalLabel} (WO: ${opt.woAgentStatus})`
+                })),
+                onChange: setWoAgentStatus
+              }
+            : undefined
+        }
+        isSubmitting={isProcessing}
+        serverError={modalError}
+        onConfirm={handleConfirmModalSubmit}
+      />
     </>
   );
 };

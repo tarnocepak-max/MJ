@@ -5,6 +5,7 @@ import type {
   TicketMyRepublicWoAssignedResult
 } from './ticketMyRepublicHelpers';
 import { apiFetchJson, DEFAULT_API_TIMEOUT_MS, HEAVY_API_TIMEOUT_MS } from '../utils/apiClient';
+import { validateMandatoryRemarks } from '../utils/verificationRemarksHelpers';
 
 // ==============================================================================
 // MORAJAWS SUPABASE REPOSITORY LAYER (SECURE BACKEND PROXY ADAPTER)
@@ -1293,23 +1294,174 @@ export class SupabaseRepository {
     return { success: true, data: json.summary || json.data };
   }
 
-  async approveWorkOrderReport(
+  async verifyWorkOrderReport(
     ticketId: string,
-    notes?: string,
+    remarks: string
+  ): Promise<SupabaseResponse<Ticket> & { historyEntryId?: string }> {
+    const check = validateMandatoryRemarks(remarks);
+    if (!check.valid) {
+      return {
+        success: false,
+        error: { code: 'MANDATORY_REMARKS_REQUIRED', message: check.error || 'Remarks wajib diisi.' }
+      };
+    }
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/${encodeURIComponent(ticketId)}/verify-report`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ remarks: check.trimmed })
+      },
+      25_000
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    if (!ok || !json || json.success !== true) {
+      return {
+        success: false,
+        error: normalizeProxyError(status, json, 'VERIFY', 'work_orders', 'Gagal memverifikasi laporan WO')
+      };
+    }
+    return { success: true, data: json.ticket || json.data, historyEntryId: json.historyEntryId };
+  }
+
+  async bulkVerifyWorkOrderReports(
+    ticketIds: string[],
+    remarks: string
+  ): Promise<
+    SupabaseResponse<Ticket[]> & {
+      succeededCount?: number;
+      failedCount?: number;
+      errors?: Array<{ ticketId: string; error: string; code: string }>;
+    }
+  > {
+    const check = validateMandatoryRemarks(remarks);
+    if (!check.valid) {
+      return {
+        success: false,
+        error: { code: 'MANDATORY_REMARKS_REQUIRED', message: check.error || 'Remarks wajib diisi.' }
+      };
+    }
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/bulk-verify-report`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ ticketIds, remarks: check.trimmed })
+      },
+      45_000
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    const updatedTickets = Array.isArray(json?.updatedTickets) ? json.updatedTickets : [];
+    if (!ok && updatedTickets.length === 0) {
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: json?.failedCount ?? ticketIds.length,
+        errors: json?.errors,
+        error: normalizeProxyError(status, json, 'BULK_VERIFY', 'work_orders', 'Gagal memverifikasi WO secara massal')
+      };
+    }
+    return {
+      success: Boolean(json?.success),
+      partialSuccess: status === 207 || (updatedTickets.length > 0 && (json?.failedCount || 0) > 0),
+      data: updatedTickets,
+      succeededCount: json?.succeededCount ?? updatedTickets.length,
+      failedCount: json?.failedCount ?? 0,
+      errors: json?.errors
+    };
+  }
+
+  async bulkApproveWorkOrderReports(
+    ticketIds: string[],
+    remarks: string,
     options?: {
       woAgentStatus?: 'Done' | 'Pending' | 'Reschedule' | 'Cancel';
       remarksAgent?: string;
     }
-  ): Promise<SupabaseResponse<Ticket>> {
+  ): Promise<
+    SupabaseResponse<Ticket[]> & {
+      succeededCount?: number;
+      failedCount?: number;
+      errors?: Array<{ ticketId: string; error: string; code: string }>;
+    }
+  > {
+    const check = validateMandatoryRemarks(remarks);
+    if (!check.valid) {
+      return {
+        success: false,
+        error: { code: 'MANDATORY_REMARKS_REQUIRED', message: check.error || 'Remarks wajib diisi.' }
+      };
+    }
     const payload: Record<string, any> = {
-      notes: notes || ''
+      ticketIds,
+      remarks: check.trimmed,
+      notes: check.trimmed
     };
     if (options?.woAgentStatus) {
       payload.woAgentStatus = options.woAgentStatus;
       payload.statusWOAgent = options.woAgentStatus;
     }
     if (options?.remarksAgent !== undefined) {
-      payload.remarksAgent = options.remarksAgent;
+      payload.remarksAgent = options.remarksAgent.trim();
+    }
+    const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
+      `/api/work-orders/bulk-approve-report`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      45_000
+    );
+    if (networkError) {
+      return { success: false, error: { code: networkCode || 'NETWORK_ERROR', message: networkError } };
+    }
+    const updatedTickets = Array.isArray(json?.updatedTickets) ? json.updatedTickets : [];
+    if (!ok && updatedTickets.length === 0) {
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: json?.failedCount ?? ticketIds.length,
+        errors: json?.errors,
+        error: normalizeProxyError(status, json, 'BULK_APPROVE', 'work_orders', 'Gagal menyetujui WO secara massal')
+      };
+    }
+    return {
+      success: Boolean(json?.success),
+      partialSuccess: status === 207 || (updatedTickets.length > 0 && (json?.failedCount || 0) > 0),
+      data: updatedTickets,
+      succeededCount: json?.succeededCount ?? updatedTickets.length,
+      failedCount: json?.failedCount ?? 0,
+      errors: json?.errors
+    };
+  }
+
+  async approveWorkOrderReport(
+    ticketId: string,
+    notes: string,
+    options?: {
+      woAgentStatus?: 'Done' | 'Pending' | 'Reschedule' | 'Cancel';
+      remarksAgent?: string;
+    }
+  ): Promise<SupabaseResponse<Ticket> & { historyEntryId?: string }> {
+    const check = validateMandatoryRemarks(notes);
+    if (!check.valid) {
+      return {
+        success: false,
+        error: { code: 'MANDATORY_REMARKS_REQUIRED', message: check.error || 'Remarks wajib diisi.' }
+      };
+    }
+    const payload: Record<string, any> = {
+      remarks: check.trimmed,
+      notes: check.trimmed
+    };
+    if (options?.woAgentStatus) {
+      payload.woAgentStatus = options.woAgentStatus;
+      payload.statusWOAgent = options.woAgentStatus;
+    }
+    if (options?.remarksAgent !== undefined) {
+      payload.remarksAgent = options.remarksAgent.trim();
     }
     const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
       `/api/work-orders/${encodeURIComponent(ticketId)}/approve-report`,
@@ -1328,15 +1480,25 @@ export class SupabaseRepository {
         error: normalizeProxyError(status, json, 'APPROVE', 'work_orders', 'Gagal menyetujui laporan WO')
       };
     }
-    return { success: true, data: json.ticket || json.data };
+    return { success: true, data: json.ticket || json.data, historyEntryId: json.historyEntryId };
   }
 
-  async requestWorkOrderRevision(ticketId: string, reason: string): Promise<SupabaseResponse<Ticket>> {
+  async requestWorkOrderRevision(
+    ticketId: string,
+    reason: string
+  ): Promise<SupabaseResponse<Ticket> & { historyEntryId?: string }> {
+    const check = validateMandatoryRemarks(reason);
+    if (!check.valid) {
+      return {
+        success: false,
+        error: { code: 'MANDATORY_REMARKS_REQUIRED', message: check.error || 'Remarks wajib diisi.' }
+      };
+    }
     const { ok, status, json, networkError, networkCode } = await fetchJsonSafe(
       `/api/work-orders/${encodeURIComponent(ticketId)}/request-revision`,
       {
         method: 'POST',
-        body: JSON.stringify({ reason })
+        body: JSON.stringify({ remarks: check.trimmed, reason: check.trimmed })
       },
       25_000
     );
@@ -1349,7 +1511,7 @@ export class SupabaseRepository {
         error: normalizeProxyError(status, json, 'REVISION', 'work_orders', 'Gagal meminta revisi laporan WO')
       };
     }
-    return { success: true, data: json.ticket || json.data };
+    return { success: true, data: json.ticket || json.data, historyEntryId: json.historyEntryId };
   }
 
   async reopenWorkOrderTicket(

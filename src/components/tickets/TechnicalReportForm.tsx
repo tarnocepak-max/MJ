@@ -9,6 +9,7 @@ import { getSafePreviewUrl } from '../../services/storageCompatibility';
 import { supabaseDb } from '../../services/supabaseDb';
 import { TactileAlertBanner } from '../common/TactileAlertBanner';
 import { useModalLayer } from '../../hooks/useModalLayer';
+import { WoVerificationRemarksModal } from './WoVerificationRemarksModal';
 import {
   Wrench,
   CheckCircle2,
@@ -78,6 +79,9 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
   const [zoomImage, setZoomImage] = useState<string | null>(null);
   const [uploadingTarget, setUploadingTarget] = useState<'before' | 'after' | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [verifyModalOpen, setVerifyModalOpen] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyModalError, setVerifyModalError] = useState<string | null>(null);
   const submitInFlightRef = useRef(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const lightboxZ = useModalLayer(Boolean(zoomImage), { tier: 'nested' });
@@ -240,13 +244,22 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
                 Diserahkan oleh: <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">{existingReport.submittedBy}</span> pada{' '}
                 {new Date(existingReport.submittedAt).toLocaleString('id-ID')}
               </div>
+              {existingReport.verifiedByDispatch && existingReport.verificationNotes && (
+                <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-[var(--theme-secondary-soft)]/60 dark:bg-blue-950/40 border border-[var(--theme-primary-border)] dark:border-blue-800/50 text-[11px] text-[var(--theme-text-primary)] dark:text-slate-200">
+                  <span className="font-bold text-[#2E7D8B] dark:text-[#38BDF8]">Remarks Verifikasi ({existingReport.verifiedBy || 'Dispatch'}):</span>{' '}
+                  {existingReport.verificationNotes}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
               {(currentUser.role === 'dispatch' || currentUser.role === 'super_admin') && !existingReport.verifiedByDispatch && (
                 <button
                   type="button"
-                  onClick={() => verifyTechnicalReport(ticket.id)}
+                  onClick={() => {
+                    setVerifyModalError(null);
+                    setVerifyModalOpen(true);
+                  }}
                   className="btn-3d-primary min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
@@ -605,6 +618,41 @@ export const TechnicalReportForm: React.FC<TechnicalReportFormProps> = ({
           );
           return typeof document !== 'undefined' ? createPortal(lightbox, document.body) : lightbox;
         })()}
+
+      <WoVerificationRemarksModal
+        isOpen={verifyModalOpen}
+        onClose={() => {
+          if (!isVerifying) {
+            setVerifyModalOpen(false);
+            setVerifyModalError(null);
+          }
+        }}
+        actionType="VERIFIED"
+        actionLabel="Verifikasi Laporan Teknis"
+        woNumbers={[ticket.woNumber || ticket.id]}
+        actorName={currentUser.name}
+        actorUsername={currentUser.username}
+        actorRole={currentUser.role}
+        isSubmitting={isVerifying}
+        serverError={verifyModalError}
+        onConfirm={async trimmedRemarks => {
+          if (isVerifying) return;
+          setVerifyModalError(null);
+          setIsVerifying(true);
+          try {
+            const res = await verifyTechnicalReport(ticket.id, trimmedRemarks);
+            if (res.success) {
+              setVerifyModalOpen(false);
+              setNotice({ type: 'success', text: 'Laporan teknis berhasil diverifikasi dengan Remarks tercatat.' });
+              setTimeout(() => setNotice(null), 3500);
+            } else {
+              setVerifyModalError(res.error || 'Gagal memverifikasi laporan teknis.');
+            }
+          } finally {
+            setIsVerifying(false);
+          }
+        }}
+      />
     </div>
   );
 };

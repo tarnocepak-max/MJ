@@ -27,10 +27,16 @@ export interface HistoryReportTimelineEntry {
   dispatchApprovalStatus?: string;
   approvalTimestamp?: string;
   approvalNotes?: string;
+  verificationNotes?: string;
   revisionReason?: string;
   remarksDispatch: string;
   hasRemarksDispatch: boolean;
-  remarksDispatchType: 'revision' | 'approval' | 'none';
+  remarksDispatchType: 'verified' | 'revision' | 'approval' | 'none';
+  actionType?: 'VERIFIED' | 'APPROVED' | 'REVISION_REQUESTED' | string;
+  previousStatus?: string;
+  newStatus?: string;
+  actorUsername?: string;
+  actorRole?: string;
   statusWo: string;
   ticketResult?: string;
 }
@@ -206,11 +212,25 @@ export function mapHistoryItemsToTimelineEntries(
     seenKeys.add(stableKey);
 
     const approvalNotes = normalizeDisplayText(item.approvalNotes) || undefined;
+    const verificationNotes = normalizeDisplayText(item.verificationNotes) || undefined;
     const revisionReason = normalizeDisplayText(item.revisionReason) || undefined;
-    const remarksDispatch = revisionReason || approvalNotes || '';
-    const remarksDispatchType: 'revision' | 'approval' | 'none' = revisionReason
+    const rawActionType = normalizeDisplayText(item.actionType);
+    const inferredActionType =
+      rawActionType ||
+      (approvalStatus.toUpperCase() === 'VERIFIED'
+        ? 'VERIFIED'
+        : revisionReason || approvalStatus.toUpperCase().includes('REVISION') || approvalStatus.toUpperCase().includes('REJECTED')
+        ? 'REVISION_REQUESTED'
+        : approvalStatus.toUpperCase() === 'APPROVED'
+        ? 'APPROVED'
+        : undefined);
+
+    const remarksDispatch = revisionReason || verificationNotes || approvalNotes || '';
+    const remarksDispatchType: 'verified' | 'revision' | 'approval' | 'none' = revisionReason
       ? 'revision'
-      : approvalNotes
+      : inferredActionType === 'VERIFIED' && remarksDispatch
+      ? 'verified'
+      : approvalNotes || verificationNotes
       ? 'approval'
       : 'none';
 
@@ -237,10 +257,16 @@ export function mapHistoryItemsToTimelineEntries(
       dispatchApprovalStatus: normalizeDisplayText(item.dispatchApprovalStatus) || undefined,
       approvalTimestamp: normalizeDisplayText(item.approvalTimestamp) || undefined,
       approvalNotes,
+      verificationNotes,
       revisionReason,
       remarksDispatch: remarksDispatch || '-',
       hasRemarksDispatch: Boolean(remarksDispatch),
       remarksDispatchType,
+      actionType: inferredActionType,
+      previousStatus: normalizeDisplayText(item.previousStatus) || undefined,
+      newStatus: normalizeDisplayText(item.newStatus) || undefined,
+      actorUsername: normalizeDisplayText(item.actorUsername) || undefined,
+      actorRole: normalizeDisplayText(item.actorRole) || undefined,
       statusWo,
       ticketResult: normalizeDisplayText(item.ticketResult) || undefined
     };

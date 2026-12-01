@@ -44,6 +44,7 @@ import {
 } from '../services/woClassificationService';
 import { isTicketVisibleToInstallerToday } from '../services/woLifecycleService';
 import { installerGpsTracker } from '../services/installerGpsTrackingService';
+import { validateMandatoryRemarks } from '../utils/verificationRemarksHelpers';
 import {
   AssignmentActionResult,
   ReassignActionResult,
@@ -335,7 +336,18 @@ interface AppContextType {
     failureReason?: string;
     report?: ProgressReportEntry;
   }>;
-  verifyTechnicalReport: (ticketId: string) => void;
+  verifyTechnicalReport: (ticketId: string, remarks: string) => Promise<{ success: boolean; error?: string }>;
+  bulkVerifyTechnicalReports: (
+    ticketIds: string[],
+    remarks: string
+  ) => Promise<{
+    success: boolean;
+    succeededCount: number;
+    failedCount: number;
+    succeededIds: string[];
+    failed: Array<{ ticketId: string; error: string }>;
+    error?: string;
+  }>;
   uploadWoPhotoEvidence: (
     ticketId: string,
     payload: {
@@ -421,9 +433,21 @@ interface AppContextType {
   startWorkOnTicket: (ticketId: string) => Promise<{ success: boolean; error?: string; ticket?: Ticket }>;
   approveProgressReport: (
     ticketId: string,
-    notes?: string,
+    notes: string,
     options?: { woAgentStatus?: DispatchApprovalWoAgentStatus; remarksAgent?: string }
   ) => Promise<{ success: boolean; error?: string }>;
+  bulkApproveProgressReports: (
+    ticketIds: string[],
+    remarks: string,
+    options?: { woAgentStatus?: DispatchApprovalWoAgentStatus; remarksAgent?: string }
+  ) => Promise<{
+    success: boolean;
+    succeededCount: number;
+    failedCount: number;
+    succeededIds: string[];
+    failed: Array<{ ticketId: string; error: string }>;
+    error?: string;
+  }>;
   rejectProgressReport: (ticketId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
 
   // Report Dropdown Categories (Report Status, Reason Report, Rootcause)
@@ -5730,44 +5754,175 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const verifyTechnicalReport = (ticketId: string) => {
-    if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') return;
+  const verifyTechnicalReport = async (
+    ticketId: string,
+    remarks: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
+      return { success: false, error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang memverifikasi laporan.' };
+    }
+
+    const remarksCheck = validateMandatoryRemarks(remarks);
+    if (!remarksCheck.valid) {
+      return { success: false, error: remarksCheck.error || 'Remarks wajib diisi.' };
+    }
+
     const target = tickets.find(t => t.id === ticketId);
-    if (!target || !target.technicalReport) return;
+    if (!target || !target.technicalReport) {
+      return { success: false, error: 'Laporan teknis pada Work Order tidak ditemukan.' };
+    }
+
+    const now = new Date().toISOString();
+    const verifiedEntry = {
+      id: `ver_${target.id}_${Date.now()}`,
+      ticketId: target.id,
+      woNumber: target.woNumber,
+      actionType: 'VERIFIED' as const,
+      previousStatus: target.technicalReport.verifiedByDispatch ? 'TERVERIFIKASI' : 'BELUM VERIFIKASI',
+      newStatus: 'TERVERIFIKASI',
+      remarks: remarksCheck.trimmed,
+      actorUserId: currentUser.id,
+      actorUsername: currentUser.username,
+      actorName: currentUser.name,
+      actorRole: currentUser.role,
+      timestamp: now
+    };
 
     const verifiedTicket: Ticket = {
       ...target,
       technicalReport: {
         ...target.technicalReport,
         verifiedByDispatch: true,
-        verifiedAt: new Date().toISOString(),
-        verifiedBy: currentUser.name
-      }
+        verifiedAt: now,
+        verifiedBy: currentUser.name,
+        verifiedById: currentUser.id,
+        verificationNotes: remarksCheck.trimmed
+      },
+      verificationNotes: remarksCheck.trimmed,
+      verificationHistory: [verifiedEntry, ...(Array.isArray(target.verificationHistory) ? target.verificationHistory : [])],
+      updatedAt: now,
+      updatedBy: currentUser.name
     };
 
-    setTickets(prev =>
-      prev.map(t => (t.id === ticketId ? verifiedTicket : t))
-    );
+    setTickets(prev => prev.map(t => (t.id === ticketId ? verifiedTicket : t)));
 
-    setSyncStatus('SYNCING');
-    supabaseDb.updateWorkOrder(verifiedTicket.id, verifiedTicket)
-      .then((res) => {
-        if (!res.success) throw new Error(res.error?.message || 'Verifikasi gagal');
-        setSyncStatus('SAVED');
-        setLastSyncTime(new Date().toISOString());
-        addAuditLog('Report Verified', 'ticket', ticketId, `Dispatch ${currentUser.name} verified technician work report`);
-        toast.success('Laporan teknis pekerjaan lapangan berhasil diverifikasi oleh Dispatch.', 'Laporan Terverifikasi');
-      })
-      .catch(err => {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? target : t)));
+    try {
+      setSyncStatus('SYNCING');
+      const res = await supabaseDb.verifyWorkOrderReport(verifiedTicket.id, remarksCheck.trimmed);
+      if (!res.success) {
+        throw new Error(res.error?.message || 'Verifikasi gagal');
+      }
+      if (res.data && res.data.id) {
+        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
+      }
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      addAuditLog('Report Verified', 'ticket', ticketId, `${currentUser.name} verified report WO ${target.woNumber}. Remarks: "${remarksCheck.trimmed}"`);
+      toast.success(`Laporan teknis WO ${target.woNumber} berhasil diverifikasi.`, 'Laporan Terverifikasi');
+      return { success: true };
+    } catch (err: any) {
+      setTickets(prev => prev.map(t => (t.id === ticketId ? target : t)));
+      setSyncStatus('ERROR');
+      const errMsg = err?.message || 'Gagal memverifikasi laporan di Supabase PostgreSQL.';
+      toast.error(errMsg, 'Verifikasi Gagal');
+      return { success: false, error: errMsg };
+    }
+  };
+
+  const bulkVerifyTechnicalReports = async (
+    ticketIds: string[],
+    remarks: string
+  ): Promise<{
+    success: boolean;
+    succeededCount: number;
+    failedCount: number;
+    succeededIds: string[];
+    failed: Array<{ ticketId: string; error: string }>;
+    error?: string;
+  }> => {
+    if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: ticketIds.length,
+        succeededIds: [],
+        failed: ticketIds.map(ticketId => ({ ticketId, error: 'Akses Ditolak' })),
+        error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang melakukan bulk verifikasi.'
+      };
+    }
+
+    const remarksCheck = validateMandatoryRemarks(remarks);
+    if (!remarksCheck.valid) {
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: ticketIds.length,
+        succeededIds: [],
+        failed: ticketIds.map(ticketId => ({ ticketId, error: remarksCheck.error || 'Remarks wajib diisi.' })),
+        error: remarksCheck.error || 'Remarks wajib diisi.'
+      };
+    }
+
+    if (!ticketIds || ticketIds.length === 0) {
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: 0,
+        succeededIds: [],
+        failed: [],
+        error: 'Pilih minimal satu WO untuk diverifikasi.'
+      };
+    }
+
+    try {
+      setSyncStatus('SYNCING');
+      const res = await supabaseDb.bulkVerifyWorkOrderReports(ticketIds, remarksCheck.trimmed);
+      const updatedList = Array.isArray(res.data) ? res.data : [];
+      if (updatedList.length > 0) {
+        const updatedMap = new Map(updatedList.map(t => [t.id, t]));
+        setTickets(prev => prev.map(t => updatedMap.get(t.id) || t));
+      }
+      const succeededIds = updatedList.map(t => t.id);
+      const failed = Array.isArray(res.errors)
+        ? res.errors.map(e => ({ ticketId: e.ticketId, error: e.error }))
+        : [];
+      const succeededCount = res.succeededCount ?? succeededIds.length;
+      const failedCount = res.failedCount ?? failed.length;
+
+      if (!res.success && succeededCount === 0) {
         setSyncStatus('ERROR');
-        toast.error('Gagal memverifikasi laporan di Supabase PostgreSQL: ' + (err?.message || err), 'Verifikasi Gagal');
-      });
+        const msg = res.error?.message || res.errors?.[0]?.error || 'Bulk verifikasi WO gagal.';
+        toast.error(msg, 'Bulk Verifikasi Gagal');
+        return { success: false, succeededCount: 0, failedCount, succeededIds: [], failed, error: msg };
+      }
+
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      addAuditLog('Bulk Report Verified', 'ticket', ticketIds.join(','), `${currentUser.name} verified ${succeededCount} WOs. Remarks: "${remarksCheck.trimmed}"`);
+      if (failedCount > 0) {
+        toast.warning(`${succeededCount} WO berhasil diverifikasi, ${failedCount} WO gagal diproses.`, 'Bulk Verifikasi Parsial');
+      } else {
+        toast.success(`${succeededCount} Work Order berhasil diverifikasi dengan Remarks.`, 'Bulk Verifikasi Selesai');
+      }
+      return { success: failedCount === 0, succeededCount, failedCount, succeededIds, failed };
+    } catch (err: any) {
+      setSyncStatus('ERROR');
+      const msg = err?.message || 'Gagal melakukan bulk verifikasi WO.';
+      toast.error(msg, 'Bulk Verifikasi Gagal');
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: ticketIds.length,
+        succeededIds: [],
+        failed: ticketIds.map(ticketId => ({ ticketId, error: msg })),
+        error: msg
+      };
+    }
   };
 
   const approveProgressReport = async (
     ticketId: string,
-    notes?: string,
+    notes: string,
     options?: {
       woAgentStatus?: DispatchApprovalWoAgentStatus;
       remarksAgent?: string;
@@ -5776,6 +5931,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
       return { success: false, error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang menyetujui laporan.' };
     }
+
+    const remarksCheck = validateMandatoryRemarks(notes);
+    if (!remarksCheck.valid) {
+      return { success: false, error: remarksCheck.error || 'Remarks wajib diisi sebelum approve WO.' };
+    }
+    const cleanRemarks = remarksCheck.trimmed;
 
     const ticket = getTicketById(ticketId);
     if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
@@ -5832,7 +5993,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             approvedAt: now,
             approvedBy: currentUser.name,
             approvedById: dispatchUid,
-            approvalNotes: notes || p.approvalNotes || ''
+            approvalNotes: cleanRemarks
           }
         : p
     );
@@ -5847,8 +6008,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       dispatchApprovalStatus: dispatchApprovalLabel,
       woAgentStatus: finalWoAgentStatus,
       ticketResult: 'Closed',
-      approvalNotes: notes || '',
-      reportStatusLabel: ticket.reportStatusLabel
+      approvalNotes: cleanRemarks,
+      reportStatusLabel: ticket.reportStatusLabel,
+      actionType: 'APPROVED' as const,
+      previousStatus: ticket.approvalStatus || 'BUTUH APPROVAL',
+      newStatus: 'APPROVED',
+      actorUserId: dispatchUid,
+      actorUsername: currentUser.username,
+      actorRole: currentUser.role
     };
 
     // Update atomik: Dispatch Approval -> Status WO Agent final + Ticket Result Closed
@@ -5857,28 +6024,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       approvalStatus: 'APPROVED',
       dispatchApprovalStatus: dispatchApprovalLabel,
       ticketResult: 'Closed',
-      approvalNotes: notes || '',
+      approvalNotes: cleanRemarks,
       approvedAt: now,
       approvedBy: currentUser.name,
       approvedById: dispatchUid,
       approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
-      ...(options?.remarksAgent !== undefined ? { remarksAgent: options.remarksAgent } : {}),
+      ...(options?.remarksAgent !== undefined ? { remarksAgent: options.remarksAgent.trim() || cleanRemarks } : {}),
       progressReports: updatedReports,
       technicalReport: ticket.technicalReport
         ? {
             ...ticket.technicalReport,
             verifiedByDispatch: true,
-            verifiedAt: now,
-            verifiedBy: currentUser.name
+            verifiedAt: ticket.technicalReport.verifiedAt || now,
+            verifiedBy: ticket.technicalReport.verifiedBy || currentUser.name,
+            verifiedById: ticket.technicalReport.verifiedById || dispatchUid,
+            verificationNotes: ticket.technicalReport.verificationNotes || cleanRemarks
           }
         : undefined,
       statusWOAgent: finalWoAgentStatus,
       closedAt: now,
       closedBy: currentUser.name,
       closedById: dispatchUid,
-      closeNotes:
-        notes ||
-        `${dispatchApprovalLabel} — Status WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed (Diverifikasi Dispatch ${currentUser.name}).`,
+      closeNotes: cleanRemarks,
       statusWOInstaller:
         finalWoAgentStatus === 'Done' &&
         (ticket.statusWOInstaller === 'Assigned' ||
@@ -5897,7 +6064,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ticketId,
       woNumber: ticket.woNumber,
       action: `${dispatchApprovalLabel} (Ticket Closed)`,
-      description: `Dispatch ${currentUser.name} menyelesaikan verifikasi WO Agent -> ${finalWoAgentStatus} & Ticket Result -> Closed. Catatan: ${notes || '-'}`,
+      description: `${currentUser.name} menyelesaikan verifikasi WO Agent -> ${finalWoAgentStatus} & Ticket Result -> Closed. Remarks: ${cleanRemarks}`,
       performedBy: currentUser.name,
       userRole: currentUser.role,
       timestamp: now
@@ -5908,15 +6075,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Dispatch Approval & Ticket Closed',
       'ticket',
       ticketId,
-      `Dispatch ${currentUser.name} menetapkan ${dispatchApprovalLabel} untuk WO ${ticket.woNumber} (WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed)`
+      `Dispatch ${currentUser.name} menetapkan ${dispatchApprovalLabel} untuk WO ${ticket.woNumber} (WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed). Remarks: ${cleanRemarks}`
     );
 
     // Persist ke Backend Transactional Approve Endpoint
     try {
       setSyncStatus('SYNCING');
-      const res = await supabaseDb.approveWorkOrderReport(updatedTicket.id, notes, {
+      const res = await supabaseDb.approveWorkOrderReport(updatedTicket.id, cleanRemarks, {
         woAgentStatus: finalWoAgentStatus,
-        remarksAgent: options?.remarksAgent
+        remarksAgent: options?.remarksAgent?.trim() || cleanRemarks
       });
       if (!res.success) {
         throw new Error(res.error?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.');
@@ -5942,6 +6109,105 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true };
   };
 
+  const bulkApproveProgressReports = async (
+    ticketIds: string[],
+    remarks: string,
+    options?: {
+      woAgentStatus?: DispatchApprovalWoAgentStatus;
+      remarksAgent?: string;
+    }
+  ): Promise<{
+    success: boolean;
+    succeededCount: number;
+    failedCount: number;
+    succeededIds: string[];
+    failed: Array<{ ticketId: string; error: string }>;
+    error?: string;
+  }> => {
+    if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: ticketIds.length,
+        succeededIds: [],
+        failed: ticketIds.map(ticketId => ({ ticketId, error: 'Akses Ditolak' })),
+        error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang melakukan bulk approval.'
+      };
+    }
+
+    const remarksCheck = validateMandatoryRemarks(remarks);
+    if (!remarksCheck.valid) {
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: ticketIds.length,
+        succeededIds: [],
+        failed: ticketIds.map(ticketId => ({ ticketId, error: remarksCheck.error || 'Remarks wajib diisi.' })),
+        error: remarksCheck.error || 'Remarks wajib diisi.'
+      };
+    }
+
+    if (!ticketIds || ticketIds.length === 0) {
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: 0,
+        succeededIds: [],
+        failed: [],
+        error: 'Pilih minimal satu WO untuk disetujui.'
+      };
+    }
+
+    try {
+      setSyncStatus('SYNCING');
+      const res = await supabaseDb.bulkApproveWorkOrderReports(ticketIds, remarksCheck.trimmed, {
+        woAgentStatus: options?.woAgentStatus,
+        remarksAgent: options?.remarksAgent || remarksCheck.trimmed
+      });
+      const updatedList = Array.isArray(res.data) ? res.data : [];
+      if (updatedList.length > 0) {
+        const updatedMap = new Map(updatedList.map(t => [t.id, t]));
+        setTickets(prev => prev.map(t => updatedMap.get(t.id) || t));
+      }
+      const succeededIds = updatedList.map(t => t.id);
+      const failed = Array.isArray(res.errors)
+        ? res.errors.map(e => ({ ticketId: e.ticketId, error: e.error }))
+        : [];
+      const succeededCount = res.succeededCount ?? succeededIds.length;
+      const failedCount = res.failedCount ?? failed.length;
+
+      if (!res.success && succeededCount === 0) {
+        setSyncStatus('ERROR');
+        const msg = res.error?.message || res.errors?.[0]?.error || 'Bulk approval WO gagal.';
+        toast.error(msg, 'Bulk Approval Gagal');
+        return { success: false, succeededCount: 0, failedCount, succeededIds: [], failed, error: msg };
+      }
+
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      scheduleKpiRefreshRef.current?.();
+      addAuditLog('Bulk Dispatch Approval', 'ticket', ticketIds.join(','), `${currentUser.name} approved ${succeededCount} WOs. Remarks: "${remarksCheck.trimmed}"`);
+      if (failedCount > 0) {
+        toast.warning(`${succeededCount} WO berhasil di-approve, ${failedCount} WO gagal diproses.`, 'Bulk Approval Parsial');
+      } else {
+        toast.success(`${succeededCount} Work Order berhasil di-approve dengan Remarks.`, 'Bulk Approval Selesai');
+      }
+      return { success: failedCount === 0, succeededCount, failedCount, succeededIds, failed };
+    } catch (err: any) {
+      setSyncStatus('ERROR');
+      const msg = err?.message || 'Gagal melakukan bulk approval WO.';
+      toast.error(msg, 'Bulk Approval Gagal');
+      return {
+        success: false,
+        succeededCount: 0,
+        failedCount: ticketIds.length,
+        succeededIds: [],
+        failed: ticketIds.map(ticketId => ({ ticketId, error: msg })),
+        error: msg
+      };
+    }
+  };
+
   const rejectProgressReport = async (
     ticketId: string,
     reason: string
@@ -5950,9 +6216,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang menolak laporan.' };
     }
 
-    if (!reason || reason.trim().length < 3) {
-      return { success: false, error: 'Alasan penolakan / revisi laporan wajib diisi minimal 3 karakter.' };
+    const remarksCheck = validateMandatoryRemarks(reason);
+    if (!remarksCheck.valid) {
+      return { success: false, error: remarksCheck.error || 'Remarks wajib diisi sebelum meminta revisi laporan.' };
     }
+    const cleanReason = remarksCheck.trimmed;
 
     const ticket = getTicketById(ticketId);
     if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
@@ -5960,14 +6228,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const now = new Date().toISOString();
     const updatedReports = (ticket.progressReports || []).map((p, idx) =>
       idx === 0
-        ? { ...p, approvalStatus: 'REJECTED' as WOApprovalStatus, rejectionReason: reason.trim(), revisionReason: reason.trim(), rejectedAt: now, rejectedBy: currentUser.name, rejectedById: currentUser.id }
+        ? { ...p, approvalStatus: 'REJECTED' as WOApprovalStatus, rejectionReason: cleanReason, revisionReason: cleanReason, rejectedAt: now, rejectedBy: currentUser.name, rejectedById: currentUser.id }
         : p
     );
 
     const updatedTicket: Ticket = {
       ...ticket,
       approvalStatus: 'REJECTED',
-      rejectionReason: reason.trim(),
+      rejectionReason: cleanReason,
       rejectedAt: now,
       rejectedBy: currentUser.name,
       rejectedById: currentUser.id,
@@ -5984,7 +6252,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ticketId,
       woNumber: ticket.woNumber,
       action: 'Laporan Ditolak / Perlu Revisi',
-      description: `Dispatch ${currentUser.name} meminta revisi laporan: "${reason.trim()}"`,
+      description: `Dispatch ${currentUser.name} meminta revisi laporan: "${cleanReason}"`,
       performedBy: currentUser.name,
       userRole: currentUser.role,
       timestamp: now
@@ -5995,12 +6263,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Report Rejected',
       'ticket',
       ticketId,
-      `Dispatch ${currentUser.name} menolak laporan WO ${ticket.woNumber}: "${reason.trim()}"`
+      `Dispatch ${currentUser.name} menolak laporan WO ${ticket.woNumber}: "${cleanReason}"`
     );
 
     try {
       setSyncStatus('SYNCING');
-      const res = await supabaseDb.requestWorkOrderRevision(updatedTicket.id, reason.trim());
+      const res = await supabaseDb.requestWorkOrderRevision(updatedTicket.id, cleanReason);
       if (!res.success) throw new Error(res.error?.message || 'Gagal menyimpan status penolakan');
       if (res.data && res.data.id) {
         setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
@@ -9636,8 +9904,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteWoPhotoEvidence,
         submitKendalaReport,
         verifyTechnicalReport,
+        bulkVerifyTechnicalReports,
         startWorkOnTicket,
         approveProgressReport,
+        bulkApproveProgressReports,
         rejectProgressReport,
         tickets,
         scopedTickets,

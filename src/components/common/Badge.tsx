@@ -191,6 +191,10 @@ export function resolveUnifiedStatusVisual(
     return buildVisual('APPROVED', 'emerald_neon');
   }
 
+  if (u === 'VERIFIED' || u === 'TERVERIFIKASI') {
+    return buildVisual('VERIFIED', 'blue_neon');
+  }
+
   // 3. Waiting Approval & Revision / Rejected
   if (
     u === 'BUTUH APPROVAL' ||

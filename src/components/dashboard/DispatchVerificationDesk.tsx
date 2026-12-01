@@ -66,6 +66,8 @@ import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
 import { useModalLayer } from '../../hooks/useModalLayer';
 import { computeHotdeskModalViewportStyle } from '../../utils/uiLayoutHelpers';
 import { AnimatedCount } from '../common/AnimatedCount';
+import { WoVerificationRemarksModal } from '../tickets/WoVerificationRemarksModal';
+import type { WoVerificationActionType } from '../../utils/verificationRemarksHelpers';
 
 interface DispatchVerificationDeskProps {
   onNavigate: (tab: string) => void;
@@ -215,7 +217,10 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     isDataLoading,
     refreshDatabaseData,
     refreshKpiSummary,
+    verifyTechnicalReport,
+    bulkVerifyTechnicalReports,
     approveProgressReport,
+    bulkApproveProgressReports,
     rejectProgressReport,
     updateTicket,
     getMessagesForTicket,
@@ -259,6 +264,14 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
   const [zoomPhoto, setZoomPhoto] = useState<ZoomedPhotoState | null>(null);
   const lightboxLayerZ = useModalLayer(Boolean(zoomPhoto), { tier: 'nested' });
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [selectedBulkIds, setSelectedBulkIds] = useState<string[]>([]);
+  const [confirmModalState, setConfirmModalState] = useState<{
+    mode: 'single' | 'bulk';
+    actionType: WoVerificationActionType;
+    targetTickets: Ticket[];
+  } | null>(null);
+  const [confirmModalError, setConfirmModalError] = useState<string | null>(null);
+  const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
 
   useEffect(() => {
     if (!hotDeskModalOpen && !zoomPhoto) return;
@@ -708,56 +721,205 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
     }
   };
 
-  const handleApproveSelected = async () => {
+  const selectedBulkTickets = useMemo(() => {
+    if (selectedBulkIds.length === 0) return [];
+    const byId = new Map(displayedQueue.map(t => [t.id, t]));
+    return selectedBulkIds.map(id => byId.get(id)).filter((t): t is Ticket => Boolean(t));
+  }, [selectedBulkIds, displayedQueue]);
+
+  useEffect(() => {
+    setSelectedBulkIds(prev => {
+      if (prev.length === 0) return prev;
+      const validSet = new Set(displayedQueue.map(t => t.id));
+      const next = prev.filter(id => validSet.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [displayedQueue]);
+
+  const toggleBulkTicket = (ticketId: string) => {
+    setSelectedBulkIds(prev =>
+      prev.includes(ticketId) ? prev.filter(id => id !== ticketId) : [...prev, ticketId]
+    );
+  };
+
+  const visibleQueueSlice = useMemo(
+    () => displayedQueue.slice(0, queueLimit),
+    [displayedQueue, queueLimit]
+  );
+
+  const allVisibleSelected =
+    visibleQueueSlice.length > 0 && visibleQueueSlice.every(t => selectedBulkIds.includes(t.id));
+
+  const toggleSelectAllVisible = () => {
+    if (visibleQueueSlice.length === 0) return;
+    if (allVisibleSelected) {
+      const visibleIds = new Set(visibleQueueSlice.map(t => t.id));
+      setSelectedBulkIds(prev => prev.filter(id => !visibleIds.has(id)));
+    } else {
+      const merged = new Set(selectedBulkIds);
+      visibleQueueSlice.forEach(t => merged.add(t.id));
+      setSelectedBulkIds(Array.from(merged));
+    }
+  };
+
+  const handleOpenSingleApproveConfirm = () => {
     if (!selectedTicket || !canManageApproval || isApproving || isRejecting || isRescheduling) return;
     if (selectedTicket.approvalStatus !== 'BUTUH APPROVAL') {
       setDecisionError('Tiket ini tidak berstatus BUTUH APPROVAL untuk disetujui.');
       return;
     }
     setDecisionError(null);
-    setIsApproving(true);
-    const currentId = selectedTicket.id;
-    const res = await approveProgressReport(currentId, decisionNotes.trim() || undefined, {
-      woAgentStatus: selectedWoAgentStatus,
-      remarksAgent: decisionNotes.trim() || undefined
+    setConfirmModalError(null);
+    setConfirmModalState({
+      mode: 'single',
+      actionType: 'APPROVED',
+      targetTickets: [selectedTicket]
     });
-    setIsApproving(false);
-
-    if (res.success) {
-      setDecisionNotes('');
-      const nextPending = queueBuckets.pendingList.find(t => t.id !== currentId);
-      setSelectedTicketId(nextPending ? nextPending.id : null);
-      if (!nextPending && hotDeskModalOpen) {
-        setHotDeskModalOpen(false);
-      }
-    } else if (res.error) {
-      setDecisionError(res.error);
-    }
   };
 
-  const handleRequestRevisionSelected = async () => {
+  const handleOpenSingleRevisionConfirm = () => {
     if (!selectedTicket || !canManageApproval || isRejecting || isApproving || isRescheduling) return;
-    if (decisionNotes.trim().length < 3) {
-      setDecisionError('Mohon isi catatan / alasan revisi minimal 3 karakter sebelum mengirim permintaan revisi.');
-      if (hotDeskModalOpen) {
-        modalNotesInputRef.current?.focus();
-      } else {
-        notesInputRef.current?.focus();
-      }
+    if (selectedTicket.approvalStatus !== 'BUTUH APPROVAL') {
+      setDecisionError('Tiket ini tidak berstatus BUTUH APPROVAL untuk diminta revisi.');
       return;
     }
     setDecisionError(null);
-    setIsRejecting(true);
-    const currentId = selectedTicket.id;
-    const res = await rejectProgressReport(currentId, decisionNotes.trim());
-    setIsRejecting(false);
+    setConfirmModalError(null);
+    setConfirmModalState({
+      mode: 'single',
+      actionType: 'REVISION_REQUESTED',
+      targetTickets: [selectedTicket]
+    });
+  };
 
-    if (res.success) {
-      setDecisionNotes('');
-      const nextPending = queueBuckets.pendingList.find(t => t.id !== currentId);
-      setSelectedTicketId(nextPending ? nextPending.id : null);
-    } else if (res.error) {
-      setDecisionError(res.error);
+  const handleOpenBulkActionConfirm = (actionType: 'VERIFIED' | 'APPROVED') => {
+    if (!canManageApproval || selectedBulkTickets.length === 0) return;
+    const eligible =
+      actionType === 'APPROVED'
+        ? selectedBulkTickets.filter(t => t.approvalStatus === 'BUTUH APPROVAL')
+        : selectedBulkTickets.filter(t => Boolean(t.technicalReport || t.progressReports?.length));
+
+    if (eligible.length === 0) {
+      toast.warning(
+        actionType === 'APPROVED'
+          ? 'Pilih minimal 1 WO dengan status BUTUH APPROVAL untuk Bulk Approval.'
+          : 'Pilih minimal 1 WO yang memiliki laporan untuk Bulk Verification.'
+      );
+      return;
+    }
+
+    setConfirmModalError(null);
+    setConfirmModalState({
+      mode: 'bulk',
+      actionType,
+      targetTickets: eligible
+    });
+  };
+
+  const handleConfirmModalSubmit = async (trimmedRemarks: string) => {
+    if (!confirmModalState || !canManageApproval) return;
+    const { mode, actionType, targetTickets } = confirmModalState;
+    setConfirmModalError(null);
+
+    if (mode === 'single') {
+      const target = targetTickets[0];
+      if (!target) return;
+      const currentId = target.id;
+
+      if (actionType === 'APPROVED') {
+        setIsApproving(true);
+        const res = await approveProgressReport(currentId, trimmedRemarks, {
+          woAgentStatus: selectedWoAgentStatus,
+          remarksAgent: trimmedRemarks
+        });
+        setIsApproving(false);
+
+        if (res.success) {
+          setConfirmModalState(null);
+          setDecisionNotes('');
+          const nextPending = queueBuckets.pendingList.find(t => t.id !== currentId);
+          setSelectedTicketId(nextPending ? nextPending.id : null);
+          if (!nextPending && hotDeskModalOpen) {
+            setHotDeskModalOpen(false);
+          }
+        } else if (res.error) {
+          setConfirmModalError(res.error);
+          setDecisionError(res.error);
+        }
+        return;
+      }
+
+      if (actionType === 'REVISION_REQUESTED') {
+        setIsRejecting(true);
+        const res = await rejectProgressReport(currentId, trimmedRemarks);
+        setIsRejecting(false);
+
+        if (res.success) {
+          setConfirmModalState(null);
+          setDecisionNotes('');
+          const nextPending = queueBuckets.pendingList.find(t => t.id !== currentId);
+          setSelectedTicketId(nextPending ? nextPending.id : null);
+        } else if (res.error) {
+          setConfirmModalError(res.error);
+          setDecisionError(res.error);
+        }
+        return;
+      }
+
+      setIsApproving(true);
+      const res = await verifyTechnicalReport(currentId, trimmedRemarks);
+      setIsApproving(false);
+      if (res.success) {
+        setConfirmModalState(null);
+      } else if (res.error) {
+        setConfirmModalError(res.error);
+      }
+      return;
+    }
+
+    // Bulk mode
+    const ids = targetTickets.map(t => t.id);
+    setIsBulkSubmitting(true);
+    try {
+      if (actionType === 'VERIFIED') {
+        const res = await bulkVerifyTechnicalReports(ids, trimmedRemarks);
+        if (res.success || res.succeededIds.length > 0) {
+          const doneSet = new Set(res.succeededIds);
+          setSelectedBulkIds(prev => prev.filter(id => !doneSet.has(id)));
+          if (res.failed.length === 0) {
+            setConfirmModalState(null);
+          } else {
+            setConfirmModalError(
+              `${res.succeededIds.length} WO berhasil diverifikasi, ${res.failed.length} WO gagal: ${res.failed[0]?.error || ''}`
+            );
+          }
+        } else {
+          setConfirmModalError(res.error || 'Bulk verification gagal.');
+        }
+        return;
+      }
+
+      if (actionType === 'APPROVED') {
+        const res = await bulkApproveProgressReports(ids, trimmedRemarks, {
+          woAgentStatus: selectedWoAgentStatus,
+          remarksAgent: trimmedRemarks
+        });
+        if (res.success || res.succeededIds.length > 0) {
+          const doneSet = new Set(res.succeededIds);
+          setSelectedBulkIds(prev => prev.filter(id => !doneSet.has(id)));
+          if (res.failed.length === 0) {
+            setConfirmModalState(null);
+          } else {
+            setConfirmModalError(
+              `${res.succeededIds.length} WO berhasil di-approve, ${res.failed.length} WO gagal: ${res.failed[0]?.error || ''}`
+            );
+          }
+        } else {
+          setConfirmModalError(res.error || 'Bulk approval gagal.');
+        }
+      }
+    } finally {
+      setIsBulkSubmitting(false);
     }
   };
 
@@ -1190,6 +1352,49 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 Revisi Baru (<AnimatedCount value={queueBuckets.revisionList.length} isLoading={showLoadingPlaceholder} />)
               </button>
             </div>
+
+            {canManageApproval && visibleQueueSlice.length > 0 && (
+              <div className="pt-1 border-t border-[var(--theme-border)] dark:border-[#35105e] flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-2 text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#cabde8] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleSelected}
+                    onChange={toggleSelectAllVisible}
+                    className="w-4 h-4 rounded accent-[var(--theme-primary)] cursor-pointer"
+                  />
+                  <span>Pilih Semua ({visibleQueueSlice.length})</span>
+                </label>
+
+                {selectedBulkTickets.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                      {selectedBulkTickets.length} dipilih
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenBulkActionConfirm('VERIFIED')}
+                      className="btn-3d-lilac px-2.5 py-1 rounded-md text-[10.5px] font-bold cursor-pointer"
+                    >
+                      Verify ({selectedBulkTickets.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenBulkActionConfirm('APPROVED')}
+                      className="btn-3d-emerald px-2.5 py-1 rounded-md text-[10.5px] font-bold cursor-pointer"
+                    >
+                      Approve ({selectedBulkTickets.filter(t => t.approvalStatus === 'BUTUH APPROVAL').length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedBulkIds([])}
+                      className="text-[10.5px] font-semibold text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white px-1 cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Ticket Queue Cards */}
@@ -1205,8 +1410,9 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                 </p>
               </div>
             ) : (
-              displayedQueue.slice(0, queueLimit).map(ticket => {
+              visibleQueueSlice.map(ticket => {
                 const isSelected = selectedTicket?.id === ticket.id;
+                const isBulkChecked = selectedBulkIds.includes(ticket.id);
                 const appStat = getTicketCanonicalApprovalStatus(ticket);
                 const waitMin = getWaitingMinutes(getLatestSubmittedTimestamp(ticket));
                 const isCriticalSla = appStat === 'BUTUH APPROVAL' && waitMin !== null && waitMin >= 15;
@@ -1238,6 +1444,16 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   >
                     <div className="flex items-center justify-between gap-2 pb-2">
                       <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {canManageApproval && (
+                          <input
+                            type="checkbox"
+                            checked={isBulkChecked}
+                            onClick={e => e.stopPropagation()}
+                            onChange={() => toggleBulkTicket(ticket.id)}
+                            aria-label={`Pilih ${ticket.woNumber} untuk aksi massal`}
+                            className="w-4 h-4 rounded accent-[var(--theme-primary)] cursor-pointer shrink-0"
+                          />
+                        )}
                         <span
                           className={`px-2 py-0.5 rounded font-mono text-[10.5px] font-bold ${
                             isSelected
@@ -2131,7 +2347,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={handleRequestRevisionSelected}
+                          onClick={handleOpenSingleRevisionConfirm}
                           disabled={isRejecting || isApproving || selectedTicket.approvalStatus !== 'BUTUH APPROVAL'}
                           className="btn-3d-amber flex-1 sm:flex-initial px-4 py-2.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                         >
@@ -2157,7 +2373,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
 
                       <button
                         type="button"
-                        onClick={handleApproveSelected}
+                        onClick={handleOpenSingleApproveConfirm}
                         disabled={
                           isApproving ||
                           isRejecting ||
@@ -3303,7 +3519,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   <div className="flex items-center gap-2.5 w-full sm:w-auto">
                     <button
                       type="button"
-                      onClick={handleRequestRevisionSelected}
+                      onClick={handleOpenSingleRevisionConfirm}
                       disabled={isRejecting || isApproving || isRescheduling}
                       className="btn-3d-amber flex-1 sm:flex-none min-h-[44px] sm:min-h-[38px] px-4 py-2.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
@@ -3329,7 +3545,7 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
                   <div className="flex items-center gap-3 w-full sm:w-auto">
                     <button
                       type="button"
-                      onClick={handleApproveSelected}
+                      onClick={handleOpenSingleApproveConfirm}
                       disabled={
                         isApproving ||
                         isRejecting ||
@@ -3442,6 +3658,48 @@ export const DispatchVerificationDesk: React.FC<DispatchVerificationDeskProps> =
           );
           return typeof document !== 'undefined' ? createPortal(zoomContent, document.body) : zoomContent;
         })()}
+
+      <WoVerificationRemarksModal
+        isOpen={Boolean(confirmModalState)}
+        onClose={() => {
+          if (!isApproving && !isRejecting && !isBulkSubmitting) {
+            setConfirmModalState(null);
+            setConfirmModalError(null);
+          }
+        }}
+        actionType={confirmModalState?.actionType || 'APPROVED'}
+        actionLabel={
+          confirmModalState?.mode === 'bulk'
+            ? confirmModalState.actionType === 'VERIFIED'
+              ? `Bulk Verify ${confirmModalState.targetTickets.length} Work Order`
+              : `Bulk Approve ${confirmModalState.targetTickets.length} Work Order (${selectedWoAgentStatus})`
+            : confirmModalState?.actionType === 'REVISION_REQUESTED'
+            ? 'Minta Revisi Laporan WO'
+            : confirmModalState?.actionType === 'VERIFIED'
+            ? 'Verifikasi Laporan WO'
+            : `Approve (${selectedWoAgentStatus}) & Close WO`
+        }
+        woNumbers={(confirmModalState?.targetTickets || []).map(t => t.woNumber || t.id)}
+        actorName={currentUser.name}
+        actorUsername={currentUser.username}
+        actorRole={currentUser.role}
+        initialRemarks={confirmModalState?.mode === 'single' ? decisionNotes.trim() : ''}
+        woAgentStatusOptions={
+          confirmModalState?.actionType === 'APPROVED'
+            ? {
+                selected: selectedWoAgentStatus,
+                options: DISPATCH_APPROVAL_OPTIONS.map(opt => ({
+                  value: opt.woAgentStatus,
+                  label: `${opt.dispatchApprovalLabel} (WO: ${opt.woAgentStatus})`
+                })),
+                onChange: setSelectedWoAgentStatus
+              }
+            : undefined
+        }
+        isSubmitting={isApproving || isRejecting || isBulkSubmitting}
+        serverError={confirmModalError}
+        onConfirm={handleConfirmModalSubmit}
+      />
     </section>
   );
 };
