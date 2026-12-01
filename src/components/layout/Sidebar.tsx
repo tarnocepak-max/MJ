@@ -304,17 +304,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const rawList: StandaloneMenuConfig[] = Array.isArray(standaloneMenus) ? standaloneMenus : [];
     const list: StandaloneMenuConfig[] = rawList.map(m => (m ? { ...m } : m));
 
-    const hasVerificationDesk =
-      list.some(m => m && m.id === 'verification_desk') ||
-      (Array.isArray(submenuItems) && submenuItems.some(s => s && s.id === 'verification_desk'));
-    if (!hasVerificationDesk && (userRole === 'super_admin' || userRole === 'dispatch')) {
+    if (!list.some(m => m && m.id === 'verification_desk') && (userRole === 'super_admin' || userRole === 'dispatch')) {
+      const legacySub = Array.isArray(submenuItems)
+        ? submenuItems.find(s => s && s.id === 'verification_desk')
+        : undefined;
       list.push({
         id: 'verification_desk',
-        label: 'Antrean Verifikasi',
-        icon: 'Inbox',
-        order: 1.5,
-        visible: true,
-        roles: ['super_admin', 'dispatch']
+        label: legacySub?.label || 'Antrean Verifikasi',
+        icon: legacySub?.icon || 'Inbox',
+        order: 5,
+        visible: legacySub?.visible !== undefined ? legacySub.visible : true,
+        roles:
+          Array.isArray(legacySub?.roles) && legacySub.roles.length > 0
+            ? legacySub.roles
+            : ['super_admin', 'dispatch']
       });
     }
 
@@ -392,7 +395,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (sub.visible === false) return false;
             const subId = String(sub.id || '');
             const subCatId = String(sub.categoryId || '');
-            if (subId === 'schedule' || subId === 'schedule_calendar') {
+            if (subId === 'schedule' || subId === 'schedule_calendar' || subId === 'verification_desk') {
               return false;
             }
             // Role DISPATCH tidak boleh melihat pendaftaran/menu installer
@@ -440,7 +443,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       .filter(cat => cat.submenus.length > 0);
   }, [isInstaller, navCategories, submenuItems, userRole, rolePermissions]);
 
-  // Pure runtime reorganization into 4 Main Navigation + 5 Workspace Accordion categories
+  // Pure runtime reorganization into Standalone Main Navigation + 5 Workspace Accordion categories
   const { mainMenus, workspaceCategories } = useMemo(
     () => buildFloatingSidebarWorkspace(filteredStandaloneMenus, filteredCategoriesWithSubmenus),
     [filteredStandaloneMenus, filteredCategoriesWithSubmenus]
@@ -917,7 +920,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : (
           <>
-            {/* Section B — Main Navigation (4 Standalone Menus) */}
+            {/* Section B — Main Navigation (Standalone Menus) */}
             <section className="space-y-1.5" data-testid="sidebar-section-operational">
               <div className="px-2 text-[10px] font-extrabold text-[var(--theme-sb-text-secondary)] dark:text-[#8B8495] uppercase tracking-[0.12em]">
                 Main Navigation

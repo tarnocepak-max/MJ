@@ -25,10 +25,9 @@ const readSrc = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('DEFAULT_NAVIGATION_DOC and DEFAULT_NAVIGATION_CONFIG align Work Order Operations order and remove Schedule', () => {
   const expectedWorkOrderOps = [
-    { id: 'verification_desk', order: 1 },
-    { id: 'import', order: 2 },
-    { id: 'form_sameday', order: 3 },
-    { id: 'report_data_wo', order: 4 }
+    { id: 'import', order: 1 },
+    { id: 'form_sameday', order: 2 },
+    { id: 'report_data_wo', order: 3 }
   ];
 
   const docWoOps = DEFAULT_SUBMENU_ITEMS.filter(item => item.categoryId === 'work_order_ops').sort(
@@ -114,11 +113,11 @@ test('normalizeNavigationDoc idempotently migrates legacy 3-category Supabase do
   assert.equal(pass1.standaloneMenus.some(m => isRemovedScheduleMenu(m.id, m.label)), false);
   assert.equal(pass1.submenuItems.some(s => isRemovedScheduleMenu(s.id, s.label)), false);
 
-  // Single report_data_wo moved to work_order_ops order 4 while preserving visibility & roles
+  // Single report_data_wo moved to work_order_ops order 3 while preserving visibility & roles
   const reports = pass1.submenuItems.filter(s => s.id === 'report_data_wo');
   assert.equal(reports.length, 1);
   assert.equal(reports[0].categoryId, 'work_order_ops');
-  assert.equal(reports[0].order, 4);
+  assert.equal(reports[0].order, 3);
   assert.equal(reports[0].visible, false);
   assert.deepEqual(reports[0].roles, ['super_admin', 'dispatch']);
 });
@@ -143,7 +142,7 @@ test('sanitizeNavCategories, sanitizeStandaloneMenus, and sanitizeSubmenuItems r
   const report = submenus.find(s => s.id === 'report_data_wo');
   assert.ok(report);
   assert.equal(report.categoryId, 'work_order_ops');
-  assert.equal(report.order, 4);
+  assert.equal(report.order, 3);
 });
 
 test('normalizeNavigationConfig strips schedule, deduplicates, and ensures work_order_ops category', () => {
@@ -167,7 +166,7 @@ test('normalizeNavigationConfig strips schedule, deduplicates, and ensures work_
   const reportMatches = normalized.submenuItems.filter(s => s.id === 'report_data_wo');
   assert.equal(reportMatches.length, 1);
   assert.equal(reportMatches[0].categoryId, 'work_order_ops');
-  assert.equal(reportMatches[0].order, 4);
+  assert.equal(reportMatches[0].order, 3);
   assert.equal(normalized.categories.some(c => c.id === 'work_order_ops'), true);
 });
 
@@ -185,8 +184,9 @@ test('Normalized navigation_doc renders Work Order Operations accurately in floa
   assert.ok(woOps);
   assert.deepEqual(
     woOps.submenus.map(s => s.id),
-    ['verification_desk', 'import', 'form_sameday', 'report_data_wo']
+    ['import', 'form_sameday', 'report_data_wo']
   );
+  assert.equal(workspace.mainMenus.some(m => m.id === 'verification_desk'), true);
   assert.equal(workspace.workspaceCategories.some(c => c.id === 'reports_analytics'), false);
   assert.equal(
     workspace.workspaceCategories.some(c => c.submenus.some(s => isRemovedScheduleMenu(s.id, s.label))),

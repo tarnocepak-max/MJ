@@ -590,13 +590,43 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return sanitizeNavCategories(DEFAULT_CANONICAL_CATEGORIES);
   });
 
-  // 2. Canonical Main Standalone Menus (Sanitized)
+  // 2. Canonical Main Standalone Menus (Sanitized & Migrated)
   const [standaloneMenus, setStandaloneMenusState] = useState<StandaloneMenuItem[]>(() => {
     try {
       const saved = safeLocalStorageGet(NAV_STANDALONE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return sanitizeStandaloneMenus(parsed);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const list: StandaloneMenuItem[] = [...parsed];
+          if (!list.some(m => m && m.id === 'verification_desk')) {
+            try {
+              const savedSubs = safeLocalStorageGet(NAV_SUBMENUS_KEY);
+              if (savedSubs) {
+                const parsedSubs = JSON.parse(savedSubs);
+                const legacySub = Array.isArray(parsedSubs)
+                  ? parsedSubs.find((s: any) => s && s.id === 'verification_desk')
+                  : null;
+                if (legacySub) {
+                  const maxOrder = list.reduce((max, m) => Math.max(max, Number(m?.order || 0)), 0);
+                  list.push({
+                    id: 'verification_desk',
+                    label: legacySub.label?.trim() || 'Antrean Verifikasi',
+                    icon: legacySub.icon?.trim() || 'Inbox',
+                    order: Math.max(5, maxOrder + 1),
+                    visible: legacySub.visible !== undefined ? Boolean(legacySub.visible) : true,
+                    roles:
+                      Array.isArray(legacySub.roles) && legacySub.roles.length > 0
+                        ? legacySub.roles
+                        : ['super_admin', 'dispatch']
+                  });
+                }
+              }
+            } catch {
+              // ignore legacy submenu parse error
+            }
+          }
+          return sanitizeStandaloneMenus(list);
+        }
       }
     } catch (e) {
       console.warn('Failed to parse saved standaloneMenus', e);
@@ -769,6 +799,10 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const cleanId = item.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') || `sub_${Date.now()}`;
     if (isRemovedScheduleMenu(cleanId, item.label)) {
       toast.warning('Menu Schedule telah dinonaktifkan dari navigasi MoraJaws.');
+      return;
+    }
+    if (cleanId === 'verification_desk' || cleanId === 'antrean_verifikasi') {
+      toast.warning('Menu Antrean Verifikasi merupakan Menu Mandiri (Standalone) dan tidak dapat ditambahkan sebagai submenu.');
       return;
     }
     const newSub: NavSubmenuItem = {

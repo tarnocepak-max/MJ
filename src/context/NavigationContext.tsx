@@ -420,6 +420,9 @@ export const NavigationProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     if (cleanId === 'schedule' || cleanId === 'schedule_calendar') {
       return { success: false, error: 'Menu Schedule telah dinonaktifkan dari navigasi MoraJaws.' };
     }
+    if (cleanId === 'verification_desk' || cleanId === 'antrean_verifikasi') {
+      return { success: false, error: 'Menu Antrean Verifikasi merupakan Menu Mandiri (Standalone).' };
+    }
 
     const existing = draftConfig.submenuItems.find(s => s.id === cleanId);
     if (existing) return { success: false, error: 'ID submenu sudah digunakan.' };

@@ -464,6 +464,14 @@ export const DEFAULT_STANDALONE_MENUS: StandaloneMenuItem[] = [
     order: 4,
     visible: true,
     roles: ['super_admin', 'dispatch', 'leader']
+  },
+  {
+    id: 'verification_desk',
+    label: 'Antrean Verifikasi',
+    icon: 'Inbox',
+    order: 5,
+    visible: true,
+    roles: ['super_admin', 'dispatch']
   }
 ];
 
@@ -489,20 +497,11 @@ export const DEFAULT_INSTALLER_STANDALONE_MENUS: StandaloneMenuItem[] = [
 export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
   // 1. Work Order Operations
   {
-    id: 'verification_desk',
-    label: 'Antrean Verifikasi',
-    icon: 'Inbox',
-    categoryId: 'work_order_ops',
-    order: 1,
-    visible: true,
-    roles: ['super_admin', 'dispatch']
-  },
-  {
     id: 'import',
     label: 'Import Data WO',
     icon: 'FileSpreadsheet',
     categoryId: 'work_order_ops',
-    order: 2,
+    order: 1,
     visible: true,
     roles: ['super_admin']
   },
@@ -511,7 +510,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     label: 'Form Sameday',
     icon: 'Zap',
     categoryId: 'work_order_ops',
-    order: 3,
+    order: 2,
     visible: true,
     roles: ['dispatch']
   },
@@ -520,7 +519,7 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     label: 'Report Data WO',
     icon: 'FileSpreadsheet',
     categoryId: 'work_order_ops',
-    order: 4,
+    order: 3,
     visible: true,
     roles: ['super_admin', 'dispatch']
   },

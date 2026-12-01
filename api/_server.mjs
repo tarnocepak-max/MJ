@@ -2405,7 +2405,7 @@ function postgresRowToTicket(row) {
     statusWOInstaller: row.status_wo_installer || "Unassigned",
     statusWhatsApp: row.status_whatsapp || "not_prepared",
     remarksWOInstaller: row.remarks_wo_installer || void 0,
-    remarksAgent: row.remarks_agent || void 0,
+    remarksAgent: row.remarks_agent !== void 0 && row.remarks_agent !== null ? row.remarks_agent || void 0 : payload.remarksAgent || void 0,
     remarks: row.remarks || void 0,
     // Payload restored fields
     installerId: payload.installerId || row.installer_id || void 0,
@@ -4140,6 +4140,9 @@ async function updateWorkOrderInSupabase(id, updates) {
     if (updates.distributedAt !== void 0) mergedPayload.distributedAt = updates.distributedAt;
     if (updates.distributedBy !== void 0) mergedPayload.distributedBy = updates.distributedBy;
     if (updates.closedById !== void 0) mergedPayload.closedById = updates.closedById;
+    if (updates.remarksAgent !== void 0 || updates.remarks_agent !== void 0) {
+      mergedPayload.remarksAgent = updates.remarksAgent !== void 0 ? updates.remarksAgent : updates.remarks_agent;
+    }
     if (updates.approvalHistory !== void 0) mergedPayload.approvalHistory = updates.approvalHistory;
     if (updates.verificationHistory !== void 0) mergedPayload.verificationHistory = updates.verificationHistory;
     if (updates.reopenReason !== void 0) mergedPayload.reopenReason = updates.reopenReason;
@@ -28719,21 +28722,27 @@ function sanitizeNavigationConfigRolesPayload(navDoc) {
     return id === "management_data_portal" || id === "schedule" || id === "schedule_calendar" || label === "schedule" || label === "jadwal & kalender";
   };
   const nextDoc = { ...navDoc };
+  const nextStandalone = [];
+  const seenStandalone = /* @__PURE__ */ new Set();
   if (Array.isArray(nextDoc.standaloneMenus)) {
-    const seen = /* @__PURE__ */ new Set();
-    nextDoc.standaloneMenus = nextDoc.standaloneMenus.filter((m) => {
-      if (isRemovedNavItem(m)) return false;
+    for (const m of nextDoc.standaloneMenus) {
+      if (isRemovedNavItem(m)) continue;
       const key = String(m.id).trim().toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).map((m) => ({ ...m, roles: cleanRoles(m.roles) }));
+      if (seenStandalone.has(key)) continue;
+      seenStandalone.add(key);
+      nextStandalone.push({ ...m, roles: cleanRoles(m.roles) });
+    }
   }
+  let legacyVerificationSub = null;
   if (Array.isArray(nextDoc.submenuItems)) {
     const seenSub = /* @__PURE__ */ new Set();
     nextDoc.submenuItems = nextDoc.submenuItems.filter((s) => {
       if (isRemovedNavItem(s)) return false;
       const key = String(s.id).trim().toLowerCase();
+      if (key === "verification_desk") {
+        if (!legacyVerificationSub) legacyVerificationSub = s;
+        return false;
+      }
       if (seenSub.has(key)) return false;
       seenSub.add(key);
       return true;
@@ -28744,7 +28753,7 @@ function sanitizeNavigationConfigRolesPayload(navDoc) {
         if (!rawCat || rawCat === "reports_analytics" || rawCat === "menu_tambahan" || rawCat === "cat_tambahan" || rawCat === "laporan") {
           cleaned.categoryId = "work_order_ops";
           if (cleaned.order === void 0 || cleaned.order === null || Number(cleaned.order) === 1) {
-            cleaned.order = 4;
+            cleaned.order = 3;
           }
         }
         if (!Array.isArray(cleaned.roles) || cleaned.roles.length === 0) {
@@ -28753,6 +28762,25 @@ function sanitizeNavigationConfigRolesPayload(navDoc) {
       }
       return cleaned;
     });
+  }
+  if (Array.isArray(nextDoc.standaloneMenus) && !seenStandalone.has("verification_desk")) {
+    const maxOrder = nextStandalone.reduce((max, m) => Math.max(max, Number(m?.order || 0)), 0);
+    const usesNameProp = nextStandalone.some((m) => typeof m?.name === "string" && !m?.label);
+    const labelVal = String(
+      legacyVerificationSub?.label || legacyVerificationSub?.name || "Antrean Verifikasi"
+    ).trim();
+    const cleanedRoles = legacyVerificationSub?.roles ? cleanRoles(legacyVerificationSub.roles) : ["super_admin", "dispatch"];
+    nextStandalone.push({
+      id: "verification_desk",
+      ...usesNameProp ? { name: labelVal } : { label: labelVal },
+      icon: legacyVerificationSub?.icon || "Inbox",
+      order: Math.max(5, maxOrder + 1),
+      visible: legacyVerificationSub?.visible !== void 0 ? Boolean(legacyVerificationSub.visible) : legacyVerificationSub?.active !== void 0 ? Boolean(legacyVerificationSub.active) : true,
+      roles: cleanedRoles.length > 0 ? cleanedRoles : ["super_admin", "dispatch"]
+    });
+  }
+  if (Array.isArray(nextDoc.standaloneMenus)) {
+    nextDoc.standaloneMenus = nextStandalone;
   }
   return nextDoc;
 }
@@ -35005,7 +35033,7 @@ async function createExpressApp(options) {
         actorUsername: user.username,
         actorRole: user.role
       };
-      const effectiveRemarksAgent = options2?.remarksAgentInput !== void 0 ? options2.remarksAgentInput : ticket.remarksAgent && String(ticket.remarksAgent).trim() !== "" && String(ticket.remarksAgent).trim() !== "-" ? ticket.remarksAgent : remarks;
+      const effectiveRemarksAgent = options2?.remarksAgentInput !== void 0 ? options2.remarksAgentInput : ticket.remarksAgent;
       const approvalUpdates = {
         approvalStatus: "APPROVED",
         dispatchApprovalStatus: dispatchApprovalLabel,
@@ -35015,7 +35043,7 @@ async function createExpressApp(options) {
         approvedBy: user.name,
         approvedById: user.id,
         approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
-        remarksAgent: effectiveRemarksAgent,
+        ...effectiveRemarksAgent !== void 0 ? { remarksAgent: effectiveRemarksAgent } : {},
         progressReports: updatedReports,
         reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
         statusWOAgent: resolvedWoAgentStatus,
@@ -35468,7 +35496,7 @@ async function createExpressApp(options) {
       });
     }
     const rawWoAgentStatus = req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
-    const remarksAgentInput = typeof req.body?.remarksAgent === "string" ? req.body.remarksAgent.trim() : remarksCheck.trimmed;
+    const remarksAgentInput = typeof req.body?.remarksAgent === "string" && req.body.remarksAgent.trim() !== "" ? req.body.remarksAgent.trim() : void 0;
     const updatedTickets = [];
     const results = [];
     const errors = [];
@@ -35527,7 +35555,7 @@ async function createExpressApp(options) {
       }
       remarksToUse = remarksCheck.trimmed;
     }
-    const remarksAgentInput = typeof req.body?.remarksAgent === "string" ? req.body.remarksAgent.trim() : remarksToUse !== null ? remarksToUse : void 0;
+    const remarksAgentInput = typeof req.body?.remarksAgent === "string" && req.body.remarksAgent.trim() !== "" ? req.body.remarksAgent.trim() : void 0;
     const rawWoAgentStatus = req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
     const result = await executeSingleApproveWorkOrder(req.params.id, user, remarksToUse, {
       rawWoAgentStatus,
@@ -42620,7 +42648,7 @@ data: ${JSON.stringify({
           status: "POLLING_MODE",
           transport: "delta_polling",
           sseSupported: false,
-          recommendedPollMs: 15e3,
+          recommendedPollMs: 1e4,
           userId: user.id,
           role: user.role,
           timestamp: connectedAtIso
@@ -42799,7 +42827,7 @@ data: ${JSON.stringify(safePayload)}
       runtimeMode: serverless ? "serverless" : "persistent",
       sseSupported: !serverless,
       recommendedTransport: serverless ? "delta_polling" : "sse",
-      recommendedPollMs: serverless ? 15e3 : 3e4,
+      recommendedPollMs: 1e4,
       sseActiveConnections: serverless ? 0 : ACTIVE_SSE_CONNECTION_IDS.size,
       visibleOnlineUsers: visibleOnlineCount,
       lastEventSequence: sseSequenceCounter,
@@ -45632,6 +45660,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         since: sinceIso,
         realtimeTransport: serverless ? "delta_polling" : "sse",
         sseSupported: !serverless,
+        recommendedPollMs: 1e4,
         tickets: scopedUpdated,
         ticketMessages: deltaMessages,
         deletedIds,

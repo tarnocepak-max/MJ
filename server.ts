@@ -2832,24 +2832,28 @@ function sanitizeNavigationConfigRolesPayload(navDoc: any): any {
     );
   };
   const nextDoc = { ...navDoc };
+  const nextStandalone: any[] = [];
+  const seenStandalone = new Set<string>();
   if (Array.isArray(nextDoc.standaloneMenus)) {
-    const seen = new Set<string>();
-    nextDoc.standaloneMenus = nextDoc.standaloneMenus
-      .filter((m: any) => {
-        if (isRemovedNavItem(m)) return false;
-        const key = String(m.id).trim().toLowerCase();
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      })
-      .map((m: any) => ({ ...m, roles: cleanRoles(m.roles) }));
+    for (const m of nextDoc.standaloneMenus) {
+      if (isRemovedNavItem(m)) continue;
+      const key = String(m.id).trim().toLowerCase();
+      if (seenStandalone.has(key)) continue;
+      seenStandalone.add(key);
+      nextStandalone.push({ ...m, roles: cleanRoles(m.roles) });
+    }
   }
+  let legacyVerificationSub: any = null;
   if (Array.isArray(nextDoc.submenuItems)) {
     const seenSub = new Set<string>();
     nextDoc.submenuItems = nextDoc.submenuItems
       .filter((s: any) => {
         if (isRemovedNavItem(s)) return false;
         const key = String(s.id).trim().toLowerCase();
+        if (key === 'verification_desk') {
+          if (!legacyVerificationSub) legacyVerificationSub = s;
+          return false;
+        }
         if (seenSub.has(key)) return false;
         seenSub.add(key);
         return true;
@@ -2867,7 +2871,7 @@ function sanitizeNavigationConfigRolesPayload(navDoc: any): any {
           ) {
             cleaned.categoryId = 'work_order_ops';
             if (cleaned.order === undefined || cleaned.order === null || Number(cleaned.order) === 1) {
-              cleaned.order = 4;
+              cleaned.order = 3;
             }
           }
           if (!Array.isArray(cleaned.roles) || cleaned.roles.length === 0) {
@@ -2876,6 +2880,32 @@ function sanitizeNavigationConfigRolesPayload(navDoc: any): any {
         }
         return cleaned;
       });
+  }
+  if (Array.isArray(nextDoc.standaloneMenus) && !seenStandalone.has('verification_desk')) {
+    const maxOrder = nextStandalone.reduce((max, m) => Math.max(max, Number(m?.order || 0)), 0);
+    const usesNameProp = nextStandalone.some(m => typeof m?.name === 'string' && !m?.label);
+    const labelVal = String(
+      legacyVerificationSub?.label || legacyVerificationSub?.name || 'Antrean Verifikasi'
+    ).trim();
+    const cleanedRoles = legacyVerificationSub?.roles
+      ? cleanRoles(legacyVerificationSub.roles)
+      : ['super_admin', 'dispatch'];
+    nextStandalone.push({
+      id: 'verification_desk',
+      ...(usesNameProp ? { name: labelVal } : { label: labelVal }),
+      icon: legacyVerificationSub?.icon || 'Inbox',
+      order: Math.max(5, maxOrder + 1),
+      visible:
+        legacyVerificationSub?.visible !== undefined
+          ? Boolean(legacyVerificationSub.visible)
+          : legacyVerificationSub?.active !== undefined
+          ? Boolean(legacyVerificationSub.active)
+          : true,
+      roles: cleanedRoles.length > 0 ? cleanedRoles : ['super_admin', 'dispatch']
+    });
+  }
+  if (Array.isArray(nextDoc.standaloneMenus)) {
+    nextDoc.standaloneMenus = nextStandalone;
   }
   return nextDoc;
 }

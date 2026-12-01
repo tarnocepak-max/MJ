@@ -57,7 +57,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       allowMultipleOpen: true
     }
   ],
-  // 4 Standalone Main Navigation Menus
+  // 5 Standalone Main Navigation Menus
   standaloneMenus: [
     {
       id: 'dashboard',
@@ -94,25 +94,24 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin', 'dispatch', 'leader'],
       badgeKey: 'overdueTickets',
       badgeColor: 'rose'
+    },
+    {
+      id: 'verification_desk',
+      name: 'Antrean Verifikasi',
+      icon: 'Inbox',
+      order: 5,
+      visible: true,
+      roles: ['super_admin', 'dispatch']
     }
   ],
   submenuItems: [
     // 1. Work Order Operations
     {
-      id: 'verification_desk',
-      name: 'Antrean Verifikasi',
-      icon: 'Inbox',
-      categoryId: 'work_order_ops',
-      order: 1,
-      visible: true,
-      roles: ['super_admin', 'dispatch']
-    },
-    {
       id: 'import',
       name: 'Import Data WO',
       icon: 'FileSpreadsheet',
       categoryId: 'work_order_ops',
-      order: 2,
+      order: 1,
       visible: true,
       roles: ['super_admin']
     },
@@ -121,7 +120,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Form Sameday',
       icon: 'Zap',
       categoryId: 'work_order_ops',
-      order: 3,
+      order: 2,
       visible: true,
       roles: ['dispatch'],
       badgeKey: 'express',
@@ -132,7 +131,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Report Data WO',
       icon: 'BarChart3',
       categoryId: 'work_order_ops',
-      order: 4,
+      order: 3,
       visible: true,
       roles: ['super_admin', 'dispatch']
     },

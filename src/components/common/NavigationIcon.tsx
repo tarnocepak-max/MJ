@@ -37,6 +37,8 @@ import {
   ChevronRight,
   ExternalLink,
   Sparkles,
+  Inbox,
+  AlertTriangle,
   HelpCircle
 } from 'lucide-react';
 
@@ -74,7 +76,9 @@ export const ICON_MAP: Record<string, React.ComponentType<{ className?: string }
   Radio,
   MapPin,
   Folder,
-  Sparkles
+  Sparkles,
+  Inbox,
+  AlertTriangle
 };
 
 export const AVAILABLE_ICON_NAMES = Object.keys(ICON_MAP);
