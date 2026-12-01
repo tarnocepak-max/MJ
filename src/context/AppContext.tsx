@@ -127,6 +127,7 @@ import {
   formatJakartaTimestamp
 } from '../services/workSessionService';
 import { useToast } from './ToastContext';
+import { useAnimation } from './AnimationContext';
 import { saveTicketsOffline, cacheMasterData, getOfflineTickets } from '../services/offlineDb';
 import {
   evaluateServerConflictForOfflineMutation,
@@ -768,6 +769,13 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { toast, showToast } = useToast();
+  const {
+    startDataLoadingOperation,
+    updateDataLoadingOperationProgress,
+    completeDataLoadingOperation,
+    failDataLoadingOperation,
+    removeBackgroundOperation
+  } = useAnimation();
   const { isOnline, enqueueChange, registerAppSyncHandler, setIsOfflineModalOpen } = useOfflineSync();
   const [isDataLoading, setIsDataLoading] = useState<boolean>(false);
   const [dataLoadError, setDataLoadError] = useState<string | null>(null);
@@ -783,6 +791,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deltaSyncRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phase3IdleTimerRef = useRef<number | null>(null);
   const syncSeqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
+  const explicitDataReloadRef = useRef<boolean>(false);
 
   const cancelPendingDeltaRetry = () => {
     if (deltaSyncRetryTimerRef.current) {
@@ -1885,7 +1894,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSyncStatus('SYNCING');
     setDatabaseStatus('connecting');
     invalidateWoCache();
-    await loadCentralData();
+    explicitDataReloadRef.current = true;
+    try {
+      await loadCentralData();
+    } finally {
+      explicitDataReloadRef.current = false;
+    }
   };
 
   const markTicketEditing = (ticketId: string | null | undefined, isEditing: boolean) => {
@@ -2072,9 +2086,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const sessionUserId = currentUserRef.current?.id;
       const controller = new AbortController();
       deltaSyncAbortRef.current = controller;
+      const deltaOpId = options?.force
+        ? startDataLoadingOperation({
+            operationId: 'op_load_delta_sync',
+            moduleName: 'Sinkronisasi Work Order',
+            sourceName: 'Supabase Realtime Delta',
+            stage: 'Menghubungkan ke database',
+            loadedCount: null,
+            totalCount: null
+          })
+        : null;
       try {
         cancelPendingDeltaRetry();
         setSyncStatus('SYNCING');
+        if (deltaOpId) {
+          updateDataLoadingOperationProgress(deltaOpId, { stage: 'Mengambil data' });
+        }
         // Subtract a 5s safety overlap window so serverless/DB clock skew never skips concurrent writes
         const rawWatermark = lastDeltaWatermarkRef.current;
         const parsedWatermarkMs = rawWatermark ? Date.parse(rawWatermark) : NaN;
@@ -2094,20 +2121,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           currentUserRef.current?.id !== sessionUserId ||
           !syncSeqGuardRef.current.isLatest('sync:delta', seq)
         ) {
+          if (deltaOpId && (syncSeqGuardRef.current.isLatest('sync:delta', seq) || !isLoggedInRef.current)) {
+            removeBackgroundOperation(deltaOpId);
+          }
           return;
         }
         if (!res.ok) {
           if (res.status === 401) {
+            if (deltaOpId) removeBackgroundOperation(deltaOpId);
             return;
           }
           if (res.status === 403 && parsedDelta.data?.code === 'PASSWORD_CHANGE_REQUIRED') {
             setCurrentUser(prev => ({ ...prev, mustChangePassword: true }));
+            if (deltaOpId) removeBackgroundOperation(deltaOpId);
             return;
           }
           throw new Error(parsedDelta.error || `Delta sync HTTP ${res.status}`);
         }
         const data = parsedDelta.data;
         if (!data?.success) throw new Error(parsedDelta.error || data?.error || 'Delta sync gagal');
+
+        if (deltaOpId) {
+          updateDataLoadingOperationProgress(deltaOpId, {
+            stage: 'Memproses data',
+            loadedCount:
+              (Array.isArray(data.tickets) ? data.tickets.length : 0) +
+              (Array.isArray(data.ticketMessages) ? data.ticketMessages.length : 0),
+            totalCount: null
+          });
+        }
 
         if (data.realtimeTransport || data.sseSupported === false) {
           supabaseDb.setTransportHintFromServer(
@@ -2269,16 +2311,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ) {
           lastDeltaWatermarkRef.current = data.serverTime;
         }
+        if (deltaOpId) {
+          updateDataLoadingOperationProgress(deltaOpId, { stage: 'Menyinkronkan data' });
+        }
         supabaseDb.setDeltaPollingSyncOutcome(true, { eventAt: data.serverTime });
         setDatabaseStatus('connected');
         setSyncStatus('SAVED');
         setLastSyncTime(new Date().toISOString());
         setSyncError(null);
         syncRetryCountRef.current = 0;
+        if (deltaOpId) {
+          completeDataLoadingOperation(deltaOpId, {
+            stage: 'Memperbarui tampilan',
+            loadedCount: updatedTickets.length + deltaMessages.length,
+            totalCount: null
+          });
+        }
       } catch (err: any) {
-        if (err?.name === 'AbortError') return;
+        if (err?.name === 'AbortError') {
+          if (deltaOpId && (syncSeqGuardRef.current.isLatest('sync:delta', seq) || !isLoggedInRef.current)) {
+            removeBackgroundOperation(deltaOpId);
+          }
+          return;
+        }
         syncRetryCountRef.current += 1;
         const errMsg = err?.message || 'Gagal sinkronisasi delta';
+        if (deltaOpId) {
+          failDataLoadingOperation(deltaOpId, errMsg);
+        }
         supabaseDb.setDeltaPollingSyncOutcome(false, { error: errMsg, attempt: syncRetryCountRef.current });
         setSyncStatus('ERROR');
         setSyncError(errMsg);
@@ -2446,6 +2506,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDataLoadError(null);
       setSyncStage('phase1_critical');
 
+      const shouldTrackCentralLoading = hasActiveAuthSession() || explicitDataReloadRef.current;
+      const centralOpId = shouldTrackCentralLoading
+        ? startDataLoadingOperation({
+            operationId: 'op_load_central_data',
+            moduleName: 'Work Orders & Master Data',
+            sourceName: 'Supabase PostgreSQL',
+            stage: 'Menghubungkan ke database',
+            loadedCount: null,
+            totalCount: null
+          })
+        : null;
+      let backendTotalTickets: number | null = null;
+      let centralOpFinalized = false;
+      let trackedCentralOpId: string | null = centralOpId;
+
+      const cleanupCentralOpIfOwned = () => {
+        if (
+          trackedCentralOpId &&
+          !centralOpFinalized &&
+          (centralBootAbortRef.current === bootController || centralBootAbortRef.current === null || !hasActiveAuthSession())
+        ) {
+          centralOpFinalized = true;
+          removeBackgroundOperation(trackedCentralOpId);
+        }
+      };
+
       try {
         const headers = getAuthHeaders();
         let resolvedRole: UserRole = currentUser.role;
@@ -2453,13 +2539,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let resolvedActive: boolean = currentUser.active;
         let passwordChangeRequired = false;
 
+        if (centralOpId) {
+          updateDataLoadingOperationProgress(centralOpId, { stage: 'Mengambil data' });
+        }
+
         // PHASE 1 — Critical Shell, RBAC, First-Paint Work Orders (light payload)
         const critRes = await authenticatedFetch('/api/bootstrap?mode=critical', {
           signal: bootController.signal
         });
-        if (bootController.signal.aborted) return;
+        if (bootController.signal.aborted) {
+          cleanupCentralOpIfOwned();
+          return;
+        }
         if (!critRes.ok) {
           if (critRes.status === 401) {
+            cleanupCentralOpIfOwned();
             setIsDataLoading(false);
             setDatabaseLoading(false);
             return;
@@ -2469,6 +2563,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setDatabaseStatus('error');
             setSyncStatus('ERROR');
             setSyncError(errData.message || 'Database authoritative Supabase PostgreSQL tidak tersedia.');
+            if (centralOpId) {
+              centralOpFinalized = true;
+              failDataLoadingOperation(
+                centralOpId,
+                errData.message || 'Database authoritative Supabase PostgreSQL tidak tersedia.'
+              );
+            }
+          } else if (centralOpId) {
+            centralOpFinalized = true;
+            failDataLoadingOperation(centralOpId, `Gagal memuat data (HTTP ${critRes.status}).`);
           }
           setIsDataLoading(false);
           setDatabaseLoading(false);
@@ -2477,13 +2581,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const refreshedHeaders = getAuthHeaders();
 
         const critData = await critRes.json();
-        if (bootController.signal.aborted) return;
+        if (bootController.signal.aborted) {
+          cleanupCentralOpIfOwned();
+          return;
+        }
         if (critData && critData.success) {
           const phase1Meta = applyBootstrapHydration(critData, { isPhase2Full: false, headers: refreshedHeaders });
           resolvedRole = phase1Meta.resolvedRole;
           resolvedUserId = phase1Meta.resolvedUserId;
           resolvedActive = phase1Meta.resolvedActive;
           passwordChangeRequired = phase1Meta.passwordChangeRequired;
+          if (centralOpId) {
+            updateDataLoadingOperationProgress(centralOpId, {
+              stage: 'Memproses data',
+              loadedCount: Array.isArray(critData.tickets) ? critData.tickets.length : null
+            });
+          }
         }
 
         // Release critical UI immediately after Phase 1
@@ -2491,6 +2604,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDatabaseLoading(false);
 
         if (!refreshedHeaders['Authorization'] && !critData?.isAuthenticated && !isLoggedInRef.current) {
+          cleanupCentralOpIfOwned();
           setAuditLogs([]);
           setIsDropdownCategoriesLoading(false);
           setSyncStage('complete');
@@ -2500,6 +2614,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (passwordChangeRequired) {
           setIsDropdownCategoriesLoading(false);
           setSyncStage('complete');
+          if (centralOpId) {
+            centralOpFinalized = true;
+            completeDataLoadingOperation(centralOpId, { stage: 'Memperbarui tampilan' });
+          }
           return;
         }
 
@@ -2511,11 +2629,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             window.setTimeout(resolve, 0);
           }
         });
-        if (bootController.signal.aborted) return;
+        if (bootController.signal.aborted) {
+          cleanupCentralOpIfOwned();
+          return;
+        }
 
         // PHASE 2 — Paginated Progressive WO Hydration + Secondary Bootstrap + Global Configs (no limit=ALL, no localStorage)
         setSyncStage('phase2_secondary');
         setIsProgressiveHydrating(true);
+
+        const activeLoadOpId =
+          centralOpId ||
+          startDataLoadingOperation({
+            operationId: 'op_load_central_data',
+            moduleName: 'Work Orders & Master Data',
+            sourceName: 'Supabase PostgreSQL',
+            stage: 'Mengambil data',
+            loadedCount: null,
+            totalCount: null
+          });
+        trackedCentralOpId = activeLoadOpId;
 
         const fetchPaginatedFullChunks = async (): Promise<{
           tickets: Ticket[];
@@ -2543,6 +2676,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             collected.push(...firstJson.tickets);
             earliestServerTime = firstJson.serverTime;
+
+            if (typeof firstJson.total === 'number' && Number.isFinite(firstJson.total) && firstJson.total >= 0) {
+              backendTotalTickets = firstJson.total;
+            }
+            updateDataLoadingOperationProgress(activeLoadOpId, {
+              stage: 'Mengambil data',
+              loadedCount: collected.length,
+              totalCount: backendTotalTickets
+            });
 
             const rawTotalPages = Math.max(1, Number(firstJson.totalPages || 1));
             if (rawTotalPages > MAX_HYDRATION_PAGES) {
@@ -2576,6 +2718,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               collected.push(...pageJson.tickets);
               setTickets(prev => mergeProgressiveHydration(prev, pageJson.tickets));
+              updateDataLoadingOperationProgress(activeLoadOpId, {
+                stage: 'Mengambil data',
+                loadedCount: collected.length,
+                totalCount: backendTotalTickets
+              });
             }
 
             return { tickets: collected, serverTime: earliestServerTime, ok: true, complete };
@@ -2595,7 +2742,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           bootstrapGlobalConfigs().catch(() => null)
         ]);
 
-        if (bootController.signal.aborted) return;
+        if (bootController.signal.aborted) {
+          cleanupCentralOpIfOwned();
+          return;
+        }
+
+        updateDataLoadingOperationProgress(activeLoadOpId, {
+          stage: 'Menyinkronkan data',
+          loadedCount: progressiveFullRes.ok ? progressiveFullRes.tickets.length : null,
+          totalCount: backendTotalTickets
+        });
 
         if (secondaryBootRes && secondaryBootRes.success) {
           const p2Meta = applyBootstrapHydration(secondaryBootRes, { isPhase2Full: true, headers: refreshedHeaders });
@@ -2700,7 +2856,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             loadChatCategoriesFromSupabase().catch(() => null),
             loadReportDropdownCategoriesFromSupabase().catch(() => null)
           ]);
-          if (bootController.signal.aborted) return;
+          if (bootController.signal.aborted) {
+            cleanupCentralOpIfOwned();
+            return;
+          }
           if (Array.isArray(hierData) && hierData.length > 0) setHierarchicalStatuses(hierData);
           if (Array.isArray(chatCatsData) && chatCatsData.length > 0) setChatCategories(chatCatsData);
           if (Array.isArray(reportCatsData) && reportCatsData.length > 0) setReportDropdownCategories(reportCatsData);
@@ -2734,7 +2893,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSyncStage('phase3_background');
         const runPhase3Background = () => {
           phase3IdleTimerRef.current = null;
-          if (bootController.signal.aborted || !hasActiveAuthSession()) return;
+          if (bootController.signal.aborted || !hasActiveAuthSession()) {
+            cleanupCentralOpIfOwned();
+            return;
+          }
           void (async () => {
             try {
               const canViewAudit = Boolean(
@@ -2772,6 +2934,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } finally {
               if (!bootController.signal.aborted) {
                 setSyncStage('complete');
+                if (!centralOpFinalized) {
+                  centralOpFinalized = true;
+                  if (progressiveFullRes.ok || secondaryBootRes?.success) {
+                    completeDataLoadingOperation(activeLoadOpId, {
+                      stage: 'Memperbarui tampilan',
+                      loadedCount: progressiveFullRes.ok ? progressiveFullRes.tickets.length : ticketsRef.current.length,
+                      totalCount: backendTotalTickets
+                    });
+                  } else {
+                    failDataLoadingOperation(
+                      activeLoadOpId,
+                      'Gagal memuat data. Silakan coba kembali.'
+                    );
+                  }
+                }
               }
             }
           })();
@@ -2785,12 +2962,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } catch (err: any) {
         if (err?.name === 'AbortError' || bootController.signal.aborted) {
+          cleanupCentralOpIfOwned();
           return;
         }
         console.warn('[CentralData] Sync error:', err);
         setDataLoadError(err?.message || 'Gagal memuat status sesi');
         setDatabaseStatus('error');
         setSyncStatus('ERROR');
+        if (centralOpId && !centralOpFinalized) {
+          centralOpFinalized = true;
+          failDataLoadingOperation(centralOpId, err?.message || 'Gagal memuat status sesi');
+        }
       } finally {
         if (centralBootAbortRef.current === bootController) {
           centralBootAbortRef.current = null;
@@ -2805,6 +2987,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Bootstrap from central backend on startup
   useEffect(() => {
     loadCentralData();
+  }, []);
+
+  // Reconcile local Work Orders & KPI whenever a background permanent deletion finishes on ANY route
+  useEffect(() => {
+    const handlePermDeleteCompleted = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      const op = detail?.operation;
+      if (!op || !Array.isArray(op.results)) return;
+      const removedWoIds = new Set<string>(
+        op.results
+          .filter(
+            (r: any) =>
+              r?.category === 'work_orders' &&
+              (r?.status === 'deleted' || r?.status === 'already_deleted') &&
+              r?.recordId
+          )
+          .map((r: any) => String(r.recordId))
+      );
+      if (removedWoIds.size > 0) {
+        setTickets(prev => {
+          const next = prev.filter(t => !removedWoIds.has(String(t.id)));
+          setWoCache('wo:full', next, new Date().toISOString());
+          return next;
+        });
+      }
+      refreshKpiSummary({ silent: true }).catch(() => {});
+    };
+    window.addEventListener('morajaws:perm-delete-completed', handlePermDeleteCompleted);
+    return () => {
+      window.removeEventListener('morajaws:perm-delete-completed', handlePermDeleteCompleted);
+    };
   }, []);
 
   // Automatically sign out to login screen when an unrecoverable TOKEN_EXPIRED / SESSION_REVOKED occurs
@@ -2841,6 +3054,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsDataLoading(false);
       setDatabaseLoading(false);
       setIsProgressiveHydrating(false);
+      removeBackgroundOperation('op_load_central_data');
+      removeBackgroundOperation('op_load_delta_sync');
 
       if (wasActive) {
         toast.warning(
@@ -3786,6 +4001,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     safeLocalStorageSet('morajaws_logged_in', 'false');
     safeLocalStorageRemove('morajaws_auth_session');
     safeLocalStorageRemove(STORAGE_KEYS.MESSAGES);
+    removeBackgroundOperation('op_load_central_data');
+    removeBackgroundOperation('op_load_delta_sync');
     try {
       window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
     } catch (e) {}

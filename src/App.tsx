@@ -243,8 +243,30 @@ const MainLayout: React.FC = () => {
   const { config, setSidebarState, isMobileView, uiConflict, resolveUiConflict, clearUiConflict } = useUIConfig();
   const { soundConflict, resolveSoundConflict, clearSoundConflict } = useMoraJawsSound();
   const { toast } = useToast();
-  const { isLoading, loadingConfig, startLoading, stopLoading } = useAnimation();
+  const {
+    isLoading,
+    loadingConfig,
+    startLoading,
+    stopLoading,
+    recoverActivePermanentDeleteOperations
+  } = useAnimation();
   const bootLoaderTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    if (!isLoggedIn || currentUser?.mustChangePassword || currentUser?.role !== 'super_admin') {
+      return;
+    }
+    void recoverActivePermanentDeleteOperations({
+      userId: currentUser.id,
+      role: currentUser.role
+    });
+  }, [
+    isLoggedIn,
+    currentUser?.id,
+    currentUser?.mustChangePassword,
+    currentUser?.role,
+    recoverActivePermanentDeleteOperations
+  ]);
 
   useEffect(() => {
     if (!isLoggedIn || currentUser?.mustChangePassword) {

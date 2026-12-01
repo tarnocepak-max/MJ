@@ -27,11 +27,9 @@ import {
   createClientOperationId,
   loadSavedPermanentDeleteOpId,
   clearSavedPermanentDeleteOpId,
-  fetchPermanentDeleteOperationStatus,
-  fetchActivePermanentDeleteOperations,
-  resumeOrExecutePermanentDeleteOperation,
   fetchRecentPermanentDeleteAudit
 } from '../../services/deletionManagementService';
+import { isActiveOperationState } from '../../services/backgroundOperationsService';
 import {
   DeletionHeaderFilters,
   DeletionHistoryHeaderFilters,
@@ -206,11 +204,20 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
     contractors,
     coverageAreas,
     refreshDatabaseData,
-    refreshActiveTickets,
     refreshKpiSummary
   } = useApp();
   const { toast } = useToast();
-  const { withFloatingLoading } = useAnimation();
+  const {
+    withFloatingLoading,
+    backgroundOperations,
+    startGlobalPermanentDelete,
+    resumeGlobalPermanentDelete,
+    recoverActivePermanentDeleteOperations,
+    startDataLoadingOperation,
+    updateDataLoadingOperationProgress,
+    completeDataLoadingOperation,
+    failDataLoadingOperation
+  } = useAnimation();
 
   const isSuperAdmin = currentUser?.role === 'super_admin';
   const canDispatchDelete = currentUser?.role === 'dispatch' && hasPermission('delete_wo_data');
@@ -318,6 +325,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
   const isSubmittingRef = useRef(false);
   const recentAuditInFlightRef = useRef(false);
   const didAttemptMountRecoveryRef = useRef(false);
+  const completedOpEffectsAppliedRef = useRef<Set<string>>(new Set());
 
   // Sync deep-link context when triggered externally
   useEffect(() => {
@@ -468,27 +476,33 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
         page,
         pageSize
       });
-      if (seq !== itemsReqSeq.current) return;
+      if (seq !== itemsReqSeq.current) return null;
       if (!res.success) {
-        setLoadError(res.error || 'Gagal memuat daftar data.');
+        const errMsg = res.error || 'Gagal memuat daftar data.';
+        setLoadError(errMsg);
         setItems([]);
         setTotalItems(0);
         setTotalPages(1);
         setSelectedIds([]);
+        return { ok: false, loadedCount: 0, totalCount: 0, error: errMsg };
       } else {
         const nextItems = res.items || [];
+        const total = res.total || 0;
         setItems(nextItems);
-        setTotalItems(res.total || 0);
+        setTotalItems(total);
         setTotalPages(res.totalPages || 1);
         if (res.page && res.page !== page) {
           setPage(res.page);
         }
         // Reconcile selection so rows hidden by filters/page can never stay selected
         setSelectedIds(prev => reconcileSelectionWithVisibleRows(prev, nextItems, activeTab, isSuperAdmin));
+        return { ok: true, loadedCount: nextItems.length, totalCount: total };
       }
     } catch (err: any) {
-      if (seq !== itemsReqSeq.current) return;
-      setLoadError(err?.message || 'Gagal menghubungi server.');
+      if (seq !== itemsReqSeq.current) return null;
+      const errMsg = err?.message || 'Gagal menghubungi server.';
+      setLoadError(errMsg);
+      return { ok: false, loadedCount: 0, totalCount: 0, error: errMsg };
     } finally {
       if (seq === itemsReqSeq.current) {
         setIsLoading(false);
@@ -496,8 +510,13 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
     }
   }, [hasAccess, activeTab, selectedCategory, debouncedFilters, sortState, page, pageSize, isSuperAdmin]);
 
-  const loadHistory = useCallback(async () => {
-    if (!hasAccess || activeTab !== 'history') return;
+  const loadHistory = useCallback(async (): Promise<{
+    ok: boolean;
+    loadedCount: number;
+    totalCount: number;
+    error?: string;
+  } | null> => {
+    if (!hasAccess || activeTab !== 'history') return null;
     setIsLoadingHistory(true);
     setHistoryError(null);
     try {
@@ -516,9 +535,12 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
         pageSize: 25
       });
       if (res.success) {
-        setHistoryLogs(res.logs || []);
-        setHistoryTotal(res.total || 0);
+        const nextLogs = res.logs || [];
+        const total = res.total || 0;
+        setHistoryLogs(nextLogs);
+        setHistoryTotal(total);
         setHistoryTotalPages(res.totalPages || 1);
+        return { ok: true, loadedCount: nextLogs.length, totalCount: total };
       } else {
         const errMsg = res.error || 'Gagal memuat Deletion History.';
         setHistoryError(errMsg);
@@ -526,11 +548,13 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
         setHistoryTotal(0);
         setHistoryTotalPages(1);
         toast.error(errMsg);
+        return { ok: false, loadedCount: 0, totalCount: 0, error: errMsg };
       }
     } catch (err: any) {
       const errMsg = err?.message || 'Gagal menghubungi server untuk Deletion History.';
       setHistoryError(errMsg);
       toast.error(errMsg);
+      return { ok: false, loadedCount: 0, totalCount: 0, error: errMsg };
     } finally {
       setIsLoadingHistory(false);
     }
@@ -584,76 +608,120 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
 
   const applyCompletedPermOpSideEffects = useCallback(
     async (op: PermanentDeleteOperationState, recoveredFromTimeout?: boolean) => {
-      const doneSuccess = op.succeededCount + op.alreadyDeletedCount;
-      const doneIssues = op.blockedCount + op.failedCount;
+      if (completedOpEffectsAppliedRef.current.has(op.operationId)) return;
+      completedOpEffectsAppliedRef.current.add(op.operationId);
       if (recoveredFromTimeout) {
         setIsRecoveredNotice(true);
-      }
-      if (doneIssues === 0 && doneSuccess > 0) {
-        toast.success(
-          op.alreadyDeletedCount > 0
-            ? `Selesai: ${op.succeededCount} dihapus permanen, ${op.alreadyDeletedCount} sudah terhapus sebelumnya.`
-            : `Berhasil menghapus permanen ${op.succeededCount} data.`,
-          'Hapus Permanen Berhasil'
-        );
-      } else if (doneSuccess > 0 && doneIssues > 0) {
-        toast.warning(
-          `Selesai sebagian: ${doneSuccess} selesai, ${op.blockedCount} diblokir FK/proteksi, ${op.failedCount} gagal.`,
-          'Hapus Permanen Parsial'
-        );
-      } else if (doneIssues > 0) {
-        toast.error(
-          `Hapus permanen selesai dengan ${doneIssues} kegagalan/penolakan.`,
-          'Hapus Permanen Ditolak'
-        );
       }
 
       setSelectedIds([]);
       await Promise.all([loadSummary(), loadItems()]);
+      const hasNonWoTarget = Array.isArray(op.targets) && op.targets.some(t => t.category !== 'work_orders');
       await Promise.allSettled([
-        refreshDatabaseData(),
-        refreshActiveTickets(),
-        refreshKpiSummary({ silent: true })
+        refreshKpiSummary({ silent: true }),
+        ...(hasNonWoTarget ? [refreshDatabaseData()] : [])
       ]);
     },
-    [toast, loadSummary, loadItems, refreshDatabaseData, refreshActiveTickets, refreshKpiSummary]
+    [loadSummary, loadItems, refreshDatabaseData, refreshKpiSummary]
   );
 
-  // Refresh recovery: if Superadmin reloads mid-operation or after timeout, check server operation status
+  // Sync live permanent delete progress & completion from centralized global store
+  const trackedGlobalPermBgOp = useMemo(() => {
+    if (permOperationId) {
+      return backgroundOperations.find(
+        op => op.kind === 'permanent_delete' && op.operationId === permOperationId
+      );
+    }
+    return backgroundOperations.find(
+      op => op.kind === 'permanent_delete' && isActiveOperationState(op.state)
+    );
+  }, [backgroundOperations, permOperationId]);
+
+  useEffect(() => {
+    if (!trackedGlobalPermBgOp?.deleteMetrics) return;
+    const dm = trackedGlobalPermBgOp.deleteMetrics;
+    if (!permOperationId) {
+      setPermOperationId(trackedGlobalPermBgOp.operationId);
+    }
+    setPermOpNeedsResume(Boolean(dm.needsResume));
+    if (dm.recoveredFromTimeout) {
+      setIsRecoveredNotice(true);
+    }
+    setActivePermOp(prev => ({
+      operationId: trackedGlobalPermBgOp.operationId,
+      fingerprint: prev?.fingerprint || trackedGlobalPermBgOp.operationId,
+      status: dm.backendStatus || prev?.status || 'processing',
+      stageLabel:
+        trackedGlobalPermBgOp.completionMessage ||
+        (isActiveOperationState(trackedGlobalPermBgOp.state)
+          ? `${dm.processedCount} dari ${dm.totalCount} data diproses`
+          : prev?.stageLabel || 'Selesai'),
+      actorUserId: prev?.actorUserId || currentUser?.id || '',
+      actorName: prev?.actorName || currentUser?.name || '',
+      actorRole: prev?.actorRole || currentUser?.role || 'super_admin',
+      reason: dm.reason || prev?.reason || '',
+      confirmText: prev?.confirmText || '',
+      totalCount: dm.totalCount,
+      processedCount: dm.processedCount,
+      succeededCount: dm.succeededCount,
+      alreadyDeletedCount: dm.alreadyDeletedCount,
+      blockedCount: dm.blockedCount,
+      failedCount: dm.failedCount,
+      chunkSize: prev?.chunkSize || 5,
+      nextIndex: dm.processedCount,
+      targets: prev?.targets || [],
+      results: dm.results,
+      createdAt: trackedGlobalPermBgOp.createdAt,
+      updatedAt: trackedGlobalPermBgOp.updatedAt,
+      completedAt: trackedGlobalPermBgOp.completedAt,
+      lastError: trackedGlobalPermBgOp.errorMessage
+    }));
+    const stillRunning = isActiveOperationState(trackedGlobalPermBgOp.state);
+    setIsSubmittingAction(stillRunning);
+    if (!stillRunning) {
+      setActionProgressText(null);
+      isSubmittingRef.current = false;
+    }
+  }, [trackedGlobalPermBgOp, permOperationId, currentUser?.id, currentUser?.name, currentUser?.role]);
+
+  // Listen to global permanent delete completion event so table/summary refresh even after navigation
+  useEffect(() => {
+    const onPermDeleteCompleted = (event: Event) => {
+      const detail = (event as CustomEvent)?.detail;
+      const op = detail?.operation as PermanentDeleteOperationState | undefined;
+      if (!op) return;
+      if (!permOperationId || permOperationId === op.operationId) {
+        setPermOperationId(op.operationId);
+        setActivePermOp(op);
+      }
+      void applyCompletedPermOpSideEffects(op, detail?.recoveredFromTimeout);
+    };
+    window.addEventListener('morajaws:perm-delete-completed', onPermDeleteCompleted);
+    return () => {
+      window.removeEventListener('morajaws:perm-delete-completed', onPermDeleteCompleted);
+    };
+  }, [permOperationId, applyCompletedPermOpSideEffects]);
+
+  // Ensure mount recovery attaches cleanly to any active/recovered global operation
   useEffect(() => {
     if (!isSuperAdmin || didAttemptMountRecoveryRef.current) return;
     didAttemptMountRecoveryRef.current = true;
-
     let cancelled = false;
-    const recoverActiveOp = async () => {
-      let savedOpId = loadSavedPermanentDeleteOpId();
-      let foundOp: PermanentDeleteOperationState | undefined;
 
-      if (savedOpId) {
-        try {
-          const res = await fetchPermanentDeleteOperationStatus(savedOpId);
-          if (res.success && res.operation) {
-            foundOp = res.operation;
-          } else {
-            clearSavedPermanentDeleteOpId();
-            savedOpId = null;
-          }
-        } catch {
-          // Keep saved ID if transient error
-        }
+    const attachRecoveredOp = async () => {
+      const activeInStore = backgroundOperations.find(
+        op => op.kind === 'permanent_delete' && isActiveOperationState(op.state)
+      );
+      if (activeInStore) {
+        setActiveTab('permanent_delete');
+        setPermOperationId(activeInStore.operationId);
+        return;
       }
 
-      if (!foundOp && !savedOpId) {
-        try {
-          const activeList = await fetchActivePermanentDeleteOperations();
-          if (activeList.success && activeList.operations.length > 0) {
-            foundOp = activeList.operations[0];
-          }
-        } catch {
-          // Ignore silent check failure
-        }
-      }
-
+      const foundOp = await recoverActivePermanentDeleteOperations({
+        userId: currentUser?.id,
+        role: currentUser?.role
+      });
       if (cancelled || !foundOp) return;
 
       const reconstructedTargets: DeletionItemRow[] = (foundOp.targets || []).map(t => ({
@@ -672,63 +740,19 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
       setPermOperationId(foundOp.operationId);
       setActivePermOp(foundOp);
       setActionError(null);
-
-      const isInFlight =
-        foundOp.status === 'preparing' || foundOp.status === 'verifying' || foundOp.status === 'processing';
-
-      if (!isInFlight) {
-        setActionProgressText(foundOp.stageLabel);
-        return;
-      }
-
-      if (isSubmittingRef.current) return;
-      isSubmittingRef.current = true;
-      setIsSubmittingAction(true);
-      setPermOpNeedsResume(false);
-      setActionProgressText(
-        `Memulihkan pemantauan setelah refresh: ${foundOp.processedCount} dari ${foundOp.totalCount} data diproses...`
-      );
-
-      try {
-        const res = await resumeOrExecutePermanentDeleteOperation({
-          operationId: foundOp.operationId,
-          existingOperation: foundOp,
-          chunkSize: 5,
-          onProgress: (op, stageText) => {
-            if (!cancelled) {
-              setActivePermOp(op);
-              setActionProgressText(stageText);
-            }
-          }
-        });
-        if (cancelled) return;
-        if (res.operation) {
-          setActivePermOp(res.operation);
-        }
-        if (res.needsResume) {
-          setPermOpNeedsResume(true);
-          setActionError(res.error || 'Koneksi terputus saat melanjutkan operasi.');
-          await Promise.all([loadSummary(), loadItems()]);
-          return;
-        }
-        if (res.completed && res.operation) {
-          clearSavedPermanentDeleteOpId();
-          await applyCompletedPermOpSideEffects(res.operation, true);
-        }
-      } finally {
-        if (!cancelled) {
-          setIsSubmittingAction(false);
-          setActionProgressText(null);
-        }
-        isSubmittingRef.current = false;
-      }
     };
 
-    void recoverActiveOp();
+    void attachRecoveredOp();
     return () => {
       cancelled = true;
     };
-  }, [isSuperAdmin, applyCompletedPermOpSideEffects, loadSummary, loadItems]);
+  }, [
+    isSuperAdmin,
+    currentUser?.id,
+    currentUser?.role,
+    backgroundOperations,
+    recoverActivePermanentDeleteOperations
+  ]);
 
   const handleLoadRecentPermanentAudit = async (forceReload = false) => {
     if (!isSuperAdmin || recentAuditInFlightRef.current) return;
@@ -739,14 +763,28 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
     recentAuditInFlightRef.current = true;
     setRecentAuditOpen(true);
     setIsLoadingRecentAudit(true);
+    const loadOpId = startDataLoadingOperation({
+      operationId: 'op_load_deletion_recent_audit',
+      moduleName: 'Audit Hapus Permanen',
+      sourceName: 'Supabase Deletion Logs',
+      stage: 'Menghubungkan ke database'
+    });
     try {
-      await withFloatingLoading('deletion_recent_audit', 'Memuat audit hapus permanen...', async () => {
-        const res = await fetchRecentPermanentDeleteAudit(60);
-        setRecentAuditData(res);
-        if (!res.success && res.error) {
-          toast.error(res.error);
-        }
-      });
+      updateDataLoadingOperationProgress(loadOpId, { stage: 'Mengambil data' });
+      const res = await fetchRecentPermanentDeleteAudit(60);
+      setRecentAuditData(res);
+      if (!res.success && res.error) {
+        failDataLoadingOperation(loadOpId, res.error);
+        toast.error(res.error);
+      } else {
+        completeDataLoadingOperation(loadOpId, {
+          stage: 'Memperbarui tampilan',
+          loadedCount: res.recentLogs?.length ?? null,
+          totalCount: res.totalLogsChecked ?? null
+        });
+      }
+    } catch (err: any) {
+      failDataLoadingOperation(loadOpId, err?.message || 'Gagal memuat audit hapus permanen.');
     } finally {
       recentAuditInFlightRef.current = false;
       setIsLoadingRecentAudit(false);
@@ -825,18 +863,21 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
   };
 
   const handleCloseActionModal = () => {
-    if (isSubmittingAction) return;
+    // Allow dismissing the modal to continue Permanent Delete in the global background indicator
+    if (isSubmittingAction && actionModal.mode !== 'permanent_delete') return;
     const opStatus = activePermOp?.status;
     if (opStatus === 'completed' || opStatus === 'partial' || opStatus === 'failed') {
       clearSavedPermanentDeleteOpId();
     }
     setActionModal({ open: false, mode: 'soft_delete', targets: [] });
-    setActivePermOp(null);
-    setPermOpNeedsResume(false);
-    setIsRecoveredNotice(false);
-    setPermOperationId(null);
-    setActionError(null);
-    setActionProgressText(null);
+    if (!(actionModal.mode === 'permanent_delete' && isSubmittingAction)) {
+      setActivePermOp(null);
+      setPermOpNeedsResume(false);
+      setIsRecoveredNotice(false);
+      setPermOperationId(null);
+      setActionError(null);
+      setActionProgressText(null);
+    }
   };
 
   const handleExcludeBlockedFromModal = () => {
@@ -863,32 +904,21 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
     setActionProgressText('Memeriksa status transaksi di server & melanjutkan sisa data...');
 
     try {
-      await withFloatingLoading(`deletion_resume_${activePermOp.operationId}`, 'Melanjutkan hapus permanen...', async () => {
-        const res = await resumeOrExecutePermanentDeleteOperation({
-          operationId: activePermOp.operationId,
-          existingOperation: activePermOp,
-          chunkSize: 5,
-          onProgress: (op, stageText) => {
-            setActivePermOp(op);
-            setActionProgressText(stageText);
-          }
-        });
-        if (res.operation) {
-          setActivePermOp(res.operation);
-        }
-        if (res.needsResume) {
-          setPermOpNeedsResume(true);
-          setActionError(res.error || 'Koneksi terputus saat melanjutkan operasi.');
-          await Promise.all([loadSummary(), loadItems()]);
-          return;
-        }
-        if (res.completed && res.operation) {
-          clearSavedPermanentDeleteOpId();
-          await applyCompletedPermOpSideEffects(res.operation, true);
-        } else if (res.error) {
-          setActionError(res.error);
-        }
-      });
+      const res = await resumeGlobalPermanentDelete(activePermOp.operationId, activePermOp);
+      if (res.operation) {
+        setActivePermOp(res.operation);
+      }
+      if (res.needsResume) {
+        setPermOpNeedsResume(true);
+        setActionError(res.error || 'Koneksi terputus saat melanjutkan operasi.');
+        await Promise.all([loadSummary(), loadItems()]);
+        return;
+      }
+      if (res.operation) {
+        await applyCompletedPermOpSideEffects(res.operation, res.recoveredFromTimeout);
+      } else if (res.error) {
+        setActionError(res.error);
+      }
     } catch (err: any) {
       setPermOpNeedsResume(true);
       setActionError(err?.message || 'Gagal menghubungi server.');
@@ -924,59 +954,19 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
         setActionError(`Konfirmasi teks tidak cocok. Harap ketik persis "${expectedText}".`);
         return;
       }
-    }
 
-    isSubmittingRef.current = true;
-    setIsSubmittingAction(true);
-    setActionError(null);
-    setPermOpNeedsResume(false);
-    setIsRecoveredNotice(false);
-    setActionProgressText(
-      mode === 'permanent_delete'
-        ? `Menyiapkan penghapusan & memverifikasi dependensi ${targets.length} data...`
-        : mode === 'restore'
-        ? `Memulihkan ${targets.length} data...`
-        : `Memproses soft delete ${targets.length} data...`
-    );
+      isSubmittingRef.current = true;
+      setIsSubmittingAction(true);
+      setActionError(null);
+      setPermOpNeedsResume(false);
+      setIsRecoveredNotice(false);
+      setActionProgressText(`Menyiapkan penghapusan & memverifikasi dependensi ${targets.length} data...`);
 
-    const actionLabel =
-      mode === 'permanent_delete'
-        ? 'Menghapus data permanen...'
-        : mode === 'restore'
-        ? 'Memulihkan data...'
-        : 'Memproses soft delete...';
+      const opId = permOperationId || createClientOperationId();
+      if (!permOperationId) setPermOperationId(opId);
 
-    try {
-      await withFloatingLoading(`deletion_${mode}`, actionLabel, async () => {
-      if (mode === 'soft_delete') {
-        const res = await executeCentralizedSoftDelete({
-          targets: targets.map(t => ({
-            category: t.category,
-            recordId: t.id,
-            subEntity: t.subEntity
-          })),
-          reason: cleanReason
-        });
-        if (!res.success && (!res.succeeded || res.succeeded.length === 0)) {
-          setActionError(res.error || 'Gagal menjalankan soft delete.');
-          return;
-        }
-        if (res.failed && res.failed.length > 0) {
-          toast.warning(
-            `Soft delete selesai parsial: ${res.succeeded?.length || 0} berhasil, ${res.failed.length} gagal (${res.failed[0].error}).`,
-            'Soft Delete Parsial'
-          );
-        } else {
-          toast.success(
-            res.message || `Berhasil melakukan soft delete pada ${targets.length} data.`,
-            'Soft Delete Berhasil'
-          );
-        }
-      } else if (mode === 'permanent_delete') {
-        const opId = permOperationId || createClientOperationId();
-        if (!permOperationId) setPermOperationId(opId);
-
-        const res = await executeCentralizedPermanentDeleteBatch({
+      try {
+        const res = await startGlobalPermanentDelete({
           targets: targets.map(t => ({
             category: t.category,
             recordId: t.id,
@@ -986,11 +976,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
           })),
           confirmText: permanentConfirmText.trim(),
           reason: cleanReason,
-          operationId: opId,
-          onProgress: (op, stageText) => {
-            setActivePermOp(op);
-            setActionProgressText(stageText);
-          }
+          operationId: opId
         });
 
         if (res.operation) {
@@ -1001,7 +987,7 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
           setPermOpNeedsResume(true);
           setActionError(
             res.error ||
-              'Koneksi ke server terputus. Klik "Cek Status & Lanjutkan" untuk melanjutkan sisa data tanpa menghapus ulang data yang sudah selesai.'
+              'Koneksi ke server terputus. Klik "Cek Status & Lanjutkan Sisa" untuk melanjutkan sisa data tanpa menghapus ulang data yang sudah selesai.'
           );
           await Promise.all([loadSummary(), loadItems()]);
           return;
@@ -1014,42 +1000,90 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
 
         if (res.operation) {
           await applyCompletedPermOpSideEffects(res.operation, res.recoveredFromTimeout);
-          return;
         }
-      } else if (mode === 'restore') {
-        const res = await executeCentralizedRestore({
-          targets: targets.map(t => ({
-            category: t.category,
-            recordId: t.id,
-            subEntity: t.subEntity
-          })),
-          reason: cleanReason || undefined
-        });
-        if (!res.success && (!res.succeeded || res.succeeded.length === 0)) {
-          setActionError(res.error || 'Gagal memulihkan data.');
-          return;
-        }
-        if (res.failed && res.failed.length > 0) {
-          toast.warning(
-            `Restore parsial: ${res.succeeded?.length || 0} berhasil, ${res.failed.length} gagal (${res.failed[0].error}).`,
-            'Restore Parsial'
-          );
-        } else {
-          toast.success(
-            res.message || `Berhasil memulihkan ${targets.length} data ke status aktif.`,
-            'Restore Berhasil'
-          );
-        }
+      } catch (err: any) {
+        setActionError(err?.message || 'Terjadi kesalahan saat memproses permintaan.');
+      } finally {
+        setIsSubmittingAction(false);
+        setActionProgressText(null);
+        isSubmittingRef.current = false;
       }
+      return;
+    }
 
-      setActionModal({ open: false, mode: 'soft_delete', targets: [] });
-      setSelectedIds([]);
-      await Promise.all([loadSummary(), loadItems()]);
-      await Promise.allSettled([
-        refreshDatabaseData(),
-        refreshActiveTickets(),
-        refreshKpiSummary({ silent: true })
-      ]);
+    isSubmittingRef.current = true;
+    setIsSubmittingAction(true);
+    setActionError(null);
+    setPermOpNeedsResume(false);
+    setIsRecoveredNotice(false);
+    setActionProgressText(
+      mode === 'restore'
+        ? `Memulihkan ${targets.length} data...`
+        : `Memproses soft delete ${targets.length} data...`
+    );
+
+    const actionLabel =
+      mode === 'restore' ? 'Memulihkan data...' : 'Memproses soft delete...';
+
+    try {
+      await withFloatingLoading(`deletion_${mode}`, actionLabel, async () => {
+        if (mode === 'soft_delete') {
+          const res = await executeCentralizedSoftDelete({
+            targets: targets.map(t => ({
+              category: t.category,
+              recordId: t.id,
+              subEntity: t.subEntity
+            })),
+            reason: cleanReason
+          });
+          if (!res.success && (!res.succeeded || res.succeeded.length === 0)) {
+            setActionError(res.error || 'Gagal menjalankan soft delete.');
+            return;
+          }
+          if (res.failed && res.failed.length > 0) {
+            toast.warning(
+              `Soft delete selesai parsial: ${res.succeeded?.length || 0} berhasil, ${res.failed.length} gagal (${res.failed[0].error}).`,
+              'Soft Delete Parsial'
+            );
+          } else {
+            toast.success(
+              res.message || `Berhasil melakukan soft delete pada ${targets.length} data.`,
+              'Soft Delete Berhasil'
+            );
+          }
+        } else if (mode === 'restore') {
+          const res = await executeCentralizedRestore({
+            targets: targets.map(t => ({
+              category: t.category,
+              recordId: t.id,
+              subEntity: t.subEntity
+            })),
+            reason: cleanReason || undefined
+          });
+          if (!res.success && (!res.succeeded || res.succeeded.length === 0)) {
+            setActionError(res.error || 'Gagal memulihkan data.');
+            return;
+          }
+          if (res.failed && res.failed.length > 0) {
+            toast.warning(
+              `Restore parsial: ${res.succeeded?.length || 0} berhasil, ${res.failed.length} gagal (${res.failed[0].error}).`,
+              'Restore Parsial'
+            );
+          } else {
+            toast.success(
+              res.message || `Berhasil memulihkan ${targets.length} data ke status aktif.`,
+              'Restore Berhasil'
+            );
+          }
+        }
+
+        setActionModal({ open: false, mode: 'soft_delete', targets: [] });
+        setSelectedIds([]);
+        await Promise.all([loadSummary(), loadItems()]);
+        await Promise.allSettled([
+          refreshDatabaseData(),
+          refreshKpiSummary({ silent: true })
+        ]);
       });
     } catch (err: any) {
       setActionError(err?.message || 'Terjadi kesalahan saat memproses permintaan.');
@@ -1171,10 +1205,39 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
           <button
             type="button"
             onClick={() => {
-              void loadSummary();
-              void loadFacets();
-              if (activeTab === 'history') void loadHistory();
-              else void loadItems();
+              const refreshOpId = startDataLoadingOperation({
+                operationId: 'op_load_deletion_mgmt_refresh',
+                moduleName: 'Data Deletion Management',
+                sourceName: activeTab === 'history' ? 'Audit Log Penghapusan' : activeCategoryMeta.label,
+                stage: 'Menghubungkan ke database'
+              });
+              void (async () => {
+                try {
+                  updateDataLoadingOperationProgress(refreshOpId, { stage: 'Mengambil data' });
+                  const [, , mainRes] = await Promise.all([
+                    loadSummary(),
+                    loadFacets(),
+                    activeTab === 'history' ? loadHistory() : loadItems()
+                  ]);
+                  if (mainRes && !mainRes.ok) {
+                    failDataLoadingOperation(
+                      refreshOpId,
+                      mainRes.error || 'Gagal memuat data. Silakan coba kembali.'
+                    );
+                  } else {
+                    completeDataLoadingOperation(refreshOpId, {
+                      stage: 'Memperbarui tampilan',
+                      loadedCount: mainRes ? mainRes.loadedCount : null,
+                      totalCount: mainRes ? mainRes.totalCount : null
+                    });
+                  }
+                } catch (err: any) {
+                  failDataLoadingOperation(
+                    refreshOpId,
+                    err?.message || 'Gagal memuat data. Silakan coba kembali.'
+                  );
+                }
+              })();
             }}
             disabled={isLoading || isLoadingHistory}
             className="btn-3d-lilac px-3.5 py-2 min-h-[36px] rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -2322,11 +2385,15 @@ export const DataDeletionManagementView: React.FC<DataDeletionManagementViewProp
             <>
               <button
                 type="button"
-                disabled={isSubmittingAction}
+                disabled={isSubmittingAction && actionModal.mode !== 'permanent_delete'}
                 onClick={handleCloseActionModal}
                 className="btn-3d-lilac px-4 py-2 min-h-[38px] rounded-xl font-bold text-xs cursor-pointer disabled:opacity-50"
               >
-                {permOpNeedsResume ? 'Tutup Sementara' : 'Batal'}
+                {isSubmittingAction && actionModal.mode === 'permanent_delete'
+                  ? 'Jalankan di Latar Belakang'
+                  : permOpNeedsResume
+                  ? 'Tutup Sementara'
+                  : 'Batal'}
               </button>
 
               {permOpNeedsResume && activePermOp ? (

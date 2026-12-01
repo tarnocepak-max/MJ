@@ -1,6 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Eye
+} from 'lucide-react';
 import { SpaceScene, clamp, spaceLoop } from './animations/SpaceScene';
 import { useBottomNavVisibility } from '../../hooks/useModalLayer';
+import {
+  BackgroundOperation,
+  formatProcessedCountText,
+  getOperationStatusLabel,
+  isActiveOperationState
+} from '../../services/backgroundOperationsService';
 
 export interface FloatingIndicatorPlacement {
   mode: 'top-right' | 'above-gps' | 'above-nav' | 'bottom-right';
@@ -43,9 +56,18 @@ export function computeFloatingIndicatorLayout(params: {
 
 export interface FloatingLoadingIndicatorProps {
   isVisible: boolean;
+  /** Centralized background operation currently focused in the toast */
+  activeOperation?: BackgroundOperation | null;
+  /** All currently visible (non-dismissed) background operations for multi-op cycling */
+  visibleOperations?: BackgroundOperation[];
+  onSelectOperation?: (operationId: string) => void;
+  onToggleExpand?: (operationId: string) => void;
+  onViewDetails?: (operationId: string) => void;
+  onDismissOperation?: (operationId: string) => void;
+  /** Legacy floating-action fallback props */
   label: string;
   subLabel?: string;
-  /** Progress value between 0 and 1. When undefined, advances organically toward 0.92 until done. */
+  /** Progress value between 0 and 1 when known from backend; indeterminate when undefined */
   progress?: number;
   isDone?: boolean;
   totalCount?: number;
@@ -54,6 +76,12 @@ export interface FloatingLoadingIndicatorProps {
 
 export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> = ({
   isVisible,
+  activeOperation = null,
+  visibleOperations = [],
+  onSelectOperation,
+  onToggleExpand,
+  onViewDetails,
+  onDismissOperation,
   label,
   subLabel = 'Proses berjalan di latar belakang',
   progress,
@@ -70,29 +98,36 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
   const [hasGpsWidget, setHasGpsWidget] = useState<boolean>(false);
-  const [displaySub, setDisplaySub] = useState<string>(`${subLabel} · 0%`);
+
+  const isExpanded = Boolean(activeOperation?.isExpanded);
+  const opState = activeOperation?.state;
+  const isOpActive = activeOperation ? isActiveOperationState(activeOperation.state) : !isDone;
+  const isCompleted = activeOperation ? activeOperation.state === 'completed' : isDone;
+  const isPartial = activeOperation?.state === 'partial_success';
+  const isFailed = activeOperation?.state === 'failed';
+  const isIndeterminate = activeOperation
+    ? activeOperation.isIndeterminate && isOpActive
+    : !isDone && (typeof progress !== 'number' || !Number.isFinite(progress));
+
+  const resolvedProgressFraction: number | null = activeOperation
+    ? activeOperation.state === 'completed'
+      ? 1
+      : activeOperation.progressPercent !== null
+      ? clamp(activeOperation.progressPercent / 100, 0, 1)
+      : null
+    : isDone
+    ? 1
+    : typeof progress === 'number' && Number.isFinite(progress)
+    ? clamp(progress, 0, 1)
+    : null;
 
   const stateRef = useRef<{
     on: boolean;
-    done: boolean;
-    p: number;
     hideSceneTimer: number | null;
-    label: string;
-    subLabel: string;
-    externalProgress?: number;
   }>({
     on: false,
-    done: false,
-    p: 0,
-    hideSceneTimer: null,
-    label,
-    subLabel,
-    externalProgress: progress
+    hideSceneTimer: null
   });
-
-  stateRef.current.label = label;
-  stateRef.current.subLabel = subLabel;
-  stateRef.current.externalProgress = progress;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -120,36 +155,10 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     sceneRef.current = scene;
     const unregScene = spaceLoop.registerScene(scene);
 
-    const unsubTick = spaceLoop.subscribeTick(dt => {
-      const st = stateRef.current;
-      if (!st.on) return;
-
-      if (st.done) {
-        st.p = 1;
-      } else if (typeof st.externalProgress === 'number' && Number.isFinite(st.externalProgress)) {
-        st.p = clamp(st.externalProgress, 0, 1);
-      } else if (st.p < 0.92) {
-        // Asymptotic smooth progress while awaiting async completion
-        const remaining = 0.92 - st.p;
-        st.p = Math.min(0.92, st.p + Math.max(dt * 0.08, remaining * dt * 0.65));
-      }
-
-      if (fillRef.current) {
-        fillRef.current.style.transform = `scaleX(${st.p})`;
-      }
-
-      const pct = Math.floor(st.p * 100);
-      const nextSub = st.done
-        ? `${st.label.replace(/…|\.{3}$/g, '').trim()} · 100%`
-        : `${st.subLabel} · ${pct}%`;
-      setDisplaySub(prev => (prev === nextSub ? prev : nextSub));
-    });
-
     return () => {
       if (stateRef.current.hideSceneTimer !== null) {
         window.clearTimeout(stateRef.current.hideSceneTimer);
       }
-      unsubTick();
       unregScene();
       scene.dispose();
       sceneRef.current = null;
@@ -169,16 +178,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     }
 
     if (isVisible) {
-      const wasOff = !st.on;
       st.on = true;
-      st.done = isDone;
-      if (wasOff) {
-        st.p = typeof progress === 'number' ? clamp(progress, 0, 1) : 0;
-      } else if (typeof progress === 'number') {
-        st.p = clamp(progress, 0, 1);
-      }
-      if (isDone) st.p = 1;
-
       if (scene) {
         scene.resize();
         scene.active = true;
@@ -187,12 +187,8 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
       if (typeof document !== 'undefined') {
         document.body.classList.add('mj-f-open');
       }
-      if (fillRef.current) {
-        fillRef.current.style.transform = `scaleX(${st.p})`;
-      }
     } else {
       st.on = false;
-      st.done = false;
       if (typeof document !== 'undefined') {
         document.body.classList.remove('mj-f-open');
       }
@@ -202,7 +198,13 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
         }
       }, 500);
     }
-  }, [isVisible, isDone, progress, label]);
+  }, [isVisible]);
+
+  useEffect(() => {
+    if (fillRef.current && resolvedProgressFraction !== null) {
+      fillRef.current.style.transform = `scaleX(${resolvedProgressFraction})`;
+    }
+  }, [resolvedProgressFraction, isVisible]);
 
   const placement = computeFloatingIndicatorLayout({
     isBottomNavHidden,
@@ -211,22 +213,95 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     hasBottomRightGpsWidget: hasGpsWidget
   });
 
-  const displayTitle = isDone
-    ? 'Selesai ✓'
-    : totalCount > 1
-    ? `${label} (${totalCount})`
-    : label;
+  // Compute Title & Subtitle strictly from real backend state
+  let displayTitle: string;
+  let displaySub: string;
+  let displayDetailLine: string | null = null;
+
+  if (activeOperation) {
+    displayTitle = activeOperation.title;
+    if (activeOperation.kind === 'permanent_delete' && activeOperation.deleteMetrics) {
+      const dm = activeOperation.deleteMetrics;
+      const countText = formatProcessedCountText(dm.processedCount, dm.totalCount);
+      const pctText =
+        activeOperation.progressPercent !== null ? ` · ${activeOperation.progressPercent}%` : '';
+      displaySub = isOpActive ? activeOperation.subtitle : countText;
+      displayDetailLine = isOpActive
+        ? `${countText}${pctText}`
+        : `Berhasil: ${dm.succeededCount} · Terhapus: ${dm.alreadyDeletedCount} · FK: ${dm.blockedCount} · Gagal: ${dm.failedCount}`;
+    } else if (activeOperation.kind === 'data_loading' && activeOperation.loadingMetrics) {
+      const lm = activeOperation.loadingMetrics;
+      displaySub = isOpActive
+        ? `${lm.moduleName} · ${lm.stage}`
+        : activeOperation.subtitle;
+      if (isOpActive) {
+        if (lm.loadedCount !== null && lm.totalCount !== null) {
+          const pctSuffix =
+            activeOperation.progressPercent !== null ? ` (${activeOperation.progressPercent}%)` : '';
+          displayDetailLine = `${lm.loadedCount.toLocaleString('id-ID')} dari ${lm.totalCount.toLocaleString('id-ID')} data${pctSuffix}`;
+        } else if (lm.loadedCount !== null) {
+          displayDetailLine = `${lm.loadedCount.toLocaleString('id-ID')} data dimuat`;
+        } else {
+          displayDetailLine = activeOperation.subtitle;
+        }
+      }
+    } else {
+      displaySub = activeOperation.subtitle;
+    }
+  } else {
+    displayTitle = isDone
+      ? 'Selesai ✓'
+      : totalCount > 1
+      ? `${label} (${totalCount})`
+      : label;
+    if (isDone) {
+      displaySub = `${label.replace(/…|\.{3}$/g, '').trim()} · 100%`;
+    } else if (resolvedProgressFraction !== null) {
+      displaySub = `${subLabel} · ${Math.floor(resolvedProgressFraction * 100)}%`;
+    } else {
+      displaySub = subLabel;
+    }
+  }
+
+  const visibleOpsCount = visibleOperations.length;
+  const activeOpIdx = activeOperation
+    ? visibleOperations.findIndex(o => o.operationId === activeOperation.operationId)
+    : -1;
+
+  const cycleOperation = (dir: -1 | 1) => {
+    if (!activeOperation || visibleOpsCount <= 1 || !onSelectOperation) return;
+    const nextIdx = (activeOpIdx + dir + visibleOpsCount) % visibleOpsCount;
+    onSelectOperation(visibleOperations[nextIdx].operationId);
+  };
+
+  const handleDismissClick = () => {
+    if (activeOperation && onDismissOperation) {
+      onDismissOperation(activeOperation.operationId);
+    } else if (onDismiss) {
+      onDismiss();
+    }
+  };
+
+  const stateClass = isCompleted
+    ? 'done'
+    : isPartial
+    ? 'partial'
+    : isFailed
+    ? 'failed'
+    : '';
 
   return (
     <div
-      className={`mj-floating-indicator ${isVisible ? 'show' : ''} ${
-        isDone ? 'done' : ''
+      className={`mj-floating-indicator ${isVisible ? 'show' : ''} ${stateClass} ${
+        isExpanded ? 'expanded' : ''
       }`}
       role="status"
       aria-live="polite"
       aria-hidden={!isVisible}
       data-testid="floating-loading-indicator"
       data-placement={placement.mode}
+      data-op-kind={activeOperation?.kind || 'generic'}
+      data-op-state={opState || (isDone ? 'completed' : 'running')}
       style={
         {
           '--mj-float-bottom': placement.bottomCss,
@@ -234,23 +309,180 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
         } as React.CSSProperties
       }
     >
-      <canvas ref={canvasRef} aria-hidden="true" />
-      <div className="mj-f-text">
-        <div className="mj-f-label">{displayTitle}</div>
-        <div className="mj-f-sub">{displaySub}</div>
-        <div className="mj-f-line">
-          <span ref={fillRef} />
+      <div className="mj-f-head">
+        <canvas ref={canvasRef} aria-hidden="true" />
+        <div className="mj-f-text">
+          <div className="mj-f-label-row">
+            <div className="mj-f-label" title={displayTitle}>
+              {displayTitle}
+            </div>
+            {visibleOpsCount > 1 && activeOperation && (
+              <div className="mj-f-pager" aria-label="Pilih operasi aktif">
+                <button
+                  type="button"
+                  className="mj-f-icon-btn"
+                  onClick={() => cycleOperation(-1)}
+                  aria-label="Operasi sebelumnya"
+                >
+                  <ChevronLeft className="w-3 h-3" />
+                </button>
+                <span className="tabular-nums">
+                  {activeOpIdx + 1}/{visibleOpsCount}
+                </span>
+                <button
+                  type="button"
+                  className="mj-f-icon-btn"
+                  onClick={() => cycleOperation(1)}
+                  aria-label="Operasi berikutnya"
+                >
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="mj-f-sub" title={displaySub}>
+            {displaySub}
+          </div>
+
+          {displayDetailLine && (
+            <div className="mj-f-meta-line tabular-nums" title={displayDetailLine}>
+              {displayDetailLine}
+            </div>
+          )}
+
+          {isIndeterminate ? (
+            <div className="mj-f-line mj-f-indet" aria-label="Proses sedang berjalan">
+              <span />
+            </div>
+          ) : (
+            <div className="mj-f-line">
+              <span ref={fillRef} />
+            </div>
+          )}
+        </div>
+
+        <div className="mj-f-controls">
+          {activeOperation && onToggleExpand && (
+            <button
+              type="button"
+              className="mj-f-icon-btn"
+              data-testid="floating-op-expand-btn"
+              onClick={() => onToggleExpand(activeOperation.operationId)}
+              aria-label={isExpanded ? 'Ciutkan detail operasi' : 'Perluas detail operasi'}
+              title={isExpanded ? 'Collapse' : 'Expand'}
+            >
+              {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            </button>
+          )}
+          {(onDismiss || onDismissOperation) && (
+            <button
+              type="button"
+              className="mj-f-close"
+              data-testid="floating-op-dismiss-btn"
+              onClick={handleDismissClick}
+              aria-label="Sembunyikan indikator"
+              title="Sembunyikan indikator (proses tetap berjalan)"
+            >
+              ×
+            </button>
+          )}
         </div>
       </div>
-      {onDismiss && (
-        <button
-          type="button"
-          className="mj-f-close"
-          onClick={onDismiss}
-          aria-label="Sembunyikan indikator"
-        >
-          ×
-        </button>
+
+      {/* Compact inline View Details action when collapsed & terminal or active */}
+      {!isExpanded && activeOperation && onViewDetails && (
+        <div className="mj-f-compact-actions">
+          <button
+            type="button"
+            data-testid="floating-op-view-details-btn"
+            onClick={() => onViewDetails(activeOperation.operationId)}
+            className="mj-f-detail-pill"
+          >
+            <Eye className="w-3 h-3" />
+            <span>Lihat Detail</span>
+          </button>
+          <span className="mj-f-status-chip">{getOperationStatusLabel(activeOperation.state)}</span>
+        </div>
+      )}
+
+      {/* Expanded Detail Card */}
+      {isExpanded && activeOperation && (
+        <div className="mj-f-expanded-body" data-testid="floating-op-expanded-panel">
+          {activeOperation.kind === 'permanent_delete' && activeOperation.deleteMetrics && (
+            <div className="mj-f-detail-grid">
+              <div className="mj-f-stat ok">
+                <span>Berhasil</span>
+                <strong>{activeOperation.deleteMetrics.succeededCount}</strong>
+              </div>
+              <div className="mj-f-stat info">
+                <span>Sudah Terhapus</span>
+                <strong>{activeOperation.deleteMetrics.alreadyDeletedCount}</strong>
+              </div>
+              <div className="mj-f-stat warn">
+                <span>Diblokir FK</span>
+                <strong>{activeOperation.deleteMetrics.blockedCount}</strong>
+              </div>
+              <div className="mj-f-stat err">
+                <span>Gagal</span>
+                <strong>{activeOperation.deleteMetrics.failedCount}</strong>
+              </div>
+            </div>
+          )}
+
+          {activeOperation.kind === 'data_loading' && activeOperation.loadingMetrics && (
+            <div className="mj-f-loading-details">
+              <div className="mj-f-kv">
+                <span>Modul</span>
+                <strong>{activeOperation.loadingMetrics.moduleName}</strong>
+              </div>
+              <div className="mj-f-kv">
+                <span>Tahapan</span>
+                <strong>{activeOperation.loadingMetrics.stage}</strong>
+              </div>
+              <div className="mj-f-kv">
+                <span>Data</span>
+                <strong className="tabular-nums">
+                  {activeOperation.loadingMetrics.loadedCount !== null
+                    ? activeOperation.loadingMetrics.totalCount !== null
+                      ? `${activeOperation.loadingMetrics.loadedCount.toLocaleString('id-ID')} / ${activeOperation.loadingMetrics.totalCount.toLocaleString('id-ID')}`
+                      : `${activeOperation.loadingMetrics.loadedCount.toLocaleString('id-ID')} dimuat`
+                    : activeOperation.loadingMetrics.totalCount !== null
+                    ? `0 / ${activeOperation.loadingMetrics.totalCount.toLocaleString('id-ID')}`
+                    : 'Dinamis'}
+                </strong>
+              </div>
+            </div>
+          )}
+
+          <div className="mj-f-expanded-footer">
+            <span className="mj-f-op-id" title={activeOperation.operationId}>
+              ID: {activeOperation.operationId}
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onToggleExpand && (
+                <button
+                  type="button"
+                  onClick={() => onToggleExpand(activeOperation.operationId)}
+                  className="mj-f-detail-pill"
+                >
+                  Ciutkan
+                </button>
+              )}
+              {onViewDetails && (
+                <button
+                  type="button"
+                  data-testid="floating-op-view-details-expanded-btn"
+                  onClick={() => onViewDetails(activeOperation.operationId)}
+                  className="mj-f-detail-pill primary"
+                >
+                  <Eye className="w-3 h-3" />
+                  <span>Lihat Detail</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

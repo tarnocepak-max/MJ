@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { ErrorDetails, logSystemError } from '../services/errorSystem';
 import { GlobalErrorAlert } from '../components/common/GlobalErrorAlert';
 import { GlobalLoadingAnimation } from '../components/common/GlobalLoadingAnimation';
@@ -7,6 +7,35 @@ import {
   type RefreshDisplayMode
 } from '../components/common/GlobalRefreshAnimation';
 import { FloatingLoadingIndicator } from '../components/common/FloatingLoadingIndicator';
+import { BackgroundOperationDetailModal } from '../components/common/BackgroundOperationDetailModal';
+import {
+  BackgroundOperation,
+  DataLoadingStage,
+  buildOperationFromPermanentDeleteState,
+  completeDataLoadingOperation as completeDataLoadingOpHelper,
+  createDataLoadingOperation as createDataLoadingOpHelper,
+  createLoadingOperationId,
+  createPendingPermanentDeleteOperation,
+  failDataLoadingOperation as failDataLoadingOpHelper,
+  getVisibleBackgroundOperations,
+  isTerminalOperationState,
+  resolvePermanentDeleteCompletionMessage,
+  selectDisplayedOperation,
+  updateDataLoadingOperation as updateDataLoadingOpHelper,
+  upsertBackgroundOperation
+} from '../services/backgroundOperationsService';
+import {
+  DeletionCategory,
+  DeletionSubEntity,
+  PermanentDeleteOperationState,
+  clearSavedPermanentDeleteOpId,
+  createClientOperationId,
+  executeCentralizedPermanentDeleteBatch,
+  fetchActivePermanentDeleteOperations,
+  fetchPermanentDeleteOperationStatus,
+  loadSavedPermanentDeleteOpId,
+  resumeOrExecutePermanentDeleteOperation
+} from '../services/deletionManagementService';
 
 export interface LoadingConfig {
   title?: string;
@@ -28,6 +57,29 @@ export interface FloatingLoadingEntry {
   count: number;
   startedAt: number;
   subLabel?: string;
+}
+
+export interface GlobalPermanentDeleteStartPayload {
+  targets: Array<{
+    category: DeletionCategory;
+    recordId: string;
+    subEntity?: DeletionSubEntity;
+    woNumber?: string;
+    label?: string;
+  }>;
+  confirmText: string;
+  reason: string;
+  operationId?: string;
+}
+
+export interface GlobalPermanentDeleteRunResult {
+  success: boolean;
+  operationId: string;
+  operation?: PermanentDeleteOperationState;
+  recoveredFromTimeout?: boolean;
+  needsResume?: boolean;
+  error?: string;
+  code?: string;
 }
 
 export interface MoraJawsGlobalApi {
@@ -58,6 +110,7 @@ declare global {
 
 const FLOATING_LEGACY_OP_KEY = '__operational_loading__';
 const FLOATING_MANUAL_KEY = '__manual_floating__';
+const DATA_LOADING_AUTO_HIDE_MS = 6500;
 
 /**
  * Pure helper: increments or creates a ref-counted floating loading entry.
@@ -174,6 +227,61 @@ interface AnimationContextType {
     task: () => Promise<T>,
     subLabel?: string
   ) => Promise<T>;
+
+  // Centralized Persistent Background Operations (Permanent Delete & Data Loading)
+  backgroundOperations: BackgroundOperation[];
+  activeBackgroundOperation: BackgroundOperation | null;
+  selectBackgroundOperation: (operationId: string) => void;
+  toggleOperationExpanded: (operationId: string) => void;
+  dismissOperationToast: (operationId: string) => void;
+  removeBackgroundOperation: (operationId: string) => void;
+  openOperationDetails: (operationId?: string) => void;
+  closeOperationDetails: () => void;
+
+  // Data Loading Operation Tracking
+  startDataLoadingOperation: (params: {
+    operationId?: string;
+    moduleName: string;
+    sourceName?: string;
+    stage?: DataLoadingStage;
+    loadedCount?: number | null;
+    totalCount?: number | null;
+    progressPercent?: number | null;
+  }) => string;
+  updateDataLoadingOperationProgress: (
+    operationId: string,
+    patch: {
+      moduleName?: string;
+      sourceName?: string;
+      stage?: DataLoadingStage;
+      loadedCount?: number | null;
+      totalCount?: number | null;
+      progressPercent?: number | null;
+    }
+  ) => void;
+  completeDataLoadingOperation: (
+    operationId: string,
+    patch?: {
+      loadedCount?: number | null;
+      totalCount?: number | null;
+      stage?: DataLoadingStage;
+    }
+  ) => void;
+  failDataLoadingOperation: (operationId: string, errorMessage?: string) => void;
+  cancelDataLoadingOperation: (operationId: string, reason?: string) => void;
+
+  // Global Permanent Deletion Runner & Refresh Recovery
+  startGlobalPermanentDelete: (
+    payload: GlobalPermanentDeleteStartPayload
+  ) => Promise<GlobalPermanentDeleteRunResult>;
+  resumeGlobalPermanentDelete: (
+    operationId: string,
+    existingOperation?: PermanentDeleteOperationState
+  ) => Promise<GlobalPermanentDeleteRunResult>;
+  recoverActivePermanentDeleteOperations: (options?: {
+    userId?: string;
+    role?: string;
+  }) => Promise<PermanentDeleteOperationState | null>;
 }
 
 const AnimationContext = createContext<AnimationContextType | undefined>(undefined);
@@ -191,13 +299,20 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     fullScreen: true
   });
 
-  // Compact floating loading queue (ref-counted by action key) + done hold state
+  // Compact floating loading queue (ref-counted legacy actions) + done hold state
   const [floatingActions, setFloatingActions] = useState<FloatingLoadingEntry[]>([]);
   const [floatingProgress, setFloatingProgressState] = useState<number | undefined>(undefined);
   const [floatingDoneSnapshot, setFloatingDoneSnapshot] = useState<{
     label: string;
     subLabel?: string;
   } | null>(null);
+
+  // Centralized Persistent Background Operations Store
+  const [backgroundOperations, setBackgroundOperations] = useState<BackgroundOperation[]>([]);
+  const [selectedOperationId, setSelectedOperationId] = useState<string | null>(null);
+  const [detailModalOpId, setDetailModalOpId] = useState<string | null>(null);
+  const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
+  const [resumingOpId, setResumingOpId] = useState<string | null>(null);
 
   // Global Refresh state (Overlay + Banner mode)
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -218,6 +333,18 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const refreshRunIdRef = useRef(0);
   const floatingDoneTimerRef = useRef<number | null>(null);
   const lastFloatingEntryRef = useRef<FloatingLoadingEntry | null>(null);
+
+  const bgOpsRef = useRef<BackgroundOperation[]>([]);
+  bgOpsRef.current = backgroundOperations;
+  const inFlightPermDeleteIdsRef = useRef<Set<string>>(new Set());
+  const inFlightPermDeletePromisesRef = useRef<Map<string, Promise<GlobalPermanentDeleteRunResult>>>(new Map());
+  const recoveredBootKeysRef = useRef<Set<string>>(new Set());
+  const dataLoadingAutoHideTimersRef = useRef<Map<string, number>>(new Map());
+  const detailModalStateRef = useRef<{ isOpen: boolean; opId: string | null }>({
+    isOpen: false,
+    opId: null
+  });
+  detailModalStateRef.current = { isOpen: isDetailModalOpen, opId: detailModalOpId };
 
   const emitEventSound = (event: 'loading' | 'ready' | 'error') => {
     try {
@@ -240,8 +367,45 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (floatingDoneTimerRef.current !== null) {
         window.clearTimeout(floatingDoneTimerRef.current);
       }
+      dataLoadingAutoHideTimersRef.current.forEach(timerId => {
+        window.clearTimeout(timerId);
+      });
+      dataLoadingAutoHideTimersRef.current.clear();
     };
   }, []);
+
+  const clearDataLoadingAutoHideTimer = useCallback((operationId: string) => {
+    const existing = dataLoadingAutoHideTimersRef.current.get(operationId);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      dataLoadingAutoHideTimersRef.current.delete(operationId);
+    }
+  }, []);
+
+  const scheduleDataLoadingAutoHide = useCallback(
+    (operationId: string) => {
+      clearDataLoadingAutoHideTimer(operationId);
+      const timerId = window.setTimeout(() => {
+        dataLoadingAutoHideTimersRef.current.delete(operationId);
+        setBackgroundOperations(prev => {
+          const target = prev.find(o => o.operationId === operationId);
+          if (!target || target.state !== 'completed') return prev;
+          // Pause auto-hide if user expanded the toast or is inspecting it in modal
+          if (
+            target.isExpanded ||
+            (detailModalStateRef.current.isOpen && detailModalStateRef.current.opId === operationId)
+          ) {
+            return prev;
+          }
+          return prev.map(o =>
+            o.operationId === operationId ? { ...o, isDismissed: true } : o
+          );
+        });
+      }, DATA_LOADING_AUTO_HIDE_MS);
+      dataLoadingAutoHideTimersRef.current.set(operationId, timerId);
+    },
+    [clearDataLoadingAutoHideTimer]
+  );
 
   const showGlobalError = useCallback((details: ErrorDetails) => {
     setActiveError(details);
@@ -345,6 +509,504 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setFloatingActions([]);
   }, [clearFloatingDoneHold]);
 
+  // --- Centralized Persistent Background Operations Controls ---
+
+  const selectBackgroundOperation = useCallback((operationId: string) => {
+    setSelectedOperationId(operationId);
+  }, []);
+
+  const toggleOperationExpanded = useCallback(
+    (operationId: string) => {
+      clearDataLoadingAutoHideTimer(operationId);
+      setBackgroundOperations(prev =>
+        prev.map(op =>
+          op.operationId === operationId ? { ...op, isExpanded: !op.isExpanded } : op
+        )
+      );
+    },
+    [clearDataLoadingAutoHideTimer]
+  );
+
+  const dismissOperationToast = useCallback(
+    (operationId: string) => {
+      clearDataLoadingAutoHideTimer(operationId);
+      setBackgroundOperations(prev =>
+        prev.map(op =>
+          op.operationId === operationId
+            ? { ...op, isDismissed: true, isExpanded: false }
+            : op
+        )
+      );
+    },
+    [clearDataLoadingAutoHideTimer]
+  );
+
+  const removeBackgroundOperation = useCallback(
+    (operationId: string) => {
+      clearDataLoadingAutoHideTimer(operationId);
+      setBackgroundOperations(prev =>
+        prev.filter(op => op.operationId !== operationId)
+      );
+      setSelectedOperationId(prev => (prev === operationId ? null : prev));
+      setDetailModalOpId(prev => (prev === operationId ? null : prev));
+    },
+    [clearDataLoadingAutoHideTimer]
+  );
+
+  const openOperationDetails = useCallback(
+    (operationId?: string) => {
+      const fallbackId =
+        operationId ||
+        selectedOperationId ||
+        bgOpsRef.current[bgOpsRef.current.length - 1]?.operationId ||
+        null;
+      if (fallbackId) {
+        clearDataLoadingAutoHideTimer(fallbackId);
+        setDetailModalOpId(fallbackId);
+      }
+      setIsDetailModalOpen(true);
+    },
+    [clearDataLoadingAutoHideTimer, selectedOperationId]
+  );
+
+  const closeOperationDetails = useCallback(() => {
+    setIsDetailModalOpen(false);
+  }, []);
+
+  // --- Data Loading Operation API ---
+
+  const startDataLoadingOperation = useCallback(
+    (params: {
+      operationId?: string;
+      moduleName: string;
+      sourceName?: string;
+      stage?: DataLoadingStage;
+      loadedCount?: number | null;
+      totalCount?: number | null;
+      progressPercent?: number | null;
+    }): string => {
+      const opId = params.operationId || createLoadingOperationId('op_load');
+      clearDataLoadingAutoHideTimer(opId);
+      const nextOp = createDataLoadingOpHelper({
+        operationId: opId,
+        moduleName: params.moduleName,
+        sourceName: params.sourceName,
+        stage: params.stage,
+        loadedCount: params.loadedCount,
+        totalCount: params.totalCount,
+        progressPercent: params.progressPercent,
+        state: 'running'
+      });
+      setBackgroundOperations(prev => upsertBackgroundOperation(prev, nextOp));
+      setSelectedOperationId(opId);
+      return opId;
+    },
+    [clearDataLoadingAutoHideTimer]
+  );
+
+  const updateDataLoadingOperationProgress = useCallback(
+    (
+      operationId: string,
+      patch: {
+        moduleName?: string;
+        sourceName?: string;
+        stage?: DataLoadingStage;
+        loadedCount?: number | null;
+        totalCount?: number | null;
+        progressPercent?: number | null;
+      }
+    ) => {
+      setBackgroundOperations(prev => {
+        const existing = prev.find(op => op.operationId === operationId);
+        if (!existing) return prev;
+        return upsertBackgroundOperation(prev, updateDataLoadingOpHelper(existing, patch));
+      });
+    },
+    []
+  );
+
+  const completeDataLoadingOperation = useCallback(
+    (
+      operationId: string,
+      patch?: {
+        loadedCount?: number | null;
+        totalCount?: number | null;
+        stage?: DataLoadingStage;
+      }
+    ) => {
+      setBackgroundOperations(prev => {
+        const existing = prev.find(op => op.operationId === operationId);
+        if (!existing) return prev;
+        return upsertBackgroundOperation(prev, completeDataLoadingOpHelper(existing, patch));
+      });
+      scheduleDataLoadingAutoHide(operationId);
+    },
+    [scheduleDataLoadingAutoHide]
+  );
+
+  const failDataLoadingOperation = useCallback(
+    (operationId: string, errorMessage?: string) => {
+      clearDataLoadingAutoHideTimer(operationId);
+      setBackgroundOperations(prev => {
+        const existing = prev.find(op => op.operationId === operationId);
+        if (!existing) return prev;
+        return upsertBackgroundOperation(prev, failDataLoadingOpHelper(existing, errorMessage));
+      });
+      emitEventSound('error');
+    },
+    [clearDataLoadingAutoHideTimer]
+  );
+
+  const cancelDataLoadingOperation = useCallback(
+    (operationId: string, reason?: string) => {
+      clearDataLoadingAutoHideTimer(operationId);
+      const now = new Date().toISOString();
+      setBackgroundOperations(prev => {
+        const existing = prev.find(op => op.operationId === operationId);
+        if (!existing || existing.kind !== 'data_loading') return prev;
+        return upsertBackgroundOperation(prev, {
+          ...existing,
+          state: 'cancelled',
+          title: 'Operasi dibatalkan',
+          subtitle: reason || existing.loadingMetrics?.moduleName || existing.subtitle,
+          isIndeterminate: false,
+          isDismissed: true,
+          updatedAt: now,
+          completedAt: now
+        });
+      });
+    },
+    [clearDataLoadingAutoHideTimer]
+  );
+
+  // --- Permanent Deletion Global Runner ---
+
+  const syncPermOpIntoStore = useCallback(
+    (
+      op: PermanentDeleteOperationState,
+      extras?: {
+        needsResume?: boolean;
+        recoveredFromTimeout?: boolean;
+        errorMessage?: string;
+      }
+    ) => {
+      setBackgroundOperations(prev => {
+        const existing = prev.find(item => item.operationId === op.operationId);
+        const built = buildOperationFromPermanentDeleteState(op, existing, extras);
+        return upsertBackgroundOperation(prev, built);
+      });
+    },
+    []
+  );
+
+  const emitPermDeleteCompletedEvent = useCallback(
+    (operation: PermanentDeleteOperationState, recoveredFromTimeout?: boolean) => {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('morajaws:perm-delete-completed', {
+            detail: { operation, recoveredFromTimeout }
+          })
+        );
+      } catch {}
+    },
+    []
+  );
+
+  const startGlobalPermanentDelete = useCallback(
+    async (
+      payload: GlobalPermanentDeleteStartPayload
+    ): Promise<GlobalPermanentDeleteRunResult> => {
+      const operationId = payload.operationId || createClientOperationId();
+      const existingPromise = inFlightPermDeletePromisesRef.current.get(operationId);
+      if (existingPromise) {
+        setSelectedOperationId(operationId);
+        setBackgroundOperations(prev =>
+          prev.map(op =>
+            op.operationId === operationId ? { ...op, isDismissed: false } : op
+          )
+        );
+        return existingPromise;
+      }
+
+      inFlightPermDeleteIdsRef.current.add(operationId);
+      const pendingOp = createPendingPermanentDeleteOperation({
+        operationId,
+        totalCount: payload.targets.length,
+        reason: payload.reason
+      });
+      setBackgroundOperations(prev => upsertBackgroundOperation(prev, pendingOp));
+      setSelectedOperationId(operationId);
+
+      const runnerPromise = (async (): Promise<GlobalPermanentDeleteRunResult> => {
+        try {
+          const res = await executeCentralizedPermanentDeleteBatch({
+            targets: payload.targets,
+            confirmText: payload.confirmText,
+            reason: payload.reason,
+            operationId,
+            onProgress: op => {
+              syncPermOpIntoStore(op);
+              if (op.operationId !== operationId) {
+                // Server matched an existing active fingerprint operationId
+                setBackgroundOperations(prev =>
+                  prev.filter(item => item.operationId !== operationId)
+                );
+                setSelectedOperationId(op.operationId);
+              }
+            }
+          });
+
+          const resolvedOpId = res.operation?.operationId || res.operationId || operationId;
+
+          if (res.operation) {
+            syncPermOpIntoStore(res.operation, {
+              needsResume: res.needsResume,
+              recoveredFromTimeout: res.recoveredFromTimeout,
+              errorMessage: res.error
+            });
+
+            const terminalState = buildOperationFromPermanentDeleteState(res.operation).state;
+            if (isTerminalOperationState(terminalState)) {
+              emitEventSound(terminalState === 'failed' ? 'error' : 'ready');
+              emitPermDeleteCompletedEvent(res.operation, res.recoveredFromTimeout);
+            }
+          } else if (!res.success) {
+            const failMsg =
+              res.error ||
+              resolvePermanentDeleteCompletionMessage('failed') ||
+              'Penghapusan data gagal. Periksa detail operasi.';
+            setBackgroundOperations(prev =>
+              prev.map(item =>
+                item.operationId === resolvedOpId
+                  ? {
+                      ...item,
+                      state: 'failed',
+                      title: 'Penghapusan data gagal. Periksa detail operasi.',
+                      subtitle: failMsg,
+                      completionMessage: 'Penghapusan data gagal. Periksa detail operasi.',
+                      errorMessage: failMsg,
+                      isIndeterminate: false,
+                      updatedAt: new Date().toISOString(),
+                      completedAt: new Date().toISOString()
+                    }
+                  : item
+              )
+            );
+            emitEventSound('error');
+          }
+
+          return {
+            success: res.success,
+            operationId: resolvedOpId,
+            operation: res.operation,
+            recoveredFromTimeout: res.recoveredFromTimeout,
+            needsResume: res.needsResume,
+            error: res.error,
+            code: res.code
+          };
+        } catch (err: any) {
+          const errMsg = err?.message || 'Terjadi kesalahan saat menjalankan hapus permanen.';
+          setBackgroundOperations(prev =>
+            prev.map(item =>
+              item.operationId === operationId
+                ? {
+                    ...item,
+                    state: 'failed',
+                    title: 'Penghapusan data gagal. Periksa detail operasi.',
+                    subtitle: errMsg,
+                    completionMessage: 'Penghapusan data gagal. Periksa detail operasi.',
+                    errorMessage: errMsg,
+                    isIndeterminate: false,
+                    updatedAt: new Date().toISOString(),
+                    completedAt: new Date().toISOString(),
+                    deleteMetrics: item.deleteMetrics
+                      ? { ...item.deleteMetrics, needsResume: true }
+                      : undefined
+                  }
+                : item
+            )
+          );
+          emitEventSound('error');
+          return {
+            success: false,
+            operationId,
+            needsResume: true,
+            error: errMsg
+          };
+        } finally {
+          inFlightPermDeleteIdsRef.current.delete(operationId);
+          inFlightPermDeletePromisesRef.current.delete(operationId);
+        }
+      })();
+
+      inFlightPermDeletePromisesRef.current.set(operationId, runnerPromise);
+      return runnerPromise;
+    },
+    [emitPermDeleteCompletedEvent, syncPermOpIntoStore]
+  );
+
+  const resumeGlobalPermanentDelete = useCallback(
+    async (
+      operationId: string,
+      existingOperation?: PermanentDeleteOperationState
+    ): Promise<GlobalPermanentDeleteRunResult> => {
+      const activePromise = inFlightPermDeletePromisesRef.current.get(operationId);
+      if (activePromise) {
+        setSelectedOperationId(operationId);
+        setBackgroundOperations(prev =>
+          prev.map(op =>
+            op.operationId === operationId ? { ...op, isDismissed: false } : op
+          )
+        );
+        return activePromise;
+      }
+
+      inFlightPermDeleteIdsRef.current.add(operationId);
+      setResumingOpId(operationId);
+      setSelectedOperationId(operationId);
+
+      if (existingOperation) {
+        syncPermOpIntoStore(existingOperation, {
+          needsResume: false,
+          errorMessage: ''
+        });
+      }
+
+      const runnerPromise = (async (): Promise<GlobalPermanentDeleteRunResult> => {
+        try {
+          const res = await resumeOrExecutePermanentDeleteOperation({
+            operationId,
+            existingOperation,
+            chunkSize: 5,
+            onProgress: op => {
+              syncPermOpIntoStore(op, { needsResume: false });
+            }
+          });
+
+          if (res.operation) {
+            syncPermOpIntoStore(res.operation, {
+              needsResume: res.needsResume,
+              recoveredFromTimeout: res.recoveredFromTimeout,
+              errorMessage: res.error
+            });
+          }
+
+          if (res.completed && res.operation) {
+            clearSavedPermanentDeleteOpId();
+            const terminalState = buildOperationFromPermanentDeleteState(res.operation).state;
+            emitEventSound(terminalState === 'failed' ? 'error' : 'ready');
+            emitPermDeleteCompletedEvent(res.operation, res.recoveredFromTimeout);
+          } else if (res.error) {
+            emitEventSound('error');
+          }
+
+          return {
+            success: Boolean(res.completed && res.operation?.status === 'completed'),
+            operationId,
+            operation: res.operation,
+            recoveredFromTimeout: res.recoveredFromTimeout,
+            needsResume: res.needsResume,
+            error: res.error
+          };
+        } catch (err: any) {
+          const errMsg = err?.message || 'Gagal menghubungi server.';
+          setBackgroundOperations(prev =>
+            prev.map(item =>
+              item.operationId === operationId
+                ? {
+                    ...item,
+                    errorMessage: errMsg,
+                    deleteMetrics: item.deleteMetrics
+                      ? { ...item.deleteMetrics, needsResume: true }
+                      : undefined
+                  }
+                : item
+            )
+          );
+          return {
+            success: false,
+            operationId,
+            needsResume: true,
+            error: errMsg
+          };
+        } finally {
+          setResumingOpId(prev => (prev === operationId ? null : prev));
+          inFlightPermDeleteIdsRef.current.delete(operationId);
+          inFlightPermDeletePromisesRef.current.delete(operationId);
+        }
+      })();
+
+      inFlightPermDeletePromisesRef.current.set(operationId, runnerPromise);
+      return runnerPromise;
+    },
+    [emitPermDeleteCompletedEvent, syncPermOpIntoStore]
+  );
+
+  const recoverActivePermanentDeleteOperations = useCallback(
+    async (options?: { userId?: string; role?: string }): Promise<PermanentDeleteOperationState | null> => {
+      if (options?.role && options.role !== 'super_admin') return null;
+      const bootKey = `${options?.userId || 'anon'}:${options?.role || 'super_admin'}`;
+      if (recoveredBootKeysRef.current.has(bootKey)) return null;
+      recoveredBootKeysRef.current.add(bootKey);
+
+      let savedOpId = loadSavedPermanentDeleteOpId();
+      let foundOp: PermanentDeleteOperationState | undefined;
+
+      if (savedOpId) {
+        try {
+          const res = await fetchPermanentDeleteOperationStatus(savedOpId);
+          if (res.success && res.operation) {
+            foundOp = res.operation;
+          } else {
+            clearSavedPermanentDeleteOpId();
+            savedOpId = null;
+          }
+        } catch {
+          // Keep saved ID on transient error
+        }
+      }
+
+      if (!foundOp && !savedOpId) {
+        try {
+          const activeList = await fetchActivePermanentDeleteOperations();
+          if (activeList.success && activeList.operations.length > 0) {
+            foundOp = activeList.operations[0];
+          }
+        } catch {
+          // Ignore silent check error
+        }
+      }
+
+      if (!foundOp) return null;
+
+      const isInFlight =
+        foundOp.status === 'preparing' ||
+        foundOp.status === 'verifying' ||
+        foundOp.status === 'processing';
+
+      if (isInFlight) {
+        if (!inFlightPermDeleteIdsRef.current.has(foundOp.operationId)) {
+          void resumeGlobalPermanentDelete(foundOp.operationId, foundOp);
+        } else {
+          syncPermOpIntoStore(foundOp);
+        }
+        return foundOp;
+      }
+
+      // If a saved operation finished just before/during reload, surface its terminal summary once
+      if (savedOpId) {
+        syncPermOpIntoStore(foundOp, { recoveredFromTimeout: true });
+        setSelectedOperationId(foundOp.operationId);
+        clearSavedPermanentDeleteOpId();
+      }
+
+      return foundOp;
+    },
+    [resumeGlobalPermanentDelete, syncPermOpIntoStore]
+  );
+
+  // --- Global Hero Loading & Refresh ---
+
   const finalizeLoadingOverlay = useCallback(() => {
     if (finishFailsafeTimerRef.current !== null) {
       window.clearTimeout(finishFailsafeTimerRef.current);
@@ -354,58 +1016,61 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setIsLoading(false);
   }, []);
 
-  const startLoading = useCallback((config?: LoadingConfig | string) => {
-    if (finishFailsafeTimerRef.current !== null) {
-      window.clearTimeout(finishFailsafeTimerRef.current);
-      finishFailsafeTimerRef.current = null;
-    }
+  const startLoading = useCallback(
+    (config?: LoadingConfig | string) => {
+      if (finishFailsafeTimerRef.current !== null) {
+        window.clearTimeout(finishFailsafeTimerRef.current);
+        finishFailsafeTimerRef.current = null;
+      }
 
-    const resolved: LoadingConfig =
-      typeof config === 'string'
-        ? {
-            title: config,
-            subtitle: 'Mohon tunggu, memproses data...',
-            fullScreen: false
-          }
-        : config
-        ? {
-            title: config.title || 'MoraJaws',
-            subtitle: config.subtitle || 'Synchronizing Session',
-            fullScreen: config.fullScreen === true,
-            progressPercent: config.progressPercent,
-            statusMessage: config.statusMessage
-          }
-        : {
-            title: 'MoraJaws',
-            subtitle: 'Synchronizing Session',
-            fullScreen: true
-          };
+      const resolved: LoadingConfig =
+        typeof config === 'string'
+          ? {
+              title: config,
+              subtitle: 'Mohon tunggu, memproses data...',
+              fullScreen: false
+            }
+          : config
+          ? {
+              title: config.title || 'MoraJaws',
+              subtitle: config.subtitle || 'Synchronizing Session',
+              fullScreen: config.fullScreen === true,
+              progressPercent: config.progressPercent,
+              statusMessage: config.statusMessage
+            }
+          : {
+              title: 'MoraJaws',
+              subtitle: 'Synchronizing Session',
+              fullScreen: true
+            };
 
-    setLoadingConfig(resolved);
-    if (!isLoadingRef.current) {
-      isLoadingRef.current = true;
-      emitEventSound('loading');
-    }
+      setLoadingConfig(resolved);
+      if (!isLoadingRef.current) {
+        isLoadingRef.current = true;
+        emitEventSound('loading');
+      }
 
-    if (resolved.fullScreen) {
-      setIsFinishingLoading(false);
-      setIsLoading(true);
-    } else {
-      const shortLabel = (resolved.title || 'Memproses data...')
-        .replace(/\.{3}$/, '')
-        .trim();
-      clearFloatingDoneHold();
-      setFloatingActions(prev =>
-        upsertFloatingAction(
-          prev.filter(item => item.key !== FLOATING_LEGACY_OP_KEY),
-          FLOATING_LEGACY_OP_KEY,
-          shortLabel ? `${shortLabel}...` : 'Memproses data...',
-          Date.now(),
-          resolved.subtitle
-        )
-      );
-    }
-  }, [clearFloatingDoneHold]);
+      if (resolved.fullScreen) {
+        setIsFinishingLoading(false);
+        setIsLoading(true);
+      } else {
+        const shortLabel = (resolved.title || 'Memproses data...')
+          .replace(/\.{3}$/, '')
+          .trim();
+        clearFloatingDoneHold();
+        setFloatingActions(prev =>
+          upsertFloatingAction(
+            prev.filter(item => item.key !== FLOATING_LEGACY_OP_KEY),
+            FLOATING_LEGACY_OP_KEY,
+            shortLabel ? `${shortLabel}...` : 'Memproses data...',
+            Date.now(),
+            resolved.subtitle
+          )
+        );
+      }
+    },
+    [clearFloatingDoneHold]
+  );
 
   const stopLoading = useCallback(
     (options?: { immediate?: boolean }) => {
@@ -426,7 +1091,6 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (finishFailsafeTimerRef.current !== null) {
         window.clearTimeout(finishFailsafeTimerRef.current);
       }
-      // Guarantee overlay closes even if tab is backgrounded and rAF slows down
       finishFailsafeTimerRef.current = window.setTimeout(() => {
         finalizeLoadingOverlay();
       }, 2400);
@@ -522,18 +1186,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   // Register window.MoraJaws public API pointing cleanly to live context actions
-  const apiRef = useRef<{
-    startLoading: typeof startLoading;
-    stopLoading: typeof stopLoading;
-    setLoadingProgress: typeof setLoadingProgress;
-    setLoadingStatus: typeof setLoadingStatus;
-    triggerRefresh: typeof triggerRefresh;
-    finishManualRefresh: typeof finishManualRefresh;
-    startFloatingLoading: typeof startFloatingLoading;
-    setFloatingProgress: typeof setFloatingProgress;
-    markFloatingDone: typeof markFloatingDone;
-    hideFloatingLoading: typeof hideFloatingLoading;
-  }>({
+  const apiRef = useRef({
     startLoading,
     stopLoading,
     setLoadingProgress,
@@ -601,8 +1254,26 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, []);
 
+  const visibleBackgroundOps = useMemo(
+    () => getVisibleBackgroundOperations(backgroundOperations),
+    [backgroundOperations]
+  );
+
+  const activeBackgroundOperation = useMemo(
+    () => selectDisplayedOperation(backgroundOperations, selectedOperationId),
+    [backgroundOperations, selectedOperationId]
+  );
+
   const activeFloatingAction = resolveActiveFloatingAction(floatingActions);
-  const isFloatingVisible = Boolean(activeFloatingAction || floatingDoneSnapshot);
+  const isFullscreenOverlayBlocking =
+    (isLoading && loadingConfig.fullScreen === true) ||
+    (isRefreshing && refreshMode === 'overlay');
+
+  const hasTrackedOp = Boolean(activeBackgroundOperation);
+  const hasLegacyFloating = Boolean(activeFloatingAction || floatingDoneSnapshot);
+  const isFloatingVisible =
+    !isFullscreenOverlayBlocking && (hasTrackedOp || hasLegacyFloating);
+
   const floatingLabel =
     activeFloatingAction?.label || floatingDoneSnapshot?.label || 'Memproses data...';
   const floatingSub =
@@ -637,7 +1308,23 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setFloatingProgress,
         markFloatingDone,
         hideFloatingLoading,
-        withFloatingLoading
+        withFloatingLoading,
+        backgroundOperations,
+        activeBackgroundOperation,
+        selectBackgroundOperation,
+        toggleOperationExpanded,
+        dismissOperationToast,
+        removeBackgroundOperation,
+        openOperationDetails,
+        closeOperationDetails,
+        startDataLoadingOperation,
+        updateDataLoadingOperationProgress,
+        completeDataLoadingOperation,
+        failDataLoadingOperation,
+        cancelDataLoadingOperation,
+        startGlobalPermanentDelete,
+        resumeGlobalPermanentDelete,
+        recoverActivePermanentDeleteOperations
       }}
     >
       {children}
@@ -666,15 +1353,36 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         onDismiss={dismissRefresh}
       />
 
-      {/* Komponen 3: Compact Space Floating Indicator */}
+      {/* Komponen 3: Global Persistent Background Operation & Micro Space Floating Indicator */}
       <FloatingLoadingIndicator
         isVisible={isFloatingVisible}
+        activeOperation={activeBackgroundOperation}
+        visibleOperations={visibleBackgroundOps}
+        onSelectOperation={selectBackgroundOperation}
+        onToggleExpand={toggleOperationExpanded}
+        onViewDetails={openOperationDetails}
+        onDismissOperation={dismissOperationToast}
         label={floatingLabel}
         subLabel={floatingSub}
         progress={floatingProgress}
         isDone={isFloatingDone}
         totalCount={floatingActions.length}
         onDismiss={hideFloatingLoading}
+      />
+
+      {/* Synchronized Operation Detail Modal */}
+      <BackgroundOperationDetailModal
+        isOpen={isDetailModalOpen}
+        operations={backgroundOperations}
+        selectedOperationId={detailModalOpId}
+        onSelectOperation={opId => setDetailModalOpId(opId)}
+        onClose={closeOperationDetails}
+        onResumePermanentDelete={async opId => {
+          const opRow = backgroundOperations.find(o => o.operationId === opId);
+          if (!opRow) return;
+          await resumeGlobalPermanentDelete(opId);
+        }}
+        isResumingId={resumingOpId}
       />
 
       {/* Global Error Alert Modal */}
