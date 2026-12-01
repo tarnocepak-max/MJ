@@ -559,7 +559,7 @@ export async function createInstallerTrackingSession(params: {
     if (client) {
       try {
         // Supersede older active sessions for same installer so multi-device never mixes coords
-        await client
+        const { error: supersedeErr } = await client
           .from('installer_sessions')
           .update({
             session_status: 'superseded',
@@ -569,8 +569,11 @@ export async function createInstallerTrackingSession(params: {
           })
           .eq('installer_id', params.installer.id)
           .eq('session_status', 'active');
+        if (supersedeErr) {
+          console.warn('[InstallerGPS] Failed superseding prior installer sessions:', supersedeErr.message);
+        }
 
-        await client.from('installer_sessions').insert([
+        const { error: insErr } = await client.from('installer_sessions').insert([
           {
             id: newSession.id,
             installer_id: newSession.installerId,
@@ -588,9 +591,15 @@ export async function createInstallerTrackingSession(params: {
             updated_at: nowIso
           }
         ]);
+        if (insErr) {
+          console.warn('[InstallerGPS] Failed inserting installer_sessions row:', insErr.message);
+          if (!isLocalJsonModeAllowed()) {
+            return null;
+          }
+        }
 
         // Keep historical last coordinates inactive until fresh GPS coordinates from this session arrive
-        await client
+        const { error: deactivateLocErr } = await client
           .from('installer_current_locations')
           .update({
             is_active: false,
@@ -598,6 +607,9 @@ export async function createInstallerTrackingSession(params: {
             updated_at: nowIso
           })
           .eq('installer_id', params.installer.id);
+        if (deactivateLocErr) {
+          console.warn('[InstallerGPS] Failed marking prior current location inactive:', deactivateLocErr.message);
+        }
       } catch (err: any) {
         console.warn('[InstallerGPS] Supabase createInstallerTrackingSession warning:', err?.message || err);
       }
@@ -808,6 +820,56 @@ function validateSessionOwnershipAndActive(
     };
   }
   return { valid: true, session };
+}
+
+export async function checkInstallerSessionGpsAccess(
+  user?: { id: string; role: string } | null,
+  session?: { sessionId?: string } | null
+): Promise<{
+  allowed: boolean;
+  hasTrackingSession: boolean;
+  gpsVerified: boolean;
+  locationStatus?: InstallerLocationStatus;
+}> {
+  if (!user || user.role !== 'installer') {
+    return { allowed: true, hasTrackingSession: false, gpsVerified: true };
+  }
+  const sessionId = String(session?.sessionId || '').trim();
+  if (!sessionId) {
+    return { allowed: true, hasTrackingSession: false, gpsVerified: false };
+  }
+
+  const existing = await loadAuthoritativeInstallerSession(sessionId);
+  if (!existing) {
+    // No tracking session row created (e.g. non-login test harness sessions)
+    return { allowed: true, hasTrackingSession: false, gpsVerified: false };
+  }
+
+  if (existing.installerId !== user.id || existing.sessionStatus !== 'active') {
+    return {
+      allowed: false,
+      hasTrackingSession: true,
+      gpsVerified: false,
+      locationStatus: existing.locationStatus
+    };
+  }
+
+  const blockedStatuses: ReadonlySet<InstallerLocationStatus> = new Set([
+    'Permission Denied',
+    'GPS Disabled',
+    'Waiting for GPS'
+  ]);
+  const hasLocationTimestamp = Boolean(
+    existing.lastLocationAt && !Number.isNaN(new Date(existing.lastLocationAt).getTime())
+  );
+  const gpsVerified = Boolean(hasLocationTimestamp && !blockedStatuses.has(existing.locationStatus));
+
+  return {
+    allowed: gpsVerified,
+    hasTrackingSession: true,
+    gpsVerified,
+    locationStatus: existing.locationStatus
+  };
 }
 
 export async function recordInstallerLocationStatusUpdate(params: {
@@ -1071,6 +1133,7 @@ export async function recordInstallerLocationUpdate(params: {
   point: LiveLocationPointInput;
   suppressBroadcast?: boolean;
   allowSessionAutoCreate?: boolean;
+  requireFreshVerification?: boolean;
 }): Promise<{
   success: boolean;
   deduplicated?: boolean;
@@ -1079,7 +1142,7 @@ export async function recordInstallerLocationUpdate(params: {
   message?: string;
   view?: InstallerLiveLocationView | null;
 }> {
-  const { installer, point, suppressBroadcast } = params;
+  const { installer, point, suppressBroadcast, requireFreshVerification } = params;
 
   if (!isValidLiveGpsCoordinate(point.latitude, point.longitude)) {
     return {
@@ -1136,6 +1199,25 @@ export async function recordInstallerLocationUpdate(params: {
       : null;
 
   const recordedDate = point.timestamp ? new Date(point.timestamp) : new Date();
+  if (requireFreshVerification && point.timestamp) {
+    if (Number.isNaN(recordedDate.getTime())) {
+      return {
+        success: false,
+        status: 400,
+        code: 'INVALID_GPS_TIMESTAMP',
+        message: 'Timestamp koordinat GPS tidak valid.'
+      };
+    }
+    const ageMs = Date.now() - recordedDate.getTime();
+    if (ageMs > 120_000) {
+      return {
+        success: false,
+        status: 400,
+        code: 'STALE_GPS_COORDINATES',
+        message: 'Koordinat GPS sudah usang. Ambil ulang koordinat perangkat yang baru.'
+      };
+    }
+  }
   const recordedIso = Number.isNaN(recordedDate.getTime())
     ? new Date().toISOString()
     : recordedDate.toISOString();
@@ -1203,7 +1285,7 @@ export async function recordInstallerLocationUpdate(params: {
 
       if (rpcErr) {
         // Fallback explicit atomic sequence if RPC isn't migrated yet
-        await client
+        const { error: sessFallbackErr } = await client
           .from('installer_sessions')
           .update({
             last_heartbeat_at: nowIso,
@@ -1215,7 +1297,7 @@ export async function recordInstallerLocationUpdate(params: {
           .eq('session_id', point.sessionId)
           .eq('installer_id', installer.id);
 
-        await client.from('installer_current_locations').upsert(
+        const { error: locFallbackErr } = await client.from('installer_current_locations').upsert(
           [
             {
               id: `icl_${installer.id}`,
@@ -1235,8 +1317,22 @@ export async function recordInstallerLocationUpdate(params: {
           { onConflict: 'installer_id' }
         );
 
+        if ((sessFallbackErr || locFallbackErr) && !isLocalJsonModeAllowed()) {
+          console.warn('[InstallerGPS] Fallback DB persistence failed:', {
+            rpcError: rpcErr?.message,
+            sessionError: sessFallbackErr?.message,
+            locationError: locFallbackErr?.message
+          });
+          return {
+            success: false,
+            status: 500,
+            code: 'LOCATION_SYNC_PERSIST_FAILED',
+            message: 'Gagal menyimpan koordinat GPS ke database Monitoring Maps.'
+          };
+        }
+
         if (shouldInsertHistory) {
-          await client.from('installer_location_history').insert([
+          const { error: histErr } = await client.from('installer_location_history').insert([
             {
               id: `ilh_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
               installer_id: installer.id,
@@ -1250,6 +1346,9 @@ export async function recordInstallerLocationUpdate(params: {
               created_at: nowIso
             }
           ]);
+          if (histErr) {
+            console.warn('[InstallerGPS] Failed inserting location history:', histErr.message);
+          }
         }
       }
 
@@ -1340,7 +1439,20 @@ export async function recordInstallerLocationUpdate(params: {
   }
 
   const view = await resolveTrackingViewForInstaller(installer.id, point.sessionId, installer);
-  if (view && !suppressBroadcast) {
+  if (
+    !view ||
+    !view.hasValidCoordinates ||
+    !isValidLiveGpsCoordinate(view.latitude, view.longitude) ||
+    (requireFreshVerification && view.locationStatus !== 'Location Fresh')
+  ) {
+    return {
+      success: false,
+      status: 500,
+      code: 'LOCATION_SYNC_VERIFICATION_FAILED',
+      message: 'Sinkronisasi lokasi ke Monitoring Maps gagal diverifikasi.'
+    };
+  }
+  if (!suppressBroadcast) {
     broadcastSupabaseChange('installer_tracking', 'UPSERT', view);
   }
 

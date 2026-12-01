@@ -44,7 +44,11 @@ import {
 } from '../services/woClassificationService';
 import { isTicketVisibleToInstallerToday } from '../services/woLifecycleService';
 import { countTicketMyRepublicWoAssigned } from '../services/ticketMyRepublicHelpers';
-import { installerGpsTracker } from '../services/installerGpsTrackingService';
+import {
+  installerGpsTracker,
+  buildInstallerGpsFailure,
+  INSTALLER_AUTO_GPS_STAGE_LABELS
+} from '../services/installerGpsTrackingService';
 import { validateMandatoryRemarks } from '../utils/verificationRemarksHelpers';
 import {
   AssignmentActionResult,
@@ -205,12 +209,25 @@ import {
   HEAVY_API_TIMEOUT_MS
 } from '../utils/apiClient';
 
+export interface LoginFlashError {
+  message: string;
+  actionHint?: string;
+  code?: string;
+}
+
 interface AppContextType {
   // Current user & RBAC
   currentUser: User;
   isLoggedIn: boolean;
-  login: (username: string, password: string) => Promise<{ success: boolean; error?: string; user?: User; errorCode?: string }>;
-  logout: () => void;
+  login: (
+    username: string,
+    password: string,
+    options?: { onStageChange?: (stageLabel: string) => void }
+  ) => Promise<{ success: boolean; error?: string; user?: User; errorCode?: string; actionHint?: string }>;
+  logout: (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => void;
+  loginFlashError: LoginFlashError | null;
+  clearLoginFlashError: () => void;
+  installerAutoGpsStage: string | null;
   refreshAuthSession: () => Promise<boolean>;
   users: User[];
   hasPermission: (permission: Permission) => boolean;
@@ -779,6 +796,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const { isOnline, enqueueChange, registerAppSyncHandler, setIsOfflineModalOpen } = useOfflineSync();
   const [isDataLoading, setIsDataLoading] = useState<boolean>(false);
   const [dataLoadError, setDataLoadError] = useState<string | null>(null);
+  const [loginFlashError, setLoginFlashError] = useState<LoginFlashError | null>(null);
+  const clearLoginFlashError = () => setLoginFlashError(null);
+  const [installerAutoGpsStage, setInstallerAutoGpsStage] = useState<string | null>(null);
   const [syncStage, setSyncStage] = useState<'idle' | 'phase1_critical' | 'phase2_secondary' | 'phase3_background' | 'complete'>('idle');
   const [isProgressiveHydrating, setIsProgressiveHydrating] = useState<boolean>(false);
   const lastDeltaWatermarkRef = useRef<string>(new Date().toISOString());
@@ -1849,39 +1869,110 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [isLoggedIn, currentUser?.id]);
 
-  // Automatic Installer Live GPS Tracking strictly bound to authenticated Installer session
+  // Automatic Installer Live GPS Authentication & Realtime Synchronization
   useEffect(() => {
     if (!isLoggedIn || !currentUser?.id || currentUser.role !== 'installer') {
+      setInstallerAutoGpsStage(null);
       installerGpsTracker.stopTracking();
       return;
     }
+    if (currentUser.mustChangePassword) {
+      setInstallerAutoGpsStage(null);
+      return;
+    }
 
-    const startTrackingFromSession = () => {
+    let cancelled = false;
+
+    const ensureAutomaticGpsVerified = async () => {
       let sessionIdFromStorage: string | null = null;
+      let tokenFromStorage: string | null = null;
       try {
         const rawSess = safeLocalStorageGet('morajaws_auth_session');
         if (rawSess) {
           const parsed = JSON.parse(rawSess);
           sessionIdFromStorage = parsed?.sessionId || null;
+          tokenFromStorage = parsed?.accessToken || parsed?.token || null;
         }
       } catch {}
 
-      installerGpsTracker
-        .startForAuthenticatedInstaller({
-          userId: currentUser.id,
-          role: currentUser.role,
-          sessionId: sessionIdFromStorage
-        })
-        .catch(() => {});
+      if (installerGpsTracker.isVerifiedForSession(currentUser.id, sessionIdFromStorage)) {
+        if (!cancelled) setInstallerAutoGpsStage(null);
+        return;
+      }
+
+      if (!cancelled) {
+        setInstallerAutoGpsStage(INSTALLER_AUTO_GPS_STAGE_LABELS.checking_permission);
+      }
+      const gpsResult = await installerGpsTracker.performAutomaticInitialGpsSync({
+        userId: currentUser.id,
+        role: currentUser.role,
+        sessionId: sessionIdFromStorage,
+        accessToken: tokenFromStorage,
+        onStageChange: (_stageKey, label) => {
+          if (!cancelled) setInstallerAutoGpsStage(label);
+        }
+      });
+      if (cancelled) return;
+
+      if (!gpsResult.ok) {
+        setInstallerAutoGpsStage(null);
+        const errMsg =
+          gpsResult.errorMessage ||
+          'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.';
+        toast.error(errMsg, 'Akses Portal Installer Diblokir');
+        logout({
+          silentToast: true,
+          loginFlashError: {
+            message: errMsg,
+            actionHint: gpsResult.actionHint,
+            code: gpsResult.reason
+          }
+        });
+        return;
+      }
+
+      setInstallerAutoGpsStage(INSTALLER_AUTO_GPS_STAGE_LABELS.opening_portal);
+      invalidateWoCache();
+      await loadCentralData();
+      if (!cancelled) {
+        setInstallerAutoGpsStage(null);
+      }
     };
 
-    startTrackingFromSession();
+    void ensureAutomaticGpsVerified();
 
-    window.addEventListener('morajaws:auth-changed', startTrackingFromSession);
+    const unsubRevokeWatch = installerGpsTracker.subscribe(snap => {
+      if (cancelled || !isLoggedInRef.current || currentUserRef.current?.role !== 'installer') return;
+      if (currentUserRef.current?.mustChangePassword) return;
+      if (
+        snap.stage === 'LOCATION_ERROR' &&
+        (snap.permissionState === 'denied' || snap.locationStatus === 'Permission Denied')
+      ) {
+        const failure = buildInstallerGpsFailure('PERMISSION_DENIED');
+        toast.error(failure.errorMessage!, 'Izin Lokasi Dicabut');
+        logout({
+          silentToast: true,
+          loginFlashError: {
+            message: failure.errorMessage!,
+            actionHint: failure.actionHint,
+            code: failure.reason
+          }
+        });
+      }
+    });
+
+    const handleAuthChanged = () => {
+      if (!isLoggedInRef.current) return;
+      void ensureAutomaticGpsVerified();
+    };
+
+    window.addEventListener('morajaws:auth-changed', handleAuthChanged);
     return () => {
-      window.removeEventListener('morajaws:auth-changed', startTrackingFromSession);
+      cancelled = true;
+      unsubRevokeWatch();
+      window.removeEventListener('morajaws:auth-changed', handleAuthChanged);
     };
-  }, [isLoggedIn, currentUser?.id, currentUser?.role]);
+  }, [isLoggedIn, currentUser?.id, currentUser?.role, currentUser?.mustChangePassword]);
 
   // Explicit Supabase PostgreSQL data refresh via Express proxy
   const refreshDatabaseData = async () => {
@@ -2611,7 +2702,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        if (passwordChangeRequired) {
+        if (
+          passwordChangeRequired ||
+          (resolvedRole === 'installer' && !installerGpsTracker.isVerifiedForSession(resolvedUserId))
+        ) {
           setIsDropdownCategoriesLoading(false);
           setSyncStage('complete');
           if (centralOpId) {
@@ -3818,7 +3912,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   // Authentication & Session (Phase 13E: Supabase Auth as Sole Production Mechanism)
-  const login = async (username: string, password: string): Promise<{ success: boolean; error?: string; user?: User; errorCode?: string }> => {
+  const login = async (
+    username: string,
+    password: string,
+    options?: { onStageChange?: (stageLabel: string) => void }
+  ): Promise<{ success: boolean; error?: string; user?: User; errorCode?: string; actionHint?: string }> => {
     const cleanUser = username.trim();
     if (!cleanUser) {
       return { success: false, error: 'Nama pengguna atau email wajib diisi.', errorCode: 'INVALID_INPUT' };
@@ -3834,6 +3932,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         errorCode: 'auth/network-request-failed'
       };
     }
+
+    setLoginFlashError(null);
+    options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.verifying_account);
 
     try {
       // Primary Production Authentication Gateway: /api/auth/login (MoraJaws Custom Auth)
@@ -3879,6 +3980,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lastLoginAt: new Date().toISOString()
       };
 
+      const accessToken = data.tokens?.accessToken || data.token;
+      const refreshToken = data.tokens?.refreshToken;
+      const expiresIn = data.tokens?.expiresIn;
+      const expiresAt = data.tokens?.expiresAt || (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
+      let resolvedSessionId = data.sessionId || null;
+
+      // Mandatory Automatic Installer GPS & Monitoring Maps Synchronization Gate before granting Portal access
+      if (authedUser.role === 'installer' && !authedUser.mustChangePassword) {
+        const gpsResult = await installerGpsTracker.performAutomaticInitialGpsSync({
+          userId: authedUser.id,
+          role: authedUser.role,
+          sessionId: resolvedSessionId,
+          accessToken,
+          onStageChange: (_stageKey, label) => {
+            options?.onStageChange?.(label);
+          }
+        });
+
+        if (!gpsResult.ok) {
+          installerGpsTracker.stopTracking();
+          try {
+            await fetch('/api/auth/logout', {
+              method: 'POST',
+              credentials: 'include',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+              }
+            });
+          } catch {}
+
+          const blockedMsg =
+            gpsResult.errorMessage ||
+            'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.';
+          setLoginFlashError({
+            message: blockedMsg,
+            actionHint: gpsResult.actionHint,
+            code: gpsResult.reason
+          });
+          addAuditLog('Installer GPS Gate Blocked Login', 'auth', authedUser.id, blockedMsg);
+          return {
+            success: false,
+            error: blockedMsg,
+            errorCode: gpsResult.reason || 'GPS_GATE_FAILED',
+            actionHint: gpsResult.actionHint
+          };
+        }
+
+        resolvedSessionId = gpsResult.sessionId || resolvedSessionId;
+        options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.opening_portal);
+      }
+
       setUsers(prev => {
         const exists = prev.find(u => u.id === authedUser.id);
         if (exists) {
@@ -3888,11 +4041,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       setCurrentUser(authedUser);
       setIsLoggedIn(true);
-
-      const accessToken = data.tokens?.accessToken || data.token;
-      const refreshToken = data.tokens?.refreshToken;
-      const expiresIn = data.tokens?.expiresIn;
-      const expiresAt = data.tokens?.expiresAt || (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
 
       safeLocalStorageSet('morajaws_logged_in', 'true');
       safeLocalStorageSet(
@@ -3908,7 +4056,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           token: accessToken,
           accessToken,
           refreshToken,
-          sessionId: data.sessionId,
+          sessionId: resolvedSessionId,
           sessionVersion: data.sessionVersion || (authedUser as any).sessionVersion || 1,
           expiresAt
         })
@@ -3918,15 +4066,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch (e) {}
 
       addAuditLog('Login Success', 'auth', authedUser.id, `Pengguna ${authedUser.name} (${authedUser.role}) berhasil login ke sistem via MoraJaws Custom Auth`);
-      if (authedUser.role === 'installer' && data.sessionId) {
-        installerGpsTracker
-          .startForAuthenticatedInstaller({
-            userId: authedUser.id,
-            role: authedUser.role,
-            sessionId: data.sessionId
-          })
-          .catch(() => {});
-      }
 
       // Non-blocking progressive sync after login (unless user must change password first)
       if (!authedUser.mustChangePassword) {
@@ -3956,9 +4095,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Authentication & Session: Pure MoraJaws Custom Authentication backed by Supabase PostgreSQL
 
-  const logout = () => {
+  const logout = (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => {
     addAuditLog('User Logout', 'auth', currentUser.id, `Pengguna ${currentUser.name} (${currentUser.role}) logout dari sistem`);
     installerGpsTracker.stopTracking();
+    setInstallerAutoGpsStage(null);
+    setLoginFlashError(options?.loginFlashError || null);
     cancelPendingDeltaRetry();
     syncSeqGuardRef.current.reset();
     clearInFlightFetch('sync:delta');
@@ -4020,7 +4161,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Reload public bootstrap after logout
     loadCentralData();
 
-    toast.info('Anda telah berhasil logout dari sistem MoraJaws.', 'Logout');
+    if (!options?.silentToast) {
+      toast.info('Anda telah berhasil logout dari sistem MoraJaws.', 'Logout');
+    }
   };
 
   const syncRotatedPasswordSessionState = (payload: {
@@ -4085,7 +4228,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncRotatedPasswordSessionState(payload);
     invalidateWoCache();
     toast.success('Kata sandi baru aktif. Memuat data operasional MoraJaws...', 'Keamanan Diperbarui');
-    await loadCentralData();
+    if (payload.user?.role !== 'installer') {
+      await loadCentralData();
+    }
   };
 
   const hasPermission = (permission: Permission) => checkPermission(currentUser.role, permission);
@@ -10365,6 +10510,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         isDataLoading,
         dataLoadError,
+        loginFlashError,
+        clearLoginFlashError,
+        installerAutoGpsStage,
         loadCentralData,
         syncStage,
         isProgressiveHydrating,

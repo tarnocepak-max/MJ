@@ -321,8 +321,9 @@ test('Global Topbar is conditionally omitted in LiveChat across all roles and Lo
   // 2. Floating Location Fresh widget (InstallerGpsSyncWidget) is not imported or rendered anywhere in App.tsx
   assert.equal(appSrc.includes('InstallerGpsSyncWidget'), false);
 
-  // 3. Background GPS tracking, gate, and toast subscription remain intact
-  assert.match(appSrc, /<InstallerGpsGate/);
+  // 3. Manual InstallerGpsGate is removed; automatic GPS gate and background tracking subscriptions remain intact
+  assert.equal(appSrc.includes('InstallerGpsGate'), false);
+  assert.match(appSrc, /if \(isInstaller && !isInstallerGpsConnected\)/);
   assert.match(appSrc, /installerGpsTracker\.subscribe\(setGpsSnapshot\)/);
   assert.match(appSrc, /installerGpsTracker\.subscribeToasts/);
 });

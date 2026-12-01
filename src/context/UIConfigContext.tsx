@@ -2164,6 +2164,8 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 };
 
+export const useOptionalUIConfig = () => useContext(UIConfigContext);
+
 export const useUIConfig = () => {
   const context = useContext(UIConfigContext);
   if (!context) {

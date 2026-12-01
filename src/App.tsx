@@ -14,9 +14,9 @@ import { AndroidBottomNav } from './components/layout/AndroidBottomNav';
 import { LeaderBottomNav, LeaderTabType } from './components/layout/LeaderBottomNav';
 import { InstallerBottomNav } from './components/layout/InstallerBottomNav';
 
-import { InstallerGpsGate } from './components/maps/InstallerGpsGate';
 import {
   installerGpsTracker,
+  INSTALLER_AUTO_GPS_STAGE_LABELS,
   type InstallerGpsUiSnapshot
 } from './services/installerGpsTrackingService';
 import { isValidCoordinatePair } from './services/mapsService';
@@ -28,7 +28,7 @@ import { SessionManagementModal } from './components/settings/SessionManagementM
 import { OfflineBanner } from './components/offline/OfflineBanner';
 
 import { Ticket } from './types';
-import { Menu } from 'lucide-react';
+import { Menu, Navigation } from 'lucide-react';
 import { MoraJawsErrorBoundary } from './components/common/MoraJawsErrorBoundary';
 import { LazyModuleErrorBoundary } from './components/common/LazyModuleErrorBoundary';
 import { lazyWithChunkRetry } from './utils/lazyChunkRecovery';
@@ -238,7 +238,8 @@ const MainLayout: React.FC = () => {
     completeMandatoryPasswordChange,
     logout,
     databaseLoading,
-    isDataLoading
+    isDataLoading,
+    installerAutoGpsStage
   } = useApp();
   const { config, setSidebarState, isMobileView, uiConflict, resolveUiConflict, clearUiConflict } = useUIConfig();
   const { soundConflict, resolveSoundConflict, clearSoundConflict } = useMoraJawsSound();
@@ -251,73 +252,6 @@ const MainLayout: React.FC = () => {
     recoverActivePermanentDeleteOperations
   } = useAnimation();
   const bootLoaderTriggeredRef = useRef(false);
-
-  useEffect(() => {
-    if (!isLoggedIn || currentUser?.mustChangePassword || currentUser?.role !== 'super_admin') {
-      return;
-    }
-    void recoverActivePermanentDeleteOperations({
-      userId: currentUser.id,
-      role: currentUser.role
-    });
-  }, [
-    isLoggedIn,
-    currentUser?.id,
-    currentUser?.mustChangePassword,
-    currentUser?.role,
-    recoverActivePermanentDeleteOperations
-  ]);
-
-  useEffect(() => {
-    if (!isLoggedIn || currentUser?.mustChangePassword) {
-      bootLoaderTriggeredRef.current = false;
-      if (isLoading && loadingConfig.fullScreen === true) {
-        stopLoading({ immediate: true });
-      }
-      return;
-    }
-
-    if (
-      !bootLoaderTriggeredRef.current &&
-      !isLoading &&
-      databaseLoading &&
-      tickets.length === 0
-    ) {
-      bootLoaderTriggeredRef.current = true;
-      startLoading({
-        fullScreen: true,
-        title: 'MoraJaws',
-        subtitle: 'Synchronizing Session'
-      });
-    }
-  }, [
-    isLoggedIn,
-    currentUser?.mustChangePassword,
-    databaseLoading,
-    tickets.length,
-    isLoading,
-    loadingConfig.fullScreen,
-    startLoading,
-    stopLoading
-  ]);
-
-  useEffect(() => {
-    if (!isLoading || loadingConfig.fullScreen !== true) return;
-    if (!isLoggedIn || currentUser?.mustChangePassword || (!databaseLoading && !isDataLoading)) {
-      stopLoading(
-        !isLoggedIn || currentUser?.mustChangePassword ? { immediate: true } : undefined
-      );
-    }
-  }, [
-    isLoading,
-    loadingConfig.fullScreen,
-    isLoggedIn,
-    currentUser?.mustChangePassword,
-    databaseLoading,
-    isDataLoading,
-    stopLoading
-  ]);
-
   const { isHidden: isBottomNavHidden } = useBottomNavVisibility();
   const isInstaller = Boolean(isLoggedIn && currentUser?.role === 'installer');
   const [gpsSnapshot, setGpsSnapshot] = useState<InstallerGpsUiSnapshot>(() =>
@@ -366,6 +300,78 @@ const MainLayout: React.FC = () => {
         gpsSnapshot.locationStatus !== 'Permission Denied' &&
         gpsSnapshot.locationStatus !== 'GPS Disabled')
   );
+
+  useEffect(() => {
+    if (!isLoggedIn || currentUser?.mustChangePassword || currentUser?.role !== 'super_admin') {
+      return;
+    }
+    void recoverActivePermanentDeleteOperations({
+      userId: currentUser.id,
+      role: currentUser.role
+    });
+  }, [
+    isLoggedIn,
+    currentUser?.id,
+    currentUser?.mustChangePassword,
+    currentUser?.role,
+    recoverActivePermanentDeleteOperations
+  ]);
+
+  useEffect(() => {
+    if (!isLoggedIn || currentUser?.mustChangePassword) {
+      bootLoaderTriggeredRef.current = false;
+      if (isLoading && loadingConfig.fullScreen === true) {
+        stopLoading({ immediate: true });
+      }
+      return;
+    }
+
+    if (isInstaller && !isInstallerGpsConnected) {
+      return;
+    }
+
+    if (
+      !bootLoaderTriggeredRef.current &&
+      !isLoading &&
+      databaseLoading &&
+      tickets.length === 0
+    ) {
+      bootLoaderTriggeredRef.current = true;
+      startLoading({
+        fullScreen: true,
+        title: 'MoraJaws',
+        subtitle: 'Synchronizing Session'
+      });
+    }
+  }, [
+    isLoggedIn,
+    currentUser?.mustChangePassword,
+    isInstaller,
+    isInstallerGpsConnected,
+    databaseLoading,
+    tickets.length,
+    isLoading,
+    loadingConfig.fullScreen,
+    startLoading,
+    stopLoading
+  ]);
+
+  useEffect(() => {
+    if (!isLoading || loadingConfig.fullScreen !== true) return;
+    if (!isLoggedIn || currentUser?.mustChangePassword || (!databaseLoading && !isDataLoading)) {
+      stopLoading(
+        !isLoggedIn || currentUser?.mustChangePassword ? { immediate: true } : undefined
+      );
+    }
+  }, [
+    isLoading,
+    loadingConfig.fullScreen,
+    isLoggedIn,
+    currentUser?.mustChangePassword,
+    databaseLoading,
+    isDataLoading,
+    stopLoading
+  ]);
 
   const installerAllowedTabs = useMemo(
     () => [
@@ -833,14 +839,29 @@ const MainLayout: React.FC = () => {
     );
   }
 
-  // Strict Installer GPS Gate: Do not render Installer Portal until browser GPS is granted, locked, and synced to Monitoring Maps
+  // Automatic Installer GPS Gate: Never mount Installer Portal until device GPS is granted, valid, and synced to Monitoring Maps
   if (isInstaller && !isInstallerGpsConnected) {
     return (
-      <InstallerGpsGate
-        currentUser={currentUser}
-        gpsSnapshot={gpsSnapshot}
-        onLogout={logout}
-      />
+      <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-4 relative overflow-hidden">
+        <ThemeBrandBackground variant="login" />
+        <div
+          data-testid="installer-auto-gps-stage"
+          className="relative z-10 w-full max-w-sm rounded-2xl bg-white/90 dark:bg-[#0F0B2E]/90 border border-[#DDD6FE] dark:border-violet-400/25 shadow-[0_20px_50px_rgba(76,29,149,0.22)] backdrop-blur-xl px-5 py-5 flex items-center gap-3.5"
+        >
+          <div className="w-10 h-10 rounded-xl bg-[#F4F1FF] dark:bg-violet-500/20 border border-[#DDD6FE] dark:border-violet-400/30 flex items-center justify-center shrink-0">
+            <Navigation className="w-5 h-5 text-[#7C3AED] dark:text-cyan-300 animate-pulse" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-[#1E1B3A] dark:text-white truncate">
+              {installerAutoGpsStage || INSTALLER_AUTO_GPS_STAGE_LABELS.checking_permission}
+            </p>
+            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-white/65 truncate mt-0.5">
+              Portal Installer MoraJaws
+            </p>
+          </div>
+          <div className="w-4 h-4 border-2 border-[#7C3AED]/25 border-t-[#7C3AED] dark:border-cyan-300/25 dark:border-t-cyan-300 rounded-full animate-spin shrink-0" />
+        </div>
+      </div>
     );
   }
 

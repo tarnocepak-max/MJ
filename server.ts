@@ -204,7 +204,8 @@ import {
   recordInstallerLocationBatch,
   getScopedInstallerLiveLocations,
   getScopedInstallerLocationHistory,
-  checkInstallerTrackingReadAccess
+  checkInstallerTrackingReadAccess,
+  checkInstallerSessionGpsAccess
 } from './server/installerGpsTrackingService.ts';
 import { sandboxReplayEngine } from './server/sandbox/sandboxReplay.ts';
 import { sandboxAccessController } from './server/sandbox/sandboxAccessControl.ts';
@@ -2661,6 +2662,21 @@ export function requireAuth(req: AuthenticatedRequest, res: Response, next: Next
   next();
 }
 
+async function requireInstallerVerifiedGps(req: AuthenticatedRequest, res: Response): Promise<boolean> {
+  if (!req.user || req.user.role !== 'installer') return true;
+  const gpsAccess = await checkInstallerSessionGpsAccess(req.user, req.session);
+  if (!gpsAccess.allowed) {
+    res.status(403).json({
+      success: false,
+      error: 'Verifikasi GPS perangkat dan sinkronisasi Monitoring Maps wajib berhasil sebelum mengakses Portal Installer.',
+      code: 'INSTALLER_GPS_VERIFICATION_REQUIRED',
+      locationStatus: gpsAccess.locationStatus || 'Waiting for GPS'
+    });
+    return false;
+  }
+  return true;
+}
+
 function requireSuperAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.user) {
     return res.status(401).json({ success: false, error: 'Tidak terautentikasi', code: 'UNAUTHENTICATED' });
@@ -4319,6 +4335,11 @@ export async function createExpressApp(options?: {
     const isCriticalMode = modeParam === 'critical';
     const isSecondaryMode = modeParam === 'secondary';
     const passwordChangeRequired = Boolean(user?.mustChangePassword);
+    const installerGpsAccess = (user?.role === 'installer' && !passwordChangeRequired)
+      ? await checkInstallerSessionGpsAccess(user, req.session)
+      : { allowed: true, hasTrackingSession: false, gpsVerified: true };
+    const gpsVerificationRequired = Boolean(user?.role === 'installer' && !passwordChangeRequired && !installerGpsAccess.allowed);
+    const allowOperationalData = Boolean(user && !passwordChangeRequired && !gpsVerificationRequired);
 
     const buildSafeBootstrapUser = (u: ServerUser | undefined) => u ? ({
       id: u.id,
@@ -4347,12 +4368,12 @@ export async function createExpressApp(options?: {
       if (user?.role === 'installer' && !assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
         return;
       }
-      const scopedTickets = (user && !passwordChangeRequired)
-        ? scopeTicketsForUser((db.tickets || []).filter((t: any) => t && !t.isDeleted), user, todayWIB).map((t: any) => attachClassificationMetadata(t, todayWIB))
+      const scopedTickets = allowOperationalData
+        ? scopeTicketsForUser((db.tickets || []).filter((t: any) => t && !t.isDeleted), user!, todayWIB).map((t: any) => attachClassificationMetadata(t, todayWIB))
         : [];
       const scopedTicketIds = new Set(scopedTickets.map((t: any) => String(t.id || '')));
       const scopedWoNumbers = new Set(scopedTickets.map((t: any) => String(t.woNumber || '').trim().toUpperCase()));
-      const scopedMessages = (user && !passwordChangeRequired && !isCriticalMode)
+      const scopedMessages = (allowOperationalData && !isCriticalMode)
         ? (db.ticketMessages || []).filter((m: any) =>
             scopedTicketIds.has(String(m.ticketId || '')) ||
             scopedWoNumbers.has(String(m.woNumber || '').trim().toUpperCase())
@@ -4367,6 +4388,8 @@ export async function createExpressApp(options?: {
           success: true,
           isAuthenticated: Boolean(user),
           passwordChangeRequired,
+          gpsVerificationRequired,
+          gpsLocationStatus: installerGpsAccess.locationStatus || null,
           isCriticalMode: false,
           isSecondaryMode: true,
           currentUser: buildSafeBootstrapUser(user),
@@ -4398,6 +4421,8 @@ export async function createExpressApp(options?: {
         success: true,
         isAuthenticated: Boolean(user),
         passwordChangeRequired,
+        gpsVerificationRequired,
+        gpsLocationStatus: installerGpsAccess.locationStatus || null,
         isCriticalMode,
         currentUser: buildSafeBootstrapUser(user),
         tickets: finalTickets,
@@ -4429,7 +4454,7 @@ export async function createExpressApp(options?: {
 
     try {
       const [sbResult, sbContr, sbAreas, sbTemplates] = await Promise.all([
-        (user && !passwordChangeRequired)
+        allowOperationalData
           ? getWorkOrdersFromSupabase({ lightweight: isCriticalMode })
           : Promise.resolve({ success: true, data: [] }),
         isSecondaryMode
@@ -4505,12 +4530,12 @@ export async function createExpressApp(options?: {
     if (user?.role === 'installer' && !assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
       return;
     }
-    const scopedTickets = (user && !passwordChangeRequired)
-      ? scopeTicketsForUser(baseTickets, user, todayWIB).map((t: any) => attachClassificationMetadata(t, todayWIB))
+    const scopedTickets = allowOperationalData
+      ? scopeTicketsForUser(baseTickets, user!, todayWIB).map((t: any) => attachClassificationMetadata(t, todayWIB))
       : [];
 
     let scopedMessages: any[] = [];
-    if (user && !passwordChangeRequired && !isCriticalMode && scopedTickets.length > 0) {
+    if (allowOperationalData && !isCriticalMode && scopedTickets.length > 0) {
       const msgRes = await getTicketMessagesForTicketsFromSupabase(scopedTickets.map((t: any) => t.id));
       if (msgRes.success && Array.isArray(msgRes.data)) {
         scopedMessages = msgRes.data;
@@ -4532,6 +4557,8 @@ export async function createExpressApp(options?: {
         success: true,
         isAuthenticated: Boolean(user),
         passwordChangeRequired,
+        gpsVerificationRequired,
+        gpsLocationStatus: installerGpsAccess.locationStatus || null,
         isCriticalMode: false,
         isSecondaryMode: true,
         currentUser: buildSafeBootstrapUser(user),
@@ -4581,6 +4608,8 @@ export async function createExpressApp(options?: {
       success: true,
       isAuthenticated: Boolean(user),
       passwordChangeRequired,
+      gpsVerificationRequired,
+      gpsLocationStatus: installerGpsAccess.locationStatus || null,
       isCriticalMode,
       currentUser: buildSafeBootstrapUser(user),
       tickets: finalTickets,
@@ -4796,6 +4825,13 @@ export async function createExpressApp(options?: {
         deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined,
         userAgent
       });
+      if (!trackingSession && !isLocalJsonModeAllowed()) {
+        return res.status(503).json({
+          success: false,
+          error: 'Gagal menginisialisasi sesi GPS Installer pada database authoritative.',
+          code: 'TRACKING_SESSION_INIT_FAILED'
+        });
+      }
     }
 
     // Secure HttpOnly SameSite Cookies
@@ -5716,6 +5752,7 @@ export async function createExpressApp(options?: {
 
   // --- Work Order Core Endpoints ---
   app.get('/api/tickets', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!(await requireInstallerVerifiedGps(req, res))) return;
     const user = req.user!;
     const todayWIB = getJakartaDateStringServer(getNow());
     if (!assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
@@ -5776,6 +5813,7 @@ export async function createExpressApp(options?: {
 
   // Cross-Date Work Order Search (Exclusively for Superadmin and Dispatch by WO Number or Customer ID)
   app.get('/api/tickets/search', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    if (!(await requireInstallerVerifiedGps(req, res))) return;
     const user = req.user!;
     if (user.role !== 'super_admin' && user.role !== 'dispatch') {
       await logServerAuditAsync('Access Denied (Cross-Date Search Restricted)', 'rbac', req.originalUrl, `User ${user.name} (${user.role}) ditolak melakukan pencarian lintas tanggal`, user, { level: 'critical' });
@@ -8383,6 +8421,7 @@ export async function createExpressApp(options?: {
         error: 'Akses Ditolak: Hanya akun Installer yang berhak melakukan Check-In pekerjaan lapangan.'
       });
     }
+    if (!(await requireInstallerVerifiedGps(req, res))) return;
 
     let ticket: any = null;
     if (isSupabaseMode()) {
@@ -8627,6 +8666,7 @@ export async function createExpressApp(options?: {
   });
 
   app.post('/api/tickets/:id/photo-evidence', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!(await requireInstallerVerifiedGps(req, res))) return;
     const cleanId = (req.params.id || '').trim();
     const {
       slotKey,
@@ -9231,6 +9271,7 @@ export async function createExpressApp(options?: {
 
   // Save Progress Report
   app.post('/api/tickets/:id/progress-report', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!(await requireInstallerVerifiedGps(req, res))) return;
     const { id } = req.params;
     const {
       entry,
@@ -20698,6 +20739,7 @@ export async function createExpressApp(options?: {
   // --- Smart Progressive Work Order Endpoint (Phase 1 Critical / Phase 2 Secondary / Full + Server-side Pagination/Filtering/Sorting) ---
   app.get('/api/work-orders/progressive', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
+      if (!(await requireInstallerVerifiedGps(req, res))) return;
       if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
         return res.status(503).json({ success: false, error: 'Supabase belum dikonfigurasi pada mode produksi.', code: 'SUPABASE_NOT_CONFIGURED' });
       }
@@ -20897,6 +20939,7 @@ export async function createExpressApp(options?: {
   // --- Work Order Core Aliases per Section 12 Specification ---
   app.get('/api/work-orders', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
+      if (!(await requireInstallerVerifiedGps(req, res))) return;
       const todayWIB = getJakartaDateStringServer(getNow());
       if (!assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
         return;
@@ -20927,6 +20970,7 @@ export async function createExpressApp(options?: {
   });
 
   app.get(['/api/work-orders/:id', '/api/tickets/:id'], requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!(await requireInstallerVerifiedGps(req, res))) return;
     const { id } = req.params;
     const todayWIB = getJakartaDateStringServer(getNow());
     if (!assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
@@ -21471,6 +21515,30 @@ export async function createExpressApp(options?: {
     }
   });
 
+  app.get('/api/installer-tracking/session/status', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = req.user!;
+      if (user.role !== 'installer') {
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Status sesi GPS hanya untuk akun role Installer.',
+          code: 'INSTALLER_ROLE_REQUIRED'
+        });
+      }
+      const gpsAccess = await checkInstallerSessionGpsAccess(user, req.session);
+      return res.json({
+        success: true,
+        sessionId: req.session?.sessionId || null,
+        ...gpsAccess
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || 'Gagal memeriksa status sesi GPS Installer.'
+      });
+    }
+  });
+
   app.post('/api/installer-tracking/location', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const user = req.user!;
@@ -21494,6 +21562,7 @@ export async function createExpressApp(options?: {
       const result = await recordInstallerLocationUpdate({
         installer: user,
         allowSessionAutoCreate: Boolean(req.session?.sessionId && req.session.sessionId === resolvedSessionId),
+        requireFreshVerification: true,
         point: {
           sessionId: resolvedSessionId,
           latitude: Number(latitude),
@@ -22724,6 +22793,7 @@ export async function createExpressApp(options?: {
 
   // --- Live Chat Messages with RBAC, Cursor Pagination, Idempotency & Auto Check-in Engine ---
   app.get('/api/tickets/:id/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!(await requireInstallerVerifiedGps(req, res))) return;
     const { id } = req.params;
     const rawLimit = req.query.limit ? Number(req.query.limit) : undefined;
     const rawBefore = req.query.before ? String(req.query.before).trim() : undefined;
@@ -22828,6 +22898,7 @@ export async function createExpressApp(options?: {
   });
 
   app.post('/api/tickets/:id/messages', requireAuth, async (req: AuthenticatedRequest, res) => {
+    if (!(await requireInstallerVerifiedGps(req, res))) return;
     const { id } = req.params;
     const { text, attachments, category, clientMessageId } = req.body || {};
     const user = req.user!;
