@@ -16,7 +16,7 @@ import { installerGpsTracker } from '../src/services/installerGpsTrackingService
 const root = process.cwd();
 const read = (relPath: string) => fs.readFileSync(path.join(root, relPath), 'utf8');
 
-test('Scenario 1 & 2 & 3: Role detection, 3D GPS button design, status badges, and zero auto GPS prompt on login load', () => {
+test('Scenario 1 & 2 & 3: Role detection, minimalist GPS confirmation action, status states, and zero auto GPS prompt on login load', () => {
   const loginSrc = read('src/components/auth/StaffLoginPortal.tsx');
   const buttonSrc = read('src/components/auth/InstallerGpsActivationButton.tsx');
   const cssSrc = read('src/index.css');
@@ -27,7 +27,7 @@ test('Scenario 1 & 2 & 3: Role detection, 3D GPS button design, status badges, a
   assert.match(loginSrc, /\/api\/auth\/resolve-identity/);
   assert.match(loginSrc, /morajaws_remembered_identifier/);
 
-  // 3D button is strictly gated on detected role === 'installer'
+  // Minimalist GPS confirmation action is strictly gated on detected role === 'installer'
   assert.match(loginSrc, /const isInstallerDetected = detectedAccount\?\.role === 'installer'/);
   assert.match(loginSrc, /visible=\{isInstallerDetected\}/);
   assert.match(buttonSrc, /if \(!visible\) return null;/);
@@ -40,22 +40,23 @@ test('Scenario 1 & 2 & 3: Role detection, 3D GPS button design, status badges, a
   assert.equal(effectSlice.includes('getCurrentPosition'), false);
   assert.equal(effectSlice.includes('captureDeviceGpsPosition'), false);
 
-  // User-gesture GPS activation triggers captureDeviceGpsPosition -> navigator.geolocation.getCurrentPosition
+  // User-gesture GPS confirmation triggers captureDeviceGpsPosition -> navigator.geolocation.getCurrentPosition
   assert.match(loginSrc, /handleActivateInstallerGps[\s\S]*captureDeviceGpsPosition\(\)/);
   assert.match(trackerSrc, /captureDeviceGpsPosition\(\)[\s\S]*maximumAge:\s*0/);
 
-  // Exact 3D design tokens, icons, and required 4 status badges
-  assert.match(buttonSrc, /Crosshair/);
-  assert.match(buttonSrc, /ArrowRight/);
-  assert.match(buttonSrc, /Aktifkan GPS/);
-  for (const badge of ['GPS INACTIVE', 'REQUESTING', 'GPS ACTIVE', 'GPS FAILED']) {
-    assert.ok(buttonSrc.includes(badge), `Button must include status badge ${badge}`);
-  }
-  assert.match(cssSrc, /\.mj-gps-3d-btn/);
-  assert.match(cssSrc, /linear-gradient\(/);
-  assert.match(cssSrc, /\.mj-gps-3d-btn:hover:not\(:disabled\)/);
-  assert.match(cssSrc, /\.mj-gps-3d-btn:active:not\(:disabled\)/);
-  assert.match(cssSrc, /\.mj-gps-3d-btn\.is-requesting/);
+  // Subtle minimalist GPS confirmation design: small GPS icon, Konfirmasi Lokasi GPS, green check Lokasi GPS Terkonfirmasi, brief error + Coba Lagi
+  assert.match(buttonSrc, /LocateFixed/);
+  assert.match(buttonSrc, /CheckCircle2/);
+  assert.match(buttonSrc, /Konfirmasi Lokasi GPS/);
+  assert.match(buttonSrc, /Lokasi GPS Terkonfirmasi/);
+  assert.match(buttonSrc, /Coba Lagi/);
+  assert.match(buttonSrc, /text-emerald-600/);
+  assert.match(buttonSrc, /const isConfirmed = !isFailed && !isRequesting && \(isActive \|\| hasCoords\)/);
+
+  // Old 3D glossy button design and CSS are completely removed
+  assert.equal(buttonSrc.includes('mj-gps-3d-btn'), false);
+  assert.equal(buttonSrc.includes('mj-gps-3d-orb'), false);
+  assert.equal(cssSrc.includes('.mj-gps-3d-btn'), false);
 });
 
 test('Scenario 3b: captureDeviceGpsPosition validates permission denial, Null Island, and live coords', async () => {
@@ -73,7 +74,7 @@ test('Scenario 3b: captureDeviceGpsPosition validates permission denial, Null Is
     });
     const denied = await installerGpsTracker.captureDeviceGpsPosition();
     assert.equal(denied.ok, false);
-    assert.equal(denied.reason, 'PERMISSION_DENIED');
+    assert.equal(denied.reason, 'GPS_PERMISSION_DENIED');
 
     // 2. Null Island (0, 0) rejected
     Object.defineProperty(globalThis, 'navigator', {
@@ -91,7 +92,7 @@ test('Scenario 3b: captureDeviceGpsPosition validates permission denial, Null Is
     });
     const nullIsland = await installerGpsTracker.captureDeviceGpsPosition();
     assert.equal(nullIsland.ok, false);
-    assert.equal(nullIsland.reason, 'GPS_UNAVAILABLE');
+    assert.equal(nullIsland.reason, 'GPS_COORDINATE_INVALID');
 
     // 3. Valid live coordinates accepted cleanly
     Object.defineProperty(globalThis, 'navigator', {
@@ -128,6 +129,99 @@ test('Scenario 5: StaffLoginPortal strictly blocks Installer login when GPS FAIL
     /gpsBadgeStatus === 'GPS INACTIVE' && !capturedPositionRef\.current[\s\S]*return;/
   );
   assert.match(loginSrc, /if \(isGpsGateError\)[\s\S]*setGpsBadgeStatus\('GPS FAILED'\)/);
+});
+
+test('Scenario 5b: InstallerGpsActivationButton renders subtle states cleanly without false confirmation', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { InstallerGpsActivationButton } = await import('../src/components/auth/InstallerGpsActivationButton.tsx');
+
+  // 1. Non-installer -> hidden (renders nothing)
+  const hiddenHtml = renderToStaticMarkup(
+    React.createElement(InstallerGpsActivationButton, {
+      visible: false,
+      status: 'GPS INACTIVE',
+      onActivate: () => {}
+    })
+  );
+  assert.equal(hiddenHtml, '');
+
+  // 2. Installer idle without coords -> Konfirmasi Lokasi GPS (not confirmed)
+  const idleHtml = renderToStaticMarkup(
+    React.createElement(InstallerGpsActivationButton, {
+      visible: true,
+      status: 'GPS INACTIVE',
+      onActivate: () => {}
+    })
+  );
+  assert.ok(idleHtml.includes('Konfirmasi Lokasi GPS'));
+  assert.equal(idleHtml.includes('Lokasi GPS Terkonfirmasi'), false);
+  assert.equal(idleHtml.includes('mj-gps-3d-btn'), false);
+
+  // 3. Null Island (0, 0) must never render confirmed state
+  const nullIslandHtml = renderToStaticMarkup(
+    React.createElement(InstallerGpsActivationButton, {
+      visible: true,
+      status: 'GPS INACTIVE',
+      latitude: 0,
+      longitude: 0,
+      onActivate: () => {}
+    })
+  );
+  assert.ok(nullIslandHtml.includes('Konfirmasi Lokasi GPS'));
+  assert.equal(nullIslandHtml.includes('Lokasi GPS Terkonfirmasi'), false);
+
+  // 4. Requesting -> loading state, never confirmed prematurely
+  const reqHtml = renderToStaticMarkup(
+    React.createElement(InstallerGpsActivationButton, {
+      visible: true,
+      status: 'REQUESTING',
+      latitude: -6.2,
+      longitude: 106.8,
+      onActivate: () => {}
+    })
+  );
+  assert.ok(reqHtml.includes('Mengonfirmasi Lokasi GPS...'));
+  assert.equal(reqHtml.includes('Lokasi GPS Terkonfirmasi'), false);
+
+  // 5. Real coordinates obtained -> green check + Lokasi GPS Terkonfirmasi
+  const confirmedPreLoginHtml = renderToStaticMarkup(
+    React.createElement(InstallerGpsActivationButton, {
+      visible: true,
+      status: 'GPS INACTIVE',
+      latitude: -6.2087634,
+      longitude: 106.845599,
+      onActivate: () => {}
+    })
+  );
+  assert.ok(confirmedPreLoginHtml.includes('Lokasi GPS Terkonfirmasi'));
+  assert.ok(confirmedPreLoginHtml.includes('text-emerald-600'));
+
+  const confirmedActiveHtml = renderToStaticMarkup(
+    React.createElement(InstallerGpsActivationButton, {
+      visible: true,
+      status: 'GPS ACTIVE',
+      latitude: -6.2087634,
+      longitude: 106.845599,
+      onActivate: () => {}
+    })
+  );
+  assert.ok(confirmedActiveHtml.includes('Lokasi GPS Terkonfirmasi'));
+
+  // 6. Failed -> concise error status + Coba Lagi retry action (never confirmed even if stale coords exist)
+  const failedHtml = renderToStaticMarkup(
+    React.createElement(InstallerGpsActivationButton, {
+      visible: true,
+      status: 'GPS FAILED',
+      latitude: -6.2,
+      longitude: 106.8,
+      errorMessage: '[GPS_PERMISSION_DENIED] Izin lokasi ditolak oleh browser.',
+      onActivate: () => {}
+    })
+  );
+  assert.ok(failedHtml.includes('Izin lokasi ditolak oleh browser.'));
+  assert.ok(failedHtml.includes('Coba Lagi'));
+  assert.equal(failedHtml.includes('Lokasi GPS Terkonfirmasi'), false);
 });
 
 test('Scenarios 1, 2, 4, & 6: End-to-end role detection, atomic login + Monitoring Maps sync, and zero duplicate sessions on refresh', async () => {

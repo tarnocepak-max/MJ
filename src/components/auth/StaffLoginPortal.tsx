@@ -106,6 +106,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
   const [preAuthVerified, setPreAuthVerified] = useState<VerifiedPreAuthState | null>(null);
 
   const capturedPositionRef = useRef<GeolocationPosition | null>(null);
+  const capturedForIdentifierRef = useRef<string>('');
   const usernameInputRef = useRef<HTMLInputElement | null>(null);
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
   const resolveAbortRef = useRef<AbortController | null>(null);
@@ -310,9 +311,14 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
     const clean = username.trim();
     const key = clean.toLowerCase();
 
-    if (preAuthVerified && !matchesIdentity(clean, preAuthVerified.user)) {
+    const identityMismatch =
+      (preAuthVerified && !matchesIdentity(clean, preAuthVerified.user)) ||
+      (Boolean(capturedForIdentifierRef.current) && key !== capturedForIdentifierRef.current);
+
+    if (identityMismatch) {
       setPreAuthVerified(null);
       capturedPositionRef.current = null;
+      capturedForIdentifierRef.current = '';
       setGpsBadgeStatus('GPS INACTIVE');
       setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
       setGpsInfoMessage(null);
@@ -383,6 +389,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       }
 
       capturedPositionRef.current = capture.position;
+      capturedForIdentifierRef.current = cleanUser.toLowerCase();
       setGpsCoords({
         latitude: capture.latitude,
         longitude: capture.longitude,
@@ -403,6 +410,9 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         });
 
         if (!syncRes.ok) {
+          capturedPositionRef.current = null;
+          capturedForIdentifierRef.current = '';
+          setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
           setPreAuthVerified(null);
           setGpsBadgeStatus('GPS FAILED');
           const failCode = syncRes.reason || 'MONITORING_SYNC_FAILED';
@@ -478,6 +488,9 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             code === 'DATABASE_QUERY_ERROR';
 
           if (isTrackingOrDbFailure) {
+            capturedPositionRef.current = null;
+            capturedForIdentifierRef.current = '';
+            setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
             setGpsBadgeStatus('GPS FAILED');
             const diagCode = loginData?.diagnostic?.originalCode
               ? `PG:${loginData.diagnostic.originalCode}`
@@ -496,11 +509,8 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           setGpsBadgeStatus('GPS INACTIVE');
           const authErrMsg =
             loginData?.error ||
-            'Kata sandi atau kredensial tidak cocok. Koordinat GPS sudah siap; periksa kata sandi lalu coba lagi.';
+            'Kata sandi atau kredensial tidak cocok. Koordinat GPS sudah terkonfirmasi; periksa kata sandi lalu coba lagi.';
           setError(authErrMsg);
-          setGpsInfoMessage(
-            `Koordinat perangkat terkunci (${capture.latitude.toFixed(5)}, ${capture.longitude.toFixed(5)}). Periksa kata sandi untuk menyinkronkan ke Monitoring Maps.`
-          );
           passwordInputRef.current?.focus();
           return;
         }
@@ -536,6 +546,9 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         });
 
         if (!syncRes.ok) {
+          capturedPositionRef.current = null;
+          capturedForIdentifierRef.current = '';
+          setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
           setPreAuthVerified(null);
           setGpsBadgeStatus('GPS FAILED');
           const failCode = syncRes.reason || 'MONITORING_SYNC_FAILED';
@@ -564,28 +577,23 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           authenticatedWithPassword: true
         });
         setGpsBadgeStatus('GPS ACTIVE');
-        setGpsInfoMessage(
-          'Sesi tracking dibuat & koordinat GPS live tersinkron ke Monitoring Maps. Klik Masuk ke Sistem untuk membuka Portal Installer.'
-        );
-        toast.success('GPS aktif & tersinkron ke Monitoring Maps.', 'GPS ACTIVE');
+        setGpsInfoMessage(null);
+        toast.success('Lokasi GPS terkonfirmasi dan tersinkron ke Monitoring Maps.', 'Lokasi GPS Terkonfirmasi');
         return;
       }
 
       // Case 3: Fresh coordinates captured cleanly before password was entered
       setGpsBadgeStatus('GPS INACTIVE');
-      setGpsInfoMessage(
-        `Koordinat perangkat terkunci (${capture.latitude.toFixed(5)}, ${capture.longitude.toFixed(5)}${
-          capture.accuracyMeters !== null && capture.accuracyMeters !== undefined
-            ? ` · ±${capture.accuracyMeters}m`
-            : ''
-        }). Masukkan kata sandi lalu klik Aktifkan GPS atau Masuk ke Sistem untuk menyelesaikan sinkronisasi ke Monitoring Maps.`
-      );
+      setGpsInfoMessage(null);
       passwordInputRef.current?.focus();
     } catch (err: any) {
+      capturedPositionRef.current = null;
+      capturedForIdentifierRef.current = '';
+      setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
       setGpsBadgeStatus('GPS FAILED');
       const errMsg = err?.message || 'Gagal menghubungi server untuk sinkronisasi GPS.';
       setGpsErrorMessage(errMsg);
-      toast.error(errMsg, 'Aktivasi GPS Gagal');
+      toast.error(errMsg, 'Konfirmasi GPS Gagal');
     } finally {
       gpsActionInFlightRef.current = false;
     }
@@ -668,21 +676,21 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       if (gpsBadgeStatus === 'GPS FAILED') {
         const failMsg =
           gpsErrorMessage ||
-          'GPS perangkat gagal diaktifkan atau disinkronkan ke Monitoring Maps. Aktifkan ulang GPS sebelum login.';
+          'GPS perangkat gagal dideteksi atau disinkronkan ke Monitoring Maps. Konfirmasi ulang lokasi GPS sebelum login.';
         setError(failMsg);
         setErrorActionHint(
           gpsErrorActionHint ||
-            'Klik tombol Aktifkan GPS untuk meminta izin lokasi dan menyinkronkan ke Monitoring Maps.'
+            'Tekan "Coba Lagi" pada konfirmasi lokasi GPS untuk meminta izin lokasi dan menyinkronkan ke Monitoring Maps.'
         );
         toast.error(failMsg, 'Verifikasi GPS & Monitoring Maps');
         return;
       }
       if (gpsBadgeStatus === 'GPS INACTIVE' && !capturedPositionRef.current) {
         const requireClickMsg =
-          'Akun Installer wajib mengaktifkan GPS terlebih dahulu melalui tombol Aktifkan GPS sebelum masuk ke sistem.';
+          'Akun Installer wajib melakukan Konfirmasi Lokasi GPS terlebih dahulu sebelum masuk ke sistem.';
         setError(requireClickMsg);
-        setErrorActionHint('Tekan tombol Aktifkan GPS di atas untuk mengunci koordinat perangkat Anda.');
-        toast.warning(requireClickMsg, 'Aktivasi GPS Diperlukan');
+        setErrorActionHint('Tekan "Konfirmasi Lokasi GPS" di atas untuk memperoleh koordinat perangkat Anda.');
+        toast.warning(requireClickMsg, 'Konfirmasi GPS Diperlukan');
         return;
       }
     }
@@ -799,6 +807,8 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           setGpsErrorMessage(errorMsg);
           setGpsErrorActionHint(res.actionHint || null);
           capturedPositionRef.current = null;
+          capturedForIdentifierRef.current = '';
+          setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
           setPreAuthVerified(null);
           toast.error(errorMsg, 'Verifikasi GPS & Monitoring Maps');
         } else if (res.errorCode === 'ACCOUNT_NOT_FOUND' || res.errorCode === 'auth/user-not-found') {
@@ -1092,7 +1102,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
               </label>
             </div>
 
-            {/* Role-detected Installer 3D GPS Activation Button (strictly rendered ONLY for Installer) */}
+            {/* Role-detected Installer subtle GPS confirmation action (strictly rendered ONLY for Installer) */}
             <InstallerGpsActivationButton
               visible={isInstallerDetected}
               status={gpsBadgeStatus}
