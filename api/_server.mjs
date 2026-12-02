@@ -10396,6 +10396,265 @@ async function consumeResetTokenAndSetPassword(params) {
 // server.ts
 import { EventEmitter as EventEmitter2 } from "events";
 
+// src/utils/addressFormatter.ts
+var EMPTY_PLACEHOLDER_SET = /* @__PURE__ */ new Set([
+  "-",
+  "--",
+  "---",
+  ".",
+  "..",
+  ",",
+  "/",
+  "|",
+  "null",
+  "undefined",
+  "n/a",
+  "na",
+  "none",
+  "nil",
+  "kosong",
+  "tidak ada",
+  "belum ada",
+  "belum tersedia",
+  "alamat belum tersedia",
+  "alamat tidak tersedia"
+]);
+var UPPERCASE_PRESERVE = /* @__PURE__ */ new Set([
+  "RT",
+  "RW",
+  "FDT",
+  "FAT",
+  "ODP",
+  "ONT",
+  "FTTH",
+  "DKI",
+  "DI",
+  "BSD",
+  "PIK",
+  "BINTARO",
+  "KM",
+  "II",
+  "III",
+  "IV",
+  "VI",
+  "VII",
+  "VIII",
+  "IX",
+  "XI",
+  "XII"
+]);
+var LOWERCASE_CONNECTORS = /* @__PURE__ */ new Set(["dan", "di", "ke", "dari", "atau"]);
+function decodeHtmlAndBreaks(raw) {
+  if (raw === null || raw === void 0) return "";
+  let str = String(raw);
+  str = str.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\u00A0/g, " ").replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(?:p|div|li)[^>]*>/gi, "\n").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&#39;|&apos;/gi, "'").replace(/&quot;/gi, '"').replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  return str.split("\n").map((line) => line.replace(/[ \t]+/g, " ").trim()).filter(Boolean).join("\n");
+}
+function isMeaningfulAddressValue(value) {
+  if (value === null || value === void 0) return false;
+  const cleaned = decodeHtmlAndBreaks(value).replace(/^[,;:\-\s/|]+|[,;:\-\s/|]+$/g, "").trim();
+  if (!cleaned) return false;
+  return !EMPTY_PLACEHOLDER_SET.has(cleaned.toLowerCase());
+}
+function smartCapitalizeSegment(raw) {
+  const cleaned = raw.replace(/\b(jl|jln|no|kel|kec|kab|ds|gg|rt|rw|blok)\.([A-Za-z0-9])/gi, "$1. $2").replace(/[ \t]+/g, " ").replace(/\s*,\s*/g, ", ").replace(/,{2,}/g, ",").replace(/^[,.\s/|]+|[,.\s/|]+$/g, "").trim();
+  if (!cleaned) return "";
+  const letters = cleaned.replace(/[^A-Za-z]/g, "");
+  const isMostlyAllCaps = letters.length >= 3 && letters === letters.toUpperCase();
+  const isAllLower = letters.length >= 3 && letters === letters.toLowerCase();
+  if (!isMostlyAllCaps && !isAllLower) {
+    return cleaned.replace(/\b(?:jl|jln)\.?(?=\s|$)/gi, "Jl.").replace(/\bno\.?\s*(?=\d)/gi, "No. ").replace(/\b(?:blok|block)\b/gi, "Blok").replace(/\bkel\.?(?=\s|$)/gi, "Kel.").replace(/\bkec\.?(?=\s|$)/gi, "Kec.").replace(/\bkab\.?(?=\s|$)/gi, "Kab.").replace(/\b(?:rt)\b/gi, "RT").replace(/\b(?:rw)\b/gi, "RW").replace(/\b(fdt|fat|odp)\b/gi, (_, code) => code.toUpperCase()).replace(/\.{2,}/g, ".").replace(/\s+/g, " ").trim();
+  }
+  const tokens = cleaned.split(" ");
+  return tokens.map((token, idx) => {
+    const bare = token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    const upperBare = bare.toUpperCase();
+    if (!bare) return token;
+    if (UPPERCASE_PRESERVE.has(upperBare)) {
+      return token.replace(bare, upperBare);
+    }
+    if (/^(?:[A-Za-z]{1,2}\d+[A-Za-z0-9/-]*|\d+[A-Za-z]{1,2}(?:[/-]\d+)?)$/.test(bare) && bare.length <= 12) {
+      return token.replace(bare, upperBare);
+    }
+    if (/^(?:jl|jln)\.?$/i.test(token)) return "Jl.";
+    if (/^no\.?$/i.test(token)) return "No.";
+    if (/^kel\.?$/i.test(token)) return "Kel.";
+    if (/^kec\.?$/i.test(token)) return "Kec.";
+    if (/^kab\.?$/i.test(token)) return "Kab.";
+    if (/^gg\.?$/i.test(token)) return "Gg.";
+    if (/^(?:blok|block)\.?$/i.test(token)) return "Blok";
+    const lower = bare.toLowerCase();
+    if (idx > 0 && LOWERCASE_CONNECTORS.has(lower)) {
+      return token.replace(bare, lower);
+    }
+    const titled = lower.charAt(0).toUpperCase() + lower.slice(1);
+    return token.replace(bare, titled);
+  }).join(" ").replace(/\s+/g, " ").trim();
+}
+function normalizeKecamatanLabel(raw) {
+  if (!isMeaningfulAddressValue(raw)) return "";
+  const cleaned = decodeHtmlAndBreaks(raw).replace(/\s+/g, " ").trim().replace(/^(?:kecamatan|kec\.?|sub[\s-]*district)\s+/i, "").trim();
+  if (!isMeaningfulAddressValue(cleaned)) return "";
+  return `Kec. ${smartCapitalizeSegment(cleaned)}`;
+}
+function normalizeDaerahLabel(raw) {
+  if (!isMeaningfulAddressValue(raw)) return "";
+  const cleaned = decodeHtmlAndBreaks(raw).replace(/\s+/g, " ").trim().replace(/^(?:kota\s+administrasi|kota\s+adm\.?)\s+/i, "Kota ").replace(/^(?:regency\s+of|city\s+of)\s+/i, "").trim();
+  if (!isMeaningfulAddressValue(cleaned)) return "";
+  return smartCapitalizeSegment(cleaned);
+}
+
+// server/reverseGeocodeService.ts
+var CACHE_TTL_MS = 15 * 60 * 1e3;
+var MAX_CACHE_ENTRIES = 1e3;
+var NOMINATIM_MIN_INTERVAL_MS = 1050;
+var NOMINATIM_TIMEOUT_MS = 4e3;
+var reverseGeocodeCache = /* @__PURE__ */ new Map();
+var nominatimThrottleTail = Promise.resolve();
+var lastNominatimRequestAtMs = 0;
+function buildReverseGeocodeCacheKey(lat, lng) {
+  return `${lat.toFixed(3)},${lng.toFixed(3)}`;
+}
+function validateReverseGeocodeCoordinates(rawLat, rawLng) {
+  if (rawLat === void 0 || rawLat === null || rawLat === "" || rawLng === void 0 || rawLng === null || rawLng === "") {
+    return { valid: false, error: "Parameter koordinat lat dan lng wajib diisi." };
+  }
+  const latitude = typeof rawLat === "number" ? rawLat : Number(String(rawLat).trim());
+  const longitude = typeof rawLng === "number" ? rawLng : Number(String(rawLng).trim());
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return { valid: false, error: "Koordinat lat dan lng harus berupa angka valid." };
+  }
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    return { valid: false, error: "Koordinat lat/lng berada di luar batas geografis valid." };
+  }
+  if (Math.abs(latitude) < 1e-6 && Math.abs(longitude) < 1e-6) {
+    return { valid: false, error: "Koordinat (0, 0) tidak valid untuk reverse geocoding." };
+  }
+  return { valid: true, latitude, longitude };
+}
+function mapNominatimAddressToArea(address) {
+  if (!address || typeof address !== "object") {
+    return { kecamatan: null, daerah: null };
+  }
+  const pickString = (...keys) => {
+    for (const k of keys) {
+      const val = address[k];
+      if (typeof val === "string" && val.trim()) {
+        return val.trim();
+      }
+    }
+    return "";
+  };
+  const rawKecamatan = pickString("city_district", "suburb", "subdistrict", "district");
+  const rawDaerah = pickString("city", "county", "municipality", "regency", "town", "state_district");
+  const kecamatan = normalizeKecamatanLabel(rawKecamatan) || null;
+  const daerah = normalizeDaerahLabel(rawDaerah) || null;
+  return { kecamatan, daerah };
+}
+async function waitForNominatimSlot(minIntervalMs = NOMINATIM_MIN_INTERVAL_MS) {
+  const prev = nominatimThrottleTail;
+  let release;
+  nominatimThrottleTail = new Promise((resolve) => {
+    release = resolve;
+  });
+  await prev;
+  try {
+    const now = Date.now();
+    const elapsed = now - lastNominatimRequestAtMs;
+    if (elapsed < minIntervalMs) {
+      await new Promise((resolve) => setTimeout(resolve, minIntervalMs - elapsed));
+    }
+    lastNominatimRequestAtMs = Date.now();
+  } finally {
+    release();
+  }
+}
+function setCacheEntry(key, entry) {
+  if (reverseGeocodeCache.size >= MAX_CACHE_ENTRIES && !reverseGeocodeCache.has(key)) {
+    const oldestKey = reverseGeocodeCache.keys().next().value;
+    if (oldestKey !== void 0) {
+      reverseGeocodeCache.delete(oldestKey);
+    }
+  }
+  reverseGeocodeCache.set(key, entry);
+}
+async function reverseGeocodeCoordinates(latitude, longitude, options) {
+  const provider = String(options?.provider || process.env.GEOCODER_PROVIDER || "nominatim").trim().toLowerCase();
+  const cacheKey = buildReverseGeocodeCacheKey(latitude, longitude);
+  const cachedEntry = reverseGeocodeCache.get(cacheKey);
+  if (cachedEntry && cachedEntry.expiresAt > Date.now() && cachedEntry.provider === provider) {
+    return {
+      kecamatan: cachedEntry.kecamatan,
+      daerah: cachedEntry.daerah,
+      cached: true,
+      provider
+    };
+  }
+  if (provider !== "nominatim") {
+    return {
+      kecamatan: null,
+      daerah: null,
+      cached: false,
+      provider,
+      degraded: true
+    };
+  }
+  const userAgent = String(process.env.GEOCODER_USER_AGENT || "").trim() || "MoraJaws-FieldOps/1.0 (ops@morajaws.local)";
+  const timeoutMs = options?.timeoutMs ?? NOMINATIM_TIMEOUT_MS;
+  const fetcher = options?.fetcher || ((url, init) => fetch(url, init));
+  if (!options?.bypassThrottle) {
+    await waitForNominatimSlot(options?.minIntervalMs ?? NOMINATIM_MIN_INTERVAL_MS);
+  }
+  const controller = new AbortController();
+  const timeoutHandle = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+      latitude.toFixed(6)
+    )}&lon=${encodeURIComponent(longitude.toFixed(6))}&accept-language=id&addressdetails=1`;
+    const response = await fetcher(url, {
+      headers: {
+        Accept: "application/json",
+        "Accept-Language": "id",
+        "User-Agent": userAgent
+      },
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      return {
+        kecamatan: null,
+        daerah: null,
+        cached: false,
+        provider,
+        degraded: true
+      };
+    }
+    const payload = await response.json().catch(() => null);
+    const mapped = mapNominatimAddressToArea(payload?.address);
+    setCacheEntry(cacheKey, {
+      kecamatan: mapped.kecamatan,
+      daerah: mapped.daerah,
+      provider,
+      expiresAt: Date.now() + CACHE_TTL_MS
+    });
+    return {
+      kecamatan: mapped.kecamatan,
+      daerah: mapped.daerah,
+      cached: false,
+      provider
+    };
+  } catch {
+    return {
+      kecamatan: null,
+      daerah: null,
+      cached: false,
+      provider,
+      degraded: true
+    };
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
+}
+
 // src/utils/photoEvidenceValidation.ts
 var MANDATORY_PHOTO_SLOT_KEYS = [
   "customer_house",
@@ -15076,16 +15335,105 @@ async function resolveTrackingViewForInstaller(installerId, preferredSessionId, 
   if (!installerUser || !session) return null;
   return buildInstallerLiveLocationView(installerUser, session, currentLoc, config);
 }
-async function createInstallerTrackingSession(params) {
+function extractPgDiagnostic(err) {
+  return {
+    code: err?.code !== void 0 && err?.code !== null ? String(err.code) : null,
+    message: err?.message ? String(err.message) : String(err || "Database error"),
+    details: err?.details ? String(err.details) : null,
+    hint: err?.hint ? String(err.hint) : null
+  };
+}
+function classifyTrackingDbFailure(err, defaultCode, failedOperation) {
+  const pgError = extractPgDiagnostic(err);
+  const pgCode = (pgError.code || "").toUpperCase();
+  const msgLower = pgError.message.toLowerCase();
+  let code = defaultCode;
+  if (pgCode === "42501" || msgLower.includes("row-level security") || msgLower.includes("permission denied")) {
+    code = "RLS_PERMISSION_DENIED";
+  } else if (pgCode === "42P01" || pgCode === "42703" || pgCode === "PGRST205" || pgCode === "PGRST202" || msgLower.includes("does not exist") || msgLower.includes("schema cache")) {
+    code = "SCHEMA_NOT_INITIALIZED";
+  }
+  let message;
+  if (code === "RLS_PERMISSION_DENIED") {
+    message = `Akses database PostgreSQL ditolak oleh kebijakan RLS/privileges (${pgError.code || "42501"}): ${pgError.message}`;
+  } else if (code === "SCHEMA_NOT_INITIALIZED") {
+    message = `Skema tabel/RPC Live GPS Installer belum tersedia pada Supabase PostgreSQL (${pgError.code || "SCHEMA_MISSING"}): ${pgError.message}`;
+  } else if (code === "MONITORING_SYNC_FAILED") {
+    message = `Gagal menyinkronkan koordinat GPS ke Monitoring Maps pada database PostgreSQL${pgError.code ? ` (${pgError.code})` : ""}: ${pgError.message}`;
+  } else if (code === "TRACKING_SESSION_INSERT_FAILED") {
+    message = `Gagal menyimpan sesi GPS Installer ke tabel installer_sessions${pgError.code ? ` (${pgError.code})` : ""}: ${pgError.message}`;
+  } else {
+    message = `Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL${pgError.code ? ` (${pgError.code})` : ""}: ${pgError.message}`;
+  }
+  return {
+    code,
+    message,
+    failedOperation,
+    pgError
+  };
+}
+async function createInstallerTrackingSessionDetailed(params) {
   if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
-    return null;
+    return {
+      success: false,
+      session: null,
+      code: "DATABASE_UNAVAILABLE",
+      message: "Database authoritative Supabase tidak tersedia.",
+      failedOperation: "CREATE_INSTALLER_TRACKING_SESSION"
+    };
+  }
+  const cleanInstallerId = String(params.installer?.id || "").trim();
+  const cleanSessionId = String(params.sessionId || "").trim();
+  if (!cleanInstallerId || !cleanSessionId) {
+    return {
+      success: false,
+      session: null,
+      code: "TRACKING_SESSION_INIT_FAILED",
+      message: "Identitas Installer atau sessionId tidak valid untuk inisialisasi sesi tracking GPS.",
+      failedOperation: "VALIDATE_TRACKING_SESSION_INPUT"
+    };
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const existingLoad = await loadAuthoritativeInstallerSessionDetailed(cleanSessionId);
+  if (existingLoad.error && !isLocalJsonModeAllowed()) {
+    const failure = classifyTrackingDbFailure(
+      existingLoad.error,
+      "TRACKING_SESSION_INIT_FAILED",
+      "LOOKUP_INSTALLER_SESSION"
+    );
+    console.error("[InstallerGPS] Failed querying installer_sessions:", {
+      installerId: cleanInstallerId,
+      sessionId: cleanSessionId,
+      ...failure
+    });
+    return { success: false, session: null, ...failure };
+  }
+  const existingSameSession = existingLoad.session;
+  if (existingSameSession && existingSameSession.installerId === cleanInstallerId && existingSameSession.sessionStatus === "active") {
+    existingSameSession.lastHeartbeatAt = nowIso;
+    existingSameSession.onlineStatus = "Online";
+    existingSameSession.updatedAt = nowIso;
+    upsertRuntimeSessionCache(existingSameSession);
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          await client.from("installer_sessions").update({
+            last_heartbeat_at: nowIso,
+            online_status: "Online",
+            updated_at: nowIso
+          }).eq("session_id", cleanSessionId).eq("installer_id", cleanInstallerId);
+        } catch {
+        }
+      }
+    }
+    return { success: true, session: existingSameSession };
+  }
   const recordId = `inst_sess_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`;
   const newSession = {
     id: recordId,
-    installerId: params.installer.id,
-    sessionId: params.sessionId,
+    installerId: cleanInstallerId,
+    sessionId: cleanSessionId,
     deviceId: params.deviceId,
     userAgent: params.userAgent,
     loginAt: nowIso,
@@ -15100,16 +15448,36 @@ async function createInstallerTrackingSession(params) {
   };
   if (isSupabaseMode()) {
     const client = getSupabaseBackendClient();
-    if (client) {
+    if (!client) {
+      if (!isLocalJsonModeAllowed()) {
+        return {
+          success: false,
+          session: null,
+          code: "DATABASE_UNAVAILABLE",
+          message: "Koneksi Supabase client backend tidak tersedia.",
+          failedOperation: "INIT_SUPABASE_CLIENT"
+        };
+      }
+    } else {
       try {
         const { error: supersedeErr } = await client.from("installer_sessions").update({
           session_status: "superseded",
           online_status: "Offline",
           logout_at: nowIso,
           updated_at: nowIso
-        }).eq("installer_id", params.installer.id).eq("session_status", "active");
+        }).eq("installer_id", cleanInstallerId).eq("session_status", "active");
         if (supersedeErr) {
           console.warn("[InstallerGPS] Failed superseding prior installer sessions:", supersedeErr.message);
+          if (!isLocalJsonModeAllowed()) {
+            const supFail = classifyTrackingDbFailure(
+              supersedeErr,
+              "TRACKING_SESSION_INIT_FAILED",
+              "SUPERSEDE_PRIOR_INSTALLER_SESSIONS"
+            );
+            if (supFail.code === "RLS_PERMISSION_DENIED" || supFail.code === "SCHEMA_NOT_INITIALIZED") {
+              return { success: false, session: null, ...supFail };
+            }
+          }
         }
         const { error: insErr } = await client.from("installer_sessions").insert([
           {
@@ -15130,27 +15498,58 @@ async function createInstallerTrackingSession(params) {
           }
         ]);
         if (insErr) {
-          console.warn("[InstallerGPS] Failed inserting installer_sessions row:", insErr.message);
+          if (String(insErr.code || "") === "23505") {
+            const retryLoad = await loadAuthoritativeInstallerSessionDetailed(cleanSessionId);
+            if (retryLoad.session && retryLoad.session.installerId === cleanInstallerId && retryLoad.session.sessionStatus === "active") {
+              upsertRuntimeSessionCache(retryLoad.session);
+              return { success: true, session: retryLoad.session };
+            }
+          }
+          const failure = classifyTrackingDbFailure(
+            insErr,
+            "TRACKING_SESSION_INSERT_FAILED",
+            "INSERT_INSTALLER_SESSION"
+          );
+          console.error("[InstallerGPS] Failed inserting installer_sessions row:", {
+            installerId: cleanInstallerId,
+            sessionId: cleanSessionId,
+            pgCode: failure.pgError.code,
+            pgMessage: failure.pgError.message,
+            pgDetails: failure.pgError.details,
+            pgHint: failure.pgError.hint
+          });
           if (!isLocalJsonModeAllowed()) {
-            return null;
+            return { success: false, session: null, ...failure };
           }
         }
         const { error: deactivateLocErr } = await client.from("installer_current_locations").update({
           is_active: false,
           location_status: "Location Stale",
           updated_at: nowIso
-        }).eq("installer_id", params.installer.id);
+        }).eq("installer_id", cleanInstallerId);
         if (deactivateLocErr) {
           console.warn("[InstallerGPS] Failed marking prior current location inactive:", deactivateLocErr.message);
         }
       } catch (err) {
-        console.warn("[InstallerGPS] Supabase createInstallerTrackingSession warning:", err?.message || err);
+        const failure = classifyTrackingDbFailure(
+          err,
+          "TRACKING_SESSION_INIT_FAILED",
+          "CREATE_INSTALLER_TRACKING_SESSION"
+        );
+        console.error("[InstallerGPS] Supabase createInstallerTrackingSession exception:", {
+          installerId: cleanInstallerId,
+          sessionId: cleanSessionId,
+          ...failure
+        });
+        if (!isLocalJsonModeAllowed()) {
+          return { success: false, session: null, ...failure };
+        }
       }
     }
   }
   const stores = ensureLocalTrackingStores();
   stores.sessions.forEach((s) => {
-    if (s.installerId === params.installer.id && s.sessionStatus === "active") {
+    if (s.installerId === cleanInstallerId && s.sessionStatus === "active") {
       s.sessionStatus = "superseded";
       s.onlineStatus = "Offline";
       s.logoutAt = nowIso;
@@ -15158,7 +15557,7 @@ async function createInstallerTrackingSession(params) {
     }
   });
   upsertRuntimeSessionCache(newSession);
-  const existingLoc = stores.currentLocations.find((c) => c.installerId === params.installer.id);
+  const existingLoc = stores.currentLocations.find((c) => c.installerId === cleanInstallerId);
   if (existingLoc) {
     existingLoc.isActive = false;
     existingLoc.locationStatus = "Location Stale";
@@ -15167,21 +15566,133 @@ async function createInstallerTrackingSession(params) {
   if (isLocalJsonModeAllowed()) {
     saveDatabaseToDisk();
   }
-  const view = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
+  const view = await resolveTrackingViewForInstaller(cleanInstallerId, cleanSessionId, params.installer);
   if (view) {
     broadcastSupabaseChange("installer_tracking", "UPSERT", view);
   }
-  return newSession;
+  return { success: true, session: newSession };
+}
+async function createInstallerTrackingSession(params) {
+  const res = await createInstallerTrackingSessionDetailed(params);
+  return res.session;
 }
 async function ensureInstallerTrackingSession(params) {
-  const existing = await loadAuthoritativeInstallerSession(params.sessionId);
+  const loaded = await loadAuthoritativeInstallerSessionDetailed(params.sessionId);
+  if (loaded.error && !isLocalJsonModeAllowed()) {
+    const failure = classifyTrackingDbFailure(
+      loaded.error,
+      "TRACKING_SESSION_INIT_FAILED",
+      "LOOKUP_INSTALLER_SESSION"
+    );
+    return {
+      success: false,
+      session: null,
+      view: null,
+      ...failure
+    };
+  }
+  const existing = loaded.session;
   if (existing && existing.installerId === params.installer.id && existing.sessionStatus === "active") {
     const view2 = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
     return { success: true, session: existing, view: view2 };
   }
-  const created = await createInstallerTrackingSession(params);
+  const created = await createInstallerTrackingSessionDetailed(params);
+  if (!created.success || !created.session) {
+    return {
+      success: false,
+      session: null,
+      view: null,
+      code: created.code || "TRACKING_SESSION_INIT_FAILED",
+      message: created.message || "Gagal menginisialisasi sesi Live GPS Installer.",
+      failedOperation: created.failedOperation || "CREATE_INSTALLER_TRACKING_SESSION",
+      pgError: created.pgError
+    };
+  }
   const view = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
-  return { success: Boolean(created), session: created, view };
+  return { success: true, session: created.session, view };
+}
+async function rebindVerifiedTrackingSessionId(params) {
+  const prevId = String(params.previousSessionId || "").trim();
+  const nextId = String(params.newSessionId || "").trim();
+  if (!prevId || !nextId) return null;
+  const existing = await loadAuthoritativeInstallerSession(prevId);
+  if (!existing || existing.installerId !== params.installerId || existing.sessionStatus !== "active") {
+    return null;
+  }
+  const hasLocationTimestamp = Boolean(
+    existing.lastLocationAt && !Number.isNaN(new Date(existing.lastLocationAt).getTime())
+  );
+  if (!hasLocationTimestamp || existing.locationStatus !== "Location Fresh") {
+    return null;
+  }
+  if (prevId === nextId) {
+    return existing;
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  if (isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        const { error: sessErr } = await client.from("installer_sessions").update({
+          session_id: nextId,
+          last_heartbeat_at: nowIso,
+          online_status: "Online",
+          updated_at: nowIso
+        }).eq("session_id", prevId).eq("installer_id", params.installerId).eq("session_status", "active");
+        if (sessErr) {
+          console.warn("[InstallerGPS] Failed rebinding installer_sessions session_id:", sessErr.message);
+          if (!isLocalJsonModeAllowed()) return null;
+        }
+        await client.from("installer_current_locations").update({
+          session_id: nextId,
+          updated_at: nowIso
+        }).eq("installer_id", params.installerId).eq("session_id", prevId);
+      } catch (err) {
+        console.warn("[InstallerGPS] rebindVerifiedTrackingSessionId warning:", err?.message || err);
+        if (!isLocalJsonModeAllowed()) return null;
+      }
+    }
+  }
+  const stores = ensureLocalTrackingStores();
+  const s = stores.sessions.find(
+    (row) => row.sessionId === prevId && row.installerId === params.installerId && row.sessionStatus === "active"
+  );
+  if (s) {
+    s.sessionId = nextId;
+    s.lastHeartbeatAt = nowIso;
+    s.onlineStatus = "Online";
+    s.updatedAt = nowIso;
+  } else {
+    upsertRuntimeSessionCache({
+      ...existing,
+      sessionId: nextId,
+      lastHeartbeatAt: nowIso,
+      onlineStatus: "Online",
+      updatedAt: nowIso
+    });
+  }
+  const curLoc = stores.currentLocations.find(
+    (row) => row.installerId === params.installerId && row.sessionId === prevId
+  );
+  if (curLoc) {
+    curLoc.sessionId = nextId;
+    curLoc.updatedAt = nowIso;
+  }
+  if (isLocalJsonModeAllowed()) {
+    saveDatabaseToDisk();
+  }
+  const updated = await loadAuthoritativeInstallerSession(nextId) || {
+    ...existing,
+    sessionId: nextId,
+    lastHeartbeatAt: nowIso,
+    onlineStatus: "Online",
+    updatedAt: nowIso
+  };
+  const view = await resolveTrackingViewForInstaller(params.installerId, nextId);
+  if (view) {
+    broadcastSupabaseChange("installer_tracking", "UPSERT", view);
+  }
+  return updated;
 }
 async function endInstallerTrackingSession(params) {
   const { installerId, sessionId, reason = "ended" } = params;
@@ -15251,23 +15762,32 @@ async function endInstallerTrackingSession(params) {
   }
   return true;
 }
-async function loadAuthoritativeInstallerSession(sessionId) {
+async function loadAuthoritativeInstallerSessionDetailed(sessionId) {
   if (isSupabaseMode()) {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
         const { data, error } = await client.from("installer_sessions").select("*").eq("session_id", sessionId).maybeSingle();
-        if (!error && data) {
+        if (error) {
+          return { session: null, error };
+        }
+        if (data) {
           const mapped = mapRowToInstallerSession(data);
           upsertRuntimeSessionCache(mapped);
-          return mapped;
+          return { session: mapped };
         }
-      } catch {
+        return { session: null };
+      } catch (err) {
+        return { session: null, error: err };
       }
     }
   }
   const stores = ensureLocalTrackingStores();
-  return stores.sessions.find((s) => s.sessionId === sessionId) || null;
+  return { session: stores.sessions.find((s) => s.sessionId === sessionId) || null };
+}
+async function loadAuthoritativeInstallerSession(sessionId) {
+  const res = await loadAuthoritativeInstallerSessionDetailed(sessionId);
+  return res.session;
 }
 function validateSessionOwnershipAndActive(session, installerId) {
   if (!session) {
@@ -15325,11 +15845,42 @@ async function checkInstallerSessionGpsAccess(user, session) {
     existing.lastLocationAt && !Number.isNaN(new Date(existing.lastLocationAt).getTime())
   );
   const gpsVerified = Boolean(hasLocationTimestamp && !blockedStatuses.has(existing.locationStatus));
+  let latitude = null;
+  let longitude = null;
+  let accuracy = null;
+  if (gpsVerified) {
+    let currentLoc = null;
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          const { data, error } = await client.from("installer_current_locations").select("*").eq("installer_id", user.id).maybeSingle();
+          if (!error && data) {
+            currentLoc = mapRowToCurrentLocation(data);
+          }
+        } catch {
+        }
+      }
+    }
+    if (!currentLoc) {
+      const stores = ensureLocalTrackingStores();
+      currentLoc = stores.currentLocations.find((c) => c.installerId === user.id) || null;
+    }
+    if (currentLoc && isValidLiveGpsCoordinate(currentLoc.latitude, currentLoc.longitude)) {
+      latitude = currentLoc.latitude;
+      longitude = currentLoc.longitude;
+      accuracy = currentLoc.accuracy ?? null;
+    }
+  }
   return {
     allowed: gpsVerified,
     hasTrackingSession: true,
     gpsVerified,
-    locationStatus: existing.locationStatus
+    locationStatus: existing.locationStatus,
+    lastLocationAt: existing.lastLocationAt || null,
+    latitude,
+    longitude,
+    accuracy
   };
 }
 async function recordInstallerLocationStatusUpdate(params) {
@@ -15503,8 +16054,9 @@ async function recordInstallerLocationUpdate(params) {
     return {
       success: false,
       status: 400,
-      code: "INVALID_GPS_COORDINATES",
-      message: "Koordinat GPS tidak valid (di luar rentang atau Null Island 0,0 ditolak)."
+      code: "GPS_COORDINATE_INVALID",
+      message: "Koordinat GPS tidak valid (di luar rentang atau Null Island 0,0 ditolak).",
+      failedOperation: "VALIDATE_GPS_COORDINATES"
     };
   }
   const config = await getEffectiveGpsTrackingConfig();
@@ -15516,9 +16068,22 @@ async function recordInstallerLocationUpdate(params) {
       message: "Fitur Live GPS Tracking sedang dinonaktifkan oleh Superadmin."
     };
   }
-  let existingSession = await loadAuthoritativeInstallerSession(point.sessionId);
+  const sessionLoad = await loadAuthoritativeInstallerSessionDetailed(point.sessionId);
+  if (sessionLoad.error && !isLocalJsonModeAllowed()) {
+    const failure = classifyTrackingDbFailure(
+      sessionLoad.error,
+      "MONITORING_SYNC_FAILED",
+      "LOOKUP_INSTALLER_SESSION"
+    );
+    return {
+      success: false,
+      status: failure.code === "RLS_PERMISSION_DENIED" ? 403 : 503,
+      ...failure
+    };
+  }
+  let existingSession = sessionLoad.session;
   if (!existingSession && params.allowSessionAutoCreate) {
-    existingSession = await createInstallerTrackingSession({
+    const createdRes = await createInstallerTrackingSessionDetailed({
       installer: {
         id: installer.id,
         name: installer.name || installer.username || "Installer",
@@ -15530,6 +16095,17 @@ async function recordInstallerLocationUpdate(params) {
       },
       sessionId: point.sessionId
     });
+    if (!createdRes.success && !isLocalJsonModeAllowed()) {
+      return {
+        success: false,
+        status: createdRes.code === "RLS_PERMISSION_DENIED" ? 403 : 503,
+        code: createdRes.code || "TRACKING_SESSION_INIT_FAILED",
+        message: createdRes.message || "Gagal menginisialisasi sesi tracking Installer.",
+        failedOperation: createdRes.failedOperation,
+        pgError: createdRes.pgError
+      };
+    }
+    existingSession = createdRes.session;
   }
   const check = validateSessionOwnershipAndActive(existingSession, installer.id);
   if (check.valid === false) {
@@ -15598,6 +16174,37 @@ async function recordInstallerLocationUpdate(params) {
         p_record_history: shouldInsertHistory
       });
       if (rpcErr) {
+        const rpcMsg = String(rpcErr.message || "");
+        if (rpcMsg.includes("INVALID_GPS_COORDINATES") && !isLocalJsonModeAllowed()) {
+          return {
+            success: false,
+            status: 400,
+            code: "GPS_COORDINATE_INVALID",
+            message: "Koordinat GPS ditolak oleh validasi database PostgreSQL.",
+            failedOperation: "RPC_UPSERT_INSTALLER_LIVE_LOCATION",
+            pgError: extractPgDiagnostic(rpcErr)
+          };
+        }
+        if (rpcMsg.includes("SESSION_OWNER_MISMATCH") && !isLocalJsonModeAllowed()) {
+          return {
+            success: false,
+            status: 403,
+            code: "SESSION_OWNER_MISMATCH",
+            message: "Sesi GPS bukan milik akun Installer yang sedang login.",
+            failedOperation: "RPC_UPSERT_INSTALLER_LIVE_LOCATION",
+            pgError: extractPgDiagnostic(rpcErr)
+          };
+        }
+        if (rpcMsg.includes("SESSION_INACTIVE_") && !isLocalJsonModeAllowed()) {
+          return {
+            success: false,
+            status: 409,
+            code: "SESSION_ENDED",
+            message: "Sesi GPS sudah tidak aktif di database PostgreSQL.",
+            failedOperation: "RPC_UPSERT_INSTALLER_LIVE_LOCATION",
+            pgError: extractPgDiagnostic(rpcErr)
+          };
+        }
         const { error: sessFallbackErr } = await client.from("installer_sessions").update({
           last_heartbeat_at: nowIso,
           last_location_at: recordedIso,
@@ -15625,16 +16232,22 @@ async function recordInstallerLocationUpdate(params) {
           { onConflict: "installer_id" }
         );
         if ((sessFallbackErr || locFallbackErr) && !isLocalJsonModeAllowed()) {
-          console.warn("[InstallerGPS] Fallback DB persistence failed:", {
+          const primaryDbErr = locFallbackErr || sessFallbackErr || rpcErr;
+          const failure = classifyTrackingDbFailure(
+            primaryDbErr,
+            "MONITORING_SYNC_FAILED",
+            "UPSERT_INSTALLER_LIVE_LOCATION"
+          );
+          console.error("[InstallerGPS] Fallback DB persistence failed:", {
             rpcError: rpcErr?.message,
             sessionError: sessFallbackErr?.message,
-            locationError: locFallbackErr?.message
+            locationError: locFallbackErr?.message,
+            pgCode: failure.pgError.code
           });
           return {
             success: false,
-            status: 500,
-            code: "LOCATION_SYNC_PERSIST_FAILED",
-            message: "Gagal menyimpan koordinat GPS ke database Monitoring Maps."
+            status: failure.code === "RLS_PERMISSION_DENIED" ? 403 : 503,
+            ...failure
           };
         }
         if (shouldInsertHistory) {
@@ -15734,8 +16347,9 @@ async function recordInstallerLocationUpdate(params) {
     return {
       success: false,
       status: 500,
-      code: "LOCATION_SYNC_VERIFICATION_FAILED",
-      message: "Sinkronisasi lokasi ke Monitoring Maps gagal diverifikasi."
+      code: "MONITORING_SYNC_FAILED",
+      message: "Sinkronisasi lokasi ke Monitoring Maps gagal diverifikasi.",
+      failedOperation: "VERIFY_MONITORING_MAPS_VIEW"
     };
   }
   if (!suppressBroadcast) {
@@ -28915,7 +29529,10 @@ var AUTH_DB_UNAVAILABLE_CODES = /* @__PURE__ */ new Set([
   "DATABASE_PERMISSION_ERROR",
   "DATABASE_QUERY_ERROR",
   "SESSION_PERSIST_FAILED",
-  "TRACKING_SESSION_INIT_FAILED"
+  "TRACKING_SESSION_INIT_FAILED",
+  "TRACKING_SESSION_INSERT_FAILED",
+  "RLS_PERMISSION_DENIED",
+  "MONITORING_SYNC_FAILED"
 ]);
 function isAuthDbUnavailableErrorCode(code, diagnosticCode) {
   const c = String(code || "").trim().toUpperCase();
@@ -30685,7 +31302,17 @@ async function createExpressApp(options) {
     });
   });
   app.post("/api/auth/resolve-identity", async (req, res) => {
-    const { identifier } = req.body;
+    const clientIp = (req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
+    const rateRes = checkPasswordEndpointRateLimit(`resolve_identity:${clientIp}`, 60, 60 * 1e3);
+    if (!rateRes.allowed) {
+      return res.status(429).json({
+        success: false,
+        found: false,
+        error: `Terlalu banyak permintaan pemeriksaan identitas. Coba kembali dalam ${rateRes.retryAfterSeconds} detik.`,
+        code: "RATE_LIMITED"
+      });
+    }
+    const { identifier } = req.body || {};
     if (!identifier) {
       return res.status(400).json({
         success: false,
@@ -30857,35 +31484,121 @@ async function createExpressApp(options) {
       }
       const { user, tokens, sessionId } = loginRes.data;
       let trackingSession = null;
+      let trackingLocation = null;
+      let trackingSyncError = null;
       if (user.role === "installer") {
-        trackingSession = await createInstallerTrackingSession({
-          installer: {
-            id: user.id,
-            name: user.name,
-            username: user.username,
-            phone: user.phone,
-            contractor: user.contractor,
-            contractorId: user.contractorId,
-            area: user.area
-          },
-          sessionId,
-          deviceId: req.body?.deviceId ? String(req.body.deviceId) : void 0,
-          userAgent
-        });
+        const priorCookieToken = req.cookies?.mora_access_token;
+        let priorSessionIdToReuse = null;
+        if (priorCookieToken && typeof priorCookieToken === "string") {
+          try {
+            const priorAuth = await verifyAccessToken(priorCookieToken);
+            if (priorAuth.success && priorAuth.data?.user?.id === user.id) {
+              priorSessionIdToReuse = priorAuth.data.session.id;
+            }
+          } catch {
+          }
+        }
+        if (priorSessionIdToReuse) {
+          trackingSession = await rebindVerifiedTrackingSessionId({
+            installerId: user.id,
+            previousSessionId: priorSessionIdToReuse,
+            newSessionId: sessionId
+          });
+        }
+        let createSessionError = null;
+        if (!trackingSession) {
+          const createRes = await createInstallerTrackingSessionDetailed({
+            installer: {
+              id: user.id,
+              name: user.name,
+              username: user.username,
+              phone: user.phone,
+              contractor: user.contractor,
+              contractorId: user.contractorId,
+              area: user.area
+            },
+            sessionId,
+            deviceId: req.body?.deviceId ? String(req.body.deviceId) : void 0,
+            userAgent
+          });
+          if (createRes.success && createRes.session) {
+            trackingSession = createRes.session;
+          } else {
+            createSessionError = {
+              code: createRes.code,
+              message: createRes.message,
+              failedOperation: createRes.failedOperation,
+              pgError: createRes.pgError
+            };
+          }
+        }
         if (!trackingSession && !isLocalJsonModeAllowed()) {
-          return res.status(503).json({
+          const errCode = createSessionError?.code || "TRACKING_SESSION_INIT_FAILED";
+          const status = errCode === "RLS_PERMISSION_DENIED" ? 403 : 503;
+          return res.status(status).json({
             success: false,
-            error: "Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.",
-            code: "TRACKING_SESSION_INIT_FAILED",
-            diagnosticCode: "TRACKING_SESSION_INIT_FAILED",
+            error: createSessionError?.message || "Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.",
+            code: errCode,
+            diagnosticCode: errCode,
             requestId,
             diagnostic: {
               correlationId: requestId,
               service: "supabase_postgresql",
-              failedOperation: "CREATE_INSTALLER_TRACKING_SESSION",
+              failedOperation: createSessionError?.failedOperation || "CREATE_INSTALLER_TRACKING_SESSION",
+              originalCode: createSessionError?.pgError?.code ?? null,
+              pgMessage: createSessionError?.pgError?.message ?? null,
+              details: createSessionError?.pgError?.details ?? null,
+              hint: createSessionError?.pgError?.hint ?? null,
               timestamp: (/* @__PURE__ */ new Date()).toISOString()
             }
           });
+        }
+        const rawGps = req.body?.gpsLocation;
+        if (trackingSession && rawGps && typeof rawGps === "object" && Number.isFinite(Number(rawGps.latitude)) && Number.isFinite(Number(rawGps.longitude))) {
+          const locRes = await recordInstallerLocationUpdate({
+            installer: user,
+            requireFreshVerification: true,
+            point: {
+              sessionId: trackingSession.sessionId || sessionId,
+              latitude: Number(rawGps.latitude),
+              longitude: Number(rawGps.longitude),
+              accuracy: rawGps.accuracy !== void 0 && rawGps.accuracy !== null ? Number(rawGps.accuracy) : null,
+              speed: rawGps.speed !== void 0 && rawGps.speed !== null ? Number(rawGps.speed) : null,
+              heading: rawGps.heading !== void 0 && rawGps.heading !== null ? Number(rawGps.heading) : null,
+              timestamp: rawGps.timestamp
+            }
+          });
+          if (locRes.success && locRes.view) {
+            trackingLocation = locRes.view;
+          } else if (!locRes.success) {
+            trackingSyncError = {
+              code: locRes.code || "MONITORING_SYNC_FAILED",
+              message: locRes.message || "Gagal menyinkronkan koordinat GPS ke Monitoring Maps.",
+              diagnostic: {
+                correlationId: requestId,
+                service: "supabase_postgresql",
+                failedOperation: locRes.failedOperation || "UPSERT_INSTALLER_LIVE_LOCATION",
+                originalCode: locRes.pgError?.code ?? null,
+                pgMessage: locRes.pgError?.message ?? null,
+                details: locRes.pgError?.details ?? null,
+                hint: locRes.pgError?.hint ?? null,
+                timestamp: (/* @__PURE__ */ new Date()).toISOString()
+              }
+            };
+          }
+        } else if (!trackingLocation && trackingSession?.locationStatus === "Location Fresh") {
+          const existingGps = await checkInstallerSessionGpsAccess(user, {
+            sessionId: trackingSession.sessionId || sessionId
+          });
+          if (existingGps.gpsVerified && typeof existingGps.latitude === "number" && typeof existingGps.longitude === "number") {
+            trackingLocation = {
+              latitude: existingGps.latitude,
+              longitude: existingGps.longitude,
+              accuracy: existingGps.accuracy ?? null,
+              locationStatus: "Location Fresh",
+              lastLocationAt: existingGps.lastLocationAt || trackingSession.lastLocationAt || (/* @__PURE__ */ new Date()).toISOString()
+            };
+          }
         }
       }
       res.cookie("mora_access_token", tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1e3, "/"));
@@ -30898,6 +31611,8 @@ async function createExpressApp(options) {
         ...cookieOnly ? {} : { tokens, token: tokens.accessToken },
         sessionId,
         trackingSession,
+        ...trackingLocation ? { trackingLocation } : {},
+        ...trackingSyncError ? { trackingSyncError } : {},
         user,
         sessionVersion: user.sessionVersion || 1,
         requestId
@@ -38190,7 +38905,21 @@ async function createExpressApp(options) {
     }
     return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
   });
-  app.get("/api/users", requireAuth, async (_req, res) => {
+  app.get("/api/users", requireAuth, async (req, res) => {
+    const actor = req.user;
+    const applyUserListRbacScope = (list) => {
+      if (actor.role === "leader") {
+        return list.filter((u) => {
+          if (u.id === actor.id) return true;
+          if (String(u.role || "").trim().toLowerCase() !== "installer") return false;
+          return isLeaderAllowedToManageInstaller(actor, u);
+        });
+      }
+      if (actor.role === "installer") {
+        return list.filter((u) => u.id === actor.id);
+      }
+      return list;
+    };
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({ success: false, error: "Supabase belum dikonfigurasi pada mode produksi.", code: "SUPABASE_NOT_CONFIGURED" });
     }
@@ -38198,7 +38927,8 @@ async function createExpressApp(options) {
       try {
         const result = await getUsersFromSupabase(false);
         if (result.success && result.data) {
-          const safe = result.data.filter((u) => !u.isDeleted).map((u) => sanitizeServerUserForClient(u));
+          const scoped = applyUserListRbacScope(result.data.filter((u) => !u.isDeleted));
+          const safe = scoped.map((u) => sanitizeServerUserForClient(u));
           return res.json({ success: true, users: safe });
         } else if (!isLocalJsonModeAllowed()) {
           const status = result.error?.isUnavailable ? 503 : 500;
@@ -38211,7 +38941,8 @@ async function createExpressApp(options) {
       }
     }
     if (isLocalJsonModeAllowed()) {
-      const activeUsers = db.users.filter((u) => !u.isDeleted).map((u) => sanitizeServerUserForClient(u));
+      const scoped = applyUserListRbacScope(db.users.filter((u) => !u.isDeleted));
+      const activeUsers = scoped.map((u) => sanitizeServerUserForClient(u));
       return res.json({ success: true, users: activeUsers });
     }
     return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
@@ -39305,6 +40036,8 @@ async function createExpressApp(options) {
     const hasSheets = Boolean(cfg.spreadsheetId);
     res.json({
       success: true,
+      enabled: Boolean(cfg.enabled),
+      connected: cfg.status === "Connected" || hasSheets && cfg.status !== "Disconnected",
       status: cfg.status || (hasSheets ? "Connected" : "Disconnected"),
       configured: hasSheets,
       projectId: cfg.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || "clever-gearing-s5wls",
@@ -39318,6 +40051,14 @@ async function createExpressApp(options) {
       lastSyncStatus: cfg.lastSyncStatus,
       lastSyncMessage: cfg.lastSyncMessage || "",
       lastErrorMessage: cfg.lastErrorMessage || "",
+      lastError: cfg.lastErrorMessage || "",
+      config: {
+        spreadsheetId: cfg.spreadsheetId || null,
+        spreadsheetTitle: cfg.spreadsheetTitle || null,
+        spreadsheetUrl: cfg.spreadsheetUrl || null,
+        sheetName: cfg.sheetName || "Work_Orders",
+        destSheetName: cfg.destSheetName || "Work_Orders"
+      },
       recordsCount,
       isSyncing: isSyncInProgress,
       currentJobId: currentSyncJobId
@@ -39331,8 +40072,10 @@ async function createExpressApp(options) {
     const token = accessToken || req.headers["x-google-access-token"] || process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
     if (!targetId) {
       return res.status(400).json({
+        success: false,
         connected: false,
         status: "Disconnected",
+        message: "Spreadsheet ID atau URL spreadsheet wajib diisi.",
         error: "Spreadsheet ID atau URL spreadsheet wajib diisi."
       });
     }
@@ -39364,9 +40107,11 @@ async function createExpressApp(options) {
         }, req.user);
         await logServerAuditAsync("Google Sheets Test Failed", "integration", targetId, `Koneksi Google Sheets gagal (${metaRes.status}): ${friendlyError}`, req.user);
         return res.status(400).json({
+          success: false,
           connected: false,
           status: "Disconnected",
           latencyMs,
+          message: friendlyError,
           error: friendlyError,
           rawStatus: metaRes.status
         });
@@ -39398,12 +40143,14 @@ async function createExpressApp(options) {
       }, req.user);
       await logServerAuditAsync("Google Sheets Test Succeeded", "integration", targetId, `Koneksi ke Google Sheets "${sheetTitle}" [${targetSheet}] berhasil (${latencyMs}ms)`, req.user);
       return res.json({
+        success: true,
         connected: true,
         status: "Connected",
         latencyMs,
         spreadsheetId: targetId,
         spreadsheetTitle: sheetTitle,
         sheetName: targetSheet,
+        sheets: availableTabs,
         availableTabs,
         headers: detectedHeaders,
         message: `Koneksi ke spreadsheet "${sheetTitle}" berhasil diverifikasi (${latencyMs}ms). Ditemukan ${availableTabs.length} tab.`
@@ -39417,9 +40164,11 @@ async function createExpressApp(options) {
         lastErrorMessage: msg
       }, req.user);
       return res.status(500).json({
+        success: false,
         connected: false,
         status: "Disconnected",
         latencyMs,
+        message: msg,
         error: msg
       });
     }
@@ -45452,10 +46201,22 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         userAgent: req.headers["user-agent"] || "Web Browser"
       });
       if (!ensured.success || !ensured.session) {
-        return res.status(500).json({
+        const errCode = ensured.code || "TRACKING_SESSION_INIT_FAILED";
+        const status = errCode === "RLS_PERMISSION_DENIED" ? 403 : 503;
+        return res.status(status).json({
           success: false,
-          error: "Gagal menginisialisasi sesi Live GPS Installer.",
-          code: "ENSURE_TRACKING_SESSION_FAILED"
+          error: ensured.message || "Gagal menginisialisasi sesi Live GPS Installer.",
+          code: errCode,
+          diagnosticCode: errCode,
+          diagnostic: {
+            service: "supabase_postgresql",
+            failedOperation: ensured.failedOperation || "ENSURE_TRACKING_SESSION",
+            originalCode: ensured.pgError?.code ?? null,
+            pgMessage: ensured.pgError?.message ?? null,
+            details: ensured.pgError?.details ?? null,
+            hint: ensured.pgError?.hint ?? null,
+            timestamp: (/* @__PURE__ */ new Date()).toISOString()
+          }
         });
       }
       return res.json({
@@ -45530,7 +46291,19 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         return res.status(result.status || 400).json({
           success: false,
           error: result.message || "Gagal mencatat lokasi GPS Installer.",
-          code: result.code || "LOCATION_UPDATE_FAILED"
+          code: result.code || "MONITORING_SYNC_FAILED",
+          diagnosticCode: result.code || "MONITORING_SYNC_FAILED",
+          ...result.pgError || result.failedOperation ? {
+            diagnostic: {
+              service: "supabase_postgresql",
+              failedOperation: result.failedOperation || "UPSERT_INSTALLER_LIVE_LOCATION",
+              originalCode: result.pgError?.code ?? null,
+              pgMessage: result.pgError?.message ?? null,
+              details: result.pgError?.details ?? null,
+              hint: result.pgError?.hint ?? null,
+              timestamp: (/* @__PURE__ */ new Date()).toISOString()
+            }
+          } : {}
         });
       }
       return res.json({
@@ -45651,6 +46424,51 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.json({ success: true, location: result.view });
     } catch (err) {
       return res.status(500).json({ success: false, error: err?.message || "Gagal memperbarui status GPS Installer." });
+    }
+  });
+  app.get("/api/geo/reverse", requireAuth, async (req, res) => {
+    try {
+      const user = req.user;
+      if (!["super_admin", "dispatch", "leader", "installer"].includes(user.role)) {
+        return res.status(403).json({
+          success: false,
+          error: "Akses Ditolak: Role Anda tidak memiliki izin akses layanan reverse geocoding.",
+          code: "GEO_REVERSE_FORBIDDEN"
+        });
+      }
+      const rateRes = checkPasswordEndpointRateLimit(`geo_reverse:${user.id}`, 30, 60 * 1e3);
+      if (!rateRes.allowed) {
+        return res.status(429).json({
+          success: false,
+          error: `Terlalu banyak permintaan reverse geocode. Coba kembali dalam ${rateRes.retryAfterSeconds} detik.`,
+          code: "RATE_LIMITED",
+          retryAfterSeconds: rateRes.retryAfterSeconds
+        });
+      }
+      const validation = validateReverseGeocodeCoordinates(req.query.lat, req.query.lng);
+      if (validation.valid === false || "error" in validation) {
+        return res.status(400).json({
+          success: false,
+          error: "error" in validation ? validation.error : "Parameter koordinat tidak valid.",
+          code: "INVALID_COORDINATES"
+        });
+      }
+      const result = await reverseGeocodeCoordinates(validation.latitude, validation.longitude);
+      return res.json({
+        success: true,
+        kecamatan: result.kecamatan,
+        daerah: result.daerah,
+        cached: result.cached,
+        provider: result.provider
+      });
+    } catch {
+      return res.json({
+        success: true,
+        kecamatan: null,
+        daerah: null,
+        cached: false,
+        provider: String(process.env.GEOCODER_PROVIDER || "nominatim")
+      });
     }
   });
   app.get("/api/installer-tracking/live", requireAuth, async (req, res) => {

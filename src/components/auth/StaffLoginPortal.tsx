@@ -1,19 +1,18 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useApp, PreAuthInstallerLoginPayload } from '../../context/AppContext';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useApp, PendingInstallerAuthPayload } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useAnimation } from '../../context/AnimationContext';
+import { useModalLayer } from '../../hooks/useModalLayer';
 import { MoraJawsLogo } from '../common/MoraJawsLogo';
 import { ThemeBrandBackground } from '../common/MoraRepublicBrandVisuals';
 import { MoraRocketMark } from '../common/branding/MoraRocketMark';
-import { InstallerGpsActivationButton } from './InstallerGpsActivationButton';
 import {
   INSTALLER_AUTO_GPS_STAGE_LABELS,
-  installerGpsTracker,
-  isInstallerGpsGateFailureCode,
-  type InstallerLoginGpsBadgeStatus
+  installerGpsTracker
 } from '../../services/installerGpsTrackingService';
 import { safeLocalStorageGet, safeLocalStorageRemove, safeLocalStorageSet } from '../../utils/safeStorage';
-import { User, UserRole } from '../../types/index.ts';
+import { UserRole } from '../../types/index.ts';
 import {
   Lock,
   User as UserIcon,
@@ -27,27 +26,22 @@ import {
   CheckCircle2,
   Check,
   X,
-  Navigation
+  Navigation,
+  Loader2,
+  RotateCcw
 } from 'lucide-react';
 import { resetPasswordWithToken } from '../../services/authService';
 import { MAX_PASSWORD_LENGTH, validateStrongPasswordClient } from '../../utils/passwordPolicy';
 
 const REMEMBERED_IDENTIFIER_STORAGE_KEY = 'morajaws_remembered_identifier';
 
-interface DetectedAccountIdentity {
-  id: string;
-  username: string;
-  name: string;
-  role: UserRole;
-  contractor?: string;
-  area?: string;
-}
-
-interface VerifiedPreAuthState extends PreAuthInstallerLoginPayload {
-  identifierKey: string;
-  passwordSnapshot: string | null;
-  authenticatedWithPassword: boolean;
-}
+export const INSTALLER_CONFIRMATION_STAGE_LABELS = {
+  initializingSession: 'Menginisialisasi sesi Installer...',
+  acquiringGps: 'Mengambil koordinat GPS...',
+  syncingData: 'Menyinkronkan data Installer...',
+  pairingGps: 'Melakukan GPS pairing...',
+  openingPortal: 'Membuka Portal Installer...'
+} as const;
 
 interface StaffLoginPortalProps {
   onLoginSuccess?: (role: UserRole) => void;
@@ -56,6 +50,7 @@ interface StaffLoginPortalProps {
 export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSuccess }) => {
   const {
     login,
+    syncPendingInstallerOperationalData,
     completePreAuthenticatedInstallerLogin,
     loginFlashError,
     clearLoginFlashError
@@ -76,44 +71,16 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
   const loginInFlightRef = useRef(false);
   const [rememberSession, setRememberSession] = useState(true);
 
-  const [detectedAccount, setDetectedAccount] = useState<DetectedAccountIdentity | null>(() =>
-    loginFlashError?.role && loginFlashError?.identifier
-      ? {
-          id: '',
-          username: loginFlashError.identifier,
-          name: loginFlashError.identifier,
-          role: loginFlashError.role
-        }
-      : null
-  );
-  const [existingAuthSession, setExistingAuthSession] = useState<{
-    user: DetectedAccountIdentity;
-    sessionId: string | null;
-  } | null>(null);
-  const [gpsBadgeStatus, setGpsBadgeStatus] = useState<InstallerLoginGpsBadgeStatus>(() =>
-    loginFlashError?.role === 'installer' && isInstallerGpsGateFailureCode(loginFlashError?.code)
-      ? 'GPS FAILED'
-      : 'GPS INACTIVE'
-  );
-  const [gpsInfoMessage, setGpsInfoMessage] = useState<string | null>(null);
-  const [gpsErrorMessage, setGpsErrorMessage] = useState<string | null>(null);
-  const [gpsErrorActionHint, setGpsErrorActionHint] = useState<string | null>(null);
-  const [gpsCoords, setGpsCoords] = useState<{
-    latitude: number | null;
-    longitude: number | null;
-    accuracyMeters: number | null;
-  }>({ latitude: null, longitude: null, accuracyMeters: null });
-  const [preAuthVerified, setPreAuthVerified] = useState<VerifiedPreAuthState | null>(null);
+  // Two-step Installer confirmation dialog state (Step B & Step C)
+  const [pendingInstallerAuth, setPendingInstallerAuth] = useState<PendingInstallerAuthPayload | null>(null);
+  const [isConfirmingPortal, setIsConfirmingPortal] = useState(false);
+  const [confirmStageLabel, setConfirmStageLabel] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [confirmActionHint, setConfirmActionHint] = useState<string | null>(null);
+  const confirmInFlightRef = useRef(false);
 
-  const capturedPositionRef = useRef<GeolocationPosition | null>(null);
-  const capturedForIdentifierRef = useRef<string>('');
   const usernameInputRef = useRef<HTMLInputElement | null>(null);
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
-  const resolveAbortRef = useRef<AbortController | null>(null);
-  const resolveSeqRef = useRef(0);
-  const lastResolvedKeyRef = useRef<string>('');
-  const gpsActionInFlightRef = useRef(false);
-  const usernameEditedRef = useRef(false);
 
   const [tokenMode, setTokenMode] = useState(false);
   const [tokenIdentifier, setTokenIdentifier] = useState('');
@@ -125,478 +92,31 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [tokenSuccess, setTokenSuccess] = useState<string | null>(null);
 
-  const isInstallerDetected = detectedAccount?.role === 'installer';
+  const isConfirmDialogOpen = Boolean(pendingInstallerAuth);
+  const confirmDialogZ = useModalLayer(isConfirmDialogOpen, {
+    tier: 'confirm',
+    lockScroll: true
+  });
 
-  const matchesIdentity = useCallback(
-    (rawInput: string, candidate?: { username?: string | null; id?: string | null } | null) => {
-      const normalized = rawInput.trim().toLowerCase();
-      if (!normalized || !candidate) return false;
-      const candUser = String(candidate.username || '').trim().toLowerCase();
-      const candPrefix = normalized.includes('@') ? normalized.split('@')[0] : normalized;
-      return normalized === candUser || candPrefix === candUser;
-    },
-    []
-  );
-
-  const resolveAccountRole = useCallback(async (rawIdentifier: string, options?: { force?: boolean }) => {
-    const clean = rawIdentifier.trim();
-    const key = clean.toLowerCase();
-    if (key.length < 2) {
-      lastResolvedKeyRef.current = '';
-      setDetectedAccount(null);
-      return;
-    }
-    if (!options?.force && lastResolvedKeyRef.current === key) {
-      return;
-    }
-
-    if (resolveAbortRef.current) {
-      resolveAbortRef.current.abort();
-    }
-    const controller = new AbortController();
-    resolveAbortRef.current = controller;
-    const seq = ++resolveSeqRef.current;
-
-    try {
-      const res = await fetch('/api/auth/resolve-identity', {
-        method: 'POST',
-        credentials: 'include',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: clean })
-      });
-      if (seq !== resolveSeqRef.current) return;
-      if (!res.ok) {
-        if (res.status === 404 || res.status === 403) {
-          lastResolvedKeyRef.current = key;
-          setDetectedAccount(null);
-        }
-        return;
-      }
-      const data = await res.json().catch(() => null);
-      if (seq !== resolveSeqRef.current) return;
-      if (data?.success && data.user?.role) {
-        lastResolvedKeyRef.current = key;
-        setDetectedAccount({
-          id: String(data.user.id || ''),
-          username: String(data.user.username || clean),
-          name: String(data.user.name || data.user.username || clean),
-          role: data.user.role as UserRole,
-          contractor: data.user.contractor,
-          area: data.user.area
-        });
-      }
-    } catch (err: any) {
-      if (err?.name === 'AbortError') return;
-    }
-  }, []);
-
-  // Pre-login session & role initialization (never triggers browser GPS permission automatically)
   useEffect(() => {
-    let cancelled = false;
-
-    const initializeLoginIdentityAndSession = async () => {
-      try {
-        const sessionRes = await fetch('/api/auth/session', {
-          method: 'GET',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' }
-        });
-        if (!cancelled && sessionRes.ok) {
-          const sessionJson = await sessionRes.json().catch(() => null);
-          if (sessionJson?.authenticated && sessionJson.user?.role) {
-            const sessUser: DetectedAccountIdentity = {
-              id: String(sessionJson.user.id || ''),
-              username: String(sessionJson.user.username || ''),
-              name: String(sessionJson.user.name || sessionJson.user.username || ''),
-              role: sessionJson.user.role as UserRole,
-              contractor: sessionJson.user.contractor,
-              area: sessionJson.user.area
-            };
-            const sessId = sessionJson.session?.sessionId ? String(sessionJson.session.sessionId) : null;
-            setExistingAuthSession({ user: sessUser, sessionId: sessId });
-
-            if (!usernameEditedRef.current && sessUser.username) {
-              setUsername(sessUser.username);
-              lastResolvedKeyRef.current = sessUser.username.toLowerCase();
-              setDetectedAccount(sessUser);
-            }
-
-            if (sessUser.role === 'installer' && sessId) {
-              const gpsStatusRes = await fetch('/api/installer-tracking/session/status', {
-                method: 'GET',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/json' }
-              });
-              if (!cancelled && gpsStatusRes.ok) {
-                const gpsJson = await gpsStatusRes.json().catch(() => null);
-                if (
-                  gpsJson?.success &&
-                  gpsJson.gpsVerified === true &&
-                  gpsJson.locationStatus === 'Location Fresh' &&
-                  typeof gpsJson.latitude === 'number' &&
-                  typeof gpsJson.longitude === 'number'
-                ) {
-                  setGpsCoords({
-                    latitude: gpsJson.latitude,
-                    longitude: gpsJson.longitude,
-                    accuracyMeters:
-                      typeof gpsJson.accuracy === 'number' ? Math.round(gpsJson.accuracy) : null
-                  });
-                  setGpsBadgeStatus('GPS ACTIVE');
-                  setGpsErrorMessage(null);
-                  setGpsErrorActionHint(null);
-                  setGpsInfoMessage(
-                    'Lokasi GPS live terverifikasi & tersinkron ke Monitoring Maps.'
-                  );
-                  setPreAuthVerified({
-                    user: sessionJson.user as User,
-                    sessionId: gpsJson.sessionId || sessId,
-                    latitude: gpsJson.latitude,
-                    longitude: gpsJson.longitude,
-                    accuracyMeters:
-                      typeof gpsJson.accuracy === 'number' ? Math.round(gpsJson.accuracy) : null,
-                    lastLocationAt: gpsJson.lastLocationAt || new Date().toISOString(),
-                    identifierKey: sessUser.username.toLowerCase(),
-                    passwordSnapshot: null,
-                    authenticatedWithPassword: false
-                  });
-                }
-              }
-            }
-            return;
-          }
-        }
-      } catch {}
-
-      if (cancelled) return;
-      const initialIdentifier = (
-        loginFlashError?.identifier ||
-        usernameInputRef.current?.value ||
-        safeLocalStorageGet(REMEMBERED_IDENTIFIER_STORAGE_KEY) ||
-        ''
-      ).trim();
-
-      if (initialIdentifier) {
-        if (!usernameEditedRef.current && initialIdentifier !== username) {
-          setUsername(initialIdentifier);
-        }
-        await resolveAccountRole(initialIdentifier, { force: true });
-      }
-    };
-
-    void initializeLoginIdentityAndSession();
-
-    // Detect browser password-manager autofill right after initial paint without touching GPS API
-    const autofillTimer = window.setTimeout(() => {
-      if (cancelled || usernameEditedRef.current) return;
-      const domVal = usernameInputRef.current?.value?.trim() || '';
-      if (domVal && domVal.toLowerCase() !== lastResolvedKeyRef.current) {
-        setUsername(domVal);
-        void resolveAccountRole(domVal);
-      }
-    }, 180);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(autofillTimer);
-      if (resolveAbortRef.current) {
-        resolveAbortRef.current.abort();
-      }
-    };
-  }, [loginFlashError?.identifier, resolveAccountRole]);
-
-  // Debounced role detection as user types/changes username or email
-  useEffect(() => {
-    const clean = username.trim();
-    const key = clean.toLowerCase();
-
-    const identityMismatch =
-      (preAuthVerified && !matchesIdentity(clean, preAuthVerified.user)) ||
-      (Boolean(capturedForIdentifierRef.current) && key !== capturedForIdentifierRef.current);
-
-    if (identityMismatch) {
-      setPreAuthVerified(null);
-      capturedPositionRef.current = null;
-      capturedForIdentifierRef.current = '';
-      setGpsBadgeStatus('GPS INACTIVE');
-      setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
-      setGpsInfoMessage(null);
-      setGpsErrorMessage(null);
-      setGpsErrorActionHint(null);
+    const initialIdentifier = (
+      loginFlashError?.identifier ||
+      safeLocalStorageGet(REMEMBERED_IDENTIFIER_STORAGE_KEY) ||
+      ''
+    ).trim();
+    if (initialIdentifier && !username) {
+      setUsername(initialIdentifier);
     }
-
-    if (key.length < 2) {
-      lastResolvedKeyRef.current = '';
-      setDetectedAccount(null);
-      return;
-    }
-    if (lastResolvedKeyRef.current === key) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      void resolveAccountRole(clean);
-    }, 220);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [username, preAuthVerified, matchesIdentity, resolveAccountRole]);
+  }, [loginFlashError?.identifier]);
 
   const tokenPolicy = validateStrongPasswordClient(tokenNewPassword, {
     username: tokenIdentifier.trim()
   });
 
   const handleUsernameChange = (nextVal: string) => {
-    usernameEditedRef.current = true;
     setUsername(nextVal);
     if (error) setError(null);
     if (errorActionHint) setErrorActionHint(null);
-  };
-
-  const handleActivateInstallerGps = async () => {
-    if (gpsActionInFlightRef.current || gpsBadgeStatus === 'REQUESTING' || loading) return;
-
-    const cleanUser = username.trim();
-    if (!cleanUser) {
-      setError('Nama pengguna atau email wajib diisi terlebih dahulu.');
-      return;
-    }
-
-    gpsActionInFlightRef.current = true;
-    setError(null);
-    setErrorActionHint(null);
-    clearLoginFlashError();
-    setGpsErrorMessage(null);
-    setGpsErrorActionHint(null);
-    setGpsInfoMessage(null);
-    setGpsBadgeStatus('REQUESTING');
-
-    try {
-      // Strictly user-gesture triggered live geolocation acquisition (maximumAge: 0)
-      const capture = await installerGpsTracker.captureDeviceGpsPosition();
-      if (!capture.ok || !capture.position || capture.latitude === undefined || capture.longitude === undefined) {
-        capturedPositionRef.current = null;
-        setPreAuthVerified(null);
-        setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
-        setGpsBadgeStatus('GPS FAILED');
-        const failMsg = capture.errorMessage || 'Gagal memperoleh koordinat GPS perangkat.';
-        setGpsErrorMessage(failMsg);
-        setGpsErrorActionHint(capture.actionHint || null);
-        toast.error(failMsg, 'Aktivasi GPS Gagal');
-        return;
-      }
-
-      capturedPositionRef.current = capture.position;
-      capturedForIdentifierRef.current = cleanUser.toLowerCase();
-      setGpsCoords({
-        latitude: capture.latitude,
-        longitude: capture.longitude,
-        accuracyMeters: capture.accuracyMeters ?? null
-      });
-
-      const matchesExistingSession =
-        existingAuthSession?.user.role === 'installer' &&
-        matchesIdentity(cleanUser, existingAuthSession.user);
-
-      // Case 1: Active authenticated browser cookie session already exists for this Installer -> sync without duplicate session
-      if (matchesExistingSession && existingAuthSession?.user.id) {
-        const syncRes = await installerGpsTracker.syncExistingAuthenticatedSession({
-          userId: existingAuthSession.user.id,
-          role: 'installer',
-          sessionId: existingAuthSession.sessionId,
-          preCapturedPosition: capture.position
-        });
-
-        if (!syncRes.ok) {
-          capturedPositionRef.current = null;
-          capturedForIdentifierRef.current = '';
-          setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
-          setPreAuthVerified(null);
-          setGpsBadgeStatus('GPS FAILED');
-          const failCode = syncRes.reason || 'MONITORING_SYNC_FAILED';
-          const pgCode = syncRes.diagnostic?.originalCode ? `PG:${syncRes.diagnostic.originalCode}` : null;
-          const diagPrefix = [failCode, pgCode].filter(Boolean).join(' · ');
-          const failMsg = syncRes.errorMessage || 'Gagal menyinkronkan lokasi ke Monitoring Maps.';
-          setGpsErrorMessage(diagPrefix ? `[${diagPrefix}] ${failMsg}` : failMsg);
-          setGpsErrorActionHint(syncRes.diagnostic?.hint || syncRes.actionHint || null);
-          toast.error(failMsg, 'Sinkronisasi Monitoring Maps Gagal');
-          return;
-        }
-
-        const confirmedSessionId = syncRes.sessionId || existingAuthSession.sessionId || '';
-        setExistingAuthSession(prev => (prev ? { ...prev, sessionId: confirmedSessionId } : prev));
-        setPreAuthVerified(prev => ({
-          user: prev?.user || (existingAuthSession.user as unknown as User),
-          accessToken: prev?.accessToken,
-          refreshToken: prev?.refreshToken,
-          expiresAt: prev?.expiresAt,
-          sessionId: confirmedSessionId,
-          sessionVersion: prev?.sessionVersion,
-          latitude: syncRes.latitude ?? capture.latitude!,
-          longitude: syncRes.longitude ?? capture.longitude!,
-          accuracyMeters: syncRes.accuracyMeters ?? capture.accuracyMeters ?? null,
-          lastLocationAt: new Date().toISOString(),
-          identifierKey: cleanUser.toLowerCase(),
-          passwordSnapshot: prev?.passwordSnapshot ?? null,
-          authenticatedWithPassword: Boolean(prev?.authenticatedWithPassword)
-        }));
-        setGpsBadgeStatus('GPS ACTIVE');
-        setGpsInfoMessage('GPS perangkat aktif & lokasi tersinkron ke Monitoring Maps.');
-        toast.success('GPS aktif dan tersinkron ke Monitoring Maps.', 'GPS ACTIVE');
-        return;
-      }
-
-      // Case 2: Credentials already filled -> authenticate & run CREATE_INSTALLER_TRACKING_SESSION + Monitoring Maps sync immediately
-      if (password) {
-        const loginRes = await fetch('/api/auth/login', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifier: cleanUser,
-            password,
-            gpsLocation: {
-              latitude: capture.latitude,
-              longitude: capture.longitude,
-              accuracy: capture.accuracyMeters ?? null,
-              speed:
-                typeof capture.position.coords.speed === 'number' &&
-                Number.isFinite(capture.position.coords.speed) &&
-                capture.position.coords.speed >= 0
-                  ? Number(capture.position.coords.speed.toFixed(2))
-                  : null,
-              heading:
-                typeof capture.position.coords.heading === 'number' &&
-                Number.isFinite(capture.position.coords.heading) &&
-                capture.position.coords.heading >= 0
-                  ? Number(capture.position.coords.heading.toFixed(1))
-                  : null,
-              timestamp: new Date(capture.position.timestamp || Date.now()).toISOString()
-            }
-          })
-        });
-        const loginData = await loginRes.json().catch(() => null);
-
-        if (!loginRes.ok || !loginData?.success) {
-          const code = String(loginData?.code || loginData?.diagnosticCode || '');
-          const isTrackingOrDbFailure =
-            isInstallerGpsGateFailureCode(code) ||
-            code === 'DATABASE_UNAVAILABLE' ||
-            code === 'DATABASE_PERMISSION_ERROR' ||
-            code === 'DATABASE_QUERY_ERROR';
-
-          if (isTrackingOrDbFailure) {
-            capturedPositionRef.current = null;
-            capturedForIdentifierRef.current = '';
-            setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
-            setGpsBadgeStatus('GPS FAILED');
-            const diagCode = loginData?.diagnostic?.originalCode
-              ? `PG:${loginData.diagnostic.originalCode}`
-              : null;
-            const diagLabel = [code, diagCode].filter(Boolean).join(' · ');
-            const msg =
-              loginData?.error ||
-              'Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.';
-            setGpsErrorMessage(diagLabel ? `[${diagLabel}] ${msg}` : msg);
-            if (loginData?.diagnostic?.hint) {
-              setGpsErrorActionHint(String(loginData.diagnostic.hint));
-            }
-            toast.error(msg, 'Tracking Session Gagal');
-            return;
-          }
-          setGpsBadgeStatus('GPS INACTIVE');
-          const authErrMsg =
-            loginData?.error ||
-            'Kata sandi atau kredensial tidak cocok. Koordinat GPS sudah terkonfirmasi; periksa kata sandi lalu coba lagi.';
-          setError(authErrMsg);
-          passwordInputRef.current?.focus();
-          return;
-        }
-
-        const authedUser = loginData.user as User;
-        const accessToken = loginData.tokens?.accessToken || loginData.token;
-        const refreshToken = loginData.tokens?.refreshToken;
-        const expiresIn = loginData.tokens?.expiresIn;
-        const expiresAt =
-          loginData.tokens?.expiresAt ||
-          (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
-        const sessionId = String(loginData.sessionId || '');
-
-        setExistingAuthSession({
-          user: {
-            id: authedUser.id,
-            username: authedUser.username,
-            name: authedUser.name,
-            role: authedUser.role,
-            contractor: authedUser.contractor,
-            area: authedUser.area
-          },
-          sessionId: sessionId || null
-        });
-
-        const syncRes = await installerGpsTracker.performAutomaticInitialGpsSync({
-          userId: authedUser.id,
-          role: authedUser.role,
-          sessionId,
-          accessToken,
-          preCapturedPosition: capture.position,
-          preSyncedLocation: loginData.trackingLocation || null
-        });
-
-        if (!syncRes.ok) {
-          capturedPositionRef.current = null;
-          capturedForIdentifierRef.current = '';
-          setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
-          setPreAuthVerified(null);
-          setGpsBadgeStatus('GPS FAILED');
-          const failCode = syncRes.reason || 'MONITORING_SYNC_FAILED';
-          const pgCode = syncRes.diagnostic?.originalCode ? `PG:${syncRes.diagnostic.originalCode}` : null;
-          const diagPrefix = [failCode, pgCode].filter(Boolean).join(' · ');
-          const failMsg = syncRes.errorMessage || 'Gagal menyinkronkan lokasi ke Monitoring Maps.';
-          setGpsErrorMessage(diagPrefix ? `[${diagPrefix}] ${failMsg}` : failMsg);
-          setGpsErrorActionHint(syncRes.diagnostic?.hint || syncRes.actionHint || null);
-          toast.error(failMsg, 'Sinkronisasi Monitoring Maps Gagal');
-          return;
-        }
-
-        setPreAuthVerified({
-          user: authedUser,
-          accessToken,
-          refreshToken,
-          expiresAt,
-          sessionId: syncRes.sessionId || sessionId,
-          sessionVersion: loginData.sessionVersion || (authedUser as any).sessionVersion || 1,
-          latitude: syncRes.latitude ?? capture.latitude,
-          longitude: syncRes.longitude ?? capture.longitude,
-          accuracyMeters: syncRes.accuracyMeters ?? capture.accuracyMeters ?? null,
-          lastLocationAt: new Date().toISOString(),
-          identifierKey: cleanUser.toLowerCase(),
-          passwordSnapshot: password,
-          authenticatedWithPassword: true
-        });
-        setGpsBadgeStatus('GPS ACTIVE');
-        setGpsInfoMessage(null);
-        toast.success('Lokasi GPS terkonfirmasi dan tersinkron ke Monitoring Maps.', 'Lokasi GPS Terkonfirmasi');
-        return;
-      }
-
-      // Case 3: Fresh coordinates captured cleanly before password was entered
-      setGpsBadgeStatus('GPS INACTIVE');
-      setGpsInfoMessage(null);
-      passwordInputRef.current?.focus();
-    } catch (err: any) {
-      capturedPositionRef.current = null;
-      capturedForIdentifierRef.current = '';
-      setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
-      setGpsBadgeStatus('GPS FAILED');
-      const errMsg = err?.message || 'Gagal menghubungi server untuk sinkronisasi GPS.';
-      setGpsErrorMessage(errMsg);
-      toast.error(errMsg, 'Konfirmasi GPS Gagal');
-    } finally {
-      gpsActionInFlightRef.current = false;
-    }
   };
 
   const handleTokenResetSubmit = async (e: React.FormEvent) => {
@@ -644,6 +164,195 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
     }
   };
 
+  const handleCancelInstallerConfirmation = () => {
+    if (confirmInFlightRef.current || isConfirmingPortal) return;
+    const cancelledPayload = pendingInstallerAuth;
+    setPendingInstallerAuth(null);
+    setConfirmError(null);
+    setConfirmActionHint(null);
+    setConfirmStageLabel(null);
+    stopLoading({ immediate: true });
+
+    if (cancelledPayload?.accessToken) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cancelledPayload.accessToken}`
+        }
+      }).catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    if (!isConfirmDialogOpen || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !confirmInFlightRef.current && !isConfirmingPortal) {
+        handleCancelInstallerConfirmation();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isConfirmDialogOpen, isConfirmingPortal]);
+
+  // Step C — Installer GPS Pairing + Operational Sync with Inline Compact Loading ONLY
+  const handleConfirmAndContinueInstaller = async () => {
+    if (confirmInFlightRef.current || isConfirmingPortal || !pendingInstallerAuth) return;
+
+    confirmInFlightRef.current = true;
+    setIsConfirmingPortal(true);
+    setConfirmError(null);
+    setConfirmActionHint(null);
+
+    let stopFloating = startFloatingLoading(
+      'installer_pairing_stage',
+      INSTALLER_CONFIRMATION_STAGE_LABELS.initializingSession
+    );
+    const setCompactStage = (label: string) => {
+      setConfirmStageLabel(label);
+      stopFloating();
+      stopFloating = startFloatingLoading('installer_pairing_stage', label);
+    };
+
+    try {
+      // Stage 1: Validate authenticated Installer session
+      setCompactStage(INSTALLER_CONFIRMATION_STAGE_LABELS.initializingSession);
+      if (!pendingInstallerAuth.user?.id || pendingInstallerAuth.user.role !== 'installer') {
+        throw {
+          message: 'Sesi autentikasi Installer tidak valid. Silakan login kembali.',
+          requireRelogin: true
+        };
+      }
+
+      const authHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(pendingInstallerAuth.accessToken
+          ? { Authorization: `Bearer ${pendingInstallerAuth.accessToken}` }
+          : {})
+      };
+      const sessionRes = await fetch('/api/auth/session', {
+        method: 'GET',
+        credentials: 'include',
+        headers: authHeaders
+      });
+      const sessionJson = await sessionRes.json().catch(() => null);
+      if (!sessionRes.ok || !sessionJson?.authenticated || sessionJson?.user?.role !== 'installer') {
+        throw {
+          message: 'Sesi login Installer telah berakhir atau tidak tervalidasi. Silakan login ulang.',
+          requireRelogin: true
+        };
+      }
+
+      const activeSessionId =
+        String(sessionJson?.session?.sessionId || pendingInstallerAuth.sessionId || '').trim();
+
+      // Stage 2: Check geolocation permission & acquire real device coordinates
+      setCompactStage(INSTALLER_CONFIRMATION_STAGE_LABELS.acquiringGps);
+      const gpsCapture = await installerGpsTracker.captureDeviceGpsPosition();
+      if (
+        !gpsCapture.ok ||
+        !gpsCapture.position ||
+        typeof gpsCapture.latitude !== 'number' ||
+        typeof gpsCapture.longitude !== 'number'
+      ) {
+        throw {
+          message:
+            gpsCapture.errorMessage ||
+            'Gagal mengambil koordinat GPS perangkat. Pastikan izin lokasi dan GPS aktif.',
+          actionHint: gpsCapture.actionHint
+        };
+      }
+
+      // Stage 3: Sync operational configuration/bootstrap shell for Installer
+      setCompactStage(INSTALLER_CONFIRMATION_STAGE_LABELS.syncingData);
+      const bootstrapSync = await syncPendingInstallerOperationalData(pendingInstallerAuth, {
+        syncWorkOrders: false
+      });
+      if (!bootstrapSync.ok) {
+        throw {
+          message:
+            bootstrapSync.error || 'Gagal menyinkronkan data operasional Installer dari server.'
+        };
+      }
+
+      // Stage 4: Execute GPS pairing & verify Monitoring Maps status = Location Fresh
+      setCompactStage(INSTALLER_CONFIRMATION_STAGE_LABELS.pairingGps);
+      const pairingRes = await installerGpsTracker.performAutomaticInitialGpsSync({
+        userId: pendingInstallerAuth.user.id,
+        role: 'installer',
+        sessionId: activeSessionId || undefined,
+        accessToken: pendingInstallerAuth.accessToken,
+        preCapturedPosition: gpsCapture.position
+      });
+      if (
+        !pairingRes.ok ||
+        typeof pairingRes.latitude !== 'number' ||
+        typeof pairingRes.longitude !== 'number'
+      ) {
+        throw {
+          message:
+            pairingRes.errorMessage ||
+            'GPS pairing gagal diverifikasi pada sistem tracking Installer.',
+          actionHint: pairingRes.actionHint
+        };
+      }
+
+      // Stage 5: Hydrate assigned Work Orders now that GPS pairing is verified & open Portal Installer
+      setCompactStage(INSTALLER_CONFIRMATION_STAGE_LABELS.openingPortal);
+      const woSync = await syncPendingInstallerOperationalData(pendingInstallerAuth, {
+        syncWorkOrders: true
+      });
+      if (!woSync.ok) {
+        throw {
+          message:
+            woSync.error || 'Gagal menyinkronkan Work Order Installer setelah GPS pairing.'
+        };
+      }
+
+      const completeRes = await completePreAuthenticatedInstallerLogin({
+        ...pendingInstallerAuth,
+        sessionId: pairingRes.sessionId || activeSessionId || '',
+        latitude: pairingRes.latitude,
+        longitude: pairingRes.longitude,
+        accuracyMeters: pairingRes.accuracyMeters ?? gpsCapture.accuracyMeters ?? null,
+        lastLocationAt: new Date().toISOString()
+      });
+
+      if (!completeRes.success || !completeRes.user) {
+        throw {
+          message: completeRes.error || 'Gagal membuka Portal Installer.'
+        };
+      }
+
+      stopFloating();
+      setPendingInstallerAuth(null);
+      setConfirmError(null);
+      setConfirmActionHint(null);
+      toast.success(`Selamat datang kembali, ${completeRes.user.name}!`, 'LOGIN BERHASIL');
+      onLoginSuccess?.('installer');
+    } catch (err: any) {
+      stopFloating();
+      const errMsg =
+        err?.message || 'Proses GPS pairing atau sinkronisasi Installer gagal. Silakan coba lagi.';
+      const hint = err?.actionHint || null;
+      toast.error(errMsg, 'GPS Pairing Gagal');
+
+      if (err?.requireRelogin) {
+        setPendingInstallerAuth(null);
+        setError(errMsg);
+      } else {
+        setConfirmError(errMsg);
+        setConfirmActionHint(hint);
+      }
+    } finally {
+      confirmInFlightRef.current = false;
+      setIsConfirmingPortal(false);
+      setConfirmStageLabel(null);
+    }
+  };
+
+  // Step A — Clean Authentication (No GPS calls or GPS blocking pre-login)
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loginInFlightRef.current) return;
@@ -667,34 +376,6 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       safeLocalStorageRemove(REMEMBERED_IDENTIFIER_STORAGE_KEY);
     }
 
-    // Strict Login Blocking & Deduplication for detected Installer accounts
-    if (isInstallerDetected) {
-      if (gpsBadgeStatus === 'REQUESTING' || gpsActionInFlightRef.current) {
-        setError('Sedang memverifikasi sinyal GPS perangkat. Tunggu hingga proses selesai.');
-        return;
-      }
-      if (gpsBadgeStatus === 'GPS FAILED') {
-        const failMsg =
-          gpsErrorMessage ||
-          'GPS perangkat gagal dideteksi atau disinkronkan ke Monitoring Maps. Konfirmasi ulang lokasi GPS sebelum login.';
-        setError(failMsg);
-        setErrorActionHint(
-          gpsErrorActionHint ||
-            'Tekan "Coba Lagi" pada konfirmasi lokasi GPS untuk meminta izin lokasi dan menyinkronkan ke Monitoring Maps.'
-        );
-        toast.error(failMsg, 'Verifikasi GPS & Monitoring Maps');
-        return;
-      }
-      if (gpsBadgeStatus === 'GPS INACTIVE' && !capturedPositionRef.current) {
-        const requireClickMsg =
-          'Akun Installer wajib melakukan Konfirmasi Lokasi GPS terlebih dahulu sebelum masuk ke sistem.';
-        setError(requireClickMsg);
-        setErrorActionHint('Tekan "Konfirmasi Lokasi GPS" di atas untuk memperoleh koordinat perangkat Anda.');
-        toast.warning(requireClickMsg, 'Konfirmasi GPS Diperlukan');
-        return;
-      }
-    }
-
     loginInFlightRef.current = true;
     setLoading(true);
     setActiveStageLabel(INSTALLER_AUTO_GPS_STAGE_LABELS.verifying_account);
@@ -703,54 +384,30 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       INSTALLER_AUTO_GPS_STAGE_LABELS.verifying_account
     );
 
-    const updateCompactStage = (stageLabel: string) => {
-      setActiveStageLabel(stageLabel);
-      stopFloating();
-      stopFloating = startFloatingLoading('staff_auth_stage', stageLabel);
-    };
-
     try {
-      // Zero duplicate tracking sessions: if already password-authenticated + GPS ACTIVE for exact credentials, enter directly
-      const canUsePreAuthSession =
-        isInstallerDetected &&
-        gpsBadgeStatus === 'GPS ACTIVE' &&
-        preAuthVerified &&
-        preAuthVerified.authenticatedWithPassword &&
-        preAuthVerified.passwordSnapshot === password &&
-        matchesIdentity(cleanUser, preAuthVerified.user) &&
-        preAuthVerified.sessionId;
-
-      if (canUsePreAuthSession && preAuthVerified) {
-        updateCompactStage(INSTALLER_AUTO_GPS_STAGE_LABELS.opening_portal);
-        const completeRes = await completePreAuthenticatedInstallerLogin(preAuthVerified);
-        if (completeRes.success && completeRes.user) {
+      const res = await login(cleanUser, password, {
+        deferInstallerPortalEntry: true,
+        onStageChange: stageLabel => {
+          setActiveStageLabel(stageLabel);
           stopFloating();
-          if (completeRes.user.mustChangePassword) {
-            stopLoading({ immediate: true });
-          }
-          toast.success(`Selamat datang kembali, ${completeRes.user.name}!`, 'LOGIN BERHASIL');
-          onLoginSuccess?.(completeRes.user.role);
-          return;
+          stopFloating = startFloatingLoading('staff_auth_stage', stageLabel);
         }
+      });
+
+      if (res.success && res.pendingInstallerConfirmation && res.pendingInstallerPayload) {
+        stopFloating();
+        stopLoading({ immediate: true });
+        setConfirmError(null);
+        setConfirmActionHint(null);
+        setPendingInstallerAuth(res.pendingInstallerPayload);
+        return;
       }
 
-      const res = await login(cleanUser, password, {
-        onStageChange: updateCompactStage,
-        preCapturedPosition: capturedPositionRef.current
-      });
       if (res.success && res.user) {
         stopFloating();
-        if (res.user.role === 'installer') {
-          setGpsBadgeStatus('GPS ACTIVE');
-        }
         if (res.user.mustChangePassword) {
           stopLoading({ immediate: true });
         } else if (res.user.role !== 'installer') {
-          startLoading({
-            fullScreen: true,
-            title: 'Initializing Account',
-            subtitle: 'Synchronizing Session & Staff Credentials'
-          });
           startLoading({
             fullScreen: true,
             title: 'Preparing Workspace',
@@ -762,13 +419,11 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       } else {
         stopFloating();
         stopLoading({ immediate: true });
-        const errorMsg = res.error || 'Kredensial login tidak valid. Pastikan nama pengguna dan kata sandi benar.';
+        const errorMsg =
+          res.error || 'Kredensial login tidak valid. Pastikan nama pengguna dan kata sandi benar.';
         setError(errorMsg);
         setErrorActionHint(res.actionHint || null);
-
-        const isGpsGateError =
-          isInstallerGpsGateFailureCode(res.errorCode) ||
-          isInstallerGpsGateFailureCode(res.diagnosticCode);
+        toast.error(errorMsg, 'Login Gagal');
 
         const dbOutageErrorCodes = new Set([
           'DATABASE_UNAVAILABLE',
@@ -782,8 +437,6 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           'DATABASE_PERMISSION_ERROR',
           'DATABASE_QUERY_ERROR',
           'SESSION_PERSIST_FAILED',
-          'TRACKING_SESSION_INIT_FAILED',
-          'TRACKING_SESSION_INSERT_FAILED',
           'RLS_PERMISSION_DENIED',
           'SERVER_INIT_ERROR',
           'HTML_PROXY_ERROR',
@@ -792,8 +445,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         const normalizedCode = String(res.errorCode || '').trim().toUpperCase();
         const normalizedDiagCode = String(res.diagnosticCode || '').trim().toUpperCase();
         const isDbOutageError =
-          dbOutageErrorCodes.has(normalizedCode) ||
-          dbOutageErrorCodes.has(normalizedDiagCode);
+          dbOutageErrorCodes.has(normalizedCode) || dbOutageErrorCodes.has(normalizedDiagCode);
         const isNetworkOrTimeoutError =
           res.errorCode === 'auth/network-request-failed' ||
           res.errorCode === 'NETWORK_OFFLINE' ||
@@ -802,16 +454,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         const techDetails = res.technicalDetails || errorMsg;
         const backendErrorCode = res.diagnosticCode || res.errorCode;
 
-        if (isGpsGateError) {
-          setGpsBadgeStatus('GPS FAILED');
-          setGpsErrorMessage(errorMsg);
-          setGpsErrorActionHint(res.actionHint || null);
-          capturedPositionRef.current = null;
-          capturedForIdentifierRef.current = '';
-          setGpsCoords({ latitude: null, longitude: null, accuracyMeters: null });
-          setPreAuthVerified(null);
-          toast.error(errorMsg, 'Verifikasi GPS & Monitoring Maps');
-        } else if (res.errorCode === 'ACCOUNT_NOT_FOUND' || res.errorCode === 'auth/user-not-found') {
+        if (res.errorCode === 'ACCOUNT_NOT_FOUND' || res.errorCode === 'auth/user-not-found') {
           showGlobalError({
             errorCode: 'MJ-AUTH-002',
             backendErrorCode,
@@ -888,36 +531,13 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             requestId: res.requestId,
             module: 'Authentication',
             operation: 'Staff Network Connection',
-            description: normalizedCode === 'TIMEOUT' ? 'Permintaan autentikasi melebihi batas waktu.' : 'Koneksi jaringan terputus.',
+            description:
+              normalizedCode === 'TIMEOUT'
+                ? 'Permintaan autentikasi melebihi batas waktu.'
+                : 'Koneksi jaringan terputus.',
             message: errorMsg,
             technicalDetails: techDetails,
             severity: 'HIGH',
-            status: 'OPEN'
-          });
-        } else if (String(errorMsg || '').includes('dinonaktifkan')) {
-          showGlobalError({
-            errorCode: 'MJ-AUTH-003',
-            backendErrorCode,
-            requestId: res.requestId,
-            module: 'Authentication',
-            operation: 'Staff Account Status',
-            description: 'Akun staf dinonaktifkan.',
-            message: 'Akun telah dinonaktifkan oleh Administrator.',
-            technicalDetails: techDetails,
-            severity: 'HIGH',
-            status: 'OPEN'
-          });
-        } else if (String(errorMsg || '').includes('tidak ditemukan') || String(errorMsg || '').includes('tidak terdaftar')) {
-          showGlobalError({
-            errorCode: 'MJ-AUTH-002',
-            backendErrorCode,
-            requestId: res.requestId,
-            module: 'Authentication',
-            operation: 'Staff Identity Lookup',
-            description: 'Identitas staf tidak terdaftar.',
-            message: 'Akun staf tidak ditemukan dalam direktori MoraJaws.',
-            technicalDetails: techDetails,
-            severity: 'MEDIUM',
             status: 'OPEN'
           });
         } else {
@@ -940,6 +560,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
       stopLoading({ immediate: true });
       const errTxt = err?.message || 'Terjadi gangguan saat menghubungkan ke server autentikasi.';
       setError(errTxt);
+      toast.error(errTxt, 'Login Gagal');
       showGlobalError({
         errorCode: 'MJ-SYS-001',
         module: 'Authentication',
@@ -957,12 +578,128 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
     }
   };
 
+  const confirmationDialogNode =
+    isConfirmDialogOpen && pendingInstallerAuth ? (
+      <div
+        role="presentation"
+        style={{ zIndex: confirmDialogZ }}
+        onClick={() => {
+          if (!isConfirmingPortal) handleCancelInstallerConfirmation();
+        }}
+        className="fixed inset-0 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4 animate-in fade-in duration-150"
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="installer-login-confirm-title"
+          aria-describedby="installer-login-confirm-desc"
+          data-testid="installer-login-confirmation-dialog"
+          onClick={e => e.stopPropagation()}
+          className="relative w-full max-w-md rounded-2xl bg-white/95 dark:bg-[#0D0A28]/95 border border-[var(--theme-primary-border)] dark:border-white/[0.16] shadow-[0_24px_60px_-12px_rgba(67,56,202,0.3)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] backdrop-blur-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+        >
+          <div className="h-1 w-full bg-gradient-to-r from-[#7135B5] via-[#A380FE] to-[#10B981]" />
+
+          <div className="p-5 sm:p-6 space-y-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/35 text-emerald-600 dark:text-emerald-300 flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h2
+                  id="installer-login-confirm-title"
+                  className="font-display font-bold text-base text-[#1E1B3A] dark:text-white"
+                >
+                  Login Berhasil
+                </h2>
+                <p
+                  id="installer-login-confirm-desc"
+                  className="text-xs sm:text-[13px] text-[var(--theme-text-secondary)] dark:text-white/80 leading-relaxed mt-1"
+                >
+                  Selamat Bekerja Team. Lanjutkan untuk membuka Portal Installer.
+                </p>
+                <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F4F1FF] dark:bg-white/[0.08] border border-[#DDD6FE] dark:border-white/[0.12] text-[11px] font-semibold text-[#4C1D95] dark:text-purple-200">
+                  <Navigation className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    {pendingInstallerAuth.user.name}
+                    {pendingInstallerAuth.user.area ? ` • ${pendingInstallerAuth.user.area}` : ''}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {isConfirmingPortal && confirmStageLabel && (
+              <div
+                data-testid="installer-confirm-inline-loading"
+                className="px-3.5 py-2.5 rounded-xl bg-[#F4F1FF] dark:bg-[#19123B]/90 border border-[#DDD6FE] dark:border-violet-400/30 flex items-center gap-2.5 text-xs text-[#4C1D95] dark:text-cyan-100"
+              >
+                <Loader2 className="w-4 h-4 text-[#7C3AED] dark:text-cyan-300 animate-spin shrink-0" />
+                <span className="font-semibold truncate">{confirmStageLabel}</span>
+              </div>
+            )}
+
+            {confirmError && !isConfirmingPortal && (
+              <div
+                role="alert"
+                data-testid="installer-confirm-error"
+                className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/80 text-xs text-rose-800 dark:text-rose-200 flex items-start gap-2.5"
+              >
+                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="space-y-1 flex-1 min-w-0">
+                  <div className="font-semibold leading-snug">{confirmError}</div>
+                  {confirmActionHint && (
+                    <p className="text-[11px] text-rose-700/90 dark:text-rose-200/80 leading-snug">
+                      {confirmActionHint}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                data-testid="installer-confirm-cancel-btn"
+                disabled={isConfirmingPortal}
+                onClick={handleCancelInstallerConfirmation}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[var(--theme-border-strong)] dark:border-white/[0.16] bg-[var(--theme-surface-soft)] dark:bg-white/[0.06] hover:bg-slate-100 dark:hover:bg-white/[0.12] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white/90 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              >
+                Batal
+              </button>
+
+              <button
+                type="button"
+                data-testid="installer-confirm-continue-btn"
+                disabled={isConfirmingPortal}
+                onClick={handleConfirmAndContinueInstaller}
+                className="min-h-[44px] px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#7C3AED] via-[#6D28D9] to-[#4F46E5] hover:brightness-110 border border-purple-300/40 shadow-[0_3px_0_#4C1D95,0_8px_18px_-4px_rgba(109,40,217,0.45)] flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {isConfirmingPortal ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    <span className="truncate">{confirmStageLabel || 'Memproses...'}</span>
+                  </>
+                ) : confirmError ? (
+                  <>
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    <span>Coba Lagi</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Konfirmasi &amp; Lanjutkan</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    ) : null;
+
   return (
     <div className="min-h-screen bg-[var(--theme-bg)] dark:bg-[#070B24] flex flex-col justify-center items-center p-4 sm:p-6 lg:p-8 relative overflow-hidden transition-colors selection:bg-purple-500/30 selection:text-white pt-safe pb-safe">
-      {/* Dual-Theme Official Visual Identity Background (Light Crystal Sky / Dark Deep Space + Neon Fiber Optic) */}
       <ThemeBrandBackground variant="login" />
 
-      {/* Subtle Floating MoraJaws Rocket Emblem on Desktop Horizon */}
       <div
         aria-hidden="true"
         className="hidden lg:block fixed bottom-10 right-10 z-[1] pointer-events-none opacity-90 drop-shadow-[0_12px_28px_rgba(113,53,181,0.32)]"
@@ -994,7 +731,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           </p>
         </div>
 
-        {/* Login Card: Dual-Theme Frosted Crystal Glass (Light Mist Pearl / Dark Midnight Aurora) */}
+        {/* Login Card */}
         <div className="w-full bg-white/85 dark:bg-[#0D0A28]/78 border border-white/95 dark:border-white/[0.16] rounded-2xl shadow-[0_24px_60px_-14px_rgba(67,56,202,0.18),0_0_0_1px_rgba(216,204,243,0.7)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.2)] p-5 sm:p-8 backdrop-blur-2xl relative overflow-hidden">
           <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#7135B5]/80 via-[#A380FE] to-[#DAB9FF]/80" />
           {(error || loginFlashError?.message) && (
@@ -1048,17 +785,12 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                   placeholder="Masukkan nama pengguna atau email"
                   value={username}
                   onChange={e => handleUsernameChange(e.target.value)}
-                  onBlur={() => {
-                    if (username.trim().length >= 2) {
-                      void resolveAccountRole(username.trim());
-                    }
-                  }}
                   className="w-full pl-10 pr-3.5 py-2.5 min-h-[44px] bg-[var(--theme-surface-soft)] dark:bg-white/[0.07] border border-[var(--theme-border-strong)] dark:border-white/[0.16] rounded-xl text-sm sm:text-xs font-medium text-[#1E1B3A] dark:text-white placeholder-[var(--theme-text-muted)] dark:placeholder-white/40 shadow-[inset_0_2px_4px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[inset_0_2px_4px_rgba(0,0,0,0.2)] focus:outline-hidden focus:ring-2 focus:ring-[#7C3AED]/35 dark:focus:ring-purple-400/50 focus:bg-white dark:focus:bg-white/[0.11] transition-all"
                 />
               </div>
             </div>
 
-            {/* Password field with show/hide toggle */}
+            {/* Password field */}
             <div>
               <label className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-slate-200 mb-1.5">
                 Kata Sandi
@@ -1082,6 +814,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute inset-y-0 right-0 pr-3 min-w-[44px] flex items-center justify-center text-[#64748B] hover:text-[#1E1B3A] dark:text-white/50 dark:hover:text-white transition-colors cursor-pointer"
                   title={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                   tabIndex={-1}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -1102,21 +835,6 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
               </label>
             </div>
 
-            {/* Role-detected Installer subtle GPS confirmation action (strictly rendered ONLY for Installer) */}
-            <InstallerGpsActivationButton
-              visible={isInstallerDetected}
-              status={gpsBadgeStatus}
-              onActivate={handleActivateInstallerGps}
-              disabled={loading}
-              latitude={gpsCoords.latitude}
-              longitude={gpsCoords.longitude}
-              accuracyMeters={gpsCoords.accuracyMeters}
-              infoMessage={gpsInfoMessage}
-              errorMessage={gpsErrorMessage}
-              actionHint={gpsErrorActionHint}
-              installerName={detectedAccount?.name}
-            />
-
             {loading && activeStageLabel && (
               <div
                 data-testid="login-compact-stage-indicator"
@@ -1130,7 +848,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
             {/* Submit button */}
             <button
               type="submit"
-              disabled={loading || (isInstallerDetected && gpsBadgeStatus === 'REQUESTING')}
+              disabled={loading}
               className="w-full mt-2 min-h-[48px] py-3 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-[#7C3AED] via-[#6D28D9] to-[#4F46E5] hover:brightness-110 border border-purple-300/40 shadow-[0_4px_0_#4C1D95,0_10px_22px_-4px_rgba(109,40,217,0.45)] flex items-center justify-center gap-2 cursor-pointer active:translate-y-0.5 transition-all disabled:opacity-60 disabled:cursor-not-allowed whitespace-nowrap"
             >
               {loading ? (
@@ -1274,6 +992,10 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           </div>
         </div>
       </div>
+
+      {typeof document !== 'undefined' && confirmationDialogNode
+        ? createPortal(confirmationDialogNode, document.body)
+        : confirmationDialogNode}
     </div>
   );
 };

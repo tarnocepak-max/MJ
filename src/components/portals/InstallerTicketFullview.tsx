@@ -1242,64 +1242,66 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     };
   }, [activeTicket.id, sendTypingIndicator]);
 
+  const attachChatFile = (file: File) => {
+    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+    if (!validTypes.includes(file.type)) {
+      const msg = 'Format foto harus JPG, JPEG, PNG, atau WebP.';
+      setChatError(msg);
+      toast.error(msg, 'Format Tidak Didukung');
+      setTimeout(() => setChatError(null), 4000);
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      const msg = `Ukuran file "${file.name}" melebihi batas 5MB.`;
+      setChatError(msg);
+      toast.error(msg, 'File Terlalu Besar');
+      setTimeout(() => setChatError(null), 4000);
+      return;
+    }
+
+    const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
+    const localPreviewUrl = URL.createObjectURL(file);
+    setChatAttachments(prev => [
+      ...prev,
+      {
+        id: tempId,
+        type: 'image',
+        url: localPreviewUrl,
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: file.type,
+        uploadStatus: 'uploading'
+      }
+    ]);
+
+    uploadChatAttachment(activeTicket.id, file)
+      .then(res => {
+        if (res.success && res.attachment) {
+          setChatAttachments(prev =>
+            prev.map(a => (a.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : a))
+          );
+          toast.info(`Foto "${file.name}" terunggah & siap dikirim.`, 'Lampiran Ditambahkan');
+        } else {
+          setChatAttachments(prev =>
+            prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: res.error } : a))
+          );
+          toast.error(res.error || `Gagal mengunggah "${file.name}".`, 'Upload Gagal');
+        }
+      })
+      .catch(() => {
+        setChatAttachments(prev =>
+          prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: 'Upload gagal' } : a))
+        );
+        toast.error(`Gagal mengunggah "${file.name}".`, 'Upload Gagal');
+      });
+  };
+
   const handleChatFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach(file => {
-      const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
-      if (!validTypes.includes(file.type)) {
-        const msg = 'Format foto harus JPG, JPEG, PNG, atau WebP.';
-        setChatError(msg);
-        toast.error(msg, 'Format Tidak Didukung');
-        setTimeout(() => setChatError(null), 4000);
-        return;
-      }
-
-      if (file.size > 5 * 1024 * 1024) {
-        const msg = `Ukuran file "${file.name}" melebihi batas 5MB.`;
-        setChatError(msg);
-        toast.error(msg, 'File Terlalu Besar');
-        setTimeout(() => setChatError(null), 4000);
-        return;
-      }
-
-      const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
-      const localPreviewUrl = URL.createObjectURL(file);
-      setChatAttachments(prev => [
-        ...prev,
-        {
-          id: tempId,
-          type: 'image',
-          url: localPreviewUrl,
-          fileName: file.name,
-          fileSize: file.size,
-          mimeType: file.type,
-          uploadStatus: 'uploading'
-        }
-      ]);
-
-      uploadChatAttachment(activeTicket.id, file)
-        .then(res => {
-          if (res.success && res.attachment) {
-            setChatAttachments(prev =>
-              prev.map(a => (a.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : a))
-            );
-            toast.info(`Foto "${file.name}" terunggah & siap dikirim.`, 'Lampiran Ditambahkan');
-          } else {
-            setChatAttachments(prev =>
-              prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: res.error } : a))
-            );
-            toast.error(res.error || `Gagal mengunggah "${file.name}".`, 'Upload Gagal');
-          }
-        })
-        .catch(() => {
-          setChatAttachments(prev =>
-            prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: 'Upload gagal' } : a))
-          );
-          toast.error(`Gagal mengunggah "${file.name}".`, 'Upload Gagal');
-        });
-    });
+    Array.from(files).forEach(attachChatFile);
 
     if (chatFileInputRef.current) {
       chatFileInputRef.current.value = '';
@@ -3294,6 +3296,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         onActivateChat={() => setIsChatActive(true)}
         onSelectCategory={handleChatCategorySelect}
         onFileSelect={handleChatFileSelect}
+        onAttachFile={attachChatFile}
         onRemoveAttachment={handleRemoveAttachment}
         onSendMessage={handleSendChatMessage}
         onZoomImage={url => setLightboxState({ url })}
@@ -3385,6 +3388,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           woNumber={activeTicket.woNumber}
           technicianName={currentUser.name || activeTicket.installerName || 'Teknisi'}
           customerName={activeTicket.customerName}
+          customerId={activeTicket.customerId || activeTicket.idCustomer || ''}
           onConfirmPhoto={handleConfirmCameraCapture}
         />
       )}
@@ -3421,6 +3425,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 : 'Arahkan kamera ke stiker barcode atau QR Code Serial Number perangkat'
             }
             woNumber={activeTicket.woNumber}
+            technicianName={currentUser.name || activeTicket.installerName || 'Teknisi'}
+            customerId={activeTicket.customerId || activeTicket.idCustomer || ''}
             initialSerialNumber={ontSerialNumber}
             onConfirmSerialNumber={handleConfirmBarcodeSn}
           />

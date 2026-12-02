@@ -135,6 +135,10 @@ import {
   findImportWorkOrdersByDateInSupabase
 } from './server/supabaseAdapter.ts';
 import {
+  reverseGeocodeCoordinates,
+  validateReverseGeocodeCoordinates
+} from './server/reverseGeocodeService.ts';
+import {
   evaluatePhotoEvidenceCompleteness,
   evaluateReportPhotoEvidenceRequirement,
   buildPhotoEvidenceIncompleteErrorMessage,
@@ -22044,6 +22048,55 @@ export async function createExpressApp(options?: {
       return res.json({ success: true, location: result.view });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Gagal memperbarui status GPS Installer.' });
+    }
+  });
+
+  app.get('/api/geo/reverse', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = req.user!;
+      if (!['super_admin', 'dispatch', 'leader', 'installer'].includes(user.role)) {
+        return res.status(403).json({
+          success: false,
+          error: 'Akses Ditolak: Role Anda tidak memiliki izin akses layanan reverse geocoding.',
+          code: 'GEO_REVERSE_FORBIDDEN'
+        });
+      }
+
+      const rateRes = checkPasswordEndpointRateLimit(`geo_reverse:${user.id}`, 30, 60 * 1000);
+      if (!rateRes.allowed) {
+        return res.status(429).json({
+          success: false,
+          error: `Terlalu banyak permintaan reverse geocode. Coba kembali dalam ${rateRes.retryAfterSeconds} detik.`,
+          code: 'RATE_LIMITED',
+          retryAfterSeconds: rateRes.retryAfterSeconds
+        });
+      }
+
+      const validation = validateReverseGeocodeCoordinates(req.query.lat, req.query.lng);
+      if (validation.valid === false || 'error' in validation) {
+        return res.status(400).json({
+          success: false,
+          error: 'error' in validation ? validation.error : 'Parameter koordinat tidak valid.',
+          code: 'INVALID_COORDINATES'
+        });
+      }
+
+      const result = await reverseGeocodeCoordinates(validation.latitude, validation.longitude);
+      return res.json({
+        success: true,
+        kecamatan: result.kecamatan,
+        daerah: result.daerah,
+        cached: result.cached,
+        provider: result.provider
+      });
+    } catch {
+      return res.json({
+        success: true,
+        kecamatan: null,
+        daerah: null,
+        cached: false,
+        provider: String(process.env.GEOCODER_PROVIDER || 'nominatim')
+      });
     }
   });
 

@@ -59,6 +59,8 @@
     <script>
       (function () {
         var shown = false;
+        var GUARD_KEY = 'morajaws_chunk_preload_reload_guard';
+        var GUARD_COOLDOWN_MS = 60000;
         window.__MORAJAWS_BOOTED__ = false;
 
         function clearFallbackIfPresent() {
@@ -69,9 +71,20 @@
           shown = false;
         }
 
+        function stripCacheBustParam() {
+          try {
+            if (!window.history || typeof window.history.replaceState !== 'function') return;
+            var url = new URL(window.location.href);
+            if (!url.searchParams.has('_mj_v')) return;
+            url.searchParams.delete('_mj_v');
+            window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+          } catch (_e) {}
+        }
+
         window.__MORAJAWS_MARK_BOOTED__ = function () {
           window.__MORAJAWS_BOOTED__ = true;
           clearFallbackIfPresent();
+          stripCacheBustParam();
         };
 
         function isReactMounted(root) {
@@ -103,6 +116,52 @@
           }
         }
 
+        function isModuleOrChunkFailureText(text) {
+          if (!text) return false;
+          var lower = String(text).toLowerCase();
+          return (
+            lower.indexOf('/assets/') !== -1 ||
+            lower.indexOf('failed to fetch dynamically imported module') !== -1 ||
+            lower.indexOf('importing a module script failed') !== -1 ||
+            lower.indexOf('error loading dynamically imported module') !== -1 ||
+            lower.indexOf('chunkloaderror') !== -1 ||
+            lower.indexOf('loading chunk') !== -1
+          );
+        }
+
+        function tryGuardedAssetReload(failedModule) {
+          try {
+            var storage = window.sessionStorage;
+            if (!storage) return false;
+            var now = Date.now();
+            var raw = storage.getItem(GUARD_KEY);
+            var parsed = raw ? JSON.parse(raw) : null;
+            if (
+              parsed &&
+              typeof parsed.attempts === 'number' &&
+              parsed.attempts >= 1 &&
+              typeof parsed.lastAttemptAt === 'number' &&
+              now - parsed.lastAttemptAt < GUARD_COOLDOWN_MS
+            ) {
+              return false;
+            }
+            storage.setItem(
+              GUARD_KEY,
+              JSON.stringify({
+                attempts: 1,
+                lastAttemptAt: now,
+                failedModule: String(failedModule || '').slice(0, 120)
+              })
+            );
+            var nextUrl = new URL(window.location.href);
+            nextUrl.searchParams.set('_mj_v', String(now));
+            window.location.replace(nextUrl.toString());
+            return true;
+          } catch (_e) {
+            return false;
+          }
+        }
+
         function showBootFallback(detail) {
           if (shown || window.__MORAJAWS_BOOTED__) return;
           var root = document.getElementById('root');
@@ -125,7 +184,11 @@
           if (reloadBtn) {
             reloadBtn.onclick = function () {
               try {
-                window.sessionStorage && window.sessionStorage.removeItem('morajaws_chunk_preload_reload_guard');
+                window.sessionStorage && window.sessionStorage.removeItem(GUARD_KEY);
+                var freshUrl = new URL(window.location.href);
+                freshUrl.searchParams.set('_mj_v', String(Date.now()));
+                window.location.replace(freshUrl.toString());
+                return;
               } catch (_e) {}
               window.location.reload();
             };
@@ -144,7 +207,9 @@
             if (tag !== 'SCRIPT') return;
             var scriptSrc = target.getAttribute ? target.getAttribute('src') || target.src : target.src;
             if (!isSameOriginAppAsset(scriptSrc)) return;
-            showBootFallback('Gagal memuat modul skrip: ' + formatSafePath(scriptSrc));
+            var safePath = formatSafePath(scriptSrc);
+            if (tryGuardedAssetReload(safePath)) return;
+            showBootFallback('Gagal memuat modul skrip: ' + safePath);
             return;
           }
 
@@ -153,6 +218,7 @@
           // Ignore opaque cross-origin third-party script errors
           if (rawMsg === 'Script error.' && !isSameOriginAppAsset(file)) return;
           if (!rawMsg && !(ev && ev.error)) return;
+          if (isModuleOrChunkFailureText(rawMsg) && tryGuardedAssetReload(file || rawMsg)) return;
 
           var errName = ev && ev.error && ev.error.name ? ev.error.name + ': ' : '';
           var locSuffix = file && isSameOriginAppAsset(file) ? ' (' + formatSafePath(file).split('/').pop() + (ev.lineno ? ':' + ev.lineno : '') + ')' : '';
@@ -167,6 +233,7 @@
           var name = reason && reason.name ? String(reason.name) : '';
           var msg = reason && reason.message ? String(reason.message) : String(reason);
           if (name === 'AbortError') return;
+          if (isModuleOrChunkFailureText(msg) && tryGuardedAssetReload(msg)) return;
           showBootFallback((name ? name + ': ' : '') + msg);
         });
       })();

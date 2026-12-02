@@ -35,6 +35,8 @@ export interface LiveChatComposerProps {
   onDismissError?: () => void;
   categoryDropupTestId?: string;
   compact?: boolean;
+  cameraOnly?: boolean;
+  onOpenLiveCamera?: () => void;
 }
 
 /**
@@ -64,7 +66,9 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
   errorMessage,
   onDismissError,
   categoryDropupTestId = 'livechat-category-dropup',
-  compact = false
+  compact = false,
+  cameraOnly = false,
+  onOpenLiveCamera
 }) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -208,8 +212,8 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
         </div>
       )}
 
-      {/* Hidden File & Camera Inputs */}
-      {cameraInputRef && (
+      {/* Hidden File & Camera Inputs (omitted when Installer cameraOnly live camera is enforced) */}
+      {!cameraOnly && cameraInputRef && (
         <input
           ref={cameraInputRef}
           type="file"
@@ -219,14 +223,16 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
           className="hidden"
         />
       )}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/jpeg,image/png,image/webp,image/jpg"
-        multiple
-        onChange={onFileSelect}
-        className="hidden"
-      />
+      {!cameraOnly && (
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/jpg"
+          multiple
+          onChange={onFileSelect}
+          className="hidden"
+        />
+      )}
 
       {/* Two-Row LiveChat Composer */}
       <form
@@ -274,27 +280,35 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
             />
           )}
 
-          {/* Lampiran */}
-          <button
-            type="button"
-            data-testid="livechat-attach-btn"
-            disabled={isSubmitting}
-            onClick={() => fileInputRef.current?.click()}
-            className="h-8 sm:h-9 px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#273A60] bg-gradient-to-b from-white to-[var(--theme-surface-soft)] dark:bg-none dark:bg-[#15223D] hover:border-[var(--theme-secondary)] dark:hover:bg-[#1E3156] dark:hover:border-[#38BDF8]/60 text-[var(--theme-text-primary)] dark:text-[#93C5FD] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_var(--theme-border-strong)] dark:shadow-none active:translate-y-[1px] inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed transition-all"
-            title="Lampirkan Foto Lapangan"
-            aria-label="Lampirkan Foto"
-          >
-            <Paperclip className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#93C5FD] shrink-0" />
-            <span>Lampiran</span>
-          </button>
+          {/* Lampiran (Hidden in Installer cameraOnly mode) */}
+          {!cameraOnly && (
+            <button
+              type="button"
+              data-testid="livechat-attach-btn"
+              disabled={isSubmitting}
+              onClick={() => fileInputRef.current?.click()}
+              className="h-8 sm:h-9 px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#273A60] bg-gradient-to-b from-white to-[var(--theme-surface-soft)] dark:bg-none dark:bg-[#15223D] hover:border-[var(--theme-secondary)] dark:hover:bg-[#1E3156] dark:hover:border-[#38BDF8]/60 text-[var(--theme-text-primary)] dark:text-[#93C5FD] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_var(--theme-border-strong)] dark:shadow-none active:translate-y-[1px] inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed transition-all"
+              title="Lampirkan Foto Lapangan"
+              aria-label="Lampirkan Foto"
+            >
+              <Paperclip className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#93C5FD] shrink-0" />
+              <span>Lampiran</span>
+            </button>
+          )}
 
           {/* Kamera */}
-          {cameraInputRef && (
+          {(cameraOnly || cameraInputRef) && (
             <button
               type="button"
               data-testid="livechat-camera-btn"
               disabled={isSubmitting}
-              onClick={() => cameraInputRef.current?.click()}
+              onClick={() => {
+                if (cameraOnly && onOpenLiveCamera) {
+                  onOpenLiveCamera();
+                  return;
+                }
+                cameraInputRef?.current?.click();
+              }}
               className="h-8 sm:h-9 px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#273A60] bg-gradient-to-b from-white to-[var(--theme-surface-soft)] dark:bg-none dark:bg-[#15223D] hover:border-[var(--theme-secondary)] dark:hover:bg-[#1E3156] dark:hover:border-[#38BDF8]/60 text-[var(--theme-text-primary)] dark:text-[#93C5FD] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_var(--theme-border-strong)] dark:shadow-none active:translate-y-[1px] inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed transition-all"
               title="Ambil Foto Kamera"
               aria-label="Ambil Foto Kamera"

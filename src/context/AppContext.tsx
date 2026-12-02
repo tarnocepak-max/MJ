@@ -219,13 +219,16 @@ export interface LoginFlashError {
   role?: UserRole;
 }
 
-export interface PreAuthInstallerLoginPayload {
+export interface PendingInstallerAuthPayload {
   user: User;
   accessToken?: string;
   refreshToken?: string;
   expiresAt?: string;
   sessionId: string;
   sessionVersion?: number;
+}
+
+export interface PreAuthInstallerLoginPayload extends PendingInstallerAuthPayload {
   latitude: number;
   longitude: number;
   accuracyMeters?: number | null;
@@ -242,16 +245,27 @@ interface AppContextType {
     options?: {
       onStageChange?: (stageLabel: string) => void;
       preCapturedPosition?: GeolocationPosition | null;
+      deferInstallerPortalEntry?: boolean;
     }
   ) => Promise<{
     success: boolean;
     error?: string;
     user?: User;
+    pendingInstallerConfirmation?: boolean;
+    pendingInstallerPayload?: PendingInstallerAuthPayload;
     errorCode?: string;
     diagnosticCode?: string;
     requestId?: string;
     technicalDetails?: string;
     actionHint?: string;
+  }>;
+  syncPendingInstallerOperationalData: (
+    payload: PendingInstallerAuthPayload,
+    options?: { syncWorkOrders?: boolean }
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    errorCode?: string;
   }>;
   completePreAuthenticatedInstallerLogin: (
     payload: PreAuthInstallerLoginPayload
@@ -3964,11 +3978,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     options?: {
       onStageChange?: (stageLabel: string) => void;
       preCapturedPosition?: GeolocationPosition | null;
+      deferInstallerPortalEntry?: boolean;
     }
   ): Promise<{
     success: boolean;
     error?: string;
     user?: User;
+    pendingInstallerConfirmation?: boolean;
+    pendingInstallerPayload?: PendingInstallerAuthPayload;
     errorCode?: string;
     diagnosticCode?: string;
     requestId?: string;
@@ -4093,6 +4110,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const expiresAt = data.tokens?.expiresAt || (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
       let resolvedSessionId = data.sessionId || null;
 
+      // Two-step Installer login flow: pause before GPS pairing and portal entry until user confirms
+      if (authedUser.role === 'installer' && !authedUser.mustChangePassword && options?.deferInstallerPortalEntry) {
+        return {
+          success: true,
+          user: authedUser,
+          pendingInstallerConfirmation: true,
+          pendingInstallerPayload: {
+            user: authedUser,
+            accessToken,
+            refreshToken,
+            expiresAt,
+            sessionId: resolvedSessionId || '',
+            sessionVersion: data.sessionVersion || (authedUser as any).sessionVersion || 1
+          }
+        };
+      }
+
       // Mandatory Automatic Installer GPS & Monitoring Maps Synchronization Gate before granting Portal access
       if (authedUser.role === 'installer' && !authedUser.mustChangePassword) {
         const gpsResult = await installerGpsTracker.performAutomaticInitialGpsSync({
@@ -4216,6 +4250,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         errorCode: transport.code === 'TIMEOUT' || transport.code === 'NETWORK_ERROR' ? transport.code : 'AUTH_EXCEPTION',
         technicalDetails: `[${transport.code}] ${transport.message}`
       };
+    }
+  };
+
+  const syncPendingInstallerOperationalData = async (
+    payload: PendingInstallerAuthPayload,
+    options?: { syncWorkOrders?: boolean }
+  ): Promise<{ ok: boolean; error?: string; errorCode?: string }> => {
+    const authHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...(payload.accessToken ? { Authorization: `Bearer ${payload.accessToken}` } : {})
+    };
+    const combined = createCombinedSignal(undefined, DEFAULT_API_TIMEOUT_MS);
+    try {
+      const critRes = await fetch('/api/bootstrap?mode=critical', {
+        method: 'GET',
+        credentials: 'include',
+        signal: combined.signal,
+        headers: authHeaders
+      });
+      const critParsed = await parseSafeApiResponse<any>(critRes, '/api/bootstrap?mode=critical');
+      if (!critParsed.ok || !critParsed.data?.success) {
+        return {
+          ok: false,
+          error: critParsed.error || critParsed.data?.error || 'Gagal menyinkronkan data operasional Installer.',
+          errorCode: critParsed.code || critParsed.data?.code || 'BOOTSTRAP_SYNC_FAILED'
+        };
+      }
+      applyBootstrapHydration(critParsed.data, { isPhase2Full: false, headers: authHeaders });
+
+      if (options?.syncWorkOrders) {
+        const woRes = await fetch('/api/work-orders/progressive?phase=full&page=1&limit=250', {
+          method: 'GET',
+          credentials: 'include',
+          signal: combined.signal,
+          headers: authHeaders
+        });
+        const woParsed = await parseSafeApiResponse<any>(woRes, '/api/work-orders/progressive');
+        if (!woParsed.ok || !woParsed.data?.success) {
+          return {
+            ok: false,
+            error: woParsed.error || woParsed.data?.error || 'Gagal menyinkronkan daftar Work Order Installer.',
+            errorCode: woParsed.code || woParsed.data?.code || 'WORK_ORDERS_SYNC_FAILED'
+          };
+        }
+        const liveTodayWIB = getJakartaDateString(0);
+        const rawTickets: Ticket[] = Array.isArray(woParsed.data.tickets) ? woParsed.data.tickets : [];
+        const scopedToday = rawTickets.filter(
+          t => t && !t.isDeleted && !t.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB)
+        );
+        setTickets(scopedToday);
+        setWoCache('wo:full', scopedToday, woParsed.data.serverTime);
+      }
+
+      return { ok: true };
+    } catch (err: any) {
+      const effectiveErr = combined.didTimeout() ? createTimeoutError(DEFAULT_API_TIMEOUT_MS) : err;
+      const transport = formatApiTransportError(
+        effectiveErr,
+        'Gagal menyinkronkan data Installer ke server.',
+        DEFAULT_API_TIMEOUT_MS
+      );
+      return {
+        ok: false,
+        error: transport.message,
+        errorCode: transport.code
+      };
+    } finally {
+      combined.cleanup();
     }
   };
 
@@ -10771,6 +10873,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginFlashError,
         clearLoginFlashError,
         installerAutoGpsStage,
+        syncPendingInstallerOperationalData,
         completePreAuthenticatedInstallerLogin,
         loadCentralData,
         syncStage,
