@@ -44,6 +44,7 @@ import {
 } from '../services/woClassificationService';
 import { isTicketVisibleToInstallerToday } from '../services/woLifecycleService';
 import { countTicketMyRepublicWoAssigned } from '../services/ticketMyRepublicHelpers';
+import { shouldShowSyncLoadingToast } from '../utils/syncToastPolicy';
 import {
   installerGpsTracker,
   buildInstallerGpsFailure,
@@ -339,7 +340,7 @@ interface AppContextType {
   syncStatus: DataSyncStatus;
   lastSyncTime: string | null;
   syncError: string | null;
-  refreshDatabaseData: () => Promise<void>;
+  refreshDatabaseData: (options?: { userInitiated?: boolean }) => Promise<void>;
 
   // User Management (Super Admin Exclusive)
   registerDispatchAccount: (data: { name: string; username: string; phone?: string; email?: string }) => { success: boolean; user?: User; error?: string };
@@ -544,7 +545,7 @@ interface AppContextType {
   classificationSummary: WoClassificationSummary;
   ticketMyRepublicCount: number;
   refreshOverdueTickets: () => Promise<void>;
-  refreshActiveTickets: () => Promise<void>;
+  refreshActiveTickets: (options?: { userInitiated?: boolean }) => Promise<void>;
   refreshTicketById: (ticketId: string) => Promise<Ticket | null>;
   getTicketById: (id: string) => Ticket | undefined;
   createTicket: (ticket: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>) => Promise<Ticket>;
@@ -730,11 +731,11 @@ interface AppContextType {
   // Central Database Sync & Health
   isDataLoading: boolean;
   dataLoadError: string | null;
-  loadCentralData: () => Promise<void>;
+  loadCentralData: (options?: { userInitiated?: boolean }) => Promise<void>;
   syncStage: 'idle' | 'phase1_critical' | 'phase2_secondary' | 'phase3_background' | 'complete';
   isProgressiveHydrating: boolean;
   markTicketEditing: (ticketId: string | null | undefined, isEditing: boolean) => void;
-  revalidateWoView: (viewKey: string, options?: { force?: boolean }) => Promise<void>;
+  revalidateWoView: (viewKey: string, options?: { force?: boolean; userInitiated?: boolean }) => Promise<void>;
   loadTicketDetailOnDemand: (ticketId: string) => Promise<{ ticket?: Ticket; messages?: TicketMessage[]; activities?: any[] } | null>;
   completeMandatoryPasswordChange: (payload: {
     user: User;
@@ -862,6 +863,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const phase3IdleTimerRef = useRef<number | null>(null);
   const syncSeqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
   const explicitDataReloadRef = useRef<boolean>(false);
+  const initialSyncDoneRef = useRef<boolean>(false);
 
   const cancelPendingDeltaRetry = () => {
     if (deltaSyncRetryTimerRef.current) {
@@ -1308,7 +1310,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         runDeltaSync({ force: true }).catch(() => {});
         scheduleKpiRefreshRef.current?.();
       } else {
-        refreshDatabaseData().catch(() => {});
+        refreshDatabaseData({ userInitiated: false }).catch(() => {});
       }
     };
     const handleOffline = () => {
@@ -1349,7 +1351,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (ticketsRef.current.length > 0) {
             tasks.push(runDeltaSync().catch(() => {}));
           } else {
-            tasks.push(refreshDatabaseData().catch(() => {}));
+            tasks.push(refreshDatabaseData({ userInitiated: false }).catch(() => {}));
           }
         }
 
@@ -2035,19 +2037,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [isLoggedIn, currentUser?.id, currentUser?.role, currentUser?.mustChangePassword]);
 
   // Explicit Supabase PostgreSQL data refresh via Express proxy
-  const refreshDatabaseData = async () => {
+  const refreshDatabaseData = async (options?: { userInitiated?: boolean }) => {
+    const isUser = options?.userInitiated !== false;
     if (!navigator.onLine) {
       setSyncStatus('OFFLINE');
       setDatabaseStatus('offline');
-      toast.warning('Koneksi internet terputus. Menggunakan data offline lokal.', 'Mode Offline');
+      if (isUser) {
+        toast.warning('Koneksi internet terputus. Menggunakan data offline lokal.', 'Mode Offline');
+      }
       return;
     }
     setSyncStatus('SYNCING');
     setDatabaseStatus('connecting');
     invalidateWoCache();
-    explicitDataReloadRef.current = true;
+    explicitDataReloadRef.current = isUser;
     try {
-      await loadCentralData();
+      await loadCentralData({ userInitiated: isUser });
     } finally {
       explicitDataReloadRef.current = false;
     }
@@ -2213,7 +2218,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { resolvedRole, resolvedUserId, resolvedActive, passwordChangeRequired };
   };
 
-  const runDeltaSync = async (options?: { force?: boolean }): Promise<void> => {
+  const runDeltaSync = async (options?: { force?: boolean; userInitiated?: boolean }): Promise<void> => {
     if (!isLoggedInRef.current || !hasActiveAuthSession()) return;
     getAuthHeaders();
     if (currentUserRef.current?.mustChangePassword) return;
@@ -2237,7 +2242,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const sessionUserId = currentUserRef.current?.id;
       const controller = new AbortController();
       deltaSyncAbortRef.current = controller;
-      const deltaOpId = options?.force
+      const isUser = Boolean(options?.userInitiated || explicitDataReloadRef.current);
+      const showSyncToast = shouldShowSyncLoadingToast({
+        initialSyncDone: initialSyncDoneRef.current,
+        userInitiated: isUser,
+        hasActiveSession: hasActiveAuthSession()
+      });
+      const deltaOpId = showSyncToast
         ? startDataLoadingOperation({
             operationId: 'op_load_delta_sync',
             moduleName: 'Sinkronisasi Work Order',
@@ -2246,7 +2257,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             loadedCount: null,
             totalCount: null,
             onRetry: () => {
-              void runDeltaSync({ force: true });
+              void runDeltaSync({ force: true, userInitiated: true });
             }
           })
         : null;
@@ -2474,6 +2485,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLastSyncTime(new Date().toISOString());
         setSyncError(null);
         syncRetryCountRef.current = 0;
+        if (hasActiveAuthSession()) {
+          initialSyncDoneRef.current = true;
+        }
         if (deltaOpId) {
           completeDataLoadingOperation(deltaOpId, {
             stage: 'Memperbarui tampilan',
@@ -2487,6 +2501,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             removeBackgroundOperation(deltaOpId);
           }
           return;
+        }
+        if (hasActiveAuthSession()) {
+          initialSyncDoneRef.current = true;
         }
         syncRetryCountRef.current += 1;
         const errMsg = err?.message || 'Gagal sinkronisasi delta';
@@ -2523,7 +2540,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const revalidateWoView = async (viewKey: string, options?: { force?: boolean }): Promise<void> => {
+  const revalidateWoView = async (
+    viewKey: string,
+    options?: { force?: boolean; userInitiated?: boolean }
+  ): Promise<void> => {
     if (!hasActiveAuthSession()) return;
     if (currentUserRef.current?.mustChangePassword) return;
     if (!navigator.onLine) {
@@ -2533,11 +2553,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!options?.force && shouldThrottleViewRevalidation(`view:${viewKey}`, 6_000)) {
       return;
     }
+    const isUser = Boolean(options?.userInitiated);
     if (ticketsRef.current.length === 0) {
-      await loadCentralData();
+      await loadCentralData({ userInitiated: isUser });
       return;
     }
-    await runDeltaSync({ force: options?.force });
+    await runDeltaSync({ force: options?.force, userInitiated: isUser });
   };
 
   const loadTicketDetailOnDemand = async (
@@ -2630,7 +2651,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const loadCentralData = async () => {
+  const loadCentralData = async (options?: { userInitiated?: boolean }) => {
     return dedupedFetch('central:bootstrap', async () => {
       if (centralBootAbortRef.current) {
         centralBootAbortRef.current.abort();
@@ -2660,7 +2681,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDataLoadError(null);
       setSyncStage('phase1_critical');
 
-      const shouldTrackCentralLoading = hasActiveAuthSession() || explicitDataReloadRef.current;
+      const isUser = Boolean(options?.userInitiated || explicitDataReloadRef.current);
+      const shouldTrackCentralLoading = shouldShowSyncLoadingToast({
+        initialSyncDone: initialSyncDoneRef.current,
+        userInitiated: isUser,
+        hasActiveSession: hasActiveAuthSession()
+      });
       const centralOpId = shouldTrackCentralLoading
         ? startDataLoadingOperation({
             operationId: 'op_load_central_data',
@@ -2670,7 +2696,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             loadedCount: null,
             totalCount: null,
             onRetry: () => {
-              void loadCentralData();
+              void loadCentralData({ userInitiated: true });
             }
           })
         : null;
@@ -2714,6 +2740,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setIsDataLoading(false);
             setDatabaseLoading(false);
             return;
+          }
+          if (hasActiveAuthSession()) {
+            initialSyncDoneRef.current = true;
           }
           if (critRes.status === 503) {
             const errData = await critRes.json().catch(() => ({}));
@@ -2772,6 +2801,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           passwordChangeRequired ||
           (resolvedRole === 'installer' && !installerGpsTracker.isVerifiedForSession(resolvedUserId))
         ) {
+          if (hasActiveAuthSession()) {
+            initialSyncDoneRef.current = true;
+          }
           setIsDropdownCategoriesLoading(false);
           setSyncStage('complete');
           if (centralOpId) {
@@ -2798,19 +2830,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSyncStage('phase2_secondary');
         setIsProgressiveHydrating(true);
 
-        const activeLoadOpId =
-          centralOpId ||
-          startDataLoadingOperation({
-            operationId: 'op_load_central_data',
-            moduleName: 'Work Orders & Master Data',
-            sourceName: 'Supabase PostgreSQL',
-            stage: 'Mengambil data',
-            loadedCount: null,
-            totalCount: null,
-            onRetry: () => {
-              void loadCentralData();
-            }
-          });
+        const activeLoadOpId = centralOpId;
         trackedCentralOpId = activeLoadOpId;
 
         const fetchPaginatedFullChunks = async (): Promise<{
@@ -2843,11 +2863,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (typeof firstJson.total === 'number' && Number.isFinite(firstJson.total) && firstJson.total >= 0) {
               backendTotalTickets = firstJson.total;
             }
-            updateDataLoadingOperationProgress(activeLoadOpId, {
-              stage: 'Mengambil data',
-              loadedCount: collected.length,
-              totalCount: backendTotalTickets
-            });
+            if (activeLoadOpId) {
+              updateDataLoadingOperationProgress(activeLoadOpId, {
+                stage: 'Mengambil data',
+                loadedCount: collected.length,
+                totalCount: backendTotalTickets
+              });
+            }
 
             const rawTotalPages = Math.max(1, Number(firstJson.totalPages || 1));
             if (rawTotalPages > MAX_HYDRATION_PAGES) {
@@ -2881,11 +2903,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               collected.push(...pageJson.tickets);
               setTickets(prev => mergeProgressiveHydration(prev, pageJson.tickets));
-              updateDataLoadingOperationProgress(activeLoadOpId, {
-                stage: 'Mengambil data',
-                loadedCount: collected.length,
-                totalCount: backendTotalTickets
-              });
+              if (activeLoadOpId) {
+                updateDataLoadingOperationProgress(activeLoadOpId, {
+                  stage: 'Mengambil data',
+                  loadedCount: collected.length,
+                  totalCount: backendTotalTickets
+                });
+              }
             }
 
             return { tickets: collected, serverTime: earliestServerTime, ok: true, complete };
@@ -2910,11 +2934,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        updateDataLoadingOperationProgress(activeLoadOpId, {
-          stage: 'Menyinkronkan data',
-          loadedCount: progressiveFullRes.ok ? progressiveFullRes.tickets.length : null,
-          totalCount: backendTotalTickets
-        });
+        if (activeLoadOpId) {
+          updateDataLoadingOperationProgress(activeLoadOpId, {
+            stage: 'Menyinkronkan data',
+            loadedCount: progressiveFullRes.ok ? progressiveFullRes.tickets.length : null,
+            totalCount: backendTotalTickets
+          });
+        }
 
         if (secondaryBootRes && secondaryBootRes.success) {
           const p2Meta = applyBootstrapHydration(secondaryBootRes, { isPhase2Full: true, headers: refreshedHeaders });
@@ -3051,6 +3077,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         setIsDropdownCategoriesLoading(false);
         setIsProgressiveHydrating(false);
+        if (hasActiveAuthSession()) {
+          initialSyncDoneRef.current = true;
+        }
 
         // PHASE 3 — Deferred Background Collections (Users Directory, Audit Logs) scheduled on browser idle
         setSyncStage('phase3_background');
@@ -3097,7 +3126,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } finally {
               if (!bootController.signal.aborted) {
                 setSyncStage('complete');
-                if (!centralOpFinalized) {
+                if (activeLoadOpId && !centralOpFinalized) {
                   centralOpFinalized = true;
                   if (progressiveFullRes.ok || secondaryBootRes?.success) {
                     completeDataLoadingOperation(activeLoadOpId, {
@@ -3127,6 +3156,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (err?.name === 'AbortError' || bootController.signal.aborted) {
           cleanupCentralOpIfOwned();
           return;
+        }
+        if (hasActiveAuthSession()) {
+          initialSyncDoneRef.current = true;
         }
         console.warn('[CentralData] Sync error:', err);
         setDataLoadError(err?.message || 'Gagal memuat status sesi');
@@ -3536,7 +3568,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...res.rolePermissions } as Record<UserRole, string[]>);
           setRolePermissionsVersion(res.version || 1);
         } else {
-          await loadCentralData();
+          await loadCentralData({ userInitiated: true });
         }
         toast.info(`Konfigurasi "${conflict.key}" diperbarui dari versi terbaru di database.`, 'Versi Terbaru Dimuat');
       } catch (err: any) {
@@ -3899,14 +3931,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Authoritative backend sync for today's active WOs (uses lightweight delta sync when cache exists)
-  const refreshActiveTickets = async () => {
+  const refreshActiveTickets = async (options?: { userInitiated?: boolean }) => {
     try {
       if (!hasActiveAuthSession()) return;
+      const isUser = Boolean(options?.userInitiated);
       if (ticketsRef.current.length > 0) {
-        await runDeltaSync({ force: true });
+        await runDeltaSync({ force: true, userInitiated: isUser });
         return;
       }
-      await loadCentralData();
+      await loadCentralData({ userInitiated: isUser });
     } catch {}
   };
 
@@ -4234,6 +4267,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // Non-blocking progressive sync after login (unless user must change password first)
       if (!authedUser.mustChangePassword) {
+        initialSyncDoneRef.current = false;
         void loadCentralData();
       } else {
         setIsDataLoading(false);
@@ -4392,6 +4426,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     if (!authedUser.mustChangePassword) {
+      initialSyncDoneRef.current = false;
       void loadCentralData();
     } else {
       setIsDataLoading(false);
@@ -4410,6 +4445,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Authentication & Session: Pure MoraJaws Custom Authentication backed by Supabase PostgreSQL
 
   const logout = (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => {
+    initialSyncDoneRef.current = false;
     addAuditLog('User Logout', 'auth', currentUser.id, `Pengguna ${currentUser.name} (${currentUser.role}) logout dari sistem`);
     installerGpsTracker.stopTracking();
     setInstallerAutoGpsStage(null);
@@ -4543,6 +4579,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     invalidateWoCache();
     toast.success('Kata sandi baru aktif. Memuat data operasional MoraJaws...', 'Keamanan Diperbarui');
     if (payload.user?.role !== 'installer') {
+      initialSyncDoneRef.current = false;
       await loadCentralData();
     }
   };

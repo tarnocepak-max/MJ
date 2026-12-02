@@ -64,7 +64,8 @@ test('Account Initialization uses RocketScene3D GlobalLoadingAnimation with SVG 
   assert.match(globalLoadingSrc, /createRocketScene3D\(canvas,\s*'hero'/);
   assert.match(globalLoadingSrc, /<MoraRocketMark/);
   assert.match(globalLoadingSrc, /mj-pill-bar/);
-  assert.equal(globalLoadingSrc.includes('mj-g-title'), false);
+  assert.equal(globalLoadingSrc.includes('mj-g-title'), true);
+  assert.equal(globalLoadingSrc.includes('mj-g-title-jaws bg-clip-text text-transparent'), true);
   assert.equal(globalLoadingSrc.includes('mj-g-subtitle'), false);
 
   const cssSrc = read('src/index.css');

@@ -1175,7 +1175,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   const handleSyncLive = async () => {
     setIsSyncingMap(true);
     try {
-      await Promise.all([refreshActiveTickets(), fetchLiveInstallers()]);
+      await Promise.all([refreshActiveTickets({ userInitiated: true }), fetchLiveInstallers()]);
       toast.success('Data peta, Live GPS Teknisi & Work Order diperbarui dari server.', 'Sinkronisasi Peta');
     } catch {
       toast.error('Gagal memuat data terbaru dari server.', 'Sinkronisasi Gagal');

@@ -4379,13 +4379,21 @@ html[data-mj-theme-mode="dark"] {
 .mj-g-ui {
   position: absolute;
   left: 50%;
-  bottom: max(76px, 8vh);
+  bottom: max(54px, 6.5vh);
   transform: translateX(-50%);
-  width: min(300px, 68vw);
+  width: min(360px, 86vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
   text-align: center;
   z-index: 2;
   transition: bottom 0.3s ease;
   pointer-events: none;
+}
+
+.mj-g-bar-wrap {
+  width: min(300px, 68vw);
 }
 
 .mj-g-title {
@@ -4395,6 +4403,42 @@ html[data-mj-theme-mode="dark"] {
   line-height: 1.1;
   color: var(--mj-load-text);
   text-shadow: var(--mj-load-title-shadow);
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mj-global-loader.show .mj-g-title {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.mj-g-title-mora {
+  color: var(--mj-load-text);
+}
+
+.mj-g-title-jaws {
+  color: #7c3aed;
+  background-image: linear-gradient(95deg, #7c3aed, #a855f7 52%, #38bdf8);
+  text-shadow: none;
+}
+
+html.dark .mj-g-title-jaws {
+  color: #c084fc;
+  background-image: linear-gradient(95deg, #c084fc, #a855f7 52%, #38bdf8);
+}
+
+@supports not ((-webkit-background-clip: text) or (background-clip: text)) {
+  .mj-g-title-jaws {
+    color: #7c3aed !important;
+    background: none !important;
+  }
+  html.dark .mj-g-title-jaws {
+    color: #c084fc !important;
+    background: none !important;
+  }
 }
 
 .mj-g-subtitle {
@@ -5504,8 +5548,13 @@ body.mj-g-open .mj-global-refresh.banner {
 }
 
 @media (max-height: 520px) {
+  .mj-fb {
+    top: 38%;
+    transform: scale(0.84);
+  }
   .mj-g-ui {
     bottom: 14px;
+    gap: 10px;
   }
   .mj-g-title {
     font-size: 30px;
@@ -5531,6 +5580,10 @@ body.mj-g-open .mj-global-refresh.banner {
   .mj-sk-tbl::after {
     animation: none !important;
     animation-duration: 0.01ms !important;
+  }
+  .mj-g-title {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
   }
   .mj-itoast,
   .mj-itoast-host {

@@ -349,6 +349,10 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
       )}
 
       <div className="mj-g-ui">
+        <div className="mj-g-title" aria-hidden="true">
+          <span className="mj-g-title-mora">Mora</span>
+          <span className="mj-g-title-jaws bg-clip-text text-transparent">Jaws</span>
+        </div>
         {statusMessage && (
           <span className="sr-only" aria-live="polite">
             {statusMessage}
@@ -356,6 +360,7 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
         )}
         <div
           ref={barRef}
+          className="mj-g-bar-wrap"
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}

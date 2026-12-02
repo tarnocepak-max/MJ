@@ -1261,3 +1261,85 @@ export const classifyInstallerStatus = (ticket: Ticket): 'done' | 'pending' | 'r
 
   return 'pending';
 };
+
+export type WoHeaderTab = 'all' | 'requested' | 'progress' | 'approved';
+
+/**
+ * Splits Installer WOs strictly into 3 operational buckets:
+ * 1. tugas_baru   (Requested / Newly assigned / Belum Check-In)
+ * 2. dalam_proses (Sudah Check-In / In Progress / Belum Check-Out / Revisi)
+ * 3. selesai      (Report selesai & Check-Out valid / Closed / Approved)
+ */
+export const classifyInstallerWoBucket = (ticket: Ticket): InstallerWoBucket => {
+  const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
+  const canonicalReport = getTicketCanonicalReportStatus(ticket);
+  const closed = isTicketClosed(ticket);
+
+  const isCompletedStatus =
+    closed ||
+    canonicalApproval === 'APPROVED' ||
+    (canonicalApproval !== 'REVISION' &&
+      (Boolean(ticket.checkOutAt) ||
+        (Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0) ||
+        ['Completed', 'Installed', 'Failed / Cancelled', 'Cancel', 'Cancelled'].includes(
+          String(ticket.statusWOInstaller || '')
+        ) ||
+        ['Resolved', 'Closed', 'Cancelled', 'Cancel'].includes(String(ticket.statusWOAgent || '')) ||
+        canonicalReport === 'COMPLETE' ||
+        canonicalReport === 'CANCEL'));
+
+  if (isCompletedStatus) {
+    return 'selesai';
+  }
+
+  const isCheckedInOrActive =
+    canonicalApproval === 'REVISION' ||
+    Boolean(ticket.checkInAt) ||
+    Boolean(ticket.workStartedAt) ||
+    isTicketCheckedIn(ticket) ||
+    ['On Site', 'En Route', 'In Progress', 'Progress', 'Pending Technical'].includes(
+      String(ticket.statusWOInstaller || '')
+    ) ||
+    ticket.workSessionStatus === 'Sedang Dikerjakan';
+
+  if (isCheckedInOrActive) {
+    return 'dalam_proses';
+  }
+
+  return 'tugas_baru';
+};
+
+/**
+ * Classifies an Installer WO into one of 3 operational header tabs
+ * (`requested` | `progress` | `approved`), where `all = requested + progress + approved`:
+ * - requested: ditugaskan ke installer, belum check-in & belum ada report/approval
+ * - progress: sudah check-in / aktif dikerjakan, report dikirim menunggu approval Dispatch (BUTUH APPROVAL), atau revisi Dispatch (REVISION)
+ * - approved: sudah disetujui Dispatch (APPROVED / closed) -> Done / Pending / Reschedule / Cancel
+ */
+export const classifyInstallerWoTab = (ticket: Ticket): Exclude<WoHeaderTab, 'all'> => {
+  const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
+  if (canonicalApproval === 'APPROVED' || isTicketClosed(ticket)) {
+    return 'approved';
+  }
+
+  const canonicalReport = getTicketCanonicalReportStatus(ticket);
+  const hasReports = Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0;
+  const legacyBucket = classifyInstallerWoBucket(ticket);
+
+  if (
+    canonicalApproval === 'BUTUH APPROVAL' ||
+    canonicalApproval === 'REVISION' ||
+    isTicketCheckedIn(ticket) ||
+    Boolean(ticket.checkInAt && String(ticket.checkInAt).trim()) ||
+    Boolean(ticket.checkOutAt && String(ticket.checkOutAt).trim()) ||
+    Boolean(ticket.workStartedAt && String(ticket.workStartedAt).trim()) ||
+    canonicalReport !== 'NONE' ||
+    hasReports ||
+    legacyBucket !== 'tugas_baru'
+  ) {
+    return 'progress';
+  }
+
+  return 'requested';
+};
+

@@ -388,8 +388,8 @@ test('RocketScene3D motion trajectory, dynamic-import WebGL fallback, and full r
   }
 });
 
-test('Hero GlobalLoadingAnimation hides visual title/status text, completes progress to 100%, and Refresh renders done state', () => {
-  // Visual SSR check: Hero must NOT render visible title, subtitle, phase, or percentage labels
+test('Hero GlobalLoadingAnimation renders MoraJaws wordmark without subtitle/status clutter, completes progress to 100%, and Refresh renders done state', () => {
+  // Visual SSR check: Hero renders ONLY "MoraJaws" wordmark above progress bar (no subtitle, phase, or percentage labels)
   const heroHtml = renderToStaticMarkup(
     React.createElement(GlobalLoadingAnimation, {
       isOpen: true,
@@ -402,7 +402,11 @@ test('Hero GlobalLoadingAnimation hides visual title/status text, completes prog
   );
   assert.match(heroHtml, /data-testid="global-loading-animation"/);
   assert.match(heroHtml, /role="progressbar"/);
-  assert.equal(heroHtml.includes('mj-g-title'), false);
+  assert.equal(heroHtml.includes('mj-g-title'), true);
+  assert.equal(heroHtml.includes('mj-g-title-mora'), true);
+  assert.equal(heroHtml.includes('mj-g-title-jaws'), true);
+  assert.equal(heroHtml.includes('Mora'), true);
+  assert.equal(heroHtml.includes('Jaws'), true);
   assert.equal(heroHtml.includes('mj-g-subtitle'), false);
   assert.equal(heroHtml.includes('mj-g-meta'), false);
   assert.equal(heroHtml.includes('Synchronizing Session'), false);
