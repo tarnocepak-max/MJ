@@ -99,16 +99,33 @@ function createTrackingSupabaseMock(options?: {
         filters.push(r => r && (vals || []).includes(r[col]));
         return builder;
       },
+      or: (expr: string) => {
+        const parts = String(expr || '').split(',').map(p => p.trim());
+        filters.push(r =>
+          parts.some(p => {
+            const m = p.match(/^([a-zA-Z0-9_]+)\.eq\.(.+)$/);
+            if (!m) return true;
+            return String(r?.[m[1]] || '') === m[2];
+          })
+        );
+        return builder;
+      },
       is: (col: string, val: any) => {
         filters.push(r => (val === null ? r?.[col] == null : r?.[col] === val));
         return builder;
       },
+      not: () => builder,
+      filter: () => builder,
+      contains: () => builder,
       order: () => builder,
       limit: (n: number) => {
         limitCount = n;
         return builder;
       },
+      range: () => builder,
+      gt: () => builder,
       gte: () => builder,
+      lt: () => builder,
       lte: () => builder,
       single: async () => {
         isSingle = true;
@@ -511,7 +528,7 @@ test('HTTP endpoints /api/installer-tracking/session/ensure, /location, and /liv
   const mock = createTrackingSupabaseMock();
   setSupabaseBackendClientForTesting(mock.client);
 
-  const app = createExpressApp();
+  const app = await createExpressApp({ skipVite: true, apiOnly: true });
   const server = http.createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address() as any;
@@ -520,21 +537,46 @@ test('HTTP endpoints /api/installer-tracking/session/ensure, /location, and /liv
   const instToken = 'tok_inst_gps_test';
   const dispToken = 'tok_disp_gps_test';
   const sessId = 'sess_http_gps_01';
+  const nowIso = new Date().toISOString();
+  const futureIso = new Date(Date.now() + 600_000).toISOString();
 
-  SERVER_SESSIONS.set(instToken, {
-    userId: mock.installerUser.id,
-    role: 'installer',
-    sessionId: sessId,
-    expiresAt: Date.now() + 600_000,
-    createdAt: Date.now()
-  });
-  SERVER_SESSIONS.set(dispToken, {
-    userId: mock.dispatchUser.id,
-    role: 'dispatch',
-    sessionId: 'sess_disp_01',
-    expiresAt: Date.now() + 600_000,
-    createdAt: Date.now()
-  });
+  SERVER_SESSIONS.push(
+    {
+      sessionId: sessId,
+      token: instToken,
+      userId: mock.installerUser.id,
+      username: mock.installerUser.username,
+      name: mock.installerUser.name,
+      role: 'installer',
+      contractor: mock.installerUser.contractor,
+      contractorId: mock.installerUser.contractor_id,
+      area: mock.installerUser.area,
+      sessionVersion: 1,
+      loginAt: nowIso,
+      lastActivityAt: nowIso,
+      expiresAt: futureIso,
+      status: 'active',
+      ipAddress: '127.0.0.1',
+      userAgent: 'GpsDiagnosticsTest',
+      deviceType: 'mobile'
+    } as any,
+    {
+      sessionId: 'sess_disp_01',
+      token: dispToken,
+      userId: mock.dispatchUser.id,
+      username: mock.dispatchUser.username,
+      name: mock.dispatchUser.name,
+      role: 'dispatch',
+      sessionVersion: 1,
+      loginAt: nowIso,
+      lastActivityAt: nowIso,
+      expiresAt: futureIso,
+      status: 'active',
+      ipAddress: '127.0.0.1',
+      userAgent: 'GpsDiagnosticsTest',
+      deviceType: 'desktop'
+    } as any
+  );
 
   try {
     const ensureRes = await fetch(`${baseUrl}/api/installer-tracking/session/ensure`, {
@@ -580,8 +622,10 @@ test('HTTP endpoints /api/installer-tracking/session/ensure, /location, and /liv
     assert.equal(entry.locationStatus, 'Location Fresh');
     assert.equal(entry.latitude, -6.905977);
   } finally {
-    SERVER_SESSIONS.delete(instToken);
-    SERVER_SESSIONS.delete(dispToken);
+    for (const tok of [instToken, dispToken]) {
+      const idx = SERVER_SESSIONS.findIndex(s => s.token === tok);
+      if (idx >= 0) SERVER_SESSIONS.splice(idx, 1);
+    }
     await new Promise<void>(resolve => server.close(() => resolve()));
     resetSupabaseBackendClientForTesting();
   }

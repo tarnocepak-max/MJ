@@ -221,7 +221,7 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
         item.exiting ? 'mj-ios-toast-exit' : 'mj-ios-toast-enter'
       } ${
         isLoadingToast
-          ? 'mj-ios-toast-loading ml-auto w-full max-w-[264px] sm:max-w-[274px] rounded-[12px] px-2.5 py-1.5'
+          ? 'mj-ios-toast-loading mx-auto sm:ml-auto sm:mr-0 w-full max-w-[264px] sm:max-w-[274px] rounded-[12px] px-2.5 py-1.5'
           : 'rounded-[15px] px-3 py-2.5'
       } group pointer-events-auto relative text-[var(--theme-text-primary)] dark:text-[#F5EEFF] select-none ${
         hasAction ? 'cursor-pointer active:scale-[0.985] transition-transform' : ''
