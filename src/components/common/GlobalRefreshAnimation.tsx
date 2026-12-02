@@ -1,5 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { SpaceScene, spaceLoop } from './animations/SpaceScene';
+import { MoraRocketMark } from './branding/MoraRocketMark';
+import {
+  RocketScene3DInstance,
+  createRocketScene3D
+} from './animations/RocketScene3D';
+import { spaceLoop } from './animations/SpaceScene';
 
 export type RefreshDisplayMode = 'overlay' | 'banner';
 
@@ -30,7 +35,8 @@ export const GlobalRefreshAnimation: React.FC<GlobalRefreshAnimationProps> = ({
   onDismiss
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const sceneRef = useRef<SpaceScene | null>(null);
+  const sceneRef = useRef<RocketScene3DInstance | null>(null);
+  const [useFallback, setUseFallback] = useState(false);
   const [liveSubText, setLiveSubText] = useState<string>(
     subMessage || DEFAULT_REFRESH_STEPS[0]
   );
@@ -60,9 +66,34 @@ export const GlobalRefreshAnimation: React.FC<GlobalRefreshAnimationProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const scene = new SpaceScene(canvas, 'mini');
-    sceneRef.current = scene;
-    const unregScene = spaceLoop.registerScene(scene);
+    let cancelled = false;
+
+    void createRocketScene3D(canvas, 'mini', {
+      onFallback: () => {
+        if (!cancelled) {
+          setUseFallback(true);
+        }
+      }
+    }).then(scene => {
+      if (!scene) {
+        if (!cancelled) setUseFallback(true);
+        return;
+      }
+      if (cancelled) {
+        scene.dispose();
+        return;
+      }
+      sceneRef.current = scene;
+      setUseFallback(false);
+      const st = stateRef.current;
+      if (st.on) {
+        scene.reset();
+        scene.calm = st.done ? 1 : 0;
+        scene.resize();
+        scene.active = true;
+        spaceLoop.wake();
+      }
+    });
 
     const unsubTick = spaceLoop.subscribeTick(dt => {
       const st = stateRef.current;
@@ -77,12 +108,12 @@ export const GlobalRefreshAnimation: React.FC<GlobalRefreshAnimationProps> = ({
     });
 
     return () => {
+      cancelled = true;
       if (stateRef.current.hideSceneTimer !== null) {
         window.clearTimeout(stateRef.current.hideSceneTimer);
       }
       unsubTick();
-      unregScene();
-      scene.dispose();
+      sceneRef.current?.dispose();
       sceneRef.current = null;
     };
   }, []);
@@ -97,12 +128,17 @@ export const GlobalRefreshAnimation: React.FC<GlobalRefreshAnimationProps> = ({
     }
 
     if (isVisible) {
-      if (!st.on) {
+      const wasOff = !st.on;
+      if (wasOff) {
         st.t = 0;
       }
       st.on = true;
       st.done = isDone;
       if (scene) {
+        if (wasOff) {
+          scene.reset();
+        }
+        scene.calm = isDone ? 1 : 0;
         scene.resize();
         scene.active = true;
       }
@@ -115,6 +151,9 @@ export const GlobalRefreshAnimation: React.FC<GlobalRefreshAnimationProps> = ({
     } else {
       st.on = false;
       st.done = false;
+      if (scene) {
+        scene.calm = 0;
+      }
       st.hideSceneTimer = window.setTimeout(() => {
         if (sceneRef.current && !stateRef.current.on) {
           sceneRef.current.active = false;
@@ -136,9 +175,32 @@ export const GlobalRefreshAnimation: React.FC<GlobalRefreshAnimationProps> = ({
       aria-hidden={!isVisible}
       data-testid="global-refresh-animation"
       data-refresh-mode={mode}
+      data-fallback={useFallback ? 'true' : 'false'}
     >
       <div className="mj-r-card">
-        <canvas ref={canvasRef} aria-hidden="true" />
+        <div className="mj-r-cv">
+          <canvas
+            ref={canvasRef}
+            aria-hidden="true"
+            style={useFallback ? { display: 'none' } : undefined}
+          />
+          {useFallback && (
+            <div
+              className="mj-fb mj-fb-mini"
+              data-testid="global-refresh-fallback"
+              aria-hidden="true"
+            >
+              <MoraRocketMark
+                size={isBanner ? 34 : 84}
+                orientation="upright"
+                withTrail={!isBanner}
+                showEngineFlame={true}
+                engineState={isDone ? 'idle' : 'descending'}
+                ariaLabel=""
+              />
+            </div>
+          )}
+        </div>
         <div className="mj-r-body">
           <div className="mj-r-title">{titleText}</div>
           <div className="mj-r-sub">{liveSubText}</div>

@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { MoraRocketMark } from './branding/MoraRocketMark';
 import {
-  SpaceScene,
+  RocketScene3DInstance,
+  createRocketScene3D
+} from './animations/RocketScene3D';
+import {
   clamp,
   lerp,
-  resolvePhaseLabel,
   spaceLoop,
   spaceSettings
 } from './animations/SpaceScene';
@@ -21,22 +24,74 @@ export interface GlobalLoadingAnimationProps {
   className?: string;
 }
 
-const DEFAULT_MESSAGES: ReadonlyArray<[number, string]> = [
-  [0, 'Menyiapkan ruang kerja antariksa...'],
-  [18, 'Menyalakan mesin pendorong...'],
-  [38, 'Memuat modul inti MoraJaws...'],
-  [58, 'Menyinkronkan orbit data...'],
-  [78, 'Menyiapkan antarmuka operasional...'],
-  [92, 'Hampir sampai...']
-];
-
 const HERO_DURATION_SEC = 6.5;
+
+export interface HeroProgressInput {
+  elapsed: number;
+  progress: number;
+  phaseState: 'idle' | 'loading' | 'finishing' | 'done';
+  finishing: boolean;
+  externalProgress?: number;
+  dt: number;
+}
+
+export interface HeroProgressResult {
+  elapsed: number;
+  progress: number;
+  phaseState: 'idle' | 'loading' | 'finishing' | 'done';
+  completedNow: boolean;
+}
+
+export function stepHeroProgress(input: HeroProgressInput): HeroProgressResult {
+  if (input.phaseState === 'done' || input.phaseState === 'idle') {
+    return {
+      elapsed: input.elapsed,
+      progress: input.progress,
+      phaseState: input.phaseState,
+      completedNow: false
+    };
+  }
+
+  const dt = Math.max(0, input.dt);
+  const elapsed = input.elapsed + dt;
+  let progress = input.progress;
+  let phaseState: 'idle' | 'loading' | 'finishing' | 'done' = input.phaseState;
+  let completedNow = false;
+  const extPct = input.externalProgress;
+
+  if (phaseState === 'loading') {
+    if (typeof extPct === 'number' && Number.isFinite(extPct)) {
+      const target = clamp(extPct, 0, 100);
+      progress = Math.max(progress, lerp(progress, target, 1 - Math.exp(-dt * 9)));
+    } else {
+      // Organic curve matching reference: brisk arrival, gentle cruise up to 92% awaiting completion
+      const k = clamp(elapsed / HERO_DURATION_SEC);
+      const curve = k + Math.sin(k * Math.PI * 4) * 0.025;
+      const target = Math.min(curve * 100, 92);
+      progress = Math.max(progress, lerp(progress, target, 1 - Math.exp(-dt * 7)));
+    }
+
+    if (input.finishing || (typeof extPct === 'number' && extPct >= 100)) {
+      phaseState = 'finishing';
+    }
+  }
+
+  if (phaseState === 'finishing') {
+    progress = Math.min(100, progress + dt * Math.max(55, (100 - progress) * 4.5));
+    if (progress >= 100) {
+      phaseState = 'done';
+      completedNow = true;
+    }
+  }
+
+  return { elapsed, progress, phaseState, completedNow };
+}
 
 export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
   isOpen = true,
   fullScreen = true,
-  title = 'MoraJaws',
-  subtitle = 'Synchronizing Session',
+  title: _title = 'MoraJaws',
+  subtitle: _subtitle = 'Synchronizing Session',
   progressPercent,
   statusMessage,
   isFinishing = false,
@@ -48,15 +103,10 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
   const pillBarRef = useRef<HTMLDivElement | null>(null);
   const fillRef = useRef<HTMLDivElement | null>(null);
   const headRef = useRef<HTMLDivElement | null>(null);
-  const phaseRef = useRef<HTMLSpanElement | null>(null);
-  const pctRef = useRef<HTMLElement | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
-  const sceneRef = useRef<SpaceScene | null>(null);
+  const sceneRef = useRef<RocketScene3DInstance | null>(null);
 
-  const [displayStatus, setDisplayStatus] = useState<string>(
-    statusMessage || DEFAULT_MESSAGES[0][1]
-  );
-  const [isSwapping, setIsSwapping] = useState(false);
+  const [useFallback, setUseFallback] = useState(false);
 
   const stateRef = useRef<{
     open: boolean;
@@ -65,10 +115,8 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
     progress: number;
     elapsed: number;
     barW: number;
-    msg: string;
     boostTimer: number | null;
     closeTimer: number | null;
-    swapTimer: number | null;
     hideSceneTimer: number | null;
   }>({
     open: false,
@@ -76,19 +124,14 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
     phaseState: 'idle',
     progress: 0,
     elapsed: 0,
-    barW: 360,
-    msg: statusMessage || DEFAULT_MESSAGES[0][1],
+    barW: 292,
     boostTimer: null,
     closeTimer: null,
-    swapTimer: null,
     hideSceneTimer: null
   });
 
   const externalProgressRef = useRef<number | undefined>(progressPercent);
   externalProgressRef.current = progressPercent;
-
-  const externalStatusRef = useRef<string | undefined>(statusMessage);
-  externalStatusRef.current = statusMessage;
 
   const onFinishCompleteRef = useRef(onFinishComplete);
   onFinishCompleteRef.current = onFinishComplete;
@@ -97,33 +140,10 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
     const st = stateRef.current;
     if (st.boostTimer !== null) window.clearTimeout(st.boostTimer);
     if (st.closeTimer !== null) window.clearTimeout(st.closeTimer);
-    if (st.swapTimer !== null) window.clearTimeout(st.swapTimer);
     if (st.hideSceneTimer !== null) window.clearTimeout(st.hideSceneTimer);
     st.boostTimer = null;
     st.closeTimer = null;
-    st.swapTimer = null;
     st.hideSceneTimer = null;
-  };
-
-  const commitStatus = (nextText: string, instant = false) => {
-    const st = stateRef.current;
-    if (nextText === st.msg && !instant) return;
-    st.msg = nextText;
-    if (st.swapTimer !== null) {
-      window.clearTimeout(st.swapTimer);
-      st.swapTimer = null;
-    }
-    if (instant) {
-      setIsSwapping(false);
-      setDisplayStatus(nextText);
-      return;
-    }
-    setIsSwapping(true);
-    st.swapTimer = window.setTimeout(() => {
-      setDisplayStatus(nextText);
-      setIsSwapping(false);
-      st.swapTimer = null;
-    }, 220);
   };
 
   const syncBarDom = () => {
@@ -138,26 +158,45 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
       headRef.current.style.transform = `translateX(${(st.barW * p) / 100}px)`;
       headRef.current.style.opacity = p > 0.5 && p < 100 ? '1' : '0';
     }
-    if (pctRef.current) {
-      pctRef.current.textContent = `${pct}%`;
-    }
     if (barRef.current) {
       barRef.current.setAttribute('aria-valuenow', String(pct));
     }
-    if (phaseRef.current) {
-      const heroT = sceneRef.current?.t ?? 0;
-      phaseRef.current.textContent = resolvePhaseLabel(heroT, st.phaseState);
-    }
   };
 
-  // Mount Canvas SpaceScene + ResizeObserver for pillBar + shared rAF tick subscription
+  // Lazy-load Three.js RocketScene3D + ResizeObserver for pillBar + shared rAF tick subscription
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const scene = new SpaceScene(canvas, 'hero');
-    sceneRef.current = scene;
-    const unregScene = spaceLoop.registerScene(scene);
+    let cancelled = false;
+
+    void createRocketScene3D(canvas, 'hero', {
+      onFallback: () => {
+        if (!cancelled) {
+          setUseFallback(true);
+        }
+      }
+    }).then(scene => {
+      if (!scene) {
+        if (!cancelled) setUseFallback(true);
+        return;
+      }
+      if (cancelled) {
+        scene.dispose();
+        return;
+      }
+      sceneRef.current = scene;
+      setUseFallback(false);
+      const st = stateRef.current;
+      if (st.open) {
+        scene.reset();
+        scene.t = st.elapsed;
+        scene.boost = st.phaseState === 'done' ? 1 : 0;
+        scene.resize();
+        scene.active = true;
+        spaceLoop.wake();
+      }
+    });
 
     let barRo: ResizeObserver | null = null;
     if (pillBarRef.current && typeof ResizeObserver !== 'undefined') {
@@ -175,57 +214,39 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
       const st = stateRef.current;
       if (!st.open || st.phaseState === 'done') return;
 
-      st.elapsed += dt;
-      const extPct = externalProgressRef.current;
+      const next = stepHeroProgress({
+        elapsed: st.elapsed,
+        progress: st.progress,
+        phaseState: st.phaseState,
+        finishing: st.finishing,
+        externalProgress: externalProgressRef.current,
+        dt
+      });
 
-      if (st.phaseState === 'loading') {
-        if (typeof extPct === 'number' && Number.isFinite(extPct)) {
-          const target = clamp(extPct, 0, 100);
-          st.progress = Math.max(st.progress, lerp(st.progress, target, 1 - Math.exp(-dt * 9)));
-        } else {
-          // Organic curve matching reference: brisk arrival, gentle cruise up to 92% awaiting completion
-          const k = clamp(st.elapsed / HERO_DURATION_SEC);
-          const curve = k + Math.sin(k * Math.PI * 4) * 0.025;
-          const target = Math.min(curve * 100, 92);
-          st.progress = Math.max(st.progress, lerp(st.progress, target, 1 - Math.exp(-dt * 7)));
-        }
+      st.elapsed = next.elapsed;
+      st.progress = next.progress;
+      st.phaseState = next.phaseState;
 
-        if (st.finishing || (typeof extPct === 'number' && extPct >= 100)) {
-          st.phaseState = 'finishing';
-        } else {
-          const nextMsg =
-            externalStatusRef.current ||
-            DEFAULT_MESSAGES.filter(m => st.progress >= m[0]).pop()?.[1] ||
-            DEFAULT_MESSAGES[0][1];
-          commitStatus(nextMsg);
+      if (next.completedNow) {
+        if (sceneRef.current) {
+          sceneRef.current.boost = 1;
         }
-      }
-
-      if (st.phaseState === 'finishing') {
-        st.progress = Math.min(100, st.progress + dt * Math.max(55, (100 - st.progress) * 4.5));
-        if (st.progress >= 100) {
-          st.phaseState = 'done';
-          commitStatus('Siap meluncur!');
-          const spd = Math.max(0.5, spaceSettings.speed);
-          st.boostTimer = window.setTimeout(() => {
-            if (sceneRef.current) {
-              sceneRef.current.boost = 0;
-            }
-            st.closeTimer = window.setTimeout(() => {
-              onFinishCompleteRef.current?.();
-            }, Math.round(520 / spd));
-          }, Math.round(320 / spd));
-        }
+        const spd = Math.max(0.5, spaceSettings.speed);
+        st.boostTimer = window.setTimeout(() => {
+          st.closeTimer = window.setTimeout(() => {
+            onFinishCompleteRef.current?.();
+          }, Math.round(520 / spd));
+        }, Math.round(380 / spd));
       }
 
       syncBarDom();
     });
 
     return () => {
+      cancelled = true;
       barRo?.disconnect();
       unsubTick();
-      unregScene();
-      scene.dispose();
+      sceneRef.current?.dispose();
       sceneRef.current = null;
       clearTimers();
       if (typeof document !== 'undefined') {
@@ -258,7 +279,6 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
         if (typeof document !== 'undefined') {
           document.body.classList.add('mj-g-open');
         }
-        commitStatus(externalStatusRef.current || DEFAULT_MESSAGES[0][1], true);
         syncBarDom();
       } else {
         st.finishing = isFinishing;
@@ -283,15 +303,6 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
     }
   }, [isOpen, isFinishing]);
 
-  // Reflect explicit status updates when provided externally
-  useEffect(() => {
-    if (isOpen && statusMessage && stateRef.current.phaseState === 'loading') {
-      commitStatus(statusMessage);
-    }
-  }, [isOpen, statusMessage]);
-
-  const showBrandTitle = !title || title === 'LOADING APPLICATION...' || title === 'MoraJaws';
-
   return (
     <div
       className={`mj-global-loader ${isOpen ? 'show' : ''} ${
@@ -301,10 +312,28 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
       aria-modal={fullScreen ? 'true' : undefined}
       aria-hidden={!isOpen}
       aria-busy={isOpen}
-      aria-label="Memuat MoraJaws"
+      aria-label={statusMessage ? `Memuat MoraJaws: ${statusMessage}` : 'Memuat MoraJaws'}
       data-testid="global-loading-animation"
+      data-fallback={useFallback ? 'true' : 'false'}
     >
-      <canvas ref={canvasRef} aria-hidden="true" />
+      <canvas
+        ref={canvasRef}
+        aria-hidden="true"
+        style={useFallback ? { display: 'none' } : undefined}
+      />
+
+      {useFallback && (
+        <div className="mj-fb" data-testid="global-loading-fallback" aria-hidden="true">
+          <MoraRocketMark
+            size={120}
+            orientation="upright"
+            withTrail={true}
+            showEngineFlame={true}
+            engineState="descending"
+            ariaLabel=""
+          />
+        </div>
+      )}
 
       {onDismiss && isOpen && (
         <div className="mj-g-tools">
@@ -320,31 +349,18 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
       )}
 
       <div className="mj-g-ui">
-        <div className="mj-g-title">
-          {showBrandTitle ? (
-            <>
-              <span>Mora</span>
-              <span className="bg-gradient-to-r from-[#7C3AED] via-[#A855F7] to-[#38BDF8] dark:from-[#C084FC] dark:via-[#A855F7] dark:to-[#38BDF8] bg-clip-text text-transparent">
-                Jaws
-              </span>
-            </>
-          ) : (
-            title
-          )}
-        </div>
-        {subtitle && <div className="mj-g-subtitle">{subtitle}</div>}
-        <div
-          className={`mj-g-status ${isSwapping ? 'swap' : ''}`}
-          aria-live="polite"
-        >
-          {displayStatus}
-        </div>
+        {statusMessage && (
+          <span className="sr-only" aria-live="polite">
+            {statusMessage}
+          </span>
+        )}
         <div
           ref={barRef}
           role="progressbar"
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={0}
+          aria-label="Progres pemuatan"
         >
           <div ref={pillBarRef} className="mj-pill-bar">
             <div className="mj-pill-track">
@@ -352,10 +368,6 @@ export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
             </div>
             <div ref={headRef} className="mj-pill-head" />
           </div>
-        </div>
-        <div className="mj-g-meta">
-          <span ref={phaseRef}>Fase 1 · Meluncur dari jauh</span>
-          <b ref={pctRef}>0%</b>
         </div>
       </div>
     </div>
