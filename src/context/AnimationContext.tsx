@@ -215,11 +215,17 @@ interface AnimationContextType {
   ) => Promise<void>;
   dismissRefresh: () => void;
 
-  // Compact Floating Loading Indicator (Micro Space Pill, Ref-Counted + Progress)
+  // Compact Floating Loading Indicator (Interactive Toast, Ref-Counted + Progress + Retry)
   floatingActions: FloatingLoadingEntry[];
   activeFloatingAction: FloatingLoadingEntry | null;
-  startFloatingLoading: (key: string, label: string, subLabel?: string) => () => void;
+  startFloatingLoading: (
+    key: string,
+    label: string,
+    subLabel?: string,
+    options?: { progress?: number; onRetry?: () => void }
+  ) => () => void;
   stopFloatingLoading: (key: string) => void;
+  failFloatingLoading: (key: string, errorMessage?: string, onRetry?: () => void) => void;
   setFloatingProgress: (progress: number) => void;
   markFloatingDone: () => void;
   hideFloatingLoading: () => void;
@@ -235,8 +241,10 @@ interface AnimationContextType {
   activeBackgroundOperation: BackgroundOperation | null;
   selectBackgroundOperation: (operationId: string) => void;
   toggleOperationExpanded: (operationId: string) => void;
+  collapseOperationToast: (operationId: string) => void;
   dismissOperationToast: (operationId: string) => void;
   removeBackgroundOperation: (operationId: string) => void;
+  retryOperation: (operationId: string) => void;
   openOperationDetails: (operationId?: string) => void;
   closeOperationDetails: () => void;
 
@@ -249,6 +257,7 @@ interface AnimationContextType {
     loadedCount?: number | null;
     totalCount?: number | null;
     progressPercent?: number | null;
+    onRetry?: () => void;
   }) => string;
   updateDataLoadingOperationProgress: (
     operationId: string,
@@ -301,12 +310,18 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     fullScreen: true
   });
 
-  // Compact floating loading queue (ref-counted legacy actions) + done hold state
+  // Compact floating loading queue (ref-counted legacy actions) + terminal hold states
   const [floatingActions, setFloatingActions] = useState<FloatingLoadingEntry[]>([]);
   const [floatingProgress, setFloatingProgressState] = useState<number | undefined>(undefined);
   const [floatingDoneSnapshot, setFloatingDoneSnapshot] = useState<{
     label: string;
     subLabel?: string;
+  } | null>(null);
+  const [floatingFailureSnapshot, setFloatingFailureSnapshot] = useState<{
+    label: string;
+    subLabel?: string;
+    errorMessage: string;
+    onRetry?: () => void;
   } | null>(null);
 
   // Centralized Persistent Background Operations Store
@@ -343,6 +358,8 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const recoveredBootKeysRef = useRef<Set<string>>(new Set());
   const dataLoadingAutoHideTimersRef = useRef<Map<string, number>>(new Map());
   const compactTimersRef = useRef<Map<string, number>>(new Map());
+  const operationRetryHandlersRef = useRef<Map<string, () => void>>(new Map());
+  const floatingRetryHandlersRef = useRef<Map<string, () => void>>(new Map());
   const detailModalStateRef = useRef<{ isOpen: boolean; opId: string | null }>({
     isOpen: false,
     opId: null
@@ -378,6 +395,8 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         window.clearTimeout(timerId);
       });
       compactTimersRef.current.clear();
+      operationRetryHandlersRef.current.clear();
+      floatingRetryHandlersRef.current.clear();
     };
   }, []);
 
@@ -457,6 +476,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       floatingDoneTimerRef.current = null;
     }
     setFloatingDoneSnapshot(null);
+    setFloatingFailureSnapshot(null);
   }, []);
 
   const triggerFloatingDoneHold = useCallback(
@@ -465,6 +485,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (floatingDoneTimerRef.current !== null) {
         window.clearTimeout(floatingDoneTimerRef.current);
       }
+      setFloatingFailureSnapshot(null);
       setFloatingDoneSnapshot({ label: snapshot.label, subLabel: snapshot.subLabel });
       floatingDoneTimerRef.current = window.setTimeout(() => {
         setFloatingDoneSnapshot(null);
@@ -477,6 +498,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const stopFloatingLoading = useCallback(
     (key: string) => {
+      floatingRetryHandlersRef.current.delete(key);
       setFloatingActions(prev => {
         const next = removeFloatingActionByKey(prev, key);
         if (prev.length > 0 && next.length === 0) {
@@ -490,16 +512,57 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [triggerFloatingDoneHold]
   );
 
+  const failFloatingLoading = useCallback(
+    (key: string, errorMessage?: string, onRetry?: () => void) => {
+      if (floatingDoneTimerRef.current !== null) {
+        window.clearTimeout(floatingDoneTimerRef.current);
+        floatingDoneTimerRef.current = null;
+      }
+      const cleanKey = String(key || 'default').trim() || 'default';
+      const registeredRetry = onRetry || floatingRetryHandlersRef.current.get(cleanKey);
+      floatingRetryHandlersRef.current.delete(cleanKey);
+      setFloatingDoneSnapshot(null);
+      setFloatingActions(prev => {
+        const matched = prev.find(e => e.key === cleanKey) || prev[prev.length - 1] || lastFloatingEntryRef.current;
+        const next = prev.filter(e => e.key !== cleanKey);
+        if (next.length === 0) {
+          setFloatingFailureSnapshot({
+            label: matched?.label || 'Proses gagal',
+            subLabel: matched?.subLabel,
+            errorMessage: errorMessage || 'Ketuk detail untuk mencoba lagi',
+            onRetry: registeredRetry
+          });
+        }
+        return next;
+      });
+      emitEventSound('error');
+    },
+    []
+  );
+
   const startFloatingLoading = useCallback(
-    (key: string, label: string, subLabel?: string): (() => void) => {
+    (
+      key: string,
+      label: string,
+      subLabel?: string,
+      options?: { progress?: number; onRetry?: () => void }
+    ): (() => void) => {
+      const cleanKey = String(key || 'default').trim() || 'default';
       clearFloatingDoneHold();
-      setFloatingProgressState(undefined);
-      setFloatingActions(prev => upsertFloatingAction(prev, key, label, Date.now(), subLabel));
+      if (typeof options?.progress === 'number' && Number.isFinite(options.progress)) {
+        setFloatingProgressState(Math.max(0, Math.min(1, options.progress)));
+      } else {
+        setFloatingProgressState(undefined);
+      }
+      if (options?.onRetry) {
+        floatingRetryHandlersRef.current.set(cleanKey, options.onRetry);
+      }
+      setFloatingActions(prev => upsertFloatingAction(prev, cleanKey, label, Date.now(), subLabel));
       let stopped = false;
       return () => {
         if (stopped) return;
         stopped = true;
-        stopFloatingLoading(key);
+        stopFloatingLoading(cleanKey);
       };
     },
     [clearFloatingDoneHold, stopFloatingLoading]
@@ -539,6 +602,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const hideFloatingLoading = useCallback(() => {
     clearFloatingDoneHold();
+    floatingRetryHandlersRef.current.clear();
     setFloatingProgressState(undefined);
     setFloatingActions([]);
   }, [clearFloatingDoneHold]);
@@ -556,14 +620,31 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setBackgroundOperations(prev =>
         prev.map(op => {
           if (op.operationId !== operationId) return op;
-          if (op.isExpanded) {
-            return { ...op, isExpanded: false, isDetailed: false };
+          if (!op.isExpanded) {
+            return { ...op, isExpanded: true, isDetailed: false };
           }
-          return { ...op, isExpanded: true, isDetailed: true };
+          if (!op.isDetailed) {
+            return { ...op, isExpanded: true, isDetailed: true };
+          }
+          return { ...op, isExpanded: false, isDetailed: false };
         })
       );
     },
     [clearCompactTimer, clearDataLoadingAutoHideTimer]
+  );
+
+  const collapseOperationToast = useCallback(
+    (operationId: string) => {
+      clearCompactTimer(operationId);
+      setBackgroundOperations(prev =>
+        prev.map(op =>
+          op.operationId === operationId
+            ? { ...op, isExpanded: false, isDetailed: false }
+            : op
+        )
+      );
+    },
+    [clearCompactTimer]
   );
 
   const dismissOperationToast = useCallback(
@@ -585,6 +666,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     (operationId: string) => {
       clearCompactTimer(operationId);
       clearDataLoadingAutoHideTimer(operationId);
+      operationRetryHandlersRef.current.delete(operationId);
       setBackgroundOperations(prev =>
         prev.filter(op => op.operationId !== operationId)
       );
@@ -626,10 +708,14 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       loadedCount?: number | null;
       totalCount?: number | null;
       progressPercent?: number | null;
+      onRetry?: () => void;
     }): string => {
       const opId = params.operationId || createLoadingOperationId('op_load');
       clearCompactTimer(opId);
       clearDataLoadingAutoHideTimer(opId);
+      if (params.onRetry) {
+        operationRetryHandlersRef.current.set(opId, params.onRetry);
+      }
       const nextOp = createDataLoadingOpHelper({
         operationId: opId,
         moduleName: params.moduleName,
@@ -678,6 +764,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         stage?: DataLoadingStage;
       }
     ) => {
+      operationRetryHandlersRef.current.delete(operationId);
       setBackgroundOperations(prev => {
         const existing = prev.find(op => op.operationId === operationId);
         if (!existing) return prev;
@@ -706,6 +793,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     (operationId: string, reason?: string) => {
       clearCompactTimer(operationId);
       clearDataLoadingAutoHideTimer(operationId);
+      operationRetryHandlersRef.current.delete(operationId);
       const now = new Date().toISOString();
       setBackgroundOperations(prev => {
         const existing = prev.find(op => op.operationId === operationId);
@@ -1372,23 +1460,53 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [backgroundOperations, selectedOperationId]
   );
 
+  const retryOperation = useCallback(
+    (operationId: string) => {
+      const target = bgOpsRef.current.find(op => op.operationId === operationId);
+      const registeredRetry = operationRetryHandlersRef.current.get(operationId);
+      if (registeredRetry) {
+        registeredRetry();
+        return;
+      }
+      if (target?.kind === 'permanent_delete' && target.deleteMetrics?.needsResume) {
+        void resumeGlobalPermanentDelete(operationId);
+      }
+    },
+    [resumeGlobalPermanentDelete]
+  );
+
   const activeFloatingAction = resolveActiveFloatingAction(floatingActions);
   const isFullscreenOverlayBlocking =
     (isLoading && loadingConfig.fullScreen === true) ||
     (isRefreshing && refreshMode === 'overlay');
 
   const hasTrackedOp = Boolean(activeBackgroundOperation);
-  const hasLegacyFloating = Boolean(activeFloatingAction || floatingDoneSnapshot);
+  const hasLegacyFloating = Boolean(
+    activeFloatingAction || floatingDoneSnapshot || floatingFailureSnapshot
+  );
   const isFloatingVisible =
     !isFullscreenOverlayBlocking && (hasTrackedOp || hasLegacyFloating);
 
   const floatingLabel =
-    activeFloatingAction?.label || floatingDoneSnapshot?.label || 'Memproses data...';
+    activeFloatingAction?.label ||
+    floatingDoneSnapshot?.label ||
+    floatingFailureSnapshot?.label ||
+    'Memproses data...';
   const floatingSub =
     activeFloatingAction?.subLabel ||
     floatingDoneSnapshot?.subLabel ||
+    floatingFailureSnapshot?.subLabel ||
     'Proses berjalan di latar belakang';
   const isFloatingDone = Boolean(!activeFloatingAction && floatingDoneSnapshot);
+  const isFloatingFailed = Boolean(
+    !activeFloatingAction && !floatingDoneSnapshot && floatingFailureSnapshot
+  );
+  const canRetryActiveOp = Boolean(
+    activeBackgroundOperation &&
+      (operationRetryHandlersRef.current.has(activeBackgroundOperation.operationId) ||
+        (activeBackgroundOperation.kind === 'permanent_delete' &&
+          activeBackgroundOperation.deleteMetrics?.needsResume))
+  );
 
   return (
     <AnimationContext.Provider
@@ -1413,6 +1531,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         activeFloatingAction,
         startFloatingLoading,
         stopFloatingLoading,
+        failFloatingLoading,
         setFloatingProgress,
         markFloatingDone,
         hideFloatingLoading,
@@ -1421,8 +1540,10 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         activeBackgroundOperation,
         selectBackgroundOperation,
         toggleOperationExpanded,
+        collapseOperationToast,
         dismissOperationToast,
         removeBackgroundOperation,
+        retryOperation,
         openOperationDetails,
         closeOperationDetails,
         startDataLoadingOperation,
@@ -1461,20 +1582,26 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         onDismiss={dismissRefresh}
       />
 
-      {/* Komponen 3: Global Persistent Background Operation & Micro Space Floating Indicator */}
+      {/* Komponen 3: Global Persistent Background Operation & Interactive Floating Toast */}
       <FloatingLoadingIndicator
         isVisible={isFloatingVisible}
         activeOperation={activeBackgroundOperation}
         visibleOperations={visibleBackgroundOps}
         onSelectOperation={selectBackgroundOperation}
         onToggleExpand={toggleOperationExpanded}
+        onCollapseOperation={collapseOperationToast}
         onViewDetails={openOperationDetails}
         onDismissOperation={dismissOperationToast}
+        canRetryOperation={canRetryActiveOp}
+        onRetryOperation={retryOperation}
         label={floatingLabel}
         subLabel={floatingSub}
         progress={floatingProgress}
         isDone={isFloatingDone}
+        isFailed={isFloatingFailed}
+        errorMessage={floatingFailureSnapshot?.errorMessage}
         totalCount={floatingActions.length}
+        onRetry={floatingFailureSnapshot?.onRetry}
         onDismiss={hideFloatingLoading}
       />
 

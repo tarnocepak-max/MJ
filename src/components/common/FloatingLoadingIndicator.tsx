@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { useBottomNavVisibility } from '../../hooks/useModalLayer';
+import { MoraRocketMark } from './branding/MoraRocketMark';
 import {
   BackgroundOperation,
   COMPACT_TOAST_DELAY_MS,
@@ -11,6 +12,7 @@ import {
 
 export interface FloatingIndicatorPlacement {
   mode: 'top-right' | 'above-gps' | 'above-nav' | 'bottom-right';
+  horizontalAlign: 'center' | 'right';
   bottomCss: string;
   topCss?: string;
 }
@@ -21,9 +23,12 @@ export function computeFloatingIndicatorLayout(params: {
   isCompactViewport: boolean;
   hasBottomRightGpsWidget: boolean;
 }): FloatingIndicatorPlacement {
+  const horizontalAlign: 'center' | 'right' = params.isCompactViewport ? 'center' : 'right';
+
   if (params.isKeyboardOpen && params.isCompactViewport) {
     return {
       mode: 'top-right',
+      horizontalAlign,
       bottomCss: 'auto',
       topCss: 'calc(max(0px, env(safe-area-inset-top, 0px)) + 14px)'
     };
@@ -31,6 +36,7 @@ export function computeFloatingIndicatorLayout(params: {
   if (!params.isBottomNavHidden && params.isCompactViewport) {
     return {
       mode: params.hasBottomRightGpsWidget ? 'above-gps' : 'above-nav',
+      horizontalAlign,
       bottomCss: params.hasBottomRightGpsWidget
         ? 'calc(max(12px, env(safe-area-inset-bottom, 0px)) + 132px)'
         : 'calc(max(12px, env(safe-area-inset-bottom, 0px)) + 76px)'
@@ -39,12 +45,16 @@ export function computeFloatingIndicatorLayout(params: {
   if (params.hasBottomRightGpsWidget) {
     return {
       mode: 'above-gps',
+      horizontalAlign,
       bottomCss: 'max(76px, calc(env(safe-area-inset-bottom, 0px) + 64px))'
     };
   }
   return {
     mode: 'bottom-right',
-    bottomCss: 'max(12px, env(safe-area-inset-bottom, 0px))'
+    horizontalAlign,
+    bottomCss: params.isCompactViewport
+      ? 'max(14px, env(safe-area-inset-bottom, 0px))'
+      : 'max(16px, env(safe-area-inset-bottom, 0px))'
   };
 }
 
@@ -56,15 +66,21 @@ export interface FloatingLoadingIndicatorProps {
   visibleOperations?: BackgroundOperation[];
   onSelectOperation?: (operationId: string) => void;
   onToggleExpand?: (operationId: string) => void;
+  onCollapseOperation?: (operationId: string) => void;
   onViewDetails?: (operationId: string) => void;
   onDismissOperation?: (operationId: string) => void;
+  canRetryOperation?: boolean;
+  onRetryOperation?: (operationId: string) => void;
   /** Legacy floating-action fallback props */
   label: string;
   subLabel?: string;
   /** Progress value between 0 and 1 when known from backend; indeterminate when undefined */
   progress?: number;
   isDone?: boolean;
+  isFailed?: boolean;
+  errorMessage?: string;
   totalCount?: number;
+  onRetry?: () => void;
   onDismiss?: () => void;
 }
 
@@ -76,13 +92,19 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
   visibleOperations = [],
   onSelectOperation,
   onToggleExpand,
+  onCollapseOperation,
   onViewDetails,
   onDismissOperation,
+  canRetryOperation = false,
+  onRetryOperation,
   label,
   subLabel = 'Proses berjalan di latar belakang',
   progress,
   isDone = false,
+  isFailed: legacyFailed = false,
+  errorMessage,
   totalCount = 1,
+  onRetry,
   onDismiss
 }) => {
   const uid = useId().replace(/:/g, '');
@@ -94,7 +116,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
   );
   const [hasGpsWidget, setHasGpsWidget] = useState<boolean>(false);
 
-  // Legacy floating-action local expand/compact state (used only when activeOperation is null)
+  // Legacy floating-action local expand/compact/detail state (used only when activeOperation is null)
   const [legacyUi, setLegacyUi] = useState<{ expanded: boolean; detailed: boolean }>({
     expanded: true,
     detailed: false
@@ -129,15 +151,28 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     };
   }, [isVisible]);
 
-  // Observe whether InstallerGpsSyncWidget is rendered at bottom-right so we stack cleanly above it
+  // Observe whether InstallerGpsSyncWidget is mounted at bottom-right so we stack cleanly above it
   useEffect(() => {
     if (!isVisible || typeof document === 'undefined') return;
+    let rafId: number | null = null;
     const check = () => {
-      setHasGpsWidget(Boolean(document.querySelector('[data-testid="installer-gps-sync-widget"]')));
+      const next = Boolean(document.querySelector('[data-testid="installer-gps-sync-widget"]'));
+      setHasGpsWidget(prev => (prev === next ? prev : next));
     };
     check();
-    const timer = window.setInterval(check, 600);
-    return () => window.clearInterval(timer);
+    if (typeof MutationObserver === 'undefined' || !document.body) return;
+    const observer = new MutationObserver(() => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        check();
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
   }, [isVisible]);
 
   // Manage 3-second auto-compact timer for legacy floating actions (when activeOperation is absent)
@@ -148,6 +183,12 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
       return;
     }
 
+    if (legacyFailed) {
+      clearLegacyCompactTimer();
+      setLegacyUi({ expanded: true, detailed: true });
+      return;
+    }
+
     const sessionSig = `${label}::${totalCount}`;
     if (lastLegacySessionRef.current !== sessionSig) {
       lastLegacySessionRef.current = sessionSig;
@@ -155,14 +196,16 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
       clearLegacyCompactTimer();
       legacyCompactTimerRef.current = window.setTimeout(() => {
         legacyCompactTimerRef.current = null;
-        setLegacyUi(prev => (prev.expanded && !prev.detailed ? { expanded: false, detailed: false } : prev));
+        setLegacyUi(prev =>
+          prev.expanded && !prev.detailed ? { expanded: false, detailed: false } : prev
+        );
       }, COMPACT_TOAST_DELAY_MS);
     }
 
     return () => {
       clearLegacyCompactTimer();
     };
-  }, [isVisible, activeOperation, label, totalCount]);
+  }, [isVisible, activeOperation, label, totalCount, legacyFailed]);
 
   useEffect(() => {
     return () => {
@@ -171,10 +214,12 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
   }, []);
 
   const opState = activeOperation?.state;
-  const isOpActive = activeOperation ? isActiveOperationState(activeOperation.state) : !isDone;
+  const isOpActive = activeOperation
+    ? isActiveOperationState(activeOperation.state)
+    : !isDone && !legacyFailed;
   const isCompleted = activeOperation ? activeOperation.state === 'completed' : isDone;
   const isPartial = activeOperation?.state === 'partial_success';
-  const isFailed = activeOperation?.state === 'failed';
+  const isFailed = activeOperation ? activeOperation.state === 'failed' : legacyFailed;
 
   const resolvedPercent: number | null = activeOperation
     ? activeOperation.state === 'completed'
@@ -190,7 +235,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
 
   const isIndeterminate = activeOperation
     ? activeOperation.isIndeterminate && isOpActive
-    : !isDone && resolvedPercent === null;
+    : !isDone && !legacyFailed && resolvedPercent === null;
 
   const uiExpanded = activeOperation ? Boolean(activeOperation.isExpanded) : legacyUi.expanded;
   const uiDetailed = activeOperation ? Boolean(activeOperation.isDetailed) : legacyUi.detailed;
@@ -220,7 +265,8 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     } else if (activeOperation.kind === 'data_loading' && activeOperation.loadingMetrics) {
       const lm = activeOperation.loadingMetrics;
       if (isFailed) {
-        displaySubtitle = activeOperation.errorMessage || activeOperation.subtitle;
+        displaySubtitle =
+          activeOperation.errorMessage || 'Ketuk detail untuk mencoba lagi';
       } else if (lm.loadedCount !== null && lm.totalCount !== null) {
         const pctSuffix = resolvedPercent !== null ? ` · ${resolvedPercent}%` : '';
         displaySubtitle = `${lm.loadedCount.toLocaleString('id-ID')} dari ${lm.totalCount.toLocaleString('id-ID')} data dimuat${pctSuffix}`;
@@ -234,9 +280,17 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     }
   } else {
     const cleanLabel = label.replace(/…|\.{3}$/g, '').trim();
-    displayTitle = isDone ? 'Selesai' : totalCount > 1 ? `${label} (${totalCount})` : label;
+    displayTitle = isDone
+      ? 'Selesai'
+      : legacyFailed
+      ? 'Gagal memuat'
+      : totalCount > 1
+      ? `${label} (${totalCount})`
+      : label;
     if (isDone) {
       displaySubtitle = `${cleanLabel} · 100%`;
+    } else if (legacyFailed) {
+      displaySubtitle = errorMessage || 'Ketuk detail untuk mencoba lagi';
     } else if (resolvedPercent !== null) {
       displaySubtitle = `${subLabel} · ${resolvedPercent}%`;
     } else {
@@ -271,7 +325,35 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
       return;
     }
     clearLegacyCompactTimer();
-    setLegacyUi(prev => (prev.expanded ? { expanded: false, detailed: false } : { expanded: true, detailed: true }));
+    setLegacyUi(prev => {
+      if (!prev.expanded) return { expanded: true, detailed: false };
+      if (!prev.detailed) return { expanded: true, detailed: true };
+      return { expanded: false, detailed: false };
+    });
+  };
+
+  const handleCollapseToCompact = () => {
+    if (!isVisible) return;
+    if (activeOperation) {
+      if (onCollapseOperation) {
+        onCollapseOperation(activeOperation.operationId);
+      } else if (onToggleExpand) {
+        onToggleExpand(activeOperation.operationId);
+      }
+      return;
+    }
+    clearLegacyCompactTimer();
+    setLegacyUi({ expanded: false, detailed: false });
+  };
+
+  const handleRetryClick = () => {
+    if (activeOperation && onRetryOperation) {
+      onRetryOperation(activeOperation.operationId);
+      return;
+    }
+    if (!activeOperation && onRetry) {
+      onRetry();
+    }
   };
 
   const handleToastClick = (e: React.MouseEvent<HTMLElement>) => {
@@ -296,12 +378,38 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     : '';
 
   const displayPercent = isCompleted ? 100 : (resolvedPercent ?? 0);
-  const ringDashOffset = computeRingDashOffset(resolvedPercent, opState ?? (isDone ? 'completed' : 'running'));
+  const pctBadgeText =
+    isCompleted || isPartial
+      ? '✓'
+      : isFailed
+      ? '!'
+      : resolvedPercent !== null
+      ? `${displayPercent}%`
+      : '';
+  const ringDashOffset = computeRingDashOffset(
+    resolvedPercent,
+    opState ?? (isDone ? 'completed' : isFailed ? 'failed' : 'running')
+  );
   const displayOpId = activeOperation?.operationId || 'op_background_task';
 
+  const showRetryButton =
+    (isFailed || isPartial) &&
+    Boolean(
+      (activeOperation && canRetryOperation && onRetryOperation) ||
+        (!activeOperation && onRetry)
+    );
+
   const ariaLabel = uiExpanded
-    ? 'Detail operasi. Tekan untuk mengecilkan'
-    : `${displayTitle} ${resolvedPercent === null && !isCompleted ? 'berjalan' : `${displayPercent} persen`}. Tekan untuk membuka detail`;
+    ? uiDetailed
+      ? 'Detail operasi. Tekan untuk mengecilkan'
+      : `${displayTitle}. Tekan untuk melihat detail`
+    : `${displayTitle} ${
+        resolvedPercent === null && !isCompleted && !isFailed
+          ? 'berjalan'
+          : isFailed
+          ? 'gagal'
+          : `${displayPercent} persen`
+      }. Tekan untuk membuka detail`;
 
   const hostStyle = {
     '--mj-float-bottom': placement.bottomCss,
@@ -313,6 +421,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
       className={`mj-itoast-host ${placement.mode === 'top-right' ? 'has-kb' : ''} ${
         placement.mode === 'above-nav' || placement.mode === 'above-gps' ? 'has-nav' : ''
       }`}
+      data-align={placement.horizontalAlign}
       style={hostStyle}
     >
       <section
@@ -335,20 +444,21 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
         aria-label={ariaLabel}
         data-testid="floating-loading-indicator"
         data-placement={placement.mode}
+        data-align={placement.horizontalAlign}
         data-op-kind={activeOperation?.kind || 'generic'}
-        data-op-state={opState || (isDone ? 'completed' : 'running')}
+        data-op-state={opState || (isDone ? 'completed' : isFailed ? 'failed' : 'running')}
         data-compact={!uiExpanded ? 'true' : 'false'}
         onClick={handleToastClick}
         onKeyDown={handleToastKeyDown}
       >
-        {/* Circular Emblem: Ring + Radial Converging Bars + MoraJaws Rocket + Percentage Pill */}
+        {/* Circular Emblem: Ring + Radial Converging Bars + MoraRocket + Status/Percent Pill */}
         <div className="mj-it-emb">
           <svg className="mj-it-ring" viewBox="0 0 100 100" aria-hidden="true">
             <defs>
               <linearGradient id={ringGradId} x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#9b43f2" />
-                <stop offset="0.52" stopColor="#7447f5" />
-                <stop offset="1" stopColor="#35d6e8" />
+                <stop offset="0" stopColor="#7c3aed" />
+                <stop offset="0.52" stopColor="#8b5cf6" />
+                <stop offset="1" stopColor="#38bdf8" />
               </linearGradient>
             </defs>
             <circle className="mj-it-ring-tr" cx="50" cy="50" r="44" />
@@ -372,7 +482,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
                       strokeDasharray: TOAST_RING_CIRCUMFERENCE.toFixed(2),
                       strokeDashoffset: ringDashOffset
                     }
-                  : { strokeDasharray: TOAST_RING_CIRCUMFERENCE.toFixed(2) }
+                  : undefined
               }
             />
           </svg>
@@ -393,107 +503,19 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
           </div>
 
           <div className="mj-it-disc" aria-hidden="true">
-            <svg viewBox="0 0 64 64" fill="none">
-              <defs>
-                <linearGradient id={`mjItHull-${uid}`} x1="20" y1="12" x2="44" y2="44" gradientUnits="userSpaceOnUse">
-                  <stop offset="0" stopColor="#fff" />
-                  <stop offset="0.55" stopColor="#F5EEFF" />
-                  <stop offset="1" stopColor="#DAB9FF" />
-                </linearGradient>
-                <linearGradient id={`mjItVio-${uid}`} x1="22" y1="6" x2="46" y2="46" gradientUnits="userSpaceOnUse">
-                  <stop offset="0" stopColor="#A380FE" />
-                  <stop offset="0.48" stopColor="#7135B5" />
-                  <stop offset="1" stopColor="#261442" />
-                </linearGradient>
-                <linearGradient id={`mjItDeep-${uid}`} x1="26" y1="20" x2="38" y2="48" gradientUnits="userSpaceOnUse">
-                  <stop offset="0" stopColor="#35105E" />
-                  <stop offset="1" stopColor="#160D29" />
-                </linearGradient>
-                <radialGradient id={`mjItWin-${uid}`} cx="42%" cy="38%" r="60%">
-                  <stop offset="0" stopColor="#fff" />
-                  <stop offset="0.55" stopColor="#E9D5FF" />
-                  <stop offset="1" stopColor="#8B5CF6" />
-                </radialGradient>
-                <linearGradient id={`mjItFo-${uid}`} x1="32" y1="45" x2="32" y2="61" gradientUnits="userSpaceOnUse">
-                  <stop offset="0" stopColor="#FB923C" stopOpacity="0.96" />
-                  <stop offset="0.52" stopColor="#F97316" stopOpacity="0.88" />
-                  <stop offset="1" stopColor="#8B5CF6" stopOpacity="0" />
-                </linearGradient>
-                <linearGradient id={`mjItFc-${uid}`} x1="32" y1="45" x2="32" y2="57" gradientUnits="userSpaceOnUse">
-                  <stop offset="0" stopColor="#fff" />
-                  <stop offset="0.45" stopColor="#FDE047" />
-                  <stop offset="1" stopColor="#F97316" stopOpacity="0.1" />
-                </linearGradient>
-              </defs>
-              <g className="mj-it-fl">
-                <path
-                  d="M 27.5 46 C 26.5 51.5, 29 56.5, 32 60 C 35 56.5, 37.5 51.5, 36.5 46 Z"
-                  fill={`url(#mjItFo-${uid})`}
-                />
-                <path
-                  d="M 29.4 46 C 29 50, 30.3 53.5, 32 56 C 33.7 53.5, 35 50, 34.6 46 Z"
-                  fill={`url(#mjItFc-${uid})`}
-                />
-              </g>
-              <path
-                d="M 23 32 L 15 41.5 C 14.3 42.4, 15 43.8, 16.2 43.4 L 24 40.5 Z"
-                fill={`url(#mjItVio-${uid})`}
-                stroke="#E9D5FF"
-                strokeOpacity="0.45"
-                strokeWidth="0.7"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M 41 32 L 49 41.5 C 49.7 42.4, 49 43.8, 47.8 43.4 L 40 40.5 Z"
-                fill={`url(#mjItVio-${uid})`}
-                stroke="#E9D5FF"
-                strokeOpacity="0.45"
-                strokeWidth="0.7"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M 27 42.5 L 25.8 46.5 L 38.2 46.5 L 37 42.5 Z"
-                fill={`url(#mjItDeep-${uid})`}
-                stroke="#C084FC"
-                strokeOpacity="0.5"
-                strokeWidth="0.65"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M 32 7 C 39.2 14.5, 42.5 24.5, 40.5 38.5 L 38.2 43 L 25.8 43 L 23.5 38.5 C 21.5 24.5, 24.8 14.5, 32 7 Z"
-                fill={`url(#mjItHull-${uid})`}
-                stroke="#8B5CF6"
-                strokeOpacity="0.75"
-                strokeWidth="0.9"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M 32 7 C 36.2 11.4, 38.9 16.5, 40.1 21.5 C 35 20, 29 20, 23.9 21.5 C 25.1 16.5, 27.8 11.4, 32 7 Z"
-                fill={`url(#mjItVio-${uid})`}
-              />
-              <path
-                d="M 27.2 22.5 C 26.2 27.5, 26.2 33.5, 27.4 39.5"
-                stroke="#fff"
-                strokeOpacity="0.82"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
-              <circle
-                cx="32"
-                cy="28"
-                r="4.6"
-                fill={`url(#mjItDeep-${uid})`}
-                stroke="#A380FE"
-                strokeWidth="1.2"
-              />
-              <circle cx="32" cy="28" r="2.7" fill={`url(#mjItWin-${uid})`} />
-              <path d="M 32 35.5 L 30.5 44.5 L 33.5 44.5 Z" fill="#7135B5" fillOpacity="0.92" />
-            </svg>
+            <MoraRocketMark
+              size={26}
+              withTrail={false}
+              engineState={isCompleted || isFailed ? 'idle' : 'descending'}
+              ariaLabel=""
+            />
           </div>
 
-          <span className="mj-it-pct" data-testid="floating-toast-compact-pct">
-            {displayPercent}%
-          </span>
+          {!isIndeterminate && pctBadgeText && (
+            <span className="mj-it-pct" data-testid="floating-toast-compact-pct">
+              {pctBadgeText}
+            </span>
+          )}
         </div>
 
         {/* Expanded Summary Row */}
@@ -538,7 +560,21 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
           <div className="mj-it-track" aria-hidden="true">
             <div
               className="mj-it-fill"
-              style={!isIndeterminate ? { width: `${displayPercent}%` } : undefined}
+              style={
+                !isIndeterminate
+                  ? {
+                      width: `${
+                        isCompleted
+                          ? 100
+                          : resolvedPercent !== null
+                          ? displayPercent
+                          : isFailed || isPartial
+                          ? 100
+                          : 0
+                      }%`
+                    }
+                  : undefined
+              }
             />
           </div>
         </div>
@@ -560,7 +596,7 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
           </button>
         )}
 
-        {/* Detailed Panel (Shown when clicked / partial / failed) */}
+        {/* Detailed Panel (Shown on second tap or automatically on partial/failed) */}
         <div className="mj-it-detail" data-testid="floating-op-expanded-panel">
           {activeOperation?.kind === 'permanent_delete' && activeOperation.deleteMetrics && (
             <div className="mj-it-grid">
@@ -616,11 +652,11 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
             <div className="mj-it-load-grid">
               <div className="mj-it-st-row">
                 <span>Proses</span>
-                <strong>{subLabel}</strong>
+                <strong title={subLabel}>{subLabel}</strong>
               </div>
               <div className="mj-it-st-row">
                 <span>Status</span>
-                <strong>{isDone ? 'Selesai' : 'Berjalan'}</strong>
+                <strong>{isDone ? 'Selesai' : legacyFailed ? 'Gagal' : 'Berjalan'}</strong>
               </div>
             </div>
           )}
@@ -630,16 +666,29 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
               ID: {displayOpId}
             </span>
             <div className="mj-it-dfoot-actions">
+              {showRetryButton && (
+                <button
+                  type="button"
+                  data-testid="floating-op-retry-btn"
+                  className="mj-it-btn-primary"
+                  onClick={e => {
+                    e.stopPropagation();
+                    handleRetryClick();
+                  }}
+                >
+                  Coba lagi
+                </button>
+              )}
               <button
                 type="button"
                 data-testid="floating-op-expand-btn"
                 className="mj-it-btn-secondary"
                 onClick={e => {
                   e.stopPropagation();
-                  handleToastTap();
+                  handleCollapseToCompact();
                 }}
               >
-                Ciutkan
+                Kecilkan
               </button>
               {activeOperation && onViewDetails && (
                 <button

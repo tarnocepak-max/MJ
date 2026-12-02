@@ -2244,7 +2244,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             sourceName: 'Supabase Realtime Delta',
             stage: 'Menghubungkan ke database',
             loadedCount: null,
-            totalCount: null
+            totalCount: null,
+            onRetry: () => {
+              void runDeltaSync({ force: true });
+            }
           })
         : null;
       try {
@@ -2665,7 +2668,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             sourceName: 'Supabase PostgreSQL',
             stage: 'Menghubungkan ke database',
             loadedCount: null,
-            totalCount: null
+            totalCount: null,
+            onRetry: () => {
+              void loadCentralData();
+            }
           })
         : null;
       let backendTotalTickets: number | null = null;
@@ -2800,7 +2806,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             sourceName: 'Supabase PostgreSQL',
             stage: 'Mengambil data',
             loadedCount: null,
-            totalCount: null
+            totalCount: null,
+            onRetry: () => {
+              void loadCentralData();
+            }
           });
         trackedCentralOpId = activeLoadOpId;
 
