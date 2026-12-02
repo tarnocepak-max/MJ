@@ -61,11 +61,29 @@ export interface BackgroundOperation {
   progressPercent: number | null;
   isDismissed: boolean;
   isExpanded: boolean;
+  isDetailed?: boolean;
   createdAt: string;
   updatedAt: string;
   completedAt?: string | null;
   deleteMetrics?: PermanentDeleteMetrics;
   loadingMetrics?: DataLoadingMetrics;
+}
+
+export const COMPACT_TOAST_DELAY_MS = 3000;
+export const AUTO_HIDE_DONE_DELAY_MS = 6500;
+export const TOAST_RING_RADIUS = 44;
+export const TOAST_RING_CIRCUMFERENCE = 2 * Math.PI * TOAST_RING_RADIUS;
+
+export function computeRingDashOffset(
+  progressPercent: number | null | undefined,
+  state?: BackgroundOperationState
+): number {
+  if (state === 'completed') return 0;
+  if (typeof progressPercent !== 'number' || !Number.isFinite(progressPercent)) {
+    return TOAST_RING_CIRCUMFERENCE;
+  }
+  const pct = Math.min(100, Math.max(0, progressPercent));
+  return TOAST_RING_CIRCUMFERENCE * (1 - pct / 100);
 }
 
 export const PERMANENT_DELETE_TITLE = 'Menghapus data permanen...';
@@ -181,7 +199,8 @@ export function createPendingPermanentDeleteOperation(params: {
     isIndeterminate: progressPercent === null,
     progressPercent,
     isDismissed: false,
-    isExpanded: false,
+    isExpanded: true,
+    isDetailed: false,
     createdAt: now,
     updatedAt: now,
     completedAt: null,
@@ -220,6 +239,9 @@ export function buildOperationFromPermanentDeleteState(
   const progressPercent = computeBackendProgressPercent(processedCount, totalCount);
   const isTerminal = isTerminalOperationState(mappedState);
   const completionMessage = resolvePermanentDeleteCompletionMessage(mappedState);
+  const transitionedToAttention =
+    (mappedState === 'partial_success' || mappedState === 'failed') &&
+    prev?.state !== mappedState;
 
   return {
     operationId: op.operationId,
@@ -234,8 +256,9 @@ export function buildOperationFromPermanentDeleteState(
         : op.lastError || prev?.errorMessage || undefined,
     isIndeterminate: progressPercent === null,
     progressPercent,
-    isDismissed: prev?.isDismissed ?? false,
-    isExpanded: prev?.isExpanded ?? false,
+    isDismissed: transitionedToAttention ? false : (prev?.isDismissed ?? false),
+    isExpanded: transitionedToAttention ? true : (prev?.isExpanded ?? true),
+    isDetailed: transitionedToAttention ? true : (prev?.isDetailed ?? false),
     createdAt: op.createdAt || prev?.createdAt || now,
     updatedAt: op.updatedAt || now,
     completedAt: op.completedAt || (isTerminal ? now : null),
@@ -292,7 +315,8 @@ export function createDataLoadingOperation(params: {
     isIndeterminate: progressPercent === null,
     progressPercent,
     isDismissed: false,
-    isExpanded: false,
+    isExpanded: true,
+    isDetailed: false,
     createdAt: now,
     updatedAt: now,
     completedAt: null,
@@ -431,6 +455,9 @@ export function failDataLoadingOperation(
     completionMessage,
     errorMessage: errorMessage || completionMessage,
     isIndeterminate: false,
+    isDismissed: false,
+    isExpanded: true,
+    isDetailed: true,
     updatedAt: now,
     completedAt: now
   };

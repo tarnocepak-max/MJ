@@ -1,17 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Eye
-} from 'lucide-react';
-import { SpaceScene, clamp, spaceLoop } from './animations/SpaceScene';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { useBottomNavVisibility } from '../../hooks/useModalLayer';
 import {
   BackgroundOperation,
+  COMPACT_TOAST_DELAY_MS,
+  TOAST_RING_CIRCUMFERENCE,
+  computeRingDashOffset,
   formatProcessedCountText,
-  getOperationStatusLabel,
   isActiveOperationState
 } from '../../services/backgroundOperationsService';
 
@@ -31,26 +25,26 @@ export function computeFloatingIndicatorLayout(params: {
     return {
       mode: 'top-right',
       bottomCss: 'auto',
-      topCss: 'calc(env(safe-area-inset-top, 0px) + 14px)'
+      topCss: 'calc(max(0px, env(safe-area-inset-top, 0px)) + 14px)'
     };
   }
   if (!params.isBottomNavHidden && params.isCompactViewport) {
     return {
       mode: params.hasBottomRightGpsWidget ? 'above-gps' : 'above-nav',
       bottomCss: params.hasBottomRightGpsWidget
-        ? 'calc(max(12px, env(safe-area-inset-bottom)) + 132px)'
-        : 'calc(max(12px, env(safe-area-inset-bottom)) + 78px)'
+        ? 'calc(max(12px, env(safe-area-inset-bottom, 0px)) + 132px)'
+        : 'calc(max(12px, env(safe-area-inset-bottom, 0px)) + 76px)'
     };
   }
   if (params.hasBottomRightGpsWidget) {
     return {
       mode: 'above-gps',
-      bottomCss: 'max(76px, calc(env(safe-area-inset-bottom) + 64px))'
+      bottomCss: 'max(76px, calc(env(safe-area-inset-bottom, 0px) + 64px))'
     };
   }
   return {
     mode: 'bottom-right',
-    bottomCss: 'max(18px, env(safe-area-inset-bottom))'
+    bottomCss: 'max(12px, env(safe-area-inset-bottom, 0px))'
   };
 }
 
@@ -74,6 +68,8 @@ export interface FloatingLoadingIndicatorProps {
   onDismiss?: () => void;
 }
 
+const RADIAL_BAR_INDEXES = [0, 1, 2, 3, 4, 5, 6, 7] as const;
+
 export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> = ({
   isVisible,
   activeOperation = null,
@@ -89,9 +85,8 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
   totalCount = 1,
   onDismiss
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const fillRef = useRef<HTMLSpanElement | null>(null);
-  const sceneRef = useRef<SpaceScene | null>(null);
+  const uid = useId().replace(/:/g, '');
+  const ringGradId = `mjItRingGrad-${uid}`;
 
   const { isHidden: isBottomNavHidden, isKeyboardOpen } = useBottomNavVisibility();
   const [isCompactViewport, setIsCompactViewport] = useState<boolean>(() =>
@@ -99,35 +94,20 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
   );
   const [hasGpsWidget, setHasGpsWidget] = useState<boolean>(false);
 
-  const isExpanded = Boolean(activeOperation?.isExpanded);
-  const opState = activeOperation?.state;
-  const isOpActive = activeOperation ? isActiveOperationState(activeOperation.state) : !isDone;
-  const isCompleted = activeOperation ? activeOperation.state === 'completed' : isDone;
-  const isPartial = activeOperation?.state === 'partial_success';
-  const isFailed = activeOperation?.state === 'failed';
-  const isIndeterminate = activeOperation
-    ? activeOperation.isIndeterminate && isOpActive
-    : !isDone && (typeof progress !== 'number' || !Number.isFinite(progress));
-
-  const resolvedProgressFraction: number | null = activeOperation
-    ? activeOperation.state === 'completed'
-      ? 1
-      : activeOperation.progressPercent !== null
-      ? clamp(activeOperation.progressPercent / 100, 0, 1)
-      : null
-    : isDone
-    ? 1
-    : typeof progress === 'number' && Number.isFinite(progress)
-    ? clamp(progress, 0, 1)
-    : null;
-
-  const stateRef = useRef<{
-    on: boolean;
-    hideSceneTimer: number | null;
-  }>({
-    on: false,
-    hideSceneTimer: null
+  // Legacy floating-action local expand/compact state (used only when activeOperation is null)
+  const [legacyUi, setLegacyUi] = useState<{ expanded: boolean; detailed: boolean }>({
+    expanded: true,
+    detailed: false
   });
+  const legacyCompactTimerRef = useRef<number | null>(null);
+  const lastLegacySessionRef = useRef<string>('');
+
+  const clearLegacyCompactTimer = () => {
+    if (legacyCompactTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(legacyCompactTimerRef.current);
+      legacyCompactTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -135,6 +115,19 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  // Coordinate with GlobalLoadingAnimation via body.mj-f-open
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (isVisible) {
+      document.body.classList.add('mj-f-open');
+    } else {
+      document.body.classList.remove('mj-f-open');
+    }
+    return () => {
+      document.body.classList.remove('mj-f-open');
+    };
+  }, [isVisible]);
 
   // Observe whether InstallerGpsSyncWidget is rendered at bottom-right so we stack cleanly above it
   useEffect(() => {
@@ -147,64 +140,60 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     return () => window.clearInterval(timer);
   }, [isVisible]);
 
+  // Manage 3-second auto-compact timer for legacy floating actions (when activeOperation is absent)
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!isVisible || activeOperation) {
+      clearLegacyCompactTimer();
+      lastLegacySessionRef.current = '';
+      return;
+    }
 
-    const scene = new SpaceScene(canvas, 'micro');
-    sceneRef.current = scene;
-    const unregScene = spaceLoop.registerScene(scene);
+    const sessionSig = `${label}::${totalCount}`;
+    if (lastLegacySessionRef.current !== sessionSig) {
+      lastLegacySessionRef.current = sessionSig;
+      setLegacyUi({ expanded: true, detailed: false });
+      clearLegacyCompactTimer();
+      legacyCompactTimerRef.current = window.setTimeout(() => {
+        legacyCompactTimerRef.current = null;
+        setLegacyUi(prev => (prev.expanded && !prev.detailed ? { expanded: false, detailed: false } : prev));
+      }, COMPACT_TOAST_DELAY_MS);
+    }
 
     return () => {
-      if (stateRef.current.hideSceneTimer !== null) {
-        window.clearTimeout(stateRef.current.hideSceneTimer);
-      }
-      unregScene();
-      scene.dispose();
-      sceneRef.current = null;
-      if (typeof document !== 'undefined') {
-        document.body.classList.remove('mj-f-open');
-      }
+      clearLegacyCompactTimer();
+    };
+  }, [isVisible, activeOperation, label, totalCount]);
+
+  useEffect(() => {
+    return () => {
+      clearLegacyCompactTimer();
     };
   }, []);
 
-  useEffect(() => {
-    const st = stateRef.current;
-    const scene = sceneRef.current;
+  const opState = activeOperation?.state;
+  const isOpActive = activeOperation ? isActiveOperationState(activeOperation.state) : !isDone;
+  const isCompleted = activeOperation ? activeOperation.state === 'completed' : isDone;
+  const isPartial = activeOperation?.state === 'partial_success';
+  const isFailed = activeOperation?.state === 'failed';
 
-    if (st.hideSceneTimer !== null) {
-      window.clearTimeout(st.hideSceneTimer);
-      st.hideSceneTimer = null;
-    }
+  const resolvedPercent: number | null = activeOperation
+    ? activeOperation.state === 'completed'
+      ? 100
+      : activeOperation.progressPercent !== null
+      ? Math.min(100, Math.max(0, Math.round(activeOperation.progressPercent)))
+      : null
+    : isDone
+    ? 100
+    : typeof progress === 'number' && Number.isFinite(progress)
+    ? Math.min(100, Math.max(0, Math.round(progress * 100)))
+    : null;
 
-    if (isVisible) {
-      st.on = true;
-      if (scene) {
-        scene.resize();
-        scene.active = true;
-      }
-      spaceLoop.wake();
-      if (typeof document !== 'undefined') {
-        document.body.classList.add('mj-f-open');
-      }
-    } else {
-      st.on = false;
-      if (typeof document !== 'undefined') {
-        document.body.classList.remove('mj-f-open');
-      }
-      st.hideSceneTimer = window.setTimeout(() => {
-        if (sceneRef.current && !stateRef.current.on) {
-          sceneRef.current.active = false;
-        }
-      }, 500);
-    }
-  }, [isVisible]);
+  const isIndeterminate = activeOperation
+    ? activeOperation.isIndeterminate && isOpActive
+    : !isDone && resolvedPercent === null;
 
-  useEffect(() => {
-    if (fillRef.current && resolvedProgressFraction !== null) {
-      fillRef.current.style.transform = `scaleX(${resolvedProgressFraction})`;
-    }
-  }, [resolvedProgressFraction, isVisible]);
+  const uiExpanded = activeOperation ? Boolean(activeOperation.isExpanded) : legacyUi.expanded;
+  const uiDetailed = activeOperation ? Boolean(activeOperation.isDetailed) : legacyUi.detailed;
 
   const placement = computeFloatingIndicatorLayout({
     isBottomNavHidden,
@@ -213,53 +202,45 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     hasBottomRightGpsWidget: hasGpsWidget
   });
 
-  // Compute Title & Subtitle strictly from real backend state
+  // Derive Title & Progress copy strictly from actual backend state
   let displayTitle: string;
-  let displaySub: string;
-  let displayDetailLine: string | null = null;
+  let displaySubtitle: string;
 
   if (activeOperation) {
     displayTitle = activeOperation.title;
     if (activeOperation.kind === 'permanent_delete' && activeOperation.deleteMetrics) {
       const dm = activeOperation.deleteMetrics;
       const countText = formatProcessedCountText(dm.processedCount, dm.totalCount);
-      const pctText =
-        activeOperation.progressPercent !== null ? ` · ${activeOperation.progressPercent}%` : '';
-      displaySub = isOpActive ? activeOperation.subtitle : countText;
-      displayDetailLine = isOpActive
-        ? `${countText}${pctText}`
-        : `Berhasil: ${dm.succeededCount} · Terhapus: ${dm.alreadyDeletedCount} · FK: ${dm.blockedCount} · Gagal: ${dm.failedCount}`;
+      const pctSuffix = resolvedPercent !== null ? ` · ${resolvedPercent}%` : '';
+      if (isFailed && dm.processedCount === 0 && activeOperation.errorMessage) {
+        displaySubtitle = activeOperation.errorMessage;
+      } else {
+        displaySubtitle = `${countText}${pctSuffix}`;
+      }
     } else if (activeOperation.kind === 'data_loading' && activeOperation.loadingMetrics) {
       const lm = activeOperation.loadingMetrics;
-      displaySub = isOpActive
-        ? `${lm.moduleName} · ${lm.stage}`
-        : activeOperation.subtitle;
-      if (isOpActive) {
-        if (lm.loadedCount !== null && lm.totalCount !== null) {
-          const pctSuffix =
-            activeOperation.progressPercent !== null ? ` (${activeOperation.progressPercent}%)` : '';
-          displayDetailLine = `${lm.loadedCount.toLocaleString('id-ID')} dari ${lm.totalCount.toLocaleString('id-ID')} data${pctSuffix}`;
-        } else if (lm.loadedCount !== null) {
-          displayDetailLine = `${lm.loadedCount.toLocaleString('id-ID')} data dimuat`;
-        } else {
-          displayDetailLine = activeOperation.subtitle;
-        }
+      if (isFailed) {
+        displaySubtitle = activeOperation.errorMessage || activeOperation.subtitle;
+      } else if (lm.loadedCount !== null && lm.totalCount !== null) {
+        const pctSuffix = resolvedPercent !== null ? ` · ${resolvedPercent}%` : '';
+        displaySubtitle = `${lm.loadedCount.toLocaleString('id-ID')} dari ${lm.totalCount.toLocaleString('id-ID')} data dimuat${pctSuffix}`;
+      } else if (lm.loadedCount !== null) {
+        displaySubtitle = `${lm.loadedCount.toLocaleString('id-ID')} data dimuat · ${lm.stage}`;
+      } else {
+        displaySubtitle = `${lm.moduleName} · ${lm.stage}`;
       }
     } else {
-      displaySub = activeOperation.subtitle;
+      displaySubtitle = activeOperation.subtitle;
     }
   } else {
-    displayTitle = isDone
-      ? 'Selesai ✓'
-      : totalCount > 1
-      ? `${label} (${totalCount})`
-      : label;
+    const cleanLabel = label.replace(/…|\.{3}$/g, '').trim();
+    displayTitle = isDone ? 'Selesai' : totalCount > 1 ? `${label} (${totalCount})` : label;
     if (isDone) {
-      displaySub = `${label.replace(/…|\.{3}$/g, '').trim()} · 100%`;
-    } else if (resolvedProgressFraction !== null) {
-      displaySub = `${subLabel} · ${Math.floor(resolvedProgressFraction * 100)}%`;
+      displaySubtitle = `${cleanLabel} · 100%`;
+    } else if (resolvedPercent !== null) {
+      displaySubtitle = `${subLabel} · ${resolvedPercent}%`;
     } else {
-      displaySub = subLabel;
+      displaySubtitle = subLabel;
     }
   }
 
@@ -278,7 +259,31 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     if (activeOperation && onDismissOperation) {
       onDismissOperation(activeOperation.operationId);
     } else if (onDismiss) {
+      clearLegacyCompactTimer();
       onDismiss();
+    }
+  };
+
+  const handleToastTap = () => {
+    if (!isVisible) return;
+    if (activeOperation && onToggleExpand) {
+      onToggleExpand(activeOperation.operationId);
+      return;
+    }
+    clearLegacyCompactTimer();
+    setLegacyUi(prev => (prev.expanded ? { expanded: false, detailed: false } : { expanded: true, detailed: true }));
+  };
+
+  const handleToastClick = (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button')) return;
+    handleToastTap();
+  };
+
+  const handleToastKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+      e.preventDefault();
+      handleToastTap();
     }
   };
 
@@ -290,157 +295,309 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
     ? 'failed'
     : '';
 
+  const displayPercent = isCompleted ? 100 : (resolvedPercent ?? 0);
+  const ringDashOffset = computeRingDashOffset(resolvedPercent, opState ?? (isDone ? 'completed' : 'running'));
+  const displayOpId = activeOperation?.operationId || 'op_background_task';
+
+  const ariaLabel = uiExpanded
+    ? 'Detail operasi. Tekan untuk mengecilkan'
+    : `${displayTitle} ${resolvedPercent === null && !isCompleted ? 'berjalan' : `${displayPercent} persen`}. Tekan untuk membuka detail`;
+
+  const hostStyle = {
+    '--mj-float-bottom': placement.bottomCss,
+    ...(placement.topCss ? { top: placement.topCss, bottom: 'auto' } : {})
+  } as React.CSSProperties;
+
   return (
     <div
-      className={`mj-floating-indicator ${isVisible ? 'show' : ''} ${stateClass} ${
-        isExpanded ? 'expanded' : ''
+      className={`mj-itoast-host ${placement.mode === 'top-right' ? 'has-kb' : ''} ${
+        placement.mode === 'above-nav' || placement.mode === 'above-gps' ? 'has-nav' : ''
       }`}
-      role="status"
-      aria-live="polite"
-      aria-hidden={!isVisible}
-      data-testid="floating-loading-indicator"
-      data-placement={placement.mode}
-      data-op-kind={activeOperation?.kind || 'generic'}
-      data-op-state={opState || (isDone ? 'completed' : 'running')}
-      style={
-        {
-          '--mj-float-bottom': placement.bottomCss,
-          ...(placement.topCss ? { top: placement.topCss } : {})
-        } as React.CSSProperties
-      }
+      style={hostStyle}
     >
-      <div className="mj-f-head">
-        <canvas ref={canvasRef} aria-hidden="true" />
-        <div className="mj-f-text">
-          <div className="mj-f-label-row">
-            <div className="mj-f-label" title={displayTitle}>
+      <section
+        className={[
+          'mj-floating-indicator',
+          'mj-itoast',
+          isVisible ? 'show' : 'hidden',
+          !uiExpanded ? 'compact' : '',
+          uiExpanded && uiDetailed ? 'detailed' : '',
+          isIndeterminate ? 'indet mj-f-indet' : '',
+          stateClass
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        role="button"
+        tabIndex={isVisible ? 0 : -1}
+        aria-expanded={uiExpanded}
+        aria-live="polite"
+        aria-hidden={!isVisible}
+        aria-label={ariaLabel}
+        data-testid="floating-loading-indicator"
+        data-placement={placement.mode}
+        data-op-kind={activeOperation?.kind || 'generic'}
+        data-op-state={opState || (isDone ? 'completed' : 'running')}
+        data-compact={!uiExpanded ? 'true' : 'false'}
+        onClick={handleToastClick}
+        onKeyDown={handleToastKeyDown}
+      >
+        {/* Circular Emblem: Ring + Radial Converging Bars + MoraJaws Rocket + Percentage Pill */}
+        <div className="mj-it-emb">
+          <svg className="mj-it-ring" viewBox="0 0 100 100" aria-hidden="true">
+            <defs>
+              <linearGradient id={ringGradId} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#9b43f2" />
+                <stop offset="0.52" stopColor="#7447f5" />
+                <stop offset="1" stopColor="#35d6e8" />
+              </linearGradient>
+            </defs>
+            <circle className="mj-it-ring-tr" cx="50" cy="50" r="44" />
+            <circle
+              className="mj-it-ring-vl"
+              cx="50"
+              cy="50"
+              r="44"
+              stroke={
+                isCompleted
+                  ? 'var(--mj-it-ok)'
+                  : isPartial
+                  ? 'var(--mj-it-warn)'
+                  : isFailed
+                  ? 'var(--mj-it-err)'
+                  : `url(#${ringGradId})`
+              }
+              style={
+                !isIndeterminate
+                  ? {
+                      strokeDasharray: TOAST_RING_CIRCUMFERENCE.toFixed(2),
+                      strokeDashoffset: ringDashOffset
+                    }
+                  : { strokeDasharray: TOAST_RING_CIRCUMFERENCE.toFixed(2) }
+              }
+            />
+          </svg>
+
+          <div className="mj-it-bars" aria-hidden="true">
+            {RADIAL_BAR_INDEXES.map(i => (
+              <i
+                key={i}
+                className="mj-it-bar"
+                style={
+                  {
+                    '--a': `${i * 45}deg`,
+                    '--d': `${(i * 0.08).toFixed(2)}s`
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+          </div>
+
+          <div className="mj-it-disc" aria-hidden="true">
+            <svg viewBox="0 0 64 64" fill="none">
+              <defs>
+                <linearGradient id={`mjItHull-${uid}`} x1="20" y1="12" x2="44" y2="44" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stopColor="#fff" />
+                  <stop offset="0.55" stopColor="#F5EEFF" />
+                  <stop offset="1" stopColor="#DAB9FF" />
+                </linearGradient>
+                <linearGradient id={`mjItVio-${uid}`} x1="22" y1="6" x2="46" y2="46" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stopColor="#A380FE" />
+                  <stop offset="0.48" stopColor="#7135B5" />
+                  <stop offset="1" stopColor="#261442" />
+                </linearGradient>
+                <linearGradient id={`mjItDeep-${uid}`} x1="26" y1="20" x2="38" y2="48" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stopColor="#35105E" />
+                  <stop offset="1" stopColor="#160D29" />
+                </linearGradient>
+                <radialGradient id={`mjItWin-${uid}`} cx="42%" cy="38%" r="60%">
+                  <stop offset="0" stopColor="#fff" />
+                  <stop offset="0.55" stopColor="#E9D5FF" />
+                  <stop offset="1" stopColor="#8B5CF6" />
+                </radialGradient>
+                <linearGradient id={`mjItFo-${uid}`} x1="32" y1="45" x2="32" y2="61" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stopColor="#FB923C" stopOpacity="0.96" />
+                  <stop offset="0.52" stopColor="#F97316" stopOpacity="0.88" />
+                  <stop offset="1" stopColor="#8B5CF6" stopOpacity="0" />
+                </linearGradient>
+                <linearGradient id={`mjItFc-${uid}`} x1="32" y1="45" x2="32" y2="57" gradientUnits="userSpaceOnUse">
+                  <stop offset="0" stopColor="#fff" />
+                  <stop offset="0.45" stopColor="#FDE047" />
+                  <stop offset="1" stopColor="#F97316" stopOpacity="0.1" />
+                </linearGradient>
+              </defs>
+              <g className="mj-it-fl">
+                <path
+                  d="M 27.5 46 C 26.5 51.5, 29 56.5, 32 60 C 35 56.5, 37.5 51.5, 36.5 46 Z"
+                  fill={`url(#mjItFo-${uid})`}
+                />
+                <path
+                  d="M 29.4 46 C 29 50, 30.3 53.5, 32 56 C 33.7 53.5, 35 50, 34.6 46 Z"
+                  fill={`url(#mjItFc-${uid})`}
+                />
+              </g>
+              <path
+                d="M 23 32 L 15 41.5 C 14.3 42.4, 15 43.8, 16.2 43.4 L 24 40.5 Z"
+                fill={`url(#mjItVio-${uid})`}
+                stroke="#E9D5FF"
+                strokeOpacity="0.45"
+                strokeWidth="0.7"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 41 32 L 49 41.5 C 49.7 42.4, 49 43.8, 47.8 43.4 L 40 40.5 Z"
+                fill={`url(#mjItVio-${uid})`}
+                stroke="#E9D5FF"
+                strokeOpacity="0.45"
+                strokeWidth="0.7"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 27 42.5 L 25.8 46.5 L 38.2 46.5 L 37 42.5 Z"
+                fill={`url(#mjItDeep-${uid})`}
+                stroke="#C084FC"
+                strokeOpacity="0.5"
+                strokeWidth="0.65"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 32 7 C 39.2 14.5, 42.5 24.5, 40.5 38.5 L 38.2 43 L 25.8 43 L 23.5 38.5 C 21.5 24.5, 24.8 14.5, 32 7 Z"
+                fill={`url(#mjItHull-${uid})`}
+                stroke="#8B5CF6"
+                strokeOpacity="0.75"
+                strokeWidth="0.9"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M 32 7 C 36.2 11.4, 38.9 16.5, 40.1 21.5 C 35 20, 29 20, 23.9 21.5 C 25.1 16.5, 27.8 11.4, 32 7 Z"
+                fill={`url(#mjItVio-${uid})`}
+              />
+              <path
+                d="M 27.2 22.5 C 26.2 27.5, 26.2 33.5, 27.4 39.5"
+                stroke="#fff"
+                strokeOpacity="0.82"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+              />
+              <circle
+                cx="32"
+                cy="28"
+                r="4.6"
+                fill={`url(#mjItDeep-${uid})`}
+                stroke="#A380FE"
+                strokeWidth="1.2"
+              />
+              <circle cx="32" cy="28" r="2.7" fill={`url(#mjItWin-${uid})`} />
+              <path d="M 32 35.5 L 30.5 44.5 L 33.5 44.5 Z" fill="#7135B5" fillOpacity="0.92" />
+            </svg>
+          </div>
+
+          <span className="mj-it-pct" data-testid="floating-toast-compact-pct">
+            {displayPercent}%
+          </span>
+        </div>
+
+        {/* Expanded Summary Row */}
+        <div className="mj-it-copy">
+          <div className="mj-it-trow">
+            <div className="mj-it-title" title={displayTitle}>
               {displayTitle}
             </div>
-            {visibleOpsCount > 1 && activeOperation && (
-              <div className="mj-f-pager" aria-label="Pilih operasi aktif">
+            {activeOperation && visibleOpsCount > 1 && uiExpanded && (
+              <div className="mj-it-pager" aria-label="Pilih operasi aktif">
                 <button
                   type="button"
-                  className="mj-f-icon-btn"
-                  onClick={() => cycleOperation(-1)}
+                  onClick={e => {
+                    e.stopPropagation();
+                    cycleOperation(-1);
+                  }}
                   aria-label="Operasi sebelumnya"
                 >
-                  <ChevronLeft className="w-3 h-3" />
+                  ‹
                 </button>
                 <span className="tabular-nums">
                   {activeOpIdx + 1}/{visibleOpsCount}
                 </span>
                 <button
                   type="button"
-                  className="mj-f-icon-btn"
-                  onClick={() => cycleOperation(1)}
+                  onClick={e => {
+                    e.stopPropagation();
+                    cycleOperation(1);
+                  }}
                   aria-label="Operasi berikutnya"
                 >
-                  <ChevronRight className="w-3 h-3" />
+                  ›
                 </button>
               </div>
             )}
           </div>
 
-          <div className="mj-f-sub" title={displaySub}>
-            {displaySub}
+          <div className="mj-it-ptxt" title={displaySubtitle}>
+            {displaySubtitle}
           </div>
 
-          {displayDetailLine && (
-            <div className="mj-f-meta-line tabular-nums" title={displayDetailLine}>
-              {displayDetailLine}
-            </div>
-          )}
-
-          {isIndeterminate ? (
-            <div className="mj-f-line mj-f-indet" aria-label="Proses sedang berjalan">
-              <span />
-            </div>
-          ) : (
-            <div className="mj-f-line">
-              <span ref={fillRef} />
-            </div>
-          )}
+          <div className="mj-it-track" aria-hidden="true">
+            <div
+              className="mj-it-fill"
+              style={!isIndeterminate ? { width: `${displayPercent}%` } : undefined}
+            />
+          </div>
         </div>
 
-        <div className="mj-f-controls">
-          {activeOperation && onToggleExpand && (
-            <button
-              type="button"
-              className="mj-f-icon-btn"
-              data-testid="floating-op-expand-btn"
-              onClick={() => onToggleExpand(activeOperation.operationId)}
-              aria-label={isExpanded ? 'Ciutkan detail operasi' : 'Perluas detail operasi'}
-              title={isExpanded ? 'Collapse' : 'Expand'}
-            >
-              {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-            </button>
-          )}
-          {(onDismiss || onDismissOperation) && (
-            <button
-              type="button"
-              className="mj-f-close"
-              data-testid="floating-op-dismiss-btn"
-              onClick={handleDismissClick}
-              aria-label="Sembunyikan indikator"
-              title="Sembunyikan indikator (proses tetap berjalan)"
-            >
-              ×
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Compact inline View Details action when collapsed & terminal or active */}
-      {!isExpanded && activeOperation && onViewDetails && (
-        <div className="mj-f-compact-actions">
+        {/* Dismiss Button (Hides toast UI only, never aborts backend) */}
+        {(onDismiss || onDismissOperation) && (
           <button
+            className="mj-it-close"
             type="button"
-            data-testid="floating-op-view-details-btn"
-            onClick={() => onViewDetails(activeOperation.operationId)}
-            className="mj-f-detail-pill"
+            data-testid="floating-op-dismiss-btn"
+            onClick={e => {
+              e.stopPropagation();
+              handleDismissClick();
+            }}
+            aria-label="Sembunyikan toast (proses tetap berjalan)"
+            title="Sembunyikan toast (proses tetap berjalan)"
           >
-            <Eye className="w-3 h-3" />
-            <span>Lihat Detail</span>
+            ×
           </button>
-          <span className="mj-f-status-chip">{getOperationStatusLabel(activeOperation.state)}</span>
-        </div>
-      )}
+        )}
 
-      {/* Expanded Detail Card */}
-      {isExpanded && activeOperation && (
-        <div className="mj-f-expanded-body" data-testid="floating-op-expanded-panel">
-          {activeOperation.kind === 'permanent_delete' && activeOperation.deleteMetrics && (
-            <div className="mj-f-detail-grid">
-              <div className="mj-f-stat ok">
-                <span>Berhasil</span>
-                <strong>{activeOperation.deleteMetrics.succeededCount}</strong>
+        {/* Detailed Panel (Shown when clicked / partial / failed) */}
+        <div className="mj-it-detail" data-testid="floating-op-expanded-panel">
+          {activeOperation?.kind === 'permanent_delete' && activeOperation.deleteMetrics && (
+            <div className="mj-it-grid">
+              <div className="mj-it-st o">
+                Berhasil
+                <b>{activeOperation.deleteMetrics.succeededCount}</b>
               </div>
-              <div className="mj-f-stat info">
-                <span>Sudah Terhapus</span>
-                <strong>{activeOperation.deleteMetrics.alreadyDeletedCount}</strong>
+              <div className="mj-it-st i">
+                Sudah Terhapus
+                <b>{activeOperation.deleteMetrics.alreadyDeletedCount}</b>
               </div>
-              <div className="mj-f-stat warn">
-                <span>Diblokir FK</span>
-                <strong>{activeOperation.deleteMetrics.blockedCount}</strong>
+              <div className="mj-it-st w">
+                Diblokir FK
+                <b>{activeOperation.deleteMetrics.blockedCount}</b>
               </div>
-              <div className="mj-f-stat err">
-                <span>Gagal</span>
-                <strong>{activeOperation.deleteMetrics.failedCount}</strong>
+              <div className="mj-it-st e">
+                Gagal
+                <b>{activeOperation.deleteMetrics.failedCount}</b>
               </div>
             </div>
           )}
 
-          {activeOperation.kind === 'data_loading' && activeOperation.loadingMetrics && (
-            <div className="mj-f-loading-details">
-              <div className="mj-f-kv">
+          {activeOperation?.kind === 'data_loading' && activeOperation.loadingMetrics && (
+            <div className="mj-it-load-grid">
+              <div className="mj-it-st-row">
                 <span>Modul</span>
-                <strong>{activeOperation.loadingMetrics.moduleName}</strong>
+                <strong title={activeOperation.loadingMetrics.moduleName}>
+                  {activeOperation.loadingMetrics.moduleName}
+                </strong>
               </div>
-              <div className="mj-f-kv">
+              <div className="mj-it-st-row">
                 <span>Tahapan</span>
-                <strong>{activeOperation.loadingMetrics.stage}</strong>
+                <strong title={activeOperation.loadingMetrics.stage}>
+                  {activeOperation.loadingMetrics.stage}
+                </strong>
               </div>
-              <div className="mj-f-kv">
+              <div className="mj-it-st-row">
                 <span>Data</span>
                 <strong className="tabular-nums">
                   {activeOperation.loadingMetrics.loadedCount !== null
@@ -455,35 +612,56 @@ export const FloatingLoadingIndicator: React.FC<FloatingLoadingIndicatorProps> =
             </div>
           )}
 
-          <div className="mj-f-expanded-footer">
-            <span className="mj-f-op-id" title={activeOperation.operationId}>
-              ID: {activeOperation.operationId}
+          {!activeOperation && (
+            <div className="mj-it-load-grid">
+              <div className="mj-it-st-row">
+                <span>Proses</span>
+                <strong>{subLabel}</strong>
+              </div>
+              <div className="mj-it-st-row">
+                <span>Status</span>
+                <strong>{isDone ? 'Selesai' : 'Berjalan'}</strong>
+              </div>
+            </div>
+          )}
+
+          <div className="mj-it-dfoot">
+            <span className="mj-it-op-id" title={displayOpId}>
+              ID: {displayOpId}
             </span>
-            <div className="flex items-center gap-1.5 shrink-0">
-              {onToggleExpand && (
+            <div className="mj-it-dfoot-actions">
+              <button
+                type="button"
+                data-testid="floating-op-expand-btn"
+                className="mj-it-btn-secondary"
+                onClick={e => {
+                  e.stopPropagation();
+                  handleToastTap();
+                }}
+              >
+                Ciutkan
+              </button>
+              {activeOperation && onViewDetails && (
                 <button
                   type="button"
-                  onClick={() => onToggleExpand(activeOperation.operationId)}
-                  className="mj-f-detail-pill"
+                  data-testid="floating-op-view-details-btn"
+                  className="mj-it-btn-primary"
+                  onClick={e => {
+                    e.stopPropagation();
+                    onViewDetails(activeOperation.operationId);
+                  }}
                 >
-                  Ciutkan
-                </button>
-              )}
-              {onViewDetails && (
-                <button
-                  type="button"
-                  data-testid="floating-op-view-details-expanded-btn"
-                  onClick={() => onViewDetails(activeOperation.operationId)}
-                  className="mj-f-detail-pill primary"
-                >
-                  <Eye className="w-3 h-3" />
-                  <span>Lihat Detail</span>
+                  Lihat Detail
                 </button>
               )}
             </div>
           </div>
         </div>
-      )}
+
+        <span className="mj-it-sr">
+          {uiExpanded ? '' : isIndeterminate ? 'Memproses' : `${displayPercent} persen`}
+        </span>
+      </section>
     </div>
   );
 };

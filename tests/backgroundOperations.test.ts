@@ -5,14 +5,17 @@ import path from 'node:path';
 import {
   BackgroundOperation,
   BackgroundOperationState,
+  COMPACT_TOAST_DELAY_MS,
   COMPLETION_MESSAGES,
   DATA_LOADING_SUBTITLE,
   DATA_LOADING_TITLE,
   PERMANENT_DELETE_SUBTITLE,
   PERMANENT_DELETE_TITLE,
+  TOAST_RING_CIRCUMFERENCE,
   buildOperationFromPermanentDeleteState,
   completeDataLoadingOperation,
   computeBackendProgressPercent,
+  computeRingDashOffset,
   createDataLoadingOperation,
   createLoadingOperationId,
   createPendingPermanentDeleteOperation,
@@ -314,9 +317,72 @@ test('Architecture & UI invariants: no simulated progress, no perm-delete Cancel
   assert.ok(appCtxSrc.includes("removeBackgroundOperation('op_load_central_data')"));
   assert.ok(appCtxSrc.includes("removeBackgroundOperation('op_load_delta_sync')"));
 
-  // Light Mode & Dark Mode CSS tokens + gradient progress + rounded pill preserved
+  // Light Mode & Dark Mode CSS tokens + gradient progress + rounded pill + v2 ring/radial styles preserved
   assert.ok(cssSrc.includes('--mj-load-float-bg'));
   assert.ok(cssSrc.includes('html.dark'));
   assert.ok(cssSrc.includes('border-radius: 99px'));
-  assert.ok(cssSrc.includes('linear-gradient(90deg, var(--mj-load-violet), var(--mj-load-cyan))'));
+  assert.ok(cssSrc.includes('linear-gradient(90deg, #8d39ed, #6848ef, #35cfe6)'));
+  assert.ok(cssSrc.includes('.mj-itoast.compact'));
+  assert.ok(cssSrc.includes('.mj-itoast.detailed'));
+  assert.ok(cssSrc.includes('.mj-it-bars'));
+  assert.ok(cssSrc.includes('.mj-it-pct'));
+  assert.ok(cssSrc.includes('--mj-it-tbg'));
+  assert.ok(cssSrc.includes('prefers-reduced-motion: reduce'));
 });
+
+test('Interactive Loading Toast v2: 3s auto-compact timing, ring circumference math, and auto-expand on partial/failed', () => {
+  assert.equal(COMPACT_TOAST_DELAY_MS, 3000);
+  assert.ok(Math.abs(TOAST_RING_CIRCUMFERENCE - 276.46) < 0.05);
+
+  assert.ok(Math.abs(computeRingDashOffset(0, 'running') - TOAST_RING_CIRCUMFERENCE) < 0.01);
+  assert.ok(Math.abs(computeRingDashOffset(50, 'running') - TOAST_RING_CIRCUMFERENCE / 2) < 0.01);
+  assert.equal(computeRingDashOffset(100, 'running'), 0);
+  assert.equal(computeRingDashOffset(null, 'completed'), 0);
+  assert.equal(computeRingDashOffset(null, 'running'), TOAST_RING_CIRCUMFERENCE);
+
+  // Operations start expanded (3s initial banner), not detailed
+  const op = createPendingPermanentDeleteOperation({
+    operationId: 'permop_v2',
+    totalCount: 25
+  });
+  assert.equal(op.isExpanded, true);
+  assert.equal(op.isDetailed, false);
+  assert.equal(op.isDismissed, false);
+
+  // Transition to partial_success or failed auto-opens detailed view and un-dismisses
+  const runningCollapsed: BackgroundOperation = { ...op, state: 'running', isExpanded: false, isDetailed: false, isDismissed: true };
+  const partialAuto = buildOperationFromPermanentDeleteState(
+    makePermDeleteBackendOp({
+      operationId: 'permop_v2',
+      status: 'partial',
+      processedCount: 25,
+      succeededCount: 20,
+      blockedCount: 3,
+      failedCount: 2
+    }),
+    runningCollapsed
+  );
+  assert.equal(partialAuto.state, 'partial_success');
+  assert.equal(partialAuto.isExpanded, true);
+  assert.equal(partialAuto.isDetailed, true);
+  assert.equal(partialAuto.isDismissed, false);
+
+  const loadOp = createDataLoadingOperation({
+    operationId: 'op_load_v2',
+    moduleName: 'Work Orders',
+    stage: 'Mengambil data'
+  });
+  assert.equal(loadOp.isExpanded, true);
+  assert.equal(loadOp.isDetailed, false);
+  const failedLoad = failDataLoadingOperation({ ...loadOp, isExpanded: false, isDismissed: true }, 'Network error');
+  assert.equal(failedLoad.isExpanded, true);
+  assert.equal(failedLoad.isDetailed, true);
+  assert.equal(failedLoad.isDismissed, false);
+
+  // Ensure AnimationContext schedules COMPACT_TOAST_DELAY_MS and never simulates fake progress
+  const animCtxSrc = read('src/context/AnimationContext.tsx');
+  assert.ok(animCtxSrc.includes('COMPACT_TOAST_DELAY_MS'));
+  assert.ok(animCtxSrc.includes('scheduleCompactTransition'));
+  assert.equal(animCtxSrc.includes('Math.random() <'), false);
+});
+

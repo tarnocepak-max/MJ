@@ -150,8 +150,11 @@ test('All three Space Loading components & CSS tokens support Light/Dark themes 
   assert.match(refreshSrc, /Data diperbarui/);
 
   const floatSrc = read('src/components/common/FloatingLoadingIndicator.tsx');
-  assert.match(floatSrc, /new SpaceScene\(canvas,\s*'micro'\)/);
-  assert.match(floatSrc, /Selesai ✓/);
+  assert.match(floatSrc, /mj-itoast/);
+  assert.match(floatSrc, /mj-it-ring/);
+  assert.match(floatSrc, /mj-it-bars/);
+  assert.match(floatSrc, /mj-it-pct/);
+  assert.match(floatSrc, /Selesai/);
 });
 
 test('App boot & module refresh triggers integrate Global Loading, Overlay Refresh, Banner Refresh, and Floating Indicator', () => {

@@ -9,7 +9,9 @@ import {
 import { FloatingLoadingIndicator } from '../components/common/FloatingLoadingIndicator';
 import { BackgroundOperationDetailModal } from '../components/common/BackgroundOperationDetailModal';
 import {
+  AUTO_HIDE_DONE_DELAY_MS,
   BackgroundOperation,
+  COMPACT_TOAST_DELAY_MS,
   DataLoadingStage,
   buildOperationFromPermanentDeleteState,
   completeDataLoadingOperation as completeDataLoadingOpHelper,
@@ -110,7 +112,7 @@ declare global {
 
 const FLOATING_LEGACY_OP_KEY = '__operational_loading__';
 const FLOATING_MANUAL_KEY = '__manual_floating__';
-const DATA_LOADING_AUTO_HIDE_MS = 6500;
+const DATA_LOADING_AUTO_HIDE_MS = AUTO_HIDE_DONE_DELAY_MS;
 
 /**
  * Pure helper: increments or creates a ref-counted floating loading entry.
@@ -340,6 +342,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const inFlightPermDeletePromisesRef = useRef<Map<string, Promise<GlobalPermanentDeleteRunResult>>>(new Map());
   const recoveredBootKeysRef = useRef<Set<string>>(new Set());
   const dataLoadingAutoHideTimersRef = useRef<Map<string, number>>(new Map());
+  const compactTimersRef = useRef<Map<string, number>>(new Map());
   const detailModalStateRef = useRef<{ isOpen: boolean; opId: string | null }>({
     isOpen: false,
     opId: null
@@ -371,8 +374,38 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         window.clearTimeout(timerId);
       });
       dataLoadingAutoHideTimersRef.current.clear();
+      compactTimersRef.current.forEach(timerId => {
+        window.clearTimeout(timerId);
+      });
+      compactTimersRef.current.clear();
     };
   }, []);
+
+  const clearCompactTimer = useCallback((operationId: string) => {
+    const existing = compactTimersRef.current.get(operationId);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      compactTimersRef.current.delete(operationId);
+    }
+  }, []);
+
+  const scheduleCompactTransition = useCallback(
+    (operationId: string) => {
+      clearCompactTimer(operationId);
+      const timerId = window.setTimeout(() => {
+        compactTimersRef.current.delete(operationId);
+        setBackgroundOperations(prev =>
+          prev.map(op =>
+            op.operationId === operationId && op.isExpanded && !op.isDetailed
+              ? { ...op, isExpanded: false, isDetailed: false }
+              : op
+          )
+        );
+      }, COMPACT_TOAST_DELAY_MS);
+      compactTimersRef.current.set(operationId, timerId);
+    },
+    [clearCompactTimer]
+  );
 
   const clearDataLoadingAutoHideTimer = useCallback((operationId: string) => {
     const existing = dataLoadingAutoHideTimersRef.current.get(operationId);
@@ -390,9 +423,10 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setBackgroundOperations(prev => {
           const target = prev.find(o => o.operationId === operationId);
           if (!target || target.state !== 'completed') return prev;
-          // Pause auto-hide if user expanded the toast or is inspecting it in modal
+          // Pause auto-hide if user expanded/opened details or is inspecting it in modal
           if (
             target.isExpanded ||
+            target.isDetailed ||
             (detailModalStateRef.current.isOpen && detailModalStateRef.current.opId === operationId)
           ) {
             return prev;
@@ -517,32 +551,39 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const toggleOperationExpanded = useCallback(
     (operationId: string) => {
+      clearCompactTimer(operationId);
       clearDataLoadingAutoHideTimer(operationId);
       setBackgroundOperations(prev =>
-        prev.map(op =>
-          op.operationId === operationId ? { ...op, isExpanded: !op.isExpanded } : op
-        )
+        prev.map(op => {
+          if (op.operationId !== operationId) return op;
+          if (op.isExpanded) {
+            return { ...op, isExpanded: false, isDetailed: false };
+          }
+          return { ...op, isExpanded: true, isDetailed: true };
+        })
       );
     },
-    [clearDataLoadingAutoHideTimer]
+    [clearCompactTimer, clearDataLoadingAutoHideTimer]
   );
 
   const dismissOperationToast = useCallback(
     (operationId: string) => {
+      clearCompactTimer(operationId);
       clearDataLoadingAutoHideTimer(operationId);
       setBackgroundOperations(prev =>
         prev.map(op =>
           op.operationId === operationId
-            ? { ...op, isDismissed: true, isExpanded: false }
+            ? { ...op, isDismissed: true, isExpanded: false, isDetailed: false }
             : op
         )
       );
     },
-    [clearDataLoadingAutoHideTimer]
+    [clearCompactTimer, clearDataLoadingAutoHideTimer]
   );
 
   const removeBackgroundOperation = useCallback(
     (operationId: string) => {
+      clearCompactTimer(operationId);
       clearDataLoadingAutoHideTimer(operationId);
       setBackgroundOperations(prev =>
         prev.filter(op => op.operationId !== operationId)
@@ -550,7 +591,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setSelectedOperationId(prev => (prev === operationId ? null : prev));
       setDetailModalOpId(prev => (prev === operationId ? null : prev));
     },
-    [clearDataLoadingAutoHideTimer]
+    [clearCompactTimer, clearDataLoadingAutoHideTimer]
   );
 
   const openOperationDetails = useCallback(
@@ -561,12 +602,13 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         bgOpsRef.current[bgOpsRef.current.length - 1]?.operationId ||
         null;
       if (fallbackId) {
+        clearCompactTimer(fallbackId);
         clearDataLoadingAutoHideTimer(fallbackId);
         setDetailModalOpId(fallbackId);
       }
       setIsDetailModalOpen(true);
     },
-    [clearDataLoadingAutoHideTimer, selectedOperationId]
+    [clearCompactTimer, clearDataLoadingAutoHideTimer, selectedOperationId]
   );
 
   const closeOperationDetails = useCallback(() => {
@@ -586,6 +628,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       progressPercent?: number | null;
     }): string => {
       const opId = params.operationId || createLoadingOperationId('op_load');
+      clearCompactTimer(opId);
       clearDataLoadingAutoHideTimer(opId);
       const nextOp = createDataLoadingOpHelper({
         operationId: opId,
@@ -599,9 +642,10 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
       setBackgroundOperations(prev => upsertBackgroundOperation(prev, nextOp));
       setSelectedOperationId(opId);
+      scheduleCompactTransition(opId);
       return opId;
     },
-    [clearDataLoadingAutoHideTimer]
+    [clearCompactTimer, clearDataLoadingAutoHideTimer, scheduleCompactTransition]
   );
 
   const updateDataLoadingOperationProgress = useCallback(
@@ -646,6 +690,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const failDataLoadingOperation = useCallback(
     (operationId: string, errorMessage?: string) => {
+      clearCompactTimer(operationId);
       clearDataLoadingAutoHideTimer(operationId);
       setBackgroundOperations(prev => {
         const existing = prev.find(op => op.operationId === operationId);
@@ -654,11 +699,12 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
       emitEventSound('error');
     },
-    [clearDataLoadingAutoHideTimer]
+    [clearCompactTimer, clearDataLoadingAutoHideTimer]
   );
 
   const cancelDataLoadingOperation = useCallback(
     (operationId: string, reason?: string) => {
+      clearCompactTimer(operationId);
       clearDataLoadingAutoHideTimer(operationId);
       const now = new Date().toISOString();
       setBackgroundOperations(prev => {
@@ -671,12 +717,14 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           subtitle: reason || existing.loadingMetrics?.moduleName || existing.subtitle,
           isIndeterminate: false,
           isDismissed: true,
+          isExpanded: false,
+          isDetailed: false,
           updatedAt: now,
           completedAt: now
         });
       });
     },
-    [clearDataLoadingAutoHideTimer]
+    [clearCompactTimer, clearDataLoadingAutoHideTimer]
   );
 
   // --- Permanent Deletion Global Runner ---
@@ -729,6 +777,8 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
 
       inFlightPermDeleteIdsRef.current.add(operationId);
+      clearCompactTimer(operationId);
+      clearDataLoadingAutoHideTimer(operationId);
       const pendingOp = createPendingPermanentDeleteOperation({
         operationId,
         totalCount: payload.targets.length,
@@ -736,6 +786,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
       setBackgroundOperations(prev => upsertBackgroundOperation(prev, pendingOp));
       setSelectedOperationId(operationId);
+      scheduleCompactTransition(operationId);
 
       const runnerPromise = (async (): Promise<GlobalPermanentDeleteRunResult> => {
         try {
@@ -748,10 +799,14 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               syncPermOpIntoStore(op);
               if (op.operationId !== operationId) {
                 // Server matched an existing active fingerprint operationId
+                clearCompactTimer(operationId);
                 setBackgroundOperations(prev =>
                   prev.filter(item => item.operationId !== operationId)
                 );
                 setSelectedOperationId(op.operationId);
+                if (!compactTimersRef.current.has(op.operationId)) {
+                  scheduleCompactTransition(op.operationId);
+                }
               }
             }
           });
@@ -767,10 +822,18 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
             const terminalState = buildOperationFromPermanentDeleteState(res.operation).state;
             if (isTerminalOperationState(terminalState)) {
+              if (terminalState === 'completed') {
+                scheduleDataLoadingAutoHide(resolvedOpId);
+              } else {
+                clearCompactTimer(resolvedOpId);
+                clearDataLoadingAutoHideTimer(resolvedOpId);
+              }
               emitEventSound(terminalState === 'failed' ? 'error' : 'ready');
               emitPermDeleteCompletedEvent(res.operation, res.recoveredFromTimeout);
             }
           } else if (!res.success) {
+            clearCompactTimer(resolvedOpId);
+            clearDataLoadingAutoHideTimer(resolvedOpId);
             const failMsg =
               res.error ||
               resolvePermanentDeleteCompletionMessage('failed') ||
@@ -786,6 +849,9 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                       completionMessage: 'Penghapusan data gagal. Periksa detail operasi.',
                       errorMessage: failMsg,
                       isIndeterminate: false,
+                      isDismissed: false,
+                      isExpanded: true,
+                      isDetailed: true,
                       updatedAt: new Date().toISOString(),
                       completedAt: new Date().toISOString()
                     }
@@ -805,6 +871,8 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             code: res.code
           };
         } catch (err: any) {
+          clearCompactTimer(operationId);
+          clearDataLoadingAutoHideTimer(operationId);
           const errMsg = err?.message || 'Terjadi kesalahan saat menjalankan hapus permanen.';
           setBackgroundOperations(prev =>
             prev.map(item =>
@@ -817,6 +885,9 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                     completionMessage: 'Penghapusan data gagal. Periksa detail operasi.',
                     errorMessage: errMsg,
                     isIndeterminate: false,
+                    isDismissed: false,
+                    isExpanded: true,
+                    isDetailed: true,
                     updatedAt: new Date().toISOString(),
                     completedAt: new Date().toISOString(),
                     deleteMetrics: item.deleteMetrics
@@ -842,7 +913,14 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       inFlightPermDeletePromisesRef.current.set(operationId, runnerPromise);
       return runnerPromise;
     },
-    [emitPermDeleteCompletedEvent, syncPermOpIntoStore]
+    [
+      clearCompactTimer,
+      clearDataLoadingAutoHideTimer,
+      emitPermDeleteCompletedEvent,
+      scheduleCompactTransition,
+      scheduleDataLoadingAutoHide,
+      syncPermOpIntoStore
+    ]
   );
 
   const resumeGlobalPermanentDelete = useCallback(
@@ -862,6 +940,8 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
 
       inFlightPermDeleteIdsRef.current.add(operationId);
+      clearCompactTimer(operationId);
+      clearDataLoadingAutoHideTimer(operationId);
       setResumingOpId(operationId);
       setSelectedOperationId(operationId);
 
@@ -871,6 +951,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           errorMessage: ''
         });
       }
+      scheduleCompactTransition(operationId);
 
       const runnerPromise = (async (): Promise<GlobalPermanentDeleteRunResult> => {
         try {
@@ -894,9 +975,17 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (res.completed && res.operation) {
             clearSavedPermanentDeleteOpId();
             const terminalState = buildOperationFromPermanentDeleteState(res.operation).state;
+            if (terminalState === 'completed') {
+              scheduleDataLoadingAutoHide(operationId);
+            } else {
+              clearCompactTimer(operationId);
+              clearDataLoadingAutoHideTimer(operationId);
+            }
             emitEventSound(terminalState === 'failed' ? 'error' : 'ready');
             emitPermDeleteCompletedEvent(res.operation, res.recoveredFromTimeout);
           } else if (res.error) {
+            clearCompactTimer(operationId);
+            clearDataLoadingAutoHideTimer(operationId);
             emitEventSound('error');
           }
 
@@ -909,6 +998,7 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             error: res.error
           };
         } catch (err: any) {
+          clearCompactTimer(operationId);
           const errMsg = err?.message || 'Gagal menghubungi server.';
           setBackgroundOperations(prev =>
             prev.map(item =>
@@ -916,6 +1006,8 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 ? {
                     ...item,
                     errorMessage: errMsg,
+                    isExpanded: true,
+                    isDetailed: true,
                     deleteMetrics: item.deleteMetrics
                       ? { ...item.deleteMetrics, needsResume: true }
                       : undefined
@@ -939,7 +1031,14 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       inFlightPermDeletePromisesRef.current.set(operationId, runnerPromise);
       return runnerPromise;
     },
-    [emitPermDeleteCompletedEvent, syncPermOpIntoStore]
+    [
+      clearCompactTimer,
+      clearDataLoadingAutoHideTimer,
+      emitPermDeleteCompletedEvent,
+      scheduleCompactTransition,
+      scheduleDataLoadingAutoHide,
+      syncPermOpIntoStore
+    ]
   );
 
   const recoverActivePermanentDeleteOperations = useCallback(
@@ -998,11 +1097,20 @@ export const AnimationProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         syncPermOpIntoStore(foundOp, { recoveredFromTimeout: true });
         setSelectedOperationId(foundOp.operationId);
         clearSavedPermanentDeleteOpId();
+        if (foundOp.status === 'completed') {
+          scheduleCompactTransition(foundOp.operationId);
+          scheduleDataLoadingAutoHide(foundOp.operationId);
+        }
       }
 
       return foundOp;
     },
-    [resumeGlobalPermanentDelete, syncPermOpIntoStore]
+    [
+      resumeGlobalPermanentDelete,
+      scheduleCompactTransition,
+      scheduleDataLoadingAutoHide,
+      syncPermOpIntoStore
+    ]
   );
 
   // --- Global Hero Loading & Refresh ---
