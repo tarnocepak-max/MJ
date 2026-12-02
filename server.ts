@@ -197,6 +197,7 @@ import {
   getEffectiveGpsTrackingConfig,
   createInstallerTrackingSession,
   ensureInstallerTrackingSession,
+  rebindVerifiedTrackingSessionId,
   endInstallerTrackingSession,
   recordInstallerLocationStatusUpdate,
   recordInstallerHeartbeat,
@@ -4691,7 +4692,18 @@ export async function createExpressApp(options?: {
 
   // --- Identity Resolution for Staff Authentication (Maps username/email to canonical Auth account) ---
   app.post('/api/auth/resolve-identity', async (req: Request, res: Response) => {
-    const { identifier } = req.body;
+    const clientIp = (req.ip || (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
+    const rateRes = checkPasswordEndpointRateLimit(`resolve_identity:${clientIp}`, 60, 60 * 1000);
+    if (!rateRes.allowed) {
+      return res.status(429).json({
+        success: false,
+        found: false,
+        error: `Terlalu banyak permintaan pemeriksaan identitas. Coba kembali dalam ${rateRes.retryAfterSeconds} detik.`,
+        code: 'RATE_LIMITED'
+      });
+    }
+
+    const { identifier } = req.body || {};
     if (!identifier) {
       return res.status(400).json({
         success: false,
@@ -4891,21 +4903,44 @@ export async function createExpressApp(options?: {
       const { user, tokens, sessionId } = loginRes.data;
 
       let trackingSession: any = null;
+      let trackingLocation: any = null;
       if (user.role === 'installer') {
-        trackingSession = await createInstallerTrackingSession({
-          installer: {
-            id: user.id,
-            name: user.name,
-            username: user.username,
-            phone: user.phone,
-            contractor: user.contractor,
-            contractorId: user.contractorId,
-            area: user.area
-          },
-          sessionId,
-          deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined,
-          userAgent
-        });
+        const priorCookieToken = (req as any).cookies?.mora_access_token;
+        let priorSessionIdToReuse: string | null = null;
+        if (priorCookieToken && typeof priorCookieToken === 'string') {
+          try {
+            const priorAuth = await verifyAccessToken(priorCookieToken);
+            if (priorAuth.success && priorAuth.data?.user?.id === user.id) {
+              priorSessionIdToReuse = priorAuth.data.session.id;
+            }
+          } catch {}
+        }
+
+        if (priorSessionIdToReuse) {
+          trackingSession = await rebindVerifiedTrackingSessionId({
+            installerId: user.id,
+            previousSessionId: priorSessionIdToReuse,
+            newSessionId: sessionId
+          });
+        }
+
+        if (!trackingSession) {
+          trackingSession = await createInstallerTrackingSession({
+            installer: {
+              id: user.id,
+              name: user.name,
+              username: user.username,
+              phone: user.phone,
+              contractor: user.contractor,
+              contractorId: user.contractorId,
+              area: user.area
+            },
+            sessionId,
+            deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined,
+            userAgent
+          });
+        }
+
         if (!trackingSession && !isLocalJsonModeAllowed()) {
           return res.status(503).json({
             success: false,
@@ -4921,6 +4956,50 @@ export async function createExpressApp(options?: {
             }
           });
         }
+
+        const rawGps = req.body?.gpsLocation;
+        if (
+          trackingSession &&
+          rawGps &&
+          typeof rawGps === 'object' &&
+          Number.isFinite(Number(rawGps.latitude)) &&
+          Number.isFinite(Number(rawGps.longitude))
+        ) {
+          const locRes = await recordInstallerLocationUpdate({
+            installer: user,
+            requireFreshVerification: true,
+            point: {
+              sessionId: trackingSession.sessionId || sessionId,
+              latitude: Number(rawGps.latitude),
+              longitude: Number(rawGps.longitude),
+              accuracy: rawGps.accuracy !== undefined && rawGps.accuracy !== null ? Number(rawGps.accuracy) : null,
+              speed: rawGps.speed !== undefined && rawGps.speed !== null ? Number(rawGps.speed) : null,
+              heading: rawGps.heading !== undefined && rawGps.heading !== null ? Number(rawGps.heading) : null,
+              timestamp: rawGps.timestamp
+            }
+          });
+          if (locRes.success && locRes.view) {
+            trackingLocation = locRes.view;
+          }
+        } else if (!trackingLocation && trackingSession?.locationStatus === 'Location Fresh') {
+          const existingGps = await checkInstallerSessionGpsAccess(user, {
+            sessionId: trackingSession.sessionId || sessionId
+          });
+          if (
+            existingGps.gpsVerified &&
+            typeof existingGps.latitude === 'number' &&
+            typeof existingGps.longitude === 'number'
+          ) {
+            trackingLocation = {
+              latitude: existingGps.latitude,
+              longitude: existingGps.longitude,
+              accuracy: existingGps.accuracy ?? null,
+              locationStatus: 'Location Fresh',
+              lastLocationAt:
+                existingGps.lastLocationAt || trackingSession.lastLocationAt || new Date().toISOString()
+            };
+          }
+        }
       }
 
       // Secure HttpOnly SameSite Cookies
@@ -4935,6 +5014,7 @@ export async function createExpressApp(options?: {
         ...(cookieOnly ? {} : { tokens, token: tokens.accessToken }),
         sessionId,
         trackingSession,
+        ...(trackingLocation ? { trackingLocation } : {}),
         user,
         sessionVersion: user.sessionVersion || 1,
         requestId

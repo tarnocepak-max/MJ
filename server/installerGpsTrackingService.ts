@@ -536,6 +536,37 @@ export async function createInstallerTrackingSession(params: {
   }
 
   const nowIso = new Date().toISOString();
+
+  // Idempotency guard: if this exact sessionId is already active for this Installer, reuse it without creating duplicates.
+  const existingSameSession = await loadAuthoritativeInstallerSession(params.sessionId);
+  if (
+    existingSameSession &&
+    existingSameSession.installerId === params.installer.id &&
+    existingSameSession.sessionStatus === 'active'
+  ) {
+    existingSameSession.lastHeartbeatAt = nowIso;
+    existingSameSession.onlineStatus = 'Online';
+    existingSameSession.updatedAt = nowIso;
+    upsertRuntimeSessionCache(existingSameSession);
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          await client
+            .from('installer_sessions')
+            .update({
+              last_heartbeat_at: nowIso,
+              online_status: 'Online',
+              updated_at: nowIso
+            })
+            .eq('session_id', params.sessionId)
+            .eq('installer_id', params.installer.id);
+        } catch {}
+      }
+    }
+    return existingSameSession;
+  }
+
   const recordId = `inst_sess_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
   const newSession: InstallerSessionRecord = {
     id: recordId,
@@ -672,6 +703,115 @@ export async function ensureInstallerTrackingSession(params: {
   const created = await createInstallerTrackingSession(params);
   const view = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
   return { success: Boolean(created), session: created, view };
+}
+
+/**
+ * Rebinds an already GPS-verified active Installer tracking session to a rotated auth session ID
+ * (e.g., when completing login after pre-login GPS verification or page refresh) without inserting
+ * a duplicate row in installer_sessions.
+ */
+export async function rebindVerifiedTrackingSessionId(params: {
+  installerId: string;
+  previousSessionId: string;
+  newSessionId: string;
+}): Promise<InstallerSessionRecord | null> {
+  const prevId = String(params.previousSessionId || '').trim();
+  const nextId = String(params.newSessionId || '').trim();
+  if (!prevId || !nextId) return null;
+
+  const existing = await loadAuthoritativeInstallerSession(prevId);
+  if (!existing || existing.installerId !== params.installerId || existing.sessionStatus !== 'active') {
+    return null;
+  }
+  const hasLocationTimestamp = Boolean(
+    existing.lastLocationAt && !Number.isNaN(new Date(existing.lastLocationAt).getTime())
+  );
+  if (!hasLocationTimestamp || existing.locationStatus !== 'Location Fresh') {
+    return null;
+  }
+
+  if (prevId === nextId) {
+    return existing;
+  }
+
+  const nowIso = new Date().toISOString();
+
+  if (isSupabaseMode()) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        const { error: sessErr } = await client
+          .from('installer_sessions')
+          .update({
+            session_id: nextId,
+            last_heartbeat_at: nowIso,
+            online_status: 'Online',
+            updated_at: nowIso
+          })
+          .eq('session_id', prevId)
+          .eq('installer_id', params.installerId)
+          .eq('session_status', 'active');
+        if (sessErr) {
+          console.warn('[InstallerGPS] Failed rebinding installer_sessions session_id:', sessErr.message);
+          if (!isLocalJsonModeAllowed()) return null;
+        }
+        await client
+          .from('installer_current_locations')
+          .update({
+            session_id: nextId,
+            updated_at: nowIso
+          })
+          .eq('installer_id', params.installerId)
+          .eq('session_id', prevId);
+      } catch (err: any) {
+        console.warn('[InstallerGPS] rebindVerifiedTrackingSessionId warning:', err?.message || err);
+        if (!isLocalJsonModeAllowed()) return null;
+      }
+    }
+  }
+
+  const stores = ensureLocalTrackingStores();
+  const s = stores.sessions.find(
+    row => row.sessionId === prevId && row.installerId === params.installerId && row.sessionStatus === 'active'
+  );
+  if (s) {
+    s.sessionId = nextId;
+    s.lastHeartbeatAt = nowIso;
+    s.onlineStatus = 'Online';
+    s.updatedAt = nowIso;
+  } else {
+    upsertRuntimeSessionCache({
+      ...existing,
+      sessionId: nextId,
+      lastHeartbeatAt: nowIso,
+      onlineStatus: 'Online',
+      updatedAt: nowIso
+    });
+  }
+  const curLoc = stores.currentLocations.find(
+    row => row.installerId === params.installerId && row.sessionId === prevId
+  );
+  if (curLoc) {
+    curLoc.sessionId = nextId;
+    curLoc.updatedAt = nowIso;
+  }
+
+  if (isLocalJsonModeAllowed()) {
+    saveDatabaseToDisk();
+  }
+
+  const updated = (await loadAuthoritativeInstallerSession(nextId)) || {
+    ...existing,
+    sessionId: nextId,
+    lastHeartbeatAt: nowIso,
+    onlineStatus: 'Online',
+    updatedAt: nowIso
+  };
+  const view = await resolveTrackingViewForInstaller(params.installerId, nextId);
+  if (view) {
+    broadcastSupabaseChange('installer_tracking', 'UPSERT', view);
+  }
+  return updated;
 }
 
 /**
@@ -830,6 +970,10 @@ export async function checkInstallerSessionGpsAccess(
   hasTrackingSession: boolean;
   gpsVerified: boolean;
   locationStatus?: InstallerLocationStatus;
+  lastLocationAt?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracy?: number | null;
 }> {
   if (!user || user.role !== 'installer') {
     return { allowed: true, hasTrackingSession: false, gpsVerified: true };
@@ -864,11 +1008,47 @@ export async function checkInstallerSessionGpsAccess(
   );
   const gpsVerified = Boolean(hasLocationTimestamp && !blockedStatuses.has(existing.locationStatus));
 
+  let latitude: number | null = null;
+  let longitude: number | null = null;
+  let accuracy: number | null = null;
+
+  if (gpsVerified) {
+    let currentLoc: InstallerCurrentLocationRecord | null = null;
+    if (isSupabaseMode()) {
+      const client = getSupabaseBackendClient();
+      if (client) {
+        try {
+          const { data, error } = await client
+            .from('installer_current_locations')
+            .select('*')
+            .eq('installer_id', user.id)
+            .maybeSingle();
+          if (!error && data) {
+            currentLoc = mapRowToCurrentLocation(data);
+          }
+        } catch {}
+      }
+    }
+    if (!currentLoc) {
+      const stores = ensureLocalTrackingStores();
+      currentLoc = stores.currentLocations.find(c => c.installerId === user.id) || null;
+    }
+    if (currentLoc && isValidLiveGpsCoordinate(currentLoc.latitude, currentLoc.longitude)) {
+      latitude = currentLoc.latitude;
+      longitude = currentLoc.longitude;
+      accuracy = currentLoc.accuracy ?? null;
+    }
+  }
+
   return {
     allowed: gpsVerified,
     hasTrackingSession: true,
     gpsVerified,
-    locationStatus: existing.locationStatus
+    locationStatus: existing.locationStatus,
+    lastLocationAt: existing.lastLocationAt || null,
+    latitude,
+    longitude,
+    accuracy
   };
 }
 

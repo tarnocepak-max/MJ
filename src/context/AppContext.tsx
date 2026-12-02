@@ -215,6 +215,21 @@ export interface LoginFlashError {
   message: string;
   actionHint?: string;
   code?: string;
+  identifier?: string;
+  role?: UserRole;
+}
+
+export interface PreAuthInstallerLoginPayload {
+  user: User;
+  accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: string;
+  sessionId: string;
+  sessionVersion?: number;
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number | null;
+  lastLocationAt?: string | null;
 }
 
 interface AppContextType {
@@ -224,7 +239,10 @@ interface AppContextType {
   login: (
     username: string,
     password: string,
-    options?: { onStageChange?: (stageLabel: string) => void }
+    options?: {
+      onStageChange?: (stageLabel: string) => void;
+      preCapturedPosition?: GeolocationPosition | null;
+    }
   ) => Promise<{
     success: boolean;
     error?: string;
@@ -234,6 +252,13 @@ interface AppContextType {
     requestId?: string;
     technicalDetails?: string;
     actionHint?: string;
+  }>;
+  completePreAuthenticatedInstallerLogin: (
+    payload: PreAuthInstallerLoginPayload
+  ) => Promise<{
+    success: boolean;
+    error?: string;
+    user?: User;
   }>;
   logout: (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => void;
   loginFlashError: LoginFlashError | null;
@@ -1880,13 +1905,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [isLoggedIn, currentUser?.id]);
 
+  const wasInstallerTrackingRef = useRef<boolean>(false);
+
   // Automatic Installer Live GPS Authentication & Realtime Synchronization
   useEffect(() => {
     if (!isLoggedIn || !currentUser?.id || currentUser.role !== 'installer') {
       setInstallerAutoGpsStage(null);
-      installerGpsTracker.stopTracking();
+      if (wasInstallerTrackingRef.current || (isLoggedIn && currentUser?.role && currentUser.role !== 'installer')) {
+        installerGpsTracker.stopTracking();
+      }
+      wasInstallerTrackingRef.current = false;
       return;
     }
+    wasInstallerTrackingRef.current = true;
     if (currentUser.mustChangePassword) {
       setInstallerAutoGpsStage(null);
       return;
@@ -1936,7 +1967,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           loginFlashError: {
             message: errMsg,
             actionHint: gpsResult.actionHint,
-            code: gpsResult.reason
+            code: gpsResult.reason,
+            identifier: currentUser.username,
+            role: currentUser.role
           }
         });
         return;
@@ -1966,7 +1999,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           loginFlashError: {
             message: failure.errorMessage!,
             actionHint: failure.actionHint,
-            code: failure.reason
+            code: failure.reason,
+            identifier: currentUserRef.current?.username,
+            role: currentUserRef.current?.role
           }
         });
       }
@@ -3926,7 +3961,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const login = async (
     username: string,
     password: string,
-    options?: { onStageChange?: (stageLabel: string) => void }
+    options?: {
+      onStageChange?: (stageLabel: string) => void;
+      preCapturedPosition?: GeolocationPosition | null;
+    }
   ): Promise<{
     success: boolean;
     error?: string;
@@ -3956,6 +3994,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLoginFlashError(null);
     options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.verifying_account);
 
+    const preCoords = options?.preCapturedPosition?.coords;
+    const preGpsPayload =
+      preCoords &&
+      Number.isFinite(preCoords.latitude) &&
+      Number.isFinite(preCoords.longitude) &&
+      !(Math.abs(preCoords.latitude) < 0.000001 && Math.abs(preCoords.longitude) < 0.000001)
+        ? {
+            latitude: Number(preCoords.latitude.toFixed(7)),
+            longitude: Number(preCoords.longitude.toFixed(7)),
+            accuracy:
+              Number.isFinite(preCoords.accuracy) && preCoords.accuracy >= 0
+                ? Math.round(preCoords.accuracy)
+                : null,
+            speed:
+              typeof preCoords.speed === 'number' && Number.isFinite(preCoords.speed) && preCoords.speed >= 0
+                ? Number(preCoords.speed.toFixed(2))
+                : null,
+            heading:
+              typeof preCoords.heading === 'number' && Number.isFinite(preCoords.heading) && preCoords.heading >= 0
+                ? Number(preCoords.heading.toFixed(1))
+                : null,
+            timestamp: new Date(options?.preCapturedPosition?.timestamp || Date.now()).toISOString()
+          }
+        : undefined;
+
     const combined = createCombinedSignal(undefined, DEFAULT_API_TIMEOUT_MS);
     try {
       // Primary Production Authentication Gateway: /api/auth/login (MoraJaws Custom Auth)
@@ -3968,7 +4031,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             identifier: cleanUser,
-            password
+            password,
+            ...(preGpsPayload ? { gpsLocation: preGpsPayload } : {})
           })
         });
       } finally {
@@ -4036,6 +4100,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           role: authedUser.role,
           sessionId: resolvedSessionId,
           accessToken,
+          preCapturedPosition: options?.preCapturedPosition || null,
+          preSyncedLocation: data.trackingLocation || null,
           onStageChange: (_stageKey, label) => {
             options?.onStageChange?.(label);
           }
@@ -4060,7 +4126,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setLoginFlashError({
             message: blockedMsg,
             actionHint: gpsResult.actionHint,
-            code: gpsResult.reason
+            code: gpsResult.reason,
+            identifier: authedUser.username || cleanUser,
+            role: authedUser.role
           });
           addAuditLog('Installer GPS Gate Blocked Login', 'auth', authedUser.id, blockedMsg);
           return {
@@ -4138,6 +4206,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         technicalDetails: `[${transport.code}] ${transport.message}`
       };
     }
+  };
+
+  const completePreAuthenticatedInstallerLogin = async (payload: PreAuthInstallerLoginPayload) => {
+    const authedUser: User = {
+      ...payload.user,
+      lastLoginAt: payload.user.lastLoginAt || new Date().toISOString()
+    };
+    if (authedUser.role !== 'installer') {
+      return { success: false, error: 'Sesi pra-verifikasi GPS hanya berlaku untuk akun Installer.' };
+    }
+    if (!authedUser.mustChangePassword && !installerGpsTracker.isVerifiedForSession(authedUser.id, payload.sessionId)) {
+      await installerGpsTracker.hydrateVerifiedLoginSessionSnapshot({
+        userId: authedUser.id,
+        sessionId: payload.sessionId,
+        accessToken: payload.accessToken,
+        latitude: payload.latitude,
+        longitude: payload.longitude,
+        accuracyMeters: payload.accuracyMeters ?? null,
+        lastLocationAt: payload.lastLocationAt || new Date().toISOString()
+      });
+    }
+
+    setLoginFlashError(null);
+    setUsers(prev => {
+      const exists = prev.find(u => u.id === authedUser.id);
+      if (exists) {
+        return prev.map(u => (u.id === authedUser.id ? { ...u, ...authedUser } : u));
+      }
+      return [...prev, authedUser];
+    });
+    setCurrentUser(authedUser);
+    setIsLoggedIn(true);
+
+    safeLocalStorageSet('morajaws_logged_in', 'true');
+    safeLocalStorageSet(
+      'morajaws_auth_session',
+      JSON.stringify({
+        userId: authedUser.id,
+        username: authedUser.username,
+        role: authedUser.role,
+        name: authedUser.name,
+        contractor: authedUser.contractor,
+        area: authedUser.area,
+        loginAt: authedUser.lastLoginAt,
+        token: payload.accessToken,
+        accessToken: payload.accessToken,
+        refreshToken: payload.refreshToken,
+        sessionId: payload.sessionId,
+        sessionVersion: payload.sessionVersion || (authedUser as any).sessionVersion || 1,
+        expiresAt: payload.expiresAt
+      })
+    );
+    try {
+      window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
+    } catch {}
+
+    addAuditLog(
+      'Login Success',
+      'auth',
+      authedUser.id,
+      `Pengguna ${authedUser.name} (${authedUser.role}) masuk portal dengan sesi GPS terverifikasi (${payload.sessionId})`
+    );
+
+    if (!authedUser.mustChangePassword) {
+      void loadCentralData();
+    } else {
+      setIsDataLoading(false);
+      setSyncStage('complete');
+    }
+    try {
+      window.dispatchEvent(new CustomEvent('morajaws:event-sound', { detail: { event: 'ready' } }));
+    } catch {}
+    return { success: true, user: authedUser };
   };
 
   const refreshAuthSession = async (): Promise<boolean> => {
@@ -10619,6 +10760,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loginFlashError,
         clearLoginFlashError,
         installerAutoGpsStage,
+        completePreAuthenticatedInstallerLogin,
         loadCentralData,
         syncStage,
         isProgressiveHydrating,

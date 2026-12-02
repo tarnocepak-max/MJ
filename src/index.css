@@ -5238,15 +5238,171 @@ body.mj-g-open .mj-global-refresh.banner {
   .mj-it-bar,
   .mj-itoast.indet .mj-it-ring-vl,
   .mj-itoast.indet .mj-it-fill,
-  .mj-it-fl {
+  .mj-it-fl,
+  .mj-gps-3d-btn::after,
+  .mj-gps-3d-btn.is-requesting .mj-gps-3d-crosshair {
     animation: none !important;
     animation-duration: 0.01ms !important;
   }
   .mj-itoast,
-  .mj-itoast-host {
+  .mj-itoast-host,
+  .mj-gps-3d-btn {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* -------------------------------------------------------------
+   MoraJaws 3D Glossy Installer GPS Activation Button
+   ------------------------------------------------------------- */
+@keyframes mj-gps-gloss-sweep {
+  0% {
+    transform: translateX(-130%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(220%) skewX(-20deg);
+  }
+}
+
+@keyframes mj-gps-crosshair-pulse {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.12) rotate(45deg);
+    opacity: 1;
+  }
+}
+
+.mj-gps-3d-btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(180deg, #9d6bff 0%, #7c3aed 48%, #5b21b6 100%);
+  border: 1px solid rgba(221, 214, 254, 0.65);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.58),
+    inset 0 -2px 0 rgba(46, 16, 101, 0.45),
+    0 5px 0 #3b0764,
+    0 12px 24px -6px rgba(109, 40, 217, 0.5),
+    0 0 20px rgba(139, 92, 246, 0.28);
+  color: #ffffff;
+  transition:
+    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.18s ease,
+    filter 0.18s ease;
+}
+
+/* Top glossy glass highlight curve */
+.mj-gps-3d-btn::before {
+  content: '';
+  position: absolute;
+  inset: 1px 2px auto 2px;
+  height: 46%;
+  border-radius: 10px 10px 40% 40%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.05) 100%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Animated shimmer sweep overlay */
+.mj-gps-3d-btn::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.26) 50%, transparent 100%);
+  transform: translateX(-140%) skewX(-20deg);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.mj-gps-3d-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  background: linear-gradient(180deg, #a78bfa 0%, #8b5cf6 46%, #6d28d9 100%);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.68),
+    inset 0 -2px 0 rgba(46, 16, 101, 0.45),
+    0 6.5px 0 #3b0764,
+    0 16px 32px -6px rgba(124, 58, 237, 0.62),
+    0 0 26px rgba(167, 139, 250, 0.42);
+}
+
+.mj-gps-3d-btn:hover:not(:disabled)::after {
+  animation: mj-gps-gloss-sweep 0.9s ease-out forwards;
+}
+
+.mj-gps-3d-btn:active:not(:disabled),
+.mj-gps-3d-btn.is-pressed:not(:disabled) {
+  transform: translateY(3.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(46, 16, 101, 0.5),
+    0 1.5px 0 #3b0764,
+    0 5px 12px -3px rgba(91, 33, 182, 0.48);
+}
+
+.mj-gps-3d-btn.is-requesting {
+  cursor: wait;
+  background: linear-gradient(180deg, #8b5cf6 0%, #6d28d9 52%, #4c1d95 100%);
+}
+
+.mj-gps-3d-btn.is-requesting::after {
+  animation: mj-gps-gloss-sweep 1.25s ease-in-out infinite;
+}
+
+.mj-gps-3d-btn.is-requesting .mj-gps-3d-crosshair {
+  animation: mj-gps-crosshair-pulse 1.1s ease-in-out infinite;
+}
+
+.mj-gps-3d-btn.is-active-verified {
+  border-color: rgba(167, 243, 208, 0.7);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.58),
+    inset 0 -2px 0 rgba(46, 16, 101, 0.45),
+    0 5px 0 #3b0764,
+    0 12px 26px -6px rgba(109, 40, 217, 0.5),
+    0 0 18px rgba(16, 185, 129, 0.35);
+}
+
+.mj-gps-3d-btn.is-failed {
+  border-color: rgba(253, 164, 175, 0.72);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.52),
+    inset 0 -2px 0 rgba(76, 5, 25, 0.4),
+    0 5px 0 #4c0519,
+    0 12px 24px -6px rgba(225, 29, 72, 0.35);
+}
+
+.mj-gps-3d-orb {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.1) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 2px 6px rgba(30, 11, 58, 0.35);
+}
+
+html.dark .mj-gps-3d-btn {
+  border-color: rgba(196, 181, 253, 0.5);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -2px 0 rgba(20, 6, 48, 0.65),
+    0 5px 0 #230642,
+    0 14px 28px -6px rgba(124, 58, 237, 0.62),
+    0 0 24px rgba(139, 92, 246, 0.32);
+}
+
+html.dark .mj-gps-3d-btn:active:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 1.5px 0 #230642,
+    0 5px 12px -2px rgba(91, 33, 182, 0.55);
+}
+
 
 
 
