@@ -349,5 +349,25 @@ test('LiveChatComposer removes Aksi Cepat & Template button/menu and uses compac
   assert.match(contactSrc, /isSuperAdminOrDispatch\s*=\s*userRole\s*===\s*'super_admin'\s*\|\|\s*userRole\s*===\s*'dispatch'/);
 });
 
+test('Compact Toast Loading redesign shrinks footprint by ~35-45% across desktop/mobile and preserves Light/Dark theme tokens', () => {
+  const root = process.cwd();
+  const css = fs.readFileSync(path.join(root, 'src/index.css'), 'utf8');
+  const notifToastSrc = fs.readFileSync(path.join(root, 'src/components/notification/NotificationToast.tsx'), 'utf8');
+
+  // FloatingLoadingIndicator (.mj-itoast) reduced from 560px / --e:96px to <=336px / --e:46px (40px on mobile)
+  assert.match(css, /\.mj-itoast\s*\{[\s\S]*?--e:\s*46px;[\s\S]*?width:\s*min\(336px,\s*calc\(100vw - 24px\)\);[\s\S]*?border-radius:\s*14px;/);
+  assert.match(css, /@media \(max-width: 480px\)[\s\S]*?\.mj-itoast\s*\{[\s\S]*?--e:\s*40px;[\s\S]*?width:\s*min\(304px,\s*calc\(100vw - 20px\)\);/);
+  assert.match(css, /\.mj-itoast\.compact \.mj-it-disc\s*\{[\s\S]*?background:\s*var\(--mj-it-disc\);/);
+
+  // GlobalRefreshAnimation compact banner shrunk from 520px to <=336px
+  assert.match(css, /\.mj-global-refresh\.banner \.mj-r-card\s*\{[\s\S]*?width:\s*min\(336px,\s*calc\(100vw - 24px\)\);[\s\S]*?border-radius:\s*14px;/);
+
+  // NotificationToast loading type uses compact RocketLoadingToast pill & tighter sizing without changing non-loading toasts
+  assert.match(notifToastSrc, /icon:\s*<RocketLoadingToast size="pill" \/>/);
+  assert.match(notifToastSrc, /const isLoadingToast = category === 'loading';/);
+  assert.match(notifToastSrc, /mj-ios-toast-loading/);
+});
+
+
 
 
