@@ -196,6 +196,7 @@ import {
   normalizeGpsTrackingConfig,
   getEffectiveGpsTrackingConfig,
   createInstallerTrackingSession,
+  createInstallerTrackingSessionDetailed,
   ensureInstallerTrackingSession,
   rebindVerifiedTrackingSessionId,
   endInstallerTrackingSession,
@@ -2441,7 +2442,10 @@ const AUTH_DB_UNAVAILABLE_CODES = new Set([
   'DATABASE_PERMISSION_ERROR',
   'DATABASE_QUERY_ERROR',
   'SESSION_PERSIST_FAILED',
-  'TRACKING_SESSION_INIT_FAILED'
+  'TRACKING_SESSION_INIT_FAILED',
+  'TRACKING_SESSION_INSERT_FAILED',
+  'RLS_PERMISSION_DENIED',
+  'MONITORING_SYNC_FAILED'
 ]);
 
 function isAuthDbUnavailableErrorCode(code?: string, diagnosticCode?: string): boolean {
@@ -4904,6 +4908,11 @@ export async function createExpressApp(options?: {
 
       let trackingSession: any = null;
       let trackingLocation: any = null;
+      let trackingSyncError: {
+        code?: string;
+        message?: string;
+        diagnostic?: Record<string, any>;
+      } | null = null;
       if (user.role === 'installer') {
         const priorCookieToken = (req as any).cookies?.mora_access_token;
         let priorSessionIdToReuse: string | null = null;
@@ -4924,8 +4933,15 @@ export async function createExpressApp(options?: {
           });
         }
 
+        let createSessionError: {
+          code?: string;
+          message?: string;
+          failedOperation?: string;
+          pgError?: { code: string | null; message: string; details: string | null; hint: string | null };
+        } | null = null;
+
         if (!trackingSession) {
-          trackingSession = await createInstallerTrackingSession({
+          const createRes = await createInstallerTrackingSessionDetailed({
             installer: {
               id: user.id,
               name: user.name,
@@ -4939,19 +4955,37 @@ export async function createExpressApp(options?: {
             deviceId: req.body?.deviceId ? String(req.body.deviceId) : undefined,
             userAgent
           });
+          if (createRes.success && createRes.session) {
+            trackingSession = createRes.session;
+          } else {
+            createSessionError = {
+              code: createRes.code,
+              message: createRes.message,
+              failedOperation: createRes.failedOperation,
+              pgError: createRes.pgError
+            };
+          }
         }
 
         if (!trackingSession && !isLocalJsonModeAllowed()) {
-          return res.status(503).json({
+          const errCode = createSessionError?.code || 'TRACKING_SESSION_INIT_FAILED';
+          const status = errCode === 'RLS_PERMISSION_DENIED' ? 403 : 503;
+          return res.status(status).json({
             success: false,
-            error: 'Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.',
-            code: 'TRACKING_SESSION_INIT_FAILED',
-            diagnosticCode: 'TRACKING_SESSION_INIT_FAILED',
+            error:
+              createSessionError?.message ||
+              'Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.',
+            code: errCode,
+            diagnosticCode: errCode,
             requestId,
             diagnostic: {
               correlationId: requestId,
               service: 'supabase_postgresql',
-              failedOperation: 'CREATE_INSTALLER_TRACKING_SESSION',
+              failedOperation: createSessionError?.failedOperation || 'CREATE_INSTALLER_TRACKING_SESSION',
+              originalCode: createSessionError?.pgError?.code ?? null,
+              pgMessage: createSessionError?.pgError?.message ?? null,
+              details: createSessionError?.pgError?.details ?? null,
+              hint: createSessionError?.pgError?.hint ?? null,
               timestamp: new Date().toISOString()
             }
           });
@@ -4980,6 +5014,21 @@ export async function createExpressApp(options?: {
           });
           if (locRes.success && locRes.view) {
             trackingLocation = locRes.view;
+          } else if (!locRes.success) {
+            trackingSyncError = {
+              code: locRes.code || 'MONITORING_SYNC_FAILED',
+              message: locRes.message || 'Gagal menyinkronkan koordinat GPS ke Monitoring Maps.',
+              diagnostic: {
+                correlationId: requestId,
+                service: 'supabase_postgresql',
+                failedOperation: locRes.failedOperation || 'UPSERT_INSTALLER_LIVE_LOCATION',
+                originalCode: locRes.pgError?.code ?? null,
+                pgMessage: locRes.pgError?.message ?? null,
+                details: locRes.pgError?.details ?? null,
+                hint: locRes.pgError?.hint ?? null,
+                timestamp: new Date().toISOString()
+              }
+            };
           }
         } else if (!trackingLocation && trackingSession?.locationStatus === 'Location Fresh') {
           const existingGps = await checkInstallerSessionGpsAccess(user, {
@@ -5015,6 +5064,7 @@ export async function createExpressApp(options?: {
         sessionId,
         trackingSession,
         ...(trackingLocation ? { trackingLocation } : {}),
+        ...(trackingSyncError ? { trackingSyncError } : {}),
         user,
         sessionVersion: user.sessionVersion || 1,
         requestId
@@ -21751,10 +21801,22 @@ export async function createExpressApp(options?: {
       });
 
       if (!ensured.success || !ensured.session) {
-        return res.status(500).json({
+        const errCode = ensured.code || 'TRACKING_SESSION_INIT_FAILED';
+        const status = errCode === 'RLS_PERMISSION_DENIED' ? 403 : 503;
+        return res.status(status).json({
           success: false,
-          error: 'Gagal menginisialisasi sesi Live GPS Installer.',
-          code: 'ENSURE_TRACKING_SESSION_FAILED'
+          error: ensured.message || 'Gagal menginisialisasi sesi Live GPS Installer.',
+          code: errCode,
+          diagnosticCode: errCode,
+          diagnostic: {
+            service: 'supabase_postgresql',
+            failedOperation: ensured.failedOperation || 'ENSURE_TRACKING_SESSION',
+            originalCode: ensured.pgError?.code ?? null,
+            pgMessage: ensured.pgError?.message ?? null,
+            details: ensured.pgError?.details ?? null,
+            hint: ensured.pgError?.hint ?? null,
+            timestamp: new Date().toISOString()
+          }
         });
       }
 
@@ -21834,7 +21896,21 @@ export async function createExpressApp(options?: {
         return res.status(result.status || 400).json({
           success: false,
           error: result.message || 'Gagal mencatat lokasi GPS Installer.',
-          code: result.code || 'LOCATION_UPDATE_FAILED'
+          code: result.code || 'MONITORING_SYNC_FAILED',
+          diagnosticCode: result.code || 'MONITORING_SYNC_FAILED',
+          ...(result.pgError || result.failedOperation
+            ? {
+                diagnostic: {
+                  service: 'supabase_postgresql',
+                  failedOperation: result.failedOperation || 'UPSERT_INSTALLER_LIVE_LOCATION',
+                  originalCode: result.pgError?.code ?? null,
+                  pgMessage: result.pgError?.message ?? null,
+                  details: result.pgError?.details ?? null,
+                  hint: result.pgError?.hint ?? null,
+                  timestamp: new Date().toISOString()
+                }
+              }
+            : {})
         });
       }
 

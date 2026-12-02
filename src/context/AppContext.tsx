@@ -4123,18 +4123,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const blockedMsg =
             gpsResult.errorMessage ||
             'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.';
+          const diagCode = gpsResult.reason || 'GPS_POSITION_UNAVAILABLE';
+          const diagParts = [
+            diagCode,
+            gpsResult.diagnostic?.originalCode ? `PG:${gpsResult.diagnostic.originalCode}` : null,
+            gpsResult.diagnostic?.failedOperation ? `Op:${gpsResult.diagnostic.failedOperation}` : null
+          ].filter(Boolean);
+          const technicalDetails =
+            diagParts.length > 0 ? `[${diagParts.join(' | ')}] ${blockedMsg}` : blockedMsg;
+
           setLoginFlashError({
             message: blockedMsg,
             actionHint: gpsResult.actionHint,
-            code: gpsResult.reason,
+            code: diagCode,
             identifier: authedUser.username || cleanUser,
             role: authedUser.role
           });
-          addAuditLog('Installer GPS Gate Blocked Login', 'auth', authedUser.id, blockedMsg);
+          addAuditLog('Installer GPS Gate Blocked Login', 'auth', authedUser.id, technicalDetails);
           return {
             success: false,
             error: blockedMsg,
-            errorCode: gpsResult.reason || 'GPS_GATE_FAILED',
+            errorCode: diagCode,
+            diagnosticCode: diagCode,
+            technicalDetails,
             actionHint: gpsResult.actionHint
           };
         }

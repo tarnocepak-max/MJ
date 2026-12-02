@@ -9,6 +9,7 @@ import { InstallerGpsActivationButton } from './InstallerGpsActivationButton';
 import {
   INSTALLER_AUTO_GPS_STAGE_LABELS,
   installerGpsTracker,
+  isInstallerGpsGateFailureCode,
   type InstallerLoginGpsBadgeStatus
 } from '../../services/installerGpsTrackingService';
 import { safeLocalStorageGet, safeLocalStorageRemove, safeLocalStorageSet } from '../../utils/safeStorage';
@@ -90,12 +91,7 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
     sessionId: string | null;
   } | null>(null);
   const [gpsBadgeStatus, setGpsBadgeStatus] = useState<InstallerLoginGpsBadgeStatus>(() =>
-    loginFlashError?.role === 'installer' &&
-    (loginFlashError?.code === 'PERMISSION_DENIED' ||
-      loginFlashError?.code === 'GPS_UNAVAILABLE' ||
-      loginFlashError?.code === 'GPS_TIMEOUT' ||
-      loginFlashError?.code === 'SYNC_FAILED' ||
-      loginFlashError?.code === 'CONNECTION_ERROR')
+    loginFlashError?.role === 'installer' && isInstallerGpsGateFailureCode(loginFlashError?.code)
       ? 'GPS FAILED'
       : 'GPS INACTIVE'
   );
@@ -407,10 +403,14 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         });
 
         if (!syncRes.ok) {
+          setPreAuthVerified(null);
           setGpsBadgeStatus('GPS FAILED');
+          const failCode = syncRes.reason || 'MONITORING_SYNC_FAILED';
+          const pgCode = syncRes.diagnostic?.originalCode ? `PG:${syncRes.diagnostic.originalCode}` : null;
+          const diagPrefix = [failCode, pgCode].filter(Boolean).join(' · ');
           const failMsg = syncRes.errorMessage || 'Gagal menyinkronkan lokasi ke Monitoring Maps.';
-          setGpsErrorMessage(failMsg);
-          setGpsErrorActionHint(syncRes.actionHint || null);
+          setGpsErrorMessage(diagPrefix ? `[${diagPrefix}] ${failMsg}` : failMsg);
+          setGpsErrorActionHint(syncRes.diagnostic?.hint || syncRes.actionHint || null);
           toast.error(failMsg, 'Sinkronisasi Monitoring Maps Gagal');
           return;
         }
@@ -470,16 +470,33 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         const loginData = await loginRes.json().catch(() => null);
 
         if (!loginRes.ok || !loginData?.success) {
-          const code = String(loginData?.code || '');
-          if (code === 'TRACKING_SESSION_INIT_FAILED') {
+          const code = String(loginData?.code || loginData?.diagnosticCode || '');
+          const isTrackingOrDbFailure =
+            isInstallerGpsGateFailureCode(code) ||
+            code === 'DATABASE_UNAVAILABLE' ||
+            code === 'DATABASE_PERMISSION_ERROR' ||
+            code === 'DATABASE_QUERY_ERROR';
+
+          if (isTrackingOrDbFailure) {
             setGpsBadgeStatus('GPS FAILED');
-            const msg = loginData?.error || 'Gagal membuat sesi tracking Installer pada database.';
-            setGpsErrorMessage(msg);
+            const diagCode = loginData?.diagnostic?.originalCode
+              ? `PG:${loginData.diagnostic.originalCode}`
+              : null;
+            const diagLabel = [code, diagCode].filter(Boolean).join(' · ');
+            const msg =
+              loginData?.error ||
+              'Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.';
+            setGpsErrorMessage(diagLabel ? `[${diagLabel}] ${msg}` : msg);
+            if (loginData?.diagnostic?.hint) {
+              setGpsErrorActionHint(String(loginData.diagnostic.hint));
+            }
             toast.error(msg, 'Tracking Session Gagal');
             return;
           }
           setGpsBadgeStatus('GPS INACTIVE');
-          const authErrMsg = loginData?.error || 'Kata sandi atau kredensial tidak cocok. Koordinat GPS sudah siap; periksa kata sandi lalu coba lagi.';
+          const authErrMsg =
+            loginData?.error ||
+            'Kata sandi atau kredensial tidak cocok. Koordinat GPS sudah siap; periksa kata sandi lalu coba lagi.';
           setError(authErrMsg);
           setGpsInfoMessage(
             `Koordinat perangkat terkunci (${capture.latitude.toFixed(5)}, ${capture.longitude.toFixed(5)}). Periksa kata sandi untuk menyinkronkan ke Monitoring Maps.`
@@ -519,10 +536,14 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         });
 
         if (!syncRes.ok) {
+          setPreAuthVerified(null);
           setGpsBadgeStatus('GPS FAILED');
+          const failCode = syncRes.reason || 'MONITORING_SYNC_FAILED';
+          const pgCode = syncRes.diagnostic?.originalCode ? `PG:${syncRes.diagnostic.originalCode}` : null;
+          const diagPrefix = [failCode, pgCode].filter(Boolean).join(' · ');
           const failMsg = syncRes.errorMessage || 'Gagal menyinkronkan lokasi ke Monitoring Maps.';
-          setGpsErrorMessage(failMsg);
-          setGpsErrorActionHint(syncRes.actionHint || null);
+          setGpsErrorMessage(diagPrefix ? `[${diagPrefix}] ${failMsg}` : failMsg);
+          setGpsErrorActionHint(syncRes.diagnostic?.hint || syncRes.actionHint || null);
           toast.error(failMsg, 'Sinkronisasi Monitoring Maps Gagal');
           return;
         }
@@ -738,11 +759,8 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
         setErrorActionHint(res.actionHint || null);
 
         const isGpsGateError =
-          res.errorCode === 'PERMISSION_DENIED' ||
-          res.errorCode === 'GPS_UNAVAILABLE' ||
-          res.errorCode === 'GPS_TIMEOUT' ||
-          res.errorCode === 'SYNC_FAILED' ||
-          res.errorCode === 'CONNECTION_ERROR';
+          isInstallerGpsGateFailureCode(res.errorCode) ||
+          isInstallerGpsGateFailureCode(res.diagnosticCode);
 
         const dbOutageErrorCodes = new Set([
           'DATABASE_UNAVAILABLE',
@@ -757,6 +775,8 @@ export const StaffLoginPortal: React.FC<StaffLoginPortalProps> = ({ onLoginSucce
           'DATABASE_QUERY_ERROR',
           'SESSION_PERSIST_FAILED',
           'TRACKING_SESSION_INIT_FAILED',
+          'TRACKING_SESSION_INSERT_FAILED',
+          'RLS_PERMISSION_DENIED',
           'SERVER_INIT_ERROR',
           'HTML_PROXY_ERROR',
           'HTML_WARMUP_ERROR'

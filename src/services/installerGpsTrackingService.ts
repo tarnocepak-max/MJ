@@ -36,17 +36,35 @@ export const INSTALLER_AUTO_GPS_STAGE_LABELS: Record<InstallerAutoGpsStageKey, s
 };
 
 export type InstallerGpsFailureReason =
+  | 'GPS_PERMISSION_DENIED'
+  | 'GPS_POSITION_UNAVAILABLE'
+  | 'GPS_TIMEOUT'
+  | 'GPS_COORDINATE_INVALID'
+  | 'TRACKING_SESSION_INSERT_FAILED'
+  | 'TRACKING_SESSION_INIT_FAILED'
+  | 'RLS_PERMISSION_DENIED'
+  | 'SCHEMA_NOT_INITIALIZED'
+  | 'MONITORING_SYNC_FAILED'
+  | 'CONNECTION_ERROR'
   | 'PERMISSION_DENIED'
   | 'GPS_UNAVAILABLE'
-  | 'GPS_TIMEOUT'
-  | 'SYNC_FAILED'
-  | 'CONNECTION_ERROR';
+  | 'SYNC_FAILED';
 
 export type InstallerLoginGpsBadgeStatus =
   | 'GPS INACTIVE'
   | 'REQUESTING'
   | 'GPS ACTIVE'
   | 'GPS FAILED';
+
+export interface InstallerGpsDiagnosticDetail {
+  correlationId?: string | null;
+  service?: string | null;
+  failedOperation?: string | null;
+  originalCode?: string | null;
+  pgMessage?: string | null;
+  details?: string | null;
+  hint?: string | null;
+}
 
 export interface InstallerAutoGpsAuthResult {
   ok: boolean;
@@ -57,6 +75,7 @@ export interface InstallerAutoGpsAuthResult {
   reason?: InstallerGpsFailureReason;
   errorMessage?: string;
   actionHint?: string;
+  diagnostic?: InstallerGpsDiagnosticDetail | null;
 }
 
 export interface DeviceGpsCaptureResult {
@@ -69,45 +88,187 @@ export interface DeviceGpsCaptureResult {
   reason?: InstallerGpsFailureReason;
   errorMessage?: string;
   actionHint?: string;
+  diagnostic?: InstallerGpsDiagnosticDetail | null;
 }
 
-export function buildInstallerGpsFailure(reason: InstallerGpsFailureReason): InstallerAutoGpsAuthResult {
-  switch (reason) {
+export function normalizeInstallerGpsFailureReason(
+  rawReason?: string | null
+): InstallerGpsFailureReason {
+  const code = String(rawReason || '').trim().toUpperCase();
+  switch (code) {
     case 'PERMISSION_DENIED':
+    case 'GPS_PERMISSION_DENIED':
+      return 'GPS_PERMISSION_DENIED';
+    case 'GPS_UNAVAILABLE':
+    case 'GPS_POSITION_UNAVAILABLE':
+      return 'GPS_POSITION_UNAVAILABLE';
+    case 'GPS_TIMEOUT':
+      return 'GPS_TIMEOUT';
+    case 'INVALID_GPS_COORDINATES':
+    case 'GPS_COORDINATE_INVALID':
+      return 'GPS_COORDINATE_INVALID';
+    case 'TRACKING_SESSION_INSERT_FAILED':
+      return 'TRACKING_SESSION_INSERT_FAILED';
+    case 'TRACKING_SESSION_INIT_FAILED':
+    case 'ENSURE_TRACKING_SESSION_FAILED':
+    case 'TRACKING_SESSION_NOT_FOUND':
+      return 'TRACKING_SESSION_INIT_FAILED';
+    case 'RLS_PERMISSION_DENIED':
+    case 'DATABASE_PERMISSION_ERROR':
+      return 'RLS_PERMISSION_DENIED';
+    case 'SCHEMA_NOT_INITIALIZED':
+      return 'SCHEMA_NOT_INITIALIZED';
+    case 'SYNC_FAILED':
+    case 'LOCATION_SYNC_PERSIST_FAILED':
+    case 'LOCATION_SYNC_VERIFICATION_FAILED':
+    case 'MONITORING_SYNC_FAILED':
+      return 'MONITORING_SYNC_FAILED';
+    case 'CONNECTION_ERROR':
+      return 'CONNECTION_ERROR';
+    default:
+      return 'GPS_POSITION_UNAVAILABLE';
+  }
+}
+
+export function isInstallerGpsGateFailureCode(rawCode?: string | null): boolean {
+  const code = String(rawCode || '').trim().toUpperCase();
+  return new Set([
+    'GPS_PERMISSION_DENIED',
+    'GPS_POSITION_UNAVAILABLE',
+    'GPS_TIMEOUT',
+    'GPS_COORDINATE_INVALID',
+    'TRACKING_SESSION_INSERT_FAILED',
+    'TRACKING_SESSION_INIT_FAILED',
+    'RLS_PERMISSION_DENIED',
+    'SCHEMA_NOT_INITIALIZED',
+    'MONITORING_SYNC_FAILED',
+    'CONNECTION_ERROR',
+    'PERMISSION_DENIED',
+    'GPS_UNAVAILABLE',
+    'SYNC_FAILED'
+  ]).has(code);
+}
+
+export function buildInstallerGpsFailure(
+  reason: InstallerGpsFailureReason,
+  overrides?: {
+    errorMessage?: string;
+    actionHint?: string;
+    diagnostic?: InstallerGpsDiagnosticDetail | null;
+  }
+): InstallerAutoGpsAuthResult {
+  const normalized = normalizeInstallerGpsFailureReason(reason);
+  const diag = overrides?.diagnostic || null;
+  switch (normalized) {
+    case 'GPS_PERMISSION_DENIED':
       return {
         ok: false,
-        reason,
-        errorMessage: 'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.',
-        actionHint: 'Buka ikon Gembok / Pengaturan Situs browser (Chrome Android: Setelan > Setelan situs > Lokasi), izinkan akses lokasi, lalu coba login kembali.'
+        reason: normalized,
+        errorMessage:
+          overrides?.errorMessage ||
+          'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.',
+        actionHint:
+          overrides?.actionHint ||
+          'Buka ikon Gembok / Pengaturan Situs browser (Chrome Android: Setelan > Setelan situs > Lokasi), izinkan akses lokasi, lalu coba kembali.',
+        diagnostic: diag
       };
     case 'GPS_TIMEOUT':
       return {
         ok: false,
-        reason,
-        errorMessage: 'Gagal mendapatkan lokasi perangkat. Pastikan GPS aktif dan coba kembali.',
-        actionHint: 'Aktifkan Location/GPS pada perangkat Anda, pindah ke area dengan sinyal lebih baik, lalu coba kembali.'
+        reason: normalized,
+        errorMessage:
+          overrides?.errorMessage ||
+          'Waktu pencarian sinyal GPS perangkat habis (GPS_TIMEOUT). Pastikan GPS aktif dan coba kembali.',
+        actionHint:
+          overrides?.actionHint ||
+          'Aktifkan Location/GPS pada perangkat Anda, pindah ke area dengan sinyal lebih baik, lalu coba kembali.',
+        diagnostic: diag
       };
-    case 'SYNC_FAILED':
+    case 'GPS_COORDINATE_INVALID':
       return {
         ok: false,
-        reason,
-        errorMessage: 'Gagal menyinkronkan lokasi ke Monitoring Maps. Periksa koneksi internet dan coba kembali.',
-        actionHint: 'Pastikan koneksi internet stabil agar posisi Installer dapat terverifikasi di Monitoring Maps.'
+        reason: normalized,
+        errorMessage:
+          overrides?.errorMessage ||
+          'Koordinat GPS perangkat tidak valid (GPS_COORDINATE_INVALID). Ulangi pengambilan lokasi perangkat.',
+        actionHint:
+          overrides?.actionHint ||
+          'Pastikan GPS perangkat tidak memakai lokasi palsu (0,0) dan ulangi aktivasi GPS.',
+        diagnostic: diag
+      };
+    case 'TRACKING_SESSION_INSERT_FAILED':
+    case 'TRACKING_SESSION_INIT_FAILED':
+      return {
+        ok: false,
+        reason: normalized,
+        errorMessage:
+          overrides?.errorMessage ||
+          'Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.',
+        actionHint:
+          overrides?.actionHint ||
+          'Periksa status layanan database Supabase PostgreSQL atau hubungi Superadmin dengan kode diagnostik.',
+        diagnostic: diag
+      };
+    case 'RLS_PERMISSION_DENIED':
+      return {
+        ok: false,
+        reason: normalized,
+        errorMessage:
+          overrides?.errorMessage ||
+          'Akses penyimpanan sesi GPS ditolak oleh kebijakan keamanan database PostgreSQL (RLS_PERMISSION_DENIED).',
+        actionHint:
+          overrides?.actionHint ||
+          'Hubungi Superadmin untuk memverifikasi kebijakan RLS & privilege tabel installer_sessions pada Supabase.',
+        diagnostic: diag
+      };
+    case 'SCHEMA_NOT_INITIALIZED':
+      return {
+        ok: false,
+        reason: normalized,
+        errorMessage:
+          overrides?.errorMessage ||
+          'Skema tabel Live GPS Tracking belum tersedia di database Supabase PostgreSQL.',
+        actionHint:
+          overrides?.actionHint ||
+          'Jalankan migrasi 015_installer_live_gps_tracking.sql pada Supabase PostgreSQL lalu coba kembali.',
+        diagnostic: diag
+      };
+    case 'MONITORING_SYNC_FAILED':
+      return {
+        ok: false,
+        reason: normalized,
+        errorMessage:
+          overrides?.errorMessage ||
+          'Gagal menyinkronkan lokasi ke Monitoring Maps. Periksa koneksi & database lalu coba kembali.',
+        actionHint:
+          overrides?.actionHint ||
+          'Pastikan koneksi internet stabil agar posisi Installer dapat tersimpan dan terverifikasi di Monitoring Maps.',
+        diagnostic: diag
       };
     case 'CONNECTION_ERROR':
       return {
         ok: false,
-        reason,
-        errorMessage: 'Koneksi internet bermasalah. Login Installer belum dapat dilanjutkan.',
-        actionHint: 'Periksa koneksi Wi-Fi atau data seluler Anda sebelum mencoba login kembali.'
+        reason: normalized,
+        errorMessage:
+          overrides?.errorMessage ||
+          'Koneksi internet bermasalah. Login Installer belum dapat dilanjutkan.',
+        actionHint:
+          overrides?.actionHint ||
+          'Periksa koneksi Wi-Fi atau data seluler Anda sebelum mencoba login kembali.',
+        diagnostic: diag
       };
-    case 'GPS_UNAVAILABLE':
+    case 'GPS_POSITION_UNAVAILABLE':
     default:
       return {
         ok: false,
-        reason: 'GPS_UNAVAILABLE',
-        errorMessage: 'GPS perangkat tidak tersedia. Aktifkan Location/GPS dan coba login kembali.',
-        actionHint: 'Aktifkan layanan Lokasi/GPS perangkat dan gunakan browser yang mendukung Geolocation.'
+        reason: 'GPS_POSITION_UNAVAILABLE',
+        errorMessage:
+          overrides?.errorMessage ||
+          'GPS perangkat tidak tersedia atau sinyal lokasi tidak terbaca (GPS_POSITION_UNAVAILABLE).',
+        actionHint:
+          overrides?.actionHint ||
+          'Aktifkan layanan Lokasi/GPS perangkat dan gunakan browser yang mendukung Geolocation.',
+        diagnostic: diag
       };
   }
 }
@@ -346,9 +507,14 @@ class InstallerGpsTrackingController {
     } catch {}
   }
 
-  private async ensureBackendTrackingSession(explicitToken?: string | null): Promise<string | null> {
+  private async ensureBackendTrackingSessionDetailed(explicitToken?: string | null): Promise<{
+    sessionId: string | null;
+    failure?: InstallerAutoGpsAuthResult;
+  }> {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      return this.activeSessionId;
+      return this.activeSessionId
+        ? { sessionId: this.activeSessionId }
+        : { sessionId: null, failure: buildInstallerGpsFailure('CONNECTION_ERROR') };
     }
     const stored = this.readSessionFromStorage();
     const candidateSessionId = String(this.activeSessionId || stored?.sessionId || '').trim();
@@ -361,19 +527,40 @@ class InstallerGpsTrackingController {
           sessionId: candidateSessionId || undefined
         })
       });
-      if (!res.ok) return this.activeSessionId;
       const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (this.activeSessionId) {
+          return { sessionId: this.activeSessionId };
+        }
+        const reason = normalizeInstallerGpsFailureReason(json?.code || json?.diagnosticCode || 'TRACKING_SESSION_INIT_FAILED');
+        return {
+          sessionId: null,
+          failure: buildInstallerGpsFailure(reason, {
+            errorMessage: json?.error || undefined,
+            diagnostic: json?.diagnostic || null
+          })
+        };
+      }
       if (json?.success && json.sessionId) {
         const confirmedSessionId = String(json.sessionId).trim();
         if (confirmedSessionId) {
           this.activeSessionId = confirmedSessionId;
           this.persistSessionIdToStorage(confirmedSessionId);
           this.emitState({ sessionId: confirmedSessionId });
-          return confirmedSessionId;
+          return { sessionId: confirmedSessionId };
         }
       }
-    } catch {}
-    return this.activeSessionId;
+    } catch {
+      if (!this.activeSessionId) {
+        return { sessionId: null, failure: buildInstallerGpsFailure('CONNECTION_ERROR') };
+      }
+    }
+    return { sessionId: this.activeSessionId };
+  }
+
+  private async ensureBackendTrackingSession(explicitToken?: string | null): Promise<string | null> {
+    const res = await this.ensureBackendTrackingSessionDetailed(explicitToken);
+    return res.sessionId;
   }
 
   private async attachPermissionObserver() {
@@ -412,7 +599,7 @@ class InstallerGpsTrackingController {
    */
   public captureDeviceGpsPosition(): Promise<DeviceGpsCaptureResult> {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      const fail = buildInstallerGpsFailure('GPS_UNAVAILABLE');
+      const fail = buildInstallerGpsFailure('GPS_POSITION_UNAVAILABLE');
       return Promise.resolve({ ok: false, ...fail });
     }
     if (navigator.onLine === false) {
@@ -433,7 +620,7 @@ class InstallerGpsTrackingController {
         position = await highAccuracyPromise;
       } catch (firstErr: any) {
         if (firstErr?.code === 1) {
-          return { ok: false, ...buildInstallerGpsFailure('PERMISSION_DENIED') };
+          return { ok: false, ...buildInstallerGpsFailure('GPS_PERMISSION_DENIED') };
         }
         usedFallbackAccuracy = true;
         try {
@@ -444,12 +631,12 @@ class InstallerGpsTrackingController {
           });
         } catch (fallbackErr: any) {
           if (fallbackErr?.code === 1) {
-            return { ok: false, ...buildInstallerGpsFailure('PERMISSION_DENIED') };
+            return { ok: false, ...buildInstallerGpsFailure('GPS_PERMISSION_DENIED') };
           }
           if (fallbackErr?.code === 3) {
             return { ok: false, ...buildInstallerGpsFailure('GPS_TIMEOUT') };
           }
-          return { ok: false, ...buildInstallerGpsFailure('GPS_UNAVAILABLE') };
+          return { ok: false, ...buildInstallerGpsFailure('GPS_POSITION_UNAVAILABLE') };
         }
       }
 
@@ -461,7 +648,7 @@ class InstallerGpsTrackingController {
         !isValidCoordinatePair(rawLat, rawLng) ||
         (Math.abs(rawLat) < 0.000001 && Math.abs(rawLng) < 0.000001)
       ) {
-        return { ok: false, ...buildInstallerGpsFailure('GPS_UNAVAILABLE') };
+        return { ok: false, ...buildInstallerGpsFailure('GPS_COORDINATE_INVALID') };
       }
 
       if (position.timestamp && Date.now() - position.timestamp > 60_000) {
@@ -642,7 +829,7 @@ class InstallerGpsTrackingController {
             sessionId: params.sessionId,
             accessToken: params.accessToken
           });
-          return buildInstallerGpsFailure('GPS_UNAVAILABLE');
+          return buildInstallerGpsFailure('GPS_POSITION_UNAVAILABLE');
         }
 
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -662,11 +849,11 @@ class InstallerGpsTrackingController {
             stage: 'LOCATION_ERROR',
             stageBadge: 'PERMISSION DENIED',
             headline: 'Izin Lokasi Ditolak',
-            detail: buildInstallerGpsFailure('PERMISSION_DENIED').errorMessage || '',
+            detail: buildInstallerGpsFailure('GPS_PERMISSION_DENIED').errorMessage || '',
             locationStatus: 'Permission Denied',
             permissionState: 'denied'
           });
-          return buildInstallerGpsFailure('PERMISSION_DENIED');
+          return buildInstallerGpsFailure('GPS_PERMISSION_DENIED');
         }
 
         params.onStageChange?.('acquiring_coordinates', INSTALLER_AUTO_GPS_STAGE_LABELS.acquiring_coordinates);
@@ -696,7 +883,7 @@ class InstallerGpsTrackingController {
                 sessionId: params.sessionId,
                 accessToken: params.accessToken
               });
-              return buildInstallerGpsFailure('PERMISSION_DENIED');
+              return buildInstallerGpsFailure('GPS_PERMISSION_DENIED');
             }
             usedFallbackAccuracy = true;
             try {
@@ -711,7 +898,7 @@ class InstallerGpsTrackingController {
                   sessionId: params.sessionId,
                   accessToken: params.accessToken
                 });
-                return buildInstallerGpsFailure('PERMISSION_DENIED');
+                return buildInstallerGpsFailure('GPS_PERMISSION_DENIED');
               }
               if (fallbackErr?.code === 3) {
                 await this.reportLocationStatus('No Signal', {
@@ -724,7 +911,7 @@ class InstallerGpsTrackingController {
                 sessionId: params.sessionId,
                 accessToken: params.accessToken
               });
-              return buildInstallerGpsFailure('GPS_UNAVAILABLE');
+              return buildInstallerGpsFailure('GPS_POSITION_UNAVAILABLE');
             }
           }
         }
@@ -741,7 +928,7 @@ class InstallerGpsTrackingController {
             sessionId: params.sessionId,
             accessToken: params.accessToken
           });
-          return buildInstallerGpsFailure('GPS_UNAVAILABLE');
+          return buildInstallerGpsFailure('GPS_COORDINATE_INVALID');
         }
 
         if (position.timestamp && Date.now() - position.timestamp > 60_000) {
@@ -766,10 +953,14 @@ class InstallerGpsTrackingController {
 
         let resolvedSessionId = String(params.sessionId || this.readSessionFromStorage()?.sessionId || '').trim();
         if (!resolvedSessionId) {
-          resolvedSessionId = (await this.ensureBackendTrackingSession(params.accessToken)) || '';
+          const ensuredRes = await this.ensureBackendTrackingSessionDetailed(params.accessToken);
+          resolvedSessionId = ensuredRes.sessionId || '';
+          if (!resolvedSessionId && ensuredRes.failure) {
+            return ensuredRes.failure;
+          }
         }
         if (!resolvedSessionId) {
-          return buildInstallerGpsFailure('SYNC_FAILED');
+          return buildInstallerGpsFailure('TRACKING_SESSION_INIT_FAILED');
         }
 
         const lat = Number(rawLat.toFixed(7));
@@ -805,18 +996,27 @@ class InstallerGpsTrackingController {
           return buildInstallerGpsFailure('CONNECTION_ERROR');
         }
 
+        const syncJson = await syncRes.json().catch(() => null);
         if (!syncRes.ok) {
-          return buildInstallerGpsFailure(syncRes.status >= 500 || syncRes.status === 0 ? 'SYNC_FAILED' : 'SYNC_FAILED');
+          const mappedReason = normalizeInstallerGpsFailureReason(
+            syncJson?.code || syncJson?.diagnosticCode || 'MONITORING_SYNC_FAILED'
+          );
+          return buildInstallerGpsFailure(mappedReason, {
+            errorMessage: syncJson?.error || undefined,
+            diagnostic: syncJson?.diagnostic || null
+          });
         }
 
-        const syncJson = await syncRes.json().catch(() => null);
         if (
           !syncJson?.success ||
           !syncJson?.location ||
           !isValidCoordinatePair(Number(syncJson.location.latitude), Number(syncJson.location.longitude)) ||
           syncJson.location.locationStatus !== 'Location Fresh'
         ) {
-          return buildInstallerGpsFailure('SYNC_FAILED');
+          return buildInstallerGpsFailure('MONITORING_SYNC_FAILED', {
+            errorMessage: syncJson?.error || undefined,
+            diagnostic: syncJson?.diagnostic || null
+          });
         }
 
         await this.hydrateVerifiedLoginSessionSnapshot({
