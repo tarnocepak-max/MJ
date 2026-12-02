@@ -13381,7 +13381,22 @@ export async function createExpressApp(options?: {
   });
 
   // --- User Management Endpoints (Super Admin / Leader creating Installer) ---
-  app.get('/api/users', requireAuth, async (_req, res) => {
+  app.get('/api/users', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const actor = req.user!;
+    const applyUserListRbacScope = <T extends { id?: string; role?: string }>(list: T[]): T[] => {
+      if (actor.role === 'leader') {
+        return list.filter(u => {
+          if (u.id === actor.id) return true;
+          if (String(u.role || '').trim().toLowerCase() !== 'installer') return false;
+          return isLeaderAllowedToManageInstaller(actor, u);
+        });
+      }
+      if (actor.role === 'installer') {
+        return list.filter(u => u.id === actor.id);
+      }
+      return list;
+    };
+
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({ success: false, error: 'Supabase belum dikonfigurasi pada mode produksi.', code: 'SUPABASE_NOT_CONFIGURED' });
     }
@@ -13389,7 +13404,8 @@ export async function createExpressApp(options?: {
       try {
         const result = await getUsersFromSupabase(false);
         if (result.success && result.data) {
-          const safe = result.data.filter(u => !u.isDeleted).map(u => sanitizeServerUserForClient(u as any));
+          const scoped = applyUserListRbacScope(result.data.filter(u => !u.isDeleted));
+          const safe = scoped.map(u => sanitizeServerUserForClient(u as any));
           return res.json({ success: true, users: safe });
         } else if (!isLocalJsonModeAllowed()) {
           const status = result.error?.isUnavailable ? 503 : 500;
@@ -13402,7 +13418,8 @@ export async function createExpressApp(options?: {
       }
     }
     if (isLocalJsonModeAllowed()) {
-      const activeUsers = db.users.filter(u => !u.isDeleted).map(u => sanitizeServerUserForClient(u));
+      const scoped = applyUserListRbacScope(db.users.filter(u => !u.isDeleted));
+      const activeUsers = scoped.map(u => sanitizeServerUserForClient(u));
       return res.json({ success: true, users: activeUsers });
     }
     return res.status(503).json({ success: false, error: 'Database authoritative Supabase tidak tersedia.', code: 'DATABASE_UNAVAILABLE' });
@@ -14642,6 +14659,8 @@ export async function createExpressApp(options?: {
     const hasSheets = Boolean(cfg.spreadsheetId);
     res.json({
       success: true,
+      enabled: Boolean(cfg.enabled),
+      connected: cfg.status === 'Connected' || (hasSheets && cfg.status !== 'Disconnected'),
       status: cfg.status || (hasSheets ? 'Connected' : 'Disconnected'),
       configured: hasSheets,
       projectId: cfg.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || 'clever-gearing-s5wls',
@@ -14655,6 +14674,14 @@ export async function createExpressApp(options?: {
       lastSyncStatus: cfg.lastSyncStatus,
       lastSyncMessage: cfg.lastSyncMessage || '',
       lastErrorMessage: cfg.lastErrorMessage || '',
+      lastError: cfg.lastErrorMessage || '',
+      config: {
+        spreadsheetId: cfg.spreadsheetId || null,
+        spreadsheetTitle: cfg.spreadsheetTitle || null,
+        spreadsheetUrl: cfg.spreadsheetUrl || null,
+        sheetName: cfg.sheetName || 'Work_Orders',
+        destSheetName: cfg.destSheetName || 'Work_Orders'
+      },
       recordsCount,
       isSyncing: isSyncInProgress,
       currentJobId: currentSyncJobId
@@ -14671,8 +14698,10 @@ export async function createExpressApp(options?: {
 
     if (!targetId) {
       return res.status(400).json({
+        success: false,
         connected: false,
         status: 'Disconnected',
+        message: 'Spreadsheet ID atau URL spreadsheet wajib diisi.',
         error: 'Spreadsheet ID atau URL spreadsheet wajib diisi.'
       });
     }
@@ -14711,9 +14740,11 @@ export async function createExpressApp(options?: {
         await logServerAuditAsync('Google Sheets Test Failed', 'integration', targetId, `Koneksi Google Sheets gagal (${metaRes.status}): ${friendlyError}`, req.user);
 
         return res.status(400).json({
+          success: false,
           connected: false,
           status: 'Disconnected',
           latencyMs,
+          message: friendlyError,
           error: friendlyError,
           rawStatus: metaRes.status
         });
@@ -14752,12 +14783,14 @@ export async function createExpressApp(options?: {
       await logServerAuditAsync('Google Sheets Test Succeeded', 'integration', targetId, `Koneksi ke Google Sheets "${sheetTitle}" [${targetSheet}] berhasil (${latencyMs}ms)`, req.user);
 
       return res.json({
+        success: true,
         connected: true,
         status: 'Connected',
         latencyMs,
         spreadsheetId: targetId,
         spreadsheetTitle: sheetTitle,
         sheetName: targetSheet,
+        sheets: availableTabs,
         availableTabs,
         headers: detectedHeaders,
         message: `Koneksi ke spreadsheet "${sheetTitle}" berhasil diverifikasi (${latencyMs}ms). Ditemukan ${availableTabs.length} tab.`
@@ -14772,9 +14805,11 @@ export async function createExpressApp(options?: {
       }, req.user);
 
       return res.status(500).json({
+        success: false,
         connected: false,
         status: 'Disconnected',
         latencyMs,
+        message: msg,
         error: msg
       });
     }

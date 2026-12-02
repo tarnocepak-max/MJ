@@ -412,19 +412,26 @@ export const InstallerDashboardView: React.FC<InstallerDashboardViewProps> = ({
     setIsSubmittingHelp(true);
     try {
       if (helpMode === 'reschedule') {
-        await updateTicketStatus(
+        const statusRes = await updateTicketStatus(
           modalTargetTicket.id,
           undefined,
           'Pending Technical',
           `Reschedule: ${cleanNote}`
         );
-        await sendTicketMessage(
+        if (!statusRes.success) {
+          return;
+        }
+        const chatRes = await sendTicketMessage(
           modalTargetTicket.id,
           `[PERMINTAAN RESCHEDULE] ${cleanNote}`,
           [],
           'REQUEST'
         );
-        toast.success(`Permintaan reschedule WO ${modalTargetTicket.woNumber} dikirim ke Dispatch.`, 'Terkirim');
+        if (!chatRes.success && chatRes.error) {
+          toast.warning(chatRes.error, 'Status Disimpan (Pesan Tertunda)');
+        } else {
+          toast.success(`Permintaan reschedule WO ${modalTargetTicket.woNumber} dikirim ke Dispatch.`, 'Terkirim');
+        }
       } else {
         const tag = helpMode === 'darurat' ? '[DARURAT LAPANGAN]' : '[BANTUAN KORLAP]';
         await sendTicketMessage(modalTargetTicket.id, `${tag} ${cleanNote}`, [], 'ISSUE');

@@ -3213,8 +3213,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             );
           }}
           onSelectTicket={onSelectTicket}
-          onRegisterInstaller={payload => {
-            const res = registerInstallerAccount(payload);
+          onRegisterInstaller={async payload => {
+            const res = await registerInstallerAccount(payload);
             return { success: res.success, error: res.error };
           }}
         />

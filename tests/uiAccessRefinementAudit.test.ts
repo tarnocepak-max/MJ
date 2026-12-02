@@ -388,7 +388,9 @@ test('Frontend RBAC & Navigation: quota_settings accessible strictly by super_ad
   assert.equal(canRoleNavigateToTab('installer', 'quota_settings'), false);
 
   const uiConfigSrc = readWorkspaceFile('src/context/UIConfigContext.tsx');
-  assert.match(uiConfigSrc, /if \(item\.id === 'quota_settings'\)[\s\S]*?roles:\s*\['super_admin'\]/);
+  const navSanitizerSrc = readWorkspaceFile('src/utils/navigationDocSanitizer.ts');
+  assert.match(uiConfigSrc, /sanitizeSubmenuItems/);
+  assert.match(navSanitizerSrc, /if \(item\.id === 'quota_settings'\)[\s\S]*?roles:\s*\['super_admin'\]/);
 
   const sidebarSrc = readWorkspaceFile('src/components/layout/Sidebar.tsx');
   assert.match(sidebarSrc, /menuId === 'quota_settings'[\s\S]*?userRole === 'super_admin'/);
@@ -397,24 +399,20 @@ test('Frontend RBAC & Navigation: quota_settings accessible strictly by super_ad
   assert.match(appSrc, /currentUser\?\.role !== 'super_admin' && targetTab === 'quota_settings'/);
 });
 
-test('UI Audit #1: Ticket MyRepublic uses Expandable Table Row (no row-detail checkbox), keeps operational bulk checkboxes', () => {
+test('UI Audit #1: Ticket MyRepublic provides Daily Approval Monitoring & WO Assigned tabs with responsive mobile card expandability', () => {
   const tableSrc = readWorkspaceFile('src/components/tickets/TicketsTable.tsx');
+  const woAssignedSrc = readWorkspaceFile('src/components/tickets/WoAssignedTabView.tsx');
   const mobileSrc = readWorkspaceFile('src/components/tickets/TicketMobileCard.tsx');
 
-  // Dedicated Expand/Collapse button + smooth inline expansion
-  assert.match(tableSrc, /data-testid=\{`ticket-expand-\$\{ticket\.woNumber\}`\}/);
-  assert.match(tableSrc, /aria-expanded=\{isExpanded\}/);
-  assert.match(tableSrc, /animate-in fade-in slide-in-from-top-1 duration-200/);
-  assert.match(tableSrc, /toggleInlineDrawer\(ticket\)/);
+  // Ticket MyRepublic Daily Monitoring & WO Assigned Sub-tabs
+  assert.match(tableSrc, /fetchTicketMyRepublicDaily/);
+  assert.match(tableSrc, /WoAssignedTabView/);
+  assert.match(woAssignedSrc, /toWoAssignedRow/);
 
-  // Mobile card also has explicit expand/collapse control without touching bulk checkbox
+  // Mobile card retains explicit expand/collapse control without touching bulk checkbox
   assert.match(mobileSrc, /aria-label=\{isExpanded \? `Collapse detail \$\{ticket\.woNumber\}` : `Expand detail \$\{ticket\.woNumber\}`\}/);
   assert.match(mobileSrc, /aria-expanded=\{isExpanded\}/);
   assert.match(mobileSrc, /animate-in fade-in slide-in-from-top-1 duration-200/);
-
-  // Operational bulk-selection toolbar & checkboxes remain preserved
-  assert.match(tableSrc, /TableSelectionToolbar/);
-  assert.match(tableSrc, /handleToggleSelect/);
   assert.match(mobileSrc, /onToggleSelect/);
 });
 
@@ -458,10 +456,10 @@ test('UI Audit #4: Overdue WO removes all checkboxes & selection toolbar and sta
   assert.doesNotMatch(overdueSrc, /selectedTicketIds/);
   assert.doesNotMatch(overdueSrc, /Pilih Semua di Halaman/);
 
-  // Standardized Kebab Menu with Ubah Schedule Appointment Date preserved
+  // Standardized Kebab Menu with Reschedule (Buat WO Baru) preserved
   assert.match(overdueSrc, /ActionDropdownMenu/);
   assert.match(overdueSrc, /renderRowActionMenu/);
-  assert.match(overdueSrc, /Ubah Schedule Appointment Date/);
+  assert.match(overdueSrc, /Reschedule \(Buat WO Baru\)/);
   assert.match(overdueSrc, /canRescheduleTicket/);
 });
 
@@ -470,10 +468,10 @@ test('UI Audit #5: Dashboard Monitoring orders Monitoring Status Operasional (#1
   const heroSrc = readWorkspaceFile('src/components/dashboard/OpsCommandHero.tsx');
   const kpiSrc = readWorkspaceFile('src/components/dashboard/DashboardKpiSummaryCards.tsx');
 
-  // Overview passes operational_and_approval into OpsCommandHero's overviewTopSlot and perspectives_only below
+  // Overview passes unified_compact into OpsCommandHero's overviewTopSlot for monitoring roles
   assert.match(overviewSrc, /overviewTopSlot=\{/);
-  assert.match(overviewSrc, /sectionMode="operational_and_approval"/);
-  assert.match(overviewSrc, /sectionMode=\{isMonitoringPriorityRole \? 'perspectives_only' : 'full'\}/);
+  assert.match(overviewSrc, /sectionMode="unified_compact"/);
+  assert.match(overviewSrc, /sectionMode="full"/);
 
   // OpsCommandHero renders overviewTopSlot inside overview before Stitch workspace
   assert.match(heroSrc, /\{activeView === 'overview' && \([\s\S]*?\{overviewTopSlot\}[\s\S]*?<StitchDispatchWorkspace/);
@@ -506,10 +504,10 @@ test('UI Audit #6: UI Duplication Cleanup removes redundant KPIs, duplicate stat
   assert.match(cmdSrc, /Geotag &amp; Optical Node Telemetry/);
   assert.match(cmdSrc, /ticket\.statusWOAgent !== 'Closed' && String\(ticket\.ticketResult \|\| ''\)\.trim\(\)\.toLowerCase\(\) === 'closed'/);
 
-  // StitchDispatchWorkspace: compact context bar instead of duplicate 4-tile KPI strip
+  // StitchDispatchWorkspace: 4 Priority Action Cards without duplicate legacy KPI strip
   assert.doesNotMatch(dispatchWsSrc, /ACTIVE WOS/);
   assert.doesNotMatch(dispatchWsSrc, /PENDING DISPATCH/);
-  assert.match(dispatchWsSrc, /Compact Dispatch Context Bar/);
+  assert.match(dispatchWsSrc, /1\. 4 Priority Action Cards/);
 
   // SlaTelemetryDashboardView: compact header when embedded in dashboard_monitoring
   assert.match(slaSrc, /viewContext === 'dashboard_monitoring'/);
@@ -520,12 +518,12 @@ test('UI Audit #6: UI Duplication Cleanup removes redundant KPIs, duplicate stat
   // TicketsTable & TicketMobileCard: no duplicate Fast Lane CTA card; Closed badge guarded cleanly
   assert.doesNotMatch(ticketsSrc, /KPI 6: Fast Lane CTA Card/);
   assert.doesNotMatch(ticketsSrc, /Fast Lane/);
-  assert.match(ticketsSrc, /String\(ticket\.ticketResult \|\| ''\)\.trim\(\)\.toLowerCase\(\) === 'closed' && ticket\.statusWOAgent !== 'Closed'/);
+  assert.match(ticketsSrc, /renderActualStatusBlock\(row\)/);
   assert.match(mobileCardSrc, /String\(ticket\.ticketResult \|\| ''\)\.trim\(\)\.toLowerCase\(\) === 'closed' && ticket\.statusWOAgent !== 'Closed'/);
 
   // LeaderProgressDashboardView: no duplicate 6-chip strip below 6-card Status KPI grid
   assert.doesNotMatch(leaderProgSrc, /filterChips\.map/);
-  assert.match(leaderProgSrc, /Semua Status \(\{statCounts\.total\}\)/);
+  assert.match(leaderProgSrc, /Semua Status \(<AnimatedCount value=\{statCounts\.total\}/);
 
   // InstallerDashboardView: no duplicate Progress Pekerjaan Hari Ini bar in Section 5
   assert.doesNotMatch(installerDashSrc, /Progress Pekerjaan Hari Ini/);

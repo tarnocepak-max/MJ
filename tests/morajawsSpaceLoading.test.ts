@@ -143,7 +143,7 @@ test('All three Space Loading components & CSS tokens support Light/Dark themes 
 
   const globalSrc = read('src/components/common/GlobalLoadingAnimation.tsx');
   assert.match(globalSrc, /clipPath\s*=\s*`inset\(0 \$\{100 - p\}% 0 0 round 99px\)`/);
-  assert.match(globalSrc, /scene\.boost\s*=\s*0/);
+  assert.match(globalSrc, /(?:sceneRef\.current|scene)\.boost\s*=\s*0/);
 
   const refreshSrc = read('src/components/common/GlobalRefreshAnimation.tsx');
   assert.match(refreshSrc, /new SpaceScene\(canvas,\s*'mini'\)/);

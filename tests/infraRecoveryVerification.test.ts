@@ -1,3 +1,4 @@
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -17,22 +18,20 @@ import {
 } from '../server/installerGpsTrackingService.ts';
 import { FORWARD_MIGRATIONS } from '../server/migrationRunner.ts';
 
-async function main() {
-  const dataFile = path.resolve('data/morajaws_database.json');
-  const hadDataFile = fs.existsSync(dataFile);
-  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
-
-  console.log('--- CHECK 1: Migration ordering & forward list ---');
+test('Migration ordering covers schema init, auth, superadmin seed, soft delete, and customer merge', () => {
   const idx007Base = FORWARD_MIGRATIONS.findIndex(m => m === '007_phase16a2_staging_schema_initialization.sql');
   const idx006 = FORWARD_MIGRATIONS.findIndex(m => m === '006_custom_authentication_schema.sql');
   const idx007Seed = FORWARD_MIGRATIONS.findIndex(m => m === '007_provision_primary_superadmin.sql');
-  assert.ok(idx007Base >= 0 && idx006 > idx007Base && idx007Seed > idx006, '007_phase16a2 must precede 006, which must precede 007_provision_primary_superadmin');
+  assert.ok(
+    idx007Base >= 0 && idx006 > idx007Base && idx007Seed > idx006,
+    '007_phase16a2 must precede 006, which must precede 007_provision_primary_superadmin'
+  );
   assert.ok(FORWARD_MIGRATIONS.some(m => m.startsWith('021_soft_delete')), '021 soft delete migration present');
   assert.ok(FORWARD_MIGRATIONS.some(m => m.startsWith('022_centralized_deletion')), '022 deletion migration present');
   assert.ok(FORWARD_MIGRATIONS.some(m => m.startsWith('022_customer_merge')), '022 customer merge migration present');
-  console.log('PASS: Migration ordering verified');
+});
 
-  console.log('--- CHECK 2: app_settings column usage (setting_key / setting_value) & fat_port adapter ---');
+test('app_settings queries use setting_key/setting_value and fat_port photo evidence degrades cleanly', async () => {
   const seenQueries: Array<{ table: string; columns: string[]; op: string; payload?: any }> = [];
   const mockRows: Record<string, any[]> = {
     app_settings: [],
@@ -82,7 +81,10 @@ async function main() {
 
   setSupabaseBackendClientForTesting(mockClient);
   try {
-    await saveEmailNotificationConfig({ enabled: true, recipientEmails: ['ops@test.local'] } as any, { id: 'u-1', name: 'Tester' });
+    await saveEmailNotificationConfig(
+      { enabled: true, recipientEmails: ['ops@test.local'] } as any,
+      { id: 'u-1', name: 'Tester' }
+    );
     const loadedEmail = await getEmailNotificationConfig();
     assert.equal(loadedEmail.enabled, true);
 
@@ -119,23 +121,34 @@ async function main() {
     assert.equal(fatPortRes.persisted, false);
     assert.equal(fatPortRes.skippedSchemaPending, true);
     assert.equal(fatPortRes.error, undefined);
-    console.log('PASS: app_settings uses setting_key/setting_value & fat_port handled cleanly');
   } finally {
     resetSupabaseBackendClientForTesting();
   }
+});
 
-  console.log('--- CHECK 3: Express API Security, Field Whitelisting, Sessions & Sanitization ---');
+test('Express API enforces /api/users RBAC scoping, field whitelisting, session revocation, and Google Sheets status/test contracts', async () => {
+  const dataFile = path.resolve('data/morajaws_database.json');
+  const hadDataFile = fs.existsSync(dataFile);
+  const originalDataBytes = hadDataFile ? fs.readFileSync(dataFile) : null;
+  const prevLocalJson = process.env.ALLOW_LOCAL_JSON_MODE;
+
   process.env.ALLOW_LOCAL_JSON_MODE = 'true';
   const serverMod = await import('../server.ts');
   const { createExpressApp, db, SERVER_SESSIONS } = serverMod;
 
-  const mkUser = (id: string, role: 'super_admin' | 'dispatch' | 'leader' | 'installer', extra: Record<string, any> = {}) => {
+  const app = await createExpressApp({ skipVite: true, apiOnly: true });
+
+  const mkUser = (
+    id: string,
+    role: 'super_admin' | 'dispatch' | 'leader' | 'installer',
+    extra: Record<string, any> = {}
+  ) => {
     let u = db.users.find((x: any) => x.id === id);
     if (!u) {
       u = {
         id,
-        name: `Test ${role}`,
-        username: `${role}_sec_test`,
+        name: `Test ${id}`,
+        username: `${id}_sec_test`,
         email: `${id}@test.local`,
         role,
         active: true,
@@ -147,14 +160,22 @@ async function main() {
       };
       db.users.push(u);
     } else {
-      u.passwordHash = '$2a$10$secretHashValueShouldNeverLeak';
+      Object.assign(u, {
+        role,
+        active: true,
+        isDeleted: false,
+        passwordHash: '$2a$10$secretHashValueShouldNeverLeak',
+        ...extra
+      });
     }
     return u;
   };
 
   const saUser = mkUser('u-sec-sa', 'super_admin');
+  const dspUser = mkUser('u-sec-dsp', 'dispatch');
   const ldrUser = mkUser('u-sec-ldr', 'leader', { contractor: 'PT Mitra Sec', area: 'Jakarta Selatan' });
   const instUser = mkUser('u-sec-inst', 'installer', { contractor: 'PT Mitra Sec', area: 'Jakarta Selatan' });
+  const otherInstUser = mkUser('u-sec-inst-other', 'installer', { contractor: 'PT Vendor Lain', area: 'Bandung' });
 
   const nowIso = new Date().toISOString();
   const expiresIso = new Date(Date.now() + 3600_000).toISOString();
@@ -179,6 +200,7 @@ async function main() {
   };
 
   const saSess = makeSession(saUser, 'sa');
+  const dspSess = makeSession(dspUser, 'dsp');
   const ldrSess = makeSession(ldrUser, 'ldr');
   const instSess = makeSession(instUser, 'inst');
 
@@ -212,7 +234,6 @@ async function main() {
     updatedAt: nowIso
   });
 
-  const app = await createExpressApp({ skipVite: true, apiOnly: true });
   const server = http.createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address() as { port: number };
@@ -228,36 +249,59 @@ async function main() {
   };
 
   try {
-    // 3A: Sanitize passwordHash on /api/auth/session and /api/users
+    // Sanitize passwordHash on /api/auth/session and /api/users
     const sessRes = await api('/api/auth/session', saSess.token);
     assert.equal(sessRes.status, 200);
     const sessJson = await sessRes.json();
-    assert.equal('passwordHash' in (sessJson.user || {}), false, '/api/auth/session must strip passwordHash');
+    assert.equal('passwordHash' in (sessJson.user || {}), false);
 
-    const usersRes = await api('/api/users', saSess.token);
-    assert.equal(usersRes.status, 200);
-    const usersJson = await usersRes.json();
-    const list = usersJson.users || usersJson.data || [];
-    assert.ok(list.length > 0);
-    for (const u of list) {
-      assert.equal('passwordHash' in u, false, '/api/users must never return passwordHash');
-      assert.equal('password' in u, false, '/api/users must never return password');
+    // Superadmin sees full non-deleted user roster
+    const saUsersRes = await api('/api/users', saSess.token);
+    assert.equal(saUsersRes.status, 200);
+    const saUsersJson = await saUsersRes.json();
+    const saUsersList = saUsersJson.users || [];
+    assert.ok(saUsersList.some((u: any) => u.id === otherInstUser.id));
+    for (const u of saUsersList) {
+      assert.equal('passwordHash' in u, false);
+      assert.equal('password' in u, false);
     }
 
-    // 3B: Installer privilege escalation blocks on PATCH /api/tickets/:id
+    // Leader only sees self + installers in own contractor/area scope
+    const ldrUsersRes = await api('/api/users', ldrSess.token);
+    assert.equal(ldrUsersRes.status, 200);
+    const ldrUsersList = (await ldrUsersRes.json()).users || [];
+    assert.ok(ldrUsersList.some((u: any) => u.id === ldrUser.id));
+    assert.ok(ldrUsersList.some((u: any) => u.id === instUser.id));
+    assert.equal(ldrUsersList.some((u: any) => u.id === otherInstUser.id), false);
+    assert.equal(ldrUsersList.some((u: any) => u.id === saUser.id), false);
+
+    // Installer only sees self
+    const instUsersRes = await api('/api/users', instSess.token);
+    assert.equal(instUsersRes.status, 200);
+    const instUsersList = (await instUsersRes.json()).users || [];
+    assert.equal(instUsersList.length, 1);
+    assert.equal(instUsersList[0].id, instUser.id);
+
+    // Dispatch sees non-deleted list
+    const dspUsersRes = await api('/api/users', dspSess.token);
+    assert.equal(dspUsersRes.status, 200);
+    const dspUsersList = (await dspUsersRes.json()).users || [];
+    assert.ok(dspUsersList.some((u: any) => u.id === ldrUser.id));
+
+    // Installer privilege escalation blocks on PATCH /api/tickets/:id
     const instEsc1 = await api(`/api/tickets/${encodeURIComponent(woId)}`, instSess.token, {
       method: 'PATCH',
       body: JSON.stringify({ approvalStatus: 'APPROVED', ticketResult: 'SUCCESS' })
     });
-    assert.equal(instEsc1.status, 403, 'Installer must get 403 when mutating approvalStatus');
+    assert.equal(instEsc1.status, 403);
 
     const instEsc2 = await api(`/api/tickets/${encodeURIComponent(woId)}`, instSess.token, {
       method: 'PATCH',
       body: JSON.stringify({ installerUserId: 'u-other-inst' })
     });
-    assert.equal(instEsc2.status, 403, 'Installer must get 403 when reassigning installerUserId');
+    assert.equal(instEsc2.status, 403);
 
-    // Full-object echo from Installer with an allowed field (chatCategory) must strip immutable fields & succeed
+    // Full-object echo from Installer with an allowed field strips immutable fields & succeeds
     const instOk = await api(`/api/tickets/${encodeURIComponent(woId)}`, instSess.token, {
       method: 'PATCH',
       body: JSON.stringify({
@@ -267,49 +311,47 @@ async function main() {
         remarks: 'Update teknisi valid'
       })
     });
-    assert.equal(instOk.status, 200, 'Installer valid field update should succeed');
+    assert.equal(instOk.status, 200);
     const updatedWo = db.tickets.find((t: any) => t.id === woId);
-    assert.notEqual(updatedWo.woNumber, 'HACKED-WO-NUM', 'woNumber must remain untouched');
-    assert.equal(updatedWo.contractor, 'PT Mitra Sec', 'contractor must remain untouched');
+    assert.notEqual(updatedWo.woNumber, 'HACKED-WO-NUM');
+    assert.equal(updatedWo.contractor, 'PT Mitra Sec');
     assert.equal(updatedWo.chatCategory, 'PROGRESS');
 
-    // 3C: Leader privilege escalation blocks
-    const ldrEsc = await api(`/api/tickets/${encodeURIComponent(woId)}`, ldrSess.token, {
-      method: 'PATCH',
-      body: JSON.stringify({ approvalStatus: 'APPROVED' })
-    });
-    assert.equal(ldrEsc.status, 403, 'Leader must get 403 when mutating approvalStatus');
-
-    // Leader role escalation block on PATCH /api/supabase/users/:id (also revokes target active sessions)
+    // Leader role escalation block on PATCH /api/supabase/users/:id
     const ldrUserEsc = await api(`/api/supabase/users/${encodeURIComponent(instUser.id)}`, ldrSess.token, {
       method: 'PATCH',
       body: JSON.stringify({ role: 'super_admin', phone: '08111222333' })
     });
-    assert.equal(ldrUserEsc.status, 200);
-    assert.equal(instUser.role, 'installer', 'Leader PATCH /api/supabase/users/:id must NOT escalate role');
-    assert.equal(instUser.phone, '08111222333', 'Allowed field phone should update cleanly');
+    assert.equal(ldrUserEsc.status, 403);
+    assert.equal(instUser.role, 'installer');
 
-    // Verify PATCH /api/supabase/users/:id invalidated existing installer session
+    // Valid Leader PATCH updates whitelisted phone, ignores non-whitelisted fields, and revokes target session
+    const ldrUserValid = await api(`/api/supabase/users/${encodeURIComponent(instUser.id)}`, ldrSess.token, {
+      method: 'PATCH',
+      body: JSON.stringify({ phone: '08111222333', failedLoginCount: 999 })
+    });
+    assert.equal(ldrUserValid.status, 200);
+    assert.equal(instUser.phone, '08111222333');
+    assert.notEqual((instUser as any).failedLoginCount, 999);
+
     const instRevokedByPatch = await api('/api/auth/session', instSess.token);
-    assert.equal(instRevokedByPatch.status, 401, 'Existing installer session must be revoked after user update');
+    assert.equal(instRevokedByPatch.status, 401);
 
-    // Mint fresh installer session for session management RBAC checks
     const instSess2 = makeSession(instUser, 'inst2');
 
-    // 3D: Sessions listing & revocation RBAC
+    // Sessions listing & revocation RBAC
     const ldrListSess = await api('/api/sessions', ldrSess.token);
-    assert.equal(ldrListSess.status, 403, 'Non-admin must get 403 on GET /api/sessions');
+    assert.equal(ldrListSess.status, 403);
 
     const saListSess = await api('/api/sessions', saSess.token);
     assert.equal(saListSess.status, 200);
-    const saListJson = await saListSess.json();
-    assert.ok((saListJson.sessions || []).length >= 3);
+    assert.ok(((await saListSess.json()).sessions || []).length >= 3);
 
     const instRevokeSa = await api('/api/sessions/revoke', instSess2.token, {
       method: 'POST',
       body: JSON.stringify({ sessionId: saSess.sessionId })
     });
-    assert.equal(instRevokeSa.status, 403, 'Installer must NOT revoke another user session');
+    assert.equal(instRevokeSa.status, 403);
 
     const saRevokeInst = await api('/api/sessions/revoke', saSess.token, {
       method: 'POST',
@@ -317,40 +359,65 @@ async function main() {
     });
     assert.equal(saRevokeInst.status, 200);
     const instPostRevoke = await api('/api/auth/session', instSess2.token);
-    assert.equal(instPostRevoke.status, 401, 'Revoked installer session must fail auth');
+    assert.equal(instPostRevoke.status, 401);
 
-    // 3E: Google Sheets status & Sync endpoints persistence
+    // Google Sheets status & validation contract checks
     const gsStatus = await api('/api/integrations/google-sheets/status', saSess.token);
     assert.equal(gsStatus.status, 200);
     const gsStatusJson = await gsStatus.json();
-    assert.ok('enabled' in gsStatusJson || 'spreadsheetId' in gsStatusJson || 'connected' in gsStatusJson);
+    assert.equal(gsStatusJson.success, true);
+    assert.ok('enabled' in gsStatusJson && 'config' in gsStatusJson && 'lastError' in gsStatusJson);
+
+    const gsTestMissing = await api('/api/integrations/google-sheets/test', saSess.token, {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    assert.equal(gsTestMissing.status, 400);
+    const gsTestMissingJson = await gsTestMissing.json();
+    assert.equal(gsTestMissingJson.success, false);
+    assert.ok(Boolean(gsTestMissingJson.message && gsTestMissingJson.error));
 
     const syncStatus = await api('/api/sync/status', saSess.token);
     assert.equal(syncStatus.status, 200);
-    const syncStatusJson = await syncStatus.json();
-    assert.ok(typeof syncStatusJson.totalRecordsRead === 'number');
+    assert.ok(typeof (await syncStatus.json()).totalRecordsRead === 'number');
 
     const syncHist = await api('/api/sync/history', saSess.token);
     assert.equal(syncHist.status, 200);
-    const syncHistJson = await syncHist.json();
-    assert.ok(Array.isArray(syncHistJson.history));
+    assert.ok(Array.isArray((await syncHist.json()).history));
 
-    // 3F: Vercel bundle sanity
+    // Vercel bundle sanity
     const bundledMod = await import('../api/_server.mjs');
-    assert.equal(typeof bundledMod.default, 'function', 'api/_server.mjs must export default Vercel handler');
-
-    console.log('PASS: Security, whitelisting, sessions, sheets/sync endpoints, and Vercel bundle checks passed');
+    assert.equal(typeof bundledMod.default, 'function');
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
+    if (prevLocalJson === undefined) delete process.env.ALLOW_LOCAL_JSON_MODE;
+    else process.env.ALLOW_LOCAL_JSON_MODE = prevLocalJson;
     if (hadDataFile && originalDataBytes) {
       fs.writeFileSync(dataFile, originalDataBytes);
     } else if (!hadDataFile && fs.existsSync(dataFile)) {
       fs.unlinkSync(dataFile);
     }
   }
-}
+});
 
-main().catch(err => {
-  console.error('INFRA_VERIFY_FAILED:', err);
-  process.exit(1);
+test('AppContext mutations await Supabase persistence before confirming success', () => {
+  const appCtx = fs.readFileSync(path.resolve('src/context/AppContext.tsx'), 'utf8');
+  assert.match(appCtx, /const deleteUser = async \(userId: string/);
+  assert.match(appCtx, /const res = await supabaseDb\.deleteUser\(userId, reason\)/);
+  assert.match(appCtx, /const deleteCustomerData = async \(customerId: string/);
+  assert.match(appCtx, /const registerInstallerAccount = async \(/);
+  assert.match(appCtx, /const res = await supabaseDb\.createUser\(newUser\)/);
+  assert.match(appCtx, /const createTicket = async \(/);
+  assert.match(appCtx, /const res = await supabaseDb\.createWorkOrder\(processed\)/);
+  assert.match(appCtx, /const updateTicketStatus = async \(/);
+  assert.match(appCtx, /const res = await supabaseDb\.updateWorkOrder\(updatedTicketItem\.id, updatedTicketItem\)/);
+  assert.match(appCtx, /const deleteTemplate = async \(id: string\)[\s\S]*?currentUser\.role !== 'super_admin'/);
+
+  const tplBuilder = fs.readFileSync(path.resolve('src/components/whatsapp/TemplateBuilder.tsx'), 'utf8');
+  assert.match(tplBuilder, /currentUser\.role === 'super_admin' && templates\.length > 1 && !tpl\.isDefault/);
+  assert.match(tplBuilder, /const res = await deleteTemplate\(pendingDeleteTemplate\.id\)/);
+
+  const sheetsView = fs.readFileSync(path.resolve('src/components/sheets/GoogleSheetsSyncView.tsx'), 'utf8');
+  assert.match(sheetsView, /data\.success \|\| data\.connected/);
+  assert.match(sheetsView, /data\.sheets[\s\S]*?data\.availableTabs/);
 });

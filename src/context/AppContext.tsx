@@ -305,10 +305,10 @@ interface AppContextType {
   // User Management (Super Admin Exclusive)
   registerDispatchAccount: (data: { name: string; username: string; phone?: string; email?: string }) => { success: boolean; user?: User; error?: string };
   registerLeaderAccount: (data: { name: string; username: string; phone?: string; contractor: string; area: string; email?: string }) => { success: boolean; user?: User; error?: string };
-  registerInstallerAccount: (data: { name: string; username: string; phone: string; email?: string; area?: string }) => { success: boolean; user?: User; error?: string };
+  registerInstallerAccount: (data: { name: string; username: string; phone: string; email?: string; area?: string }) => Promise<{ success: boolean; user?: User; error?: string }>;
   toggleUserStatus: (userId: string) => { success: boolean; error?: string };
   resetUserPassword: (userId: string) => { success: boolean; newPassword?: string; error?: string };
-  deleteUser: (userId: string, reason: string, permanent?: boolean) => { success: boolean; error?: string };
+  deleteUser: (userId: string, reason: string, permanent?: boolean) => Promise<{ success: boolean; error?: string }>;
   updateUser: (userId: string, updates: Partial<User>) => Promise<{ success: boolean; error?: string }>;
   executeComprehensiveDeduplication: () => Promise<DuplicateAuditReport>;
 
@@ -508,7 +508,7 @@ interface AppContextType {
   refreshActiveTickets: () => Promise<void>;
   refreshTicketById: (ticketId: string) => Promise<Ticket | null>;
   getTicketById: (id: string) => Ticket | undefined;
-  createTicket: (ticket: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>) => Ticket;
+  createTicket: (ticket: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>) => Promise<Ticket>;
   updateTicket: (
     id: string,
     updates: Partial<Ticket>,
@@ -531,7 +531,7 @@ interface AppContextType {
     newAppointmentDate?: string;
     error?: string;
   }>;
-  updateTicketStatus: (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => void;
+  updateTicketStatus: (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => Promise<{ success: boolean; error?: string }>;
   reopenTicket: (
     ticketId: string,
     reason: string
@@ -555,7 +555,7 @@ interface AppContextType {
     needsResume?: boolean;
     error?: string;
   }>;
-  deleteCustomerData: (customerId: string, reason: string) => { success: boolean; error?: string };
+  deleteCustomerData: (customerId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
   bulkImportTickets: (
     imported: Partial<Ticket>[],
     options?: { duplicatePolicy?: 'skip' | 'update_allowed' | 'review' }
@@ -639,9 +639,9 @@ interface AppContextType {
 
   // WhatsApp Operations
   templates: WhatsAppTemplate[];
-  createTemplate: (template: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>) => WhatsAppTemplate;
-  updateTemplate: (id: string, updates: Partial<WhatsAppTemplate>) => void;
-  deleteTemplate: (id: string) => void;
+  createTemplate: (template: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>) => Promise<{ success: boolean; data?: WhatsAppTemplate; error?: string }>;
+  updateTemplate: (id: string, updates: Partial<WhatsAppTemplate>) => Promise<{ success: boolean; error?: string }>;
+  deleteTemplate: (id: string) => Promise<{ success: boolean; error?: string }>;
   getWhatsAppPreviewForTicket: (ticketId: string, templateId?: string) => { text: string; url: string; error?: string; missingVars: string[] };
   recordWhatsAppOpened: (ticketId: string, url: string, messageBody: string) => void;
   recordWhatsAppConfirmed: (ticketId: string, notes: string) => void;
@@ -4448,7 +4448,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
 
 
-  const deleteUser = (userId: string, reason: string, permanent: boolean = false): { success: boolean; error?: string } => {
+  const deleteUser = async (userId: string, reason: string, permanent: boolean = false): Promise<{ success: boolean; error?: string }> => {
     if (currentUser.role !== 'super_admin') {
       const err = 'Akses Ditolak: Hanya Super Admin yang berwenang menghapus akun pengguna.';
       addAuditLog('Unauthorized User Deletion', 'auth', userId, `${currentUser.name} (${currentUser.role}) mencoba menghapus akun pengguna`);
@@ -4470,18 +4470,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const now = new Date().toISOString();
+    const prevUsersSnapshot = users;
     if (permanent) {
       setUsers(prev => prev.filter(u => u.id !== userId));
-      supabaseDb.deleteUser(userId, reason)
-        .then(res => {
-          if (res.success) {
-            toast.warning(`Akun ${target.name} (@${target.username}) telah dihapus dari Supabase PostgreSQL.`, 'Akun Dihapus');
-          } else {
-            toast.error('Gagal menghapus user di Supabase PostgreSQL: ' + (res.error?.message || 'Error'));
-          }
-        })
-        .catch(err => toast.error('Gagal menghapus user di Supabase PostgreSQL: ' + (err?.message || err)));
-      addAuditLog('User Permanently Deleted', 'auth', userId, `Super Admin ${currentUser.name} menghapus akun ${target.name} (@${target.username}). Alasan: ${reason}`);
     } else {
       const softDeleted = {
         ...target,
@@ -4492,19 +4483,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deletionReason: reason
       };
       setUsers(prev => prev.map(u => (u.id === userId ? softDeleted : u)));
-      supabaseDb.deleteUser(userId, reason)
-        .then(res => {
-          if (res.success) {
-            toast.warning(`Akun ${target.name} (@${target.username}) berhasil dinonaktifkan & ditandai terhapus di Supabase PostgreSQL.`, 'Akun Dihapus (Soft Delete)');
-          } else {
-            toast.error('Gagal memperbarui status user di Supabase PostgreSQL: ' + (res.error?.message || 'Error'));
-          }
-        })
-        .catch(err => toast.error('Gagal memperbarui status user di Supabase PostgreSQL: ' + (err?.message || err)));
-      addAuditLog('User Soft Deleted', 'auth', userId, `Super Admin ${currentUser.name} menonaktifkan & menandai terhapus (soft delete) akun ${target.name} (@${target.username}). Alasan: ${reason}`);
     }
 
-    return { success: true };
+    setSyncStatus('SYNCING');
+    try {
+      const res = await supabaseDb.deleteUser(userId, reason);
+      if (!res.success) {
+        const msg = res.error?.message || 'Gagal menghapus user di Supabase PostgreSQL.';
+        setUsers(prevUsersSnapshot);
+        setSyncStatus('ERROR');
+        toast.error(msg, 'Hapus User Gagal');
+        return { success: false, error: msg };
+      }
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      if (permanent) {
+        toast.warning(`Akun ${target.name} (@${target.username}) telah dihapus dari Supabase PostgreSQL.`, 'Akun Dihapus');
+        addAuditLog('User Permanently Deleted', 'auth', userId, `Super Admin ${currentUser.name} menghapus akun ${target.name} (@${target.username}). Alasan: ${reason}`);
+      } else {
+        toast.warning(`Akun ${target.name} (@${target.username}) berhasil dinonaktifkan & ditandai terhapus di Supabase PostgreSQL.`, 'Akun Dihapus (Soft Delete)');
+        addAuditLog('User Soft Deleted', 'auth', userId, `Super Admin ${currentUser.name} menonaktifkan & menandai terhapus (soft delete) akun ${target.name} (@${target.username}). Alasan: ${reason}`);
+      }
+      return { success: true };
+    } catch (err: any) {
+      const msg = err?.message || 'Gagal menghapus user di Supabase PostgreSQL.';
+      setUsers(prevUsersSnapshot);
+      setSyncStatus('ERROR');
+      toast.error(msg, 'Hapus User Gagal');
+      return { success: false, error: msg };
+    }
   };
 
   const updateUser = async (userId: string, updates: Partial<User>): Promise<{ success: boolean; error?: string }> => {
@@ -4700,7 +4707,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return report;
   };
 
-  const deleteCustomerData = (customerId: string, reason: string): { success: boolean; error?: string } => {
+  const deleteCustomerData = async (customerId: string, reason: string): Promise<{ success: boolean; error?: string }> => {
     if (currentUser.role !== 'super_admin') {
       toast.error('Akses Ditolak: Hanya Super Admin yang berwenang menghapus data pelanggan.', 'Akses Ditolak');
       return { success: false, error: 'Akses Ditolak: Hanya Super Admin yang berwenang menghapus data pelanggan.' };
@@ -4731,25 +4738,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (affectedTickets.length > 0) {
       setSyncStatus('SYNCING');
-      Promise.all(affectedTickets.map(t => supabaseDb.updateWorkOrder(t.id, t).then(res => ({ id: t.id, res }))))
-        .then((results) => {
-          const failedIds = new Set(results.filter(r => !r.res?.success).map(r => r.id));
-          if (failedIds.size > 0) {
-            setTickets(prev => prev.map(t => (failedIds.has(t.id) && prevSnapshots.get(t.id)) ? prevSnapshots.get(t.id)! : t));
-            setSyncStatus('ERROR');
-            toast.error(`Gagal menganonimkan ${failedIds.size} tiket di Supabase PostgreSQL.`, 'Penyimpanan Gagal');
-            return;
-          }
-          setSyncStatus('SAVED');
-          setLastSyncTime(new Date().toISOString());
-          addAuditLog('Customer Data Anonymized', 'ticket', customerId, `Super Admin ${currentUser.name} menganonimkan data pelanggan ID ${customerId}. Alasan: ${reason}. Work Order tetap aktif.`);
-          toast.info(`Data identitas pelanggan ID ${customerId} pada ${affectedTickets.length} tiket berhasil diproses tanpa menghapus Work Order.`, 'Data Pelanggan Diproses');
-        })
-        .catch(err => {
-          setTickets(prev => prev.map(t => prevSnapshots.get(t.id) || t));
+      try {
+        const results = await Promise.all(
+          affectedTickets.map(t => supabaseDb.updateWorkOrder(t.id, t).then(res => ({ id: t.id, res })))
+        );
+        const failedIds = new Set(results.filter(r => !r.res?.success).map(r => r.id));
+        if (failedIds.size > 0) {
+          setTickets(prev => prev.map(t => (failedIds.has(t.id) && prevSnapshots.get(t.id)) ? prevSnapshots.get(t.id)! : t));
           setSyncStatus('ERROR');
-          toast.error('Gagal menganonimkan data pelanggan: ' + (err?.message || err), 'Penyimpanan Gagal');
-        });
+          const msg = `Gagal menganonimkan ${failedIds.size} tiket di Supabase PostgreSQL.`;
+          toast.error(msg, 'Penyimpanan Gagal');
+          return { success: false, error: msg };
+        }
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        addAuditLog('Customer Data Anonymized', 'ticket', customerId, `Super Admin ${currentUser.name} menganonimkan data pelanggan ID ${customerId}. Alasan: ${reason}. Work Order tetap aktif.`);
+        toast.info(`Data identitas pelanggan ID ${customerId} pada ${affectedTickets.length} tiket berhasil diproses tanpa menghapus Work Order.`, 'Data Pelanggan Diproses');
+      } catch (err: any) {
+        setTickets(prev => prev.map(t => prevSnapshots.get(t.id) || t));
+        setSyncStatus('ERROR');
+        const msg = 'Gagal menganonimkan data pelanggan: ' + (err?.message || err);
+        toast.error(msg, 'Penyimpanan Gagal');
+        return { success: false, error: msg };
+      }
     }
 
     return { success: true };
@@ -4943,7 +4954,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true, user: newUser };
   };
 
-  const registerInstallerAccount = (data: { name: string; username: string; phone: string; email?: string; area?: string }) => {
+  const registerInstallerAccount = async (data: {
+    name: string;
+    username: string;
+    phone: string;
+    email?: string;
+    area?: string;
+  }): Promise<{ success: boolean; user?: User; error?: string }> => {
     // Strict RBAC Separation: ONLY Leader may register new Installer accounts within their contractor & area scope
     if (currentUser.role !== 'leader') {
       const err =
@@ -5029,23 +5046,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setUsers(prev => [...prev, newUser]);
-    void supabaseDb
-      .createUser(newUser)
-      .then(res => {
-        if (!res.success) {
-          throw new Error(res.error?.message || 'Gagal menyimpan akun Installer ke Supabase.');
-        }
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error saving installer user:', e);
-        setUsers(prev => prev.filter(u => u.id !== newUser.id));
-        setSyncStatus('ERROR');
-        toast.error(e?.message || 'Gagal menyimpan akun Installer ke database.', 'Sinkronisasi Gagal');
-      });
-    addAuditLog('Installer Account Registered', 'auth', newUser.id, `Leader ${currentUser.name} registered Installer: ${newUser.name} under ${contractorName} (${assignedArea})`);
-
-    toast.success('BERHASIL – Akun Installer berhasil dibuat.', 'Registrasi Sukses');
-    return { success: true, user: newUser };
+    setSyncStatus('SYNCING');
+    try {
+      const res = await supabaseDb.createUser(newUser);
+      if (!res.success) {
+        throw new Error(res.error?.message || 'Gagal menyimpan akun Installer ke Supabase.');
+      }
+      const persistedUser = res.data ? { ...newUser, ...res.data } : newUser;
+      setUsers(prev => prev.map(u => (u.id === newUser.id ? persistedUser : u)));
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      addAuditLog('Installer Account Registered', 'auth', persistedUser.id, `Leader ${currentUser.name} registered Installer: ${persistedUser.name} under ${contractorName} (${assignedArea})`);
+      toast.success('BERHASIL – Akun Installer berhasil dibuat dan tersimpan ke Supabase PostgreSQL.', 'Registrasi Sukses');
+      return { success: true, user: persistedUser };
+    } catch (e: any) {
+      console.warn('[Supabase] Error saving installer user:', e);
+      setUsers(prev => prev.filter(u => u.id !== newUser.id));
+      setSyncStatus('ERROR');
+      const msg = e?.message || 'Gagal menyimpan akun Installer ke database.';
+      toast.error(msg, 'Sinkronisasi Gagal');
+      return { success: false, error: msg };
+    }
   };
 
   const toggleUserStatus = (userId: string): { success: boolean; error?: string } => {
@@ -7625,7 +7646,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const createTicket = (data: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>): Ticket => {
+  const createTicket = async (data: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>): Promise<Ticket> => {
     const rawWo = data.woNumber || (data as any).workOrderNumber || '';
     const normWo = normalizeWoNumber(rawWo);
 
@@ -7664,28 +7685,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setTickets(prev => deduplicateTicketsInMemory([processed, ...prev]));
     setSyncStatus('SYNCING');
-    supabaseDb.createWorkOrder(processed)
-      .then((res) => {
-        if (!res.success) throw new Error(res.error?.message || 'Gagal menyimpan tiket baru');
-        if (res.data && res.data.id) {
-          setTickets(prev => prev.map(t => (t.id === processed.id ? { ...t, ...res.data } : t)));
-        }
-        setSyncStatus('SAVED');
-        setLastSyncTime(new Date().toISOString());
-        addAuditLog('Ticket Created', 'ticket', processed.id, `Created Work Order ${processed.woNumber} for ${processed.customerName}`);
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error saving created ticket:', e);
-        setTickets(prev => prev.filter(t => t.id !== processed.id));
-        setSyncStatus('ERROR');
-        toast.error('Gagal menyimpan Work Order baru ke database: ' + (e?.message || e), 'Penyimpanan Gagal');
-      });
-
-    if (logs.length > 0) {
-      setTicketActivities(prev => [...logs, ...prev]);
+    try {
+      const res = await supabaseDb.createWorkOrder(processed);
+      if (!res.success) {
+        throw new Error(res.error?.message || 'Gagal menyimpan tiket baru');
+      }
+      const authoritative = res.data && res.data.id ? { ...processed, ...res.data } : processed;
+      if (res.data && res.data.id) {
+        setTickets(prev => prev.map(t => (t.id === processed.id ? authoritative : t)));
+      }
+      if (logs.length > 0) {
+        setTicketActivities(prev => [...logs, ...prev]);
+      }
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      scheduleKpiRefreshRef.current?.();
+      addAuditLog('Ticket Created', 'ticket', processed.id, `Created Work Order ${processed.woNumber} for ${processed.customerName}`);
+      return authoritative;
+    } catch (e: any) {
+      console.warn('[Supabase] Error saving created ticket:', e);
+      setTickets(prev => prev.filter(t => t.id !== processed.id));
+      setSyncStatus('ERROR');
+      const msg = e?.message || String(e || 'Gagal menyimpan Work Order baru ke database.');
+      toast.error('Gagal menyimpan Work Order baru ke database: ' + msg, 'Penyimpanan Gagal');
+      throw new Error(msg);
     }
-
-    return processed;
   };
 
   const updateTicket = (
@@ -8513,9 +8537,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateTicketStatus = (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => {
+  const updateTicketStatus = async (
+    ticketId: string,
+    statusAgent?: any,
+    statusInstaller?: any,
+    remarks?: string
+  ): Promise<{ success: boolean; error?: string }> => {
     const target = getTicketById(ticketId);
-    if (!target) return;
+    if (!target) {
+      return { success: false, error: 'Tiket tidak ditemukan.' };
+    }
 
     const updatedTicketItem: Ticket = {
       ...target,
@@ -8533,23 +8564,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTickets(prev => prev.map(t => (t.id === ticketId ? updatedTicketItem : t)));
 
     setSyncStatus('SYNCING');
-    supabaseDb.updateWorkOrder(updatedTicketItem.id, updatedTicketItem)
-      .then((res) => {
-        if (!res.success) throw new Error(res.error?.message || 'Gagal memperbarui status');
-        if (res.data && res.data.id) {
-          setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
-        }
-        setSyncStatus('SAVED');
-        setLastSyncTime(new Date().toISOString());
-        scheduleKpiRefreshRef.current?.();
-        addAuditLog('Status Changed', 'ticket', ticketId, `Agent: ${statusAgent || '-'}, Installer: ${statusInstaller || '-'}`);
-        toast.info(`Status WO ${target?.woNumber || ticketId} diperbarui (${statusInstaller || statusAgent || 'Updated'}).`, 'Status Berubah');
-      })
-      .catch(err => {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? target : t)));
-        setSyncStatus('ERROR');
-        toast.error('Gagal memperbarui status tiket di Supabase PostgreSQL: ' + (err?.message || err), 'Gagal');
-      });
+    try {
+      const res = await supabaseDb.updateWorkOrder(updatedTicketItem.id, updatedTicketItem);
+      if (!res.success) {
+        throw new Error(res.error?.message || 'Gagal memperbarui status');
+      }
+      if (res.data && res.data.id) {
+        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
+      }
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      scheduleKpiRefreshRef.current?.();
+      addAuditLog('Status Changed', 'ticket', ticketId, `Agent: ${statusAgent || '-'}, Installer: ${statusInstaller || '-'}`);
+      toast.info(`Status WO ${target?.woNumber || ticketId} diperbarui (${statusInstaller || statusAgent || 'Updated'}).`, 'Status Berubah');
+      return { success: true };
+    } catch (err: any) {
+      setTickets(prev => prev.map(t => (t.id === ticketId ? target : t)));
+      setSyncStatus('ERROR');
+      const msg = err?.message || 'Gagal memperbarui status tiket di Supabase PostgreSQL.';
+      toast.error('Gagal memperbarui status tiket di Supabase PostgreSQL: ' + msg, 'Gagal');
+      return { success: false, error: msg };
+    }
   };
 
   const archiveTicket = async (ticketId: string): Promise<{ success: boolean; error?: string }> => {
@@ -9715,11 +9750,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
   };
 
-  const createTemplate = (data: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>): WhatsAppTemplate => {
+  const createTemplate = async (
+    data: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>
+  ): Promise<{ success: boolean; data?: WhatsAppTemplate; error?: string }> => {
     if (!isTemplateAuthorized()) {
       const errMsg = 'Akses Ditolak: Hanya Superadmin dan Dispatch yang diizinkan menambah Template WhatsApp.';
       toast.error(errMsg, 'Akses Ditolak');
-      throw new Error(errMsg);
+      return { success: false, error: errMsg };
     }
     const newTpl: WhatsAppTemplate = {
       ...data,
@@ -9728,31 +9765,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lastUpdated: new Date().toISOString()
     };
     setTemplates(prev => [newTpl, ...prev]);
-    void supabaseDb
-      .saveWaTemplate(newTpl)
-      .then(res => {
-        if (!res.success) {
-          throw new Error(res.error?.message || 'Gagal menyimpan template WhatsApp ke Supabase.');
-        }
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error saving template:', e);
-        setTemplates(prev => prev.filter(t => t.id !== newTpl.id));
-        setSyncStatus('ERROR');
-        toast.error(e?.message || 'Gagal menyimpan template WhatsApp ke database.', 'Sinkronisasi Gagal');
-      });
-    addAuditLog('Template Created', 'template', newTpl.id, `Created WhatsApp template: ${newTpl.name}`);
-    return newTpl;
+    setSyncStatus('SYNCING');
+    try {
+      const res = await supabaseDb.saveWaTemplate(newTpl);
+      if (!res.success) {
+        throw new Error(res.error?.message || 'Gagal menyimpan template WhatsApp ke Supabase.');
+      }
+      const persisted = res.data ? { ...newTpl, ...res.data } : newTpl;
+      setTemplates(prev => prev.map(t => (t.id === newTpl.id ? persisted : t)));
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      addAuditLog('Template Created', 'template', persisted.id, `Created WhatsApp template: ${persisted.name}`);
+      return { success: true, data: persisted };
+    } catch (e: any) {
+      console.warn('[Supabase] Error saving template:', e);
+      setTemplates(prev => prev.filter(t => t.id !== newTpl.id));
+      setSyncStatus('ERROR');
+      const msg = e?.message || 'Gagal menyimpan template WhatsApp ke database.';
+      toast.error(msg, 'Sinkronisasi Gagal');
+      return { success: false, error: msg };
+    }
   };
 
-  const updateTemplate = (id: string, updates: Partial<WhatsAppTemplate>) => {
+  const updateTemplate = async (
+    id: string,
+    updates: Partial<WhatsAppTemplate>
+  ): Promise<{ success: boolean; error?: string }> => {
     if (!isTemplateAuthorized()) {
       const errMsg = 'Akses Ditolak: Hanya Superadmin dan Dispatch yang diizinkan mengubah Template WhatsApp.';
       toast.error(errMsg, 'Akses Ditolak');
-      return;
+      return { success: false, error: errMsg };
     }
     const previousTpl = templates.find(t => t.id === id);
-    if (!previousTpl) return;
+    if (!previousTpl) {
+      return { success: false, error: 'Template WhatsApp tidak ditemukan.' };
+    }
     const updatedTpl: WhatsAppTemplate = {
       ...previousTpl,
       ...updates,
@@ -9761,46 +9808,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedBy: currentUser.name
     };
     setTemplates(prev => prev.map(t => (t.id === id ? updatedTpl : t)));
-    void supabaseDb
-      .saveWaTemplate(updatedTpl)
-      .then(res => {
-        if (!res.success) {
-          throw new Error(res.error?.message || 'Gagal memperbarui template WhatsApp di Supabase.');
-        }
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error updating template:', e);
-        setTemplates(prev => prev.map(t => (t.id === id ? previousTpl : t)));
-        setSyncStatus('ERROR');
-        toast.error(e?.message || 'Gagal memperbarui template WhatsApp di database.', 'Sinkronisasi Gagal');
-      });
-    addAuditLog('Template Updated', 'template', id, `Updated WhatsApp template: ${updates.name || id}`);
+    setSyncStatus('SYNCING');
+    try {
+      const res = await supabaseDb.saveWaTemplate(updatedTpl);
+      if (!res.success) {
+        throw new Error(res.error?.message || 'Gagal memperbarui template WhatsApp di Supabase.');
+      }
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      addAuditLog('Template Updated', 'template', id, `Updated WhatsApp template: ${updates.name || id}`);
+      return { success: true };
+    } catch (e: any) {
+      console.warn('[Supabase] Error updating template:', e);
+      setTemplates(prev => prev.map(t => (t.id === id ? previousTpl : t)));
+      setSyncStatus('ERROR');
+      const msg = e?.message || 'Gagal memperbarui template WhatsApp di database.';
+      toast.error(msg, 'Sinkronisasi Gagal');
+      return { success: false, error: msg };
+    }
   };
 
-  const deleteTemplate = (id: string) => {
-    if (!isTemplateAuthorized()) {
-      const errMsg = 'Akses Ditolak: Hanya Superadmin dan Dispatch yang diizinkan menghapus Template WhatsApp.';
+  const deleteTemplate = async (id: string): Promise<{ success: boolean; error?: string }> => {
+    if (currentUser.role !== 'super_admin') {
+      const errMsg = 'Akses Ditolak: Hanya Superadmin yang berwenang menghapus Template WhatsApp.';
       toast.error(errMsg, 'Akses Ditolak');
-      return;
+      return { success: false, error: errMsg };
     }
     const previousTpl = templates.find(t => t.id === id);
     setTemplates(prev => prev.filter(t => t.id !== id));
-    void supabaseDb
-      .deleteWaTemplate(id)
-      .then(res => {
-        if (!res.success) {
-          throw new Error(res.error?.message || 'Gagal menghapus template WhatsApp di Supabase.');
-        }
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error deleting template:', e);
-        if (previousTpl) {
-          setTemplates(prev => [previousTpl, ...prev]);
-        }
-        setSyncStatus('ERROR');
-        toast.error(e?.message || 'Gagal menghapus template WhatsApp di database.', 'Sinkronisasi Gagal');
-      });
-    addAuditLog('Template Deleted', 'template', id, `Deleted template ${id}`);
+    setSyncStatus('SYNCING');
+    try {
+      const res = await supabaseDb.deleteWaTemplate(id);
+      if (!res.success) {
+        throw new Error(res.error?.message || 'Gagal menghapus template WhatsApp di Supabase.');
+      }
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      addAuditLog('Template Deleted', 'template', id, `Deleted template ${id}`);
+      return { success: true };
+    } catch (e: any) {
+      console.warn('[Supabase] Error deleting template:', e);
+      if (previousTpl) {
+        setTemplates(prev => [previousTpl, ...prev]);
+      }
+      setSyncStatus('ERROR');
+      const msg = e?.message || 'Gagal menghapus template WhatsApp di database.';
+      toast.error(msg, 'Sinkronisasi Gagal');
+      return { success: false, error: msg };
+    }
   };
 
   // -------------------------------------------------------------

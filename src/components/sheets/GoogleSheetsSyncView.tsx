@@ -196,28 +196,41 @@ export const GoogleSheetsSyncView: React.FC = () => {
           accessToken: token
         })
       });
-      const data = await res.json();
-      if (res.ok && data.success) {
+      const data = await res.json().catch(() => ({}));
+      const isSuccess = Boolean(res.ok && (data.success || data.connected));
+      const tabs: string[] = Array.isArray(data.sheets)
+        ? data.sheets
+        : Array.isArray(data.availableTabs)
+        ? data.availableTabs
+        : [];
+      if (isSuccess) {
         setLatencyMs(data.latencyMs || null);
         setBackendStatus('Connected');
         setDetectedHeaders(data.headers || []);
-        if (data.sheets && data.sheets.length > 0) {
-          setAvailableSheets(data.sheets);
+        if (tabs.length > 0) {
+          setAvailableSheets(tabs);
+        }
+        if (data.spreadsheetTitle) {
+          setSpreadsheetTitle(data.spreadsheetTitle);
         }
         setVerifyNotice({
           type: 'success',
-          message: `Koneksi Google Sheets Berhasil (${data.latencyMs || 0}ms). Ditemukan ${data.sheets?.length || 0} tab sheet dan ${data.headers?.length || 0} kolom Work Order.`
+          message:
+            data.message ||
+            `Koneksi Google Sheets Berhasil (${data.latencyMs || 0}ms). Ditemukan ${tabs.length} tab sheet dan ${data.headers?.length || 0} kolom Work Order.`
         });
         await handleConfigUpdate({
           spreadsheetId: cleanId,
+          spreadsheetTitle: data.spreadsheetTitle || spreadsheetTitle,
           sheetName: selectedSheetName || destSheetName || 'Work_Orders'
         });
       } else {
+        const errMsg = data.message || data.error || 'Gagal menguji koneksi Google Sheets.';
         setBackendStatus('Error');
-        setLastErrorMessage(data.message || 'Gagal menguji koneksi Google Sheets.');
+        setLastErrorMessage(errMsg);
         setVerifyNotice({
           type: 'error',
-          message: data.message || 'Gagal menguji koneksi Google Sheets.'
+          message: errMsg
         });
       }
     } catch (err: any) {
@@ -244,9 +257,14 @@ export const GoogleSheetsSyncView: React.FC = () => {
           if (res.ok) {
             const data = await res.json();
             setBackendStatus(data.status || 'Unknown');
-            if (data.lastError) setLastErrorMessage(data.lastError);
-            if (data.config?.spreadsheetId && !spreadsheetInput) {
-              setSpreadsheetInput(data.config.spreadsheetId);
+            const errText = data.lastError || data.lastErrorMessage || '';
+            setLastErrorMessage(errText);
+            const remoteSpreadsheetId = data.config?.spreadsheetId || data.spreadsheetId;
+            if (remoteSpreadsheetId && !spreadsheetInput) {
+              setSpreadsheetInput(remoteSpreadsheetId);
+            }
+            if (data.spreadsheetTitle && !spreadsheetTitle) {
+              setSpreadsheetTitle(data.spreadsheetTitle);
             }
           }
         },
