@@ -1,7 +1,11 @@
 import React, { useState } from 'react';
 import {
+  Search,
+  Wand2,
   MapPin,
+  RotateCcw,
   MessageSquare,
+  Sliders,
   Clock,
   Copy,
   Download,
@@ -13,23 +17,12 @@ import {
   Phone,
   GitBranch,
   ChevronDown,
-  AlertTriangle,
-  Loader2
+  AlertTriangle
 } from 'lucide-react';
 import { Ticket } from '../../types/index.ts';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { PaginationBar } from '../common/PaginationBar';
 import { ColumnConfig } from './LeaderColumnSettingsModal';
-import {
-  HeaderCategoryDropdown,
-  HeaderSearchPopover,
-  TableResetFilterButton
-} from '../common/InteractiveTableHeader';
-import { TableSelectionToolbar } from '../common/TableSelectionToolbar';
-import {
-  SearchableInstallerSelect,
-  type SearchableInstallerOption
-} from '../common/SearchableInstallerSelect';
 import {
   formatSlotBadgeLabel,
   normalizeSlotIndex,
@@ -37,8 +30,6 @@ import {
 } from '../../services/leaderQuotaService';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
 import { getTicketWorkStatus, formatJakartaTimeOnly } from '../../services/workSessionService';
-import { isTicketAssignedName } from '../../services/assignmentClientHelpers';
-import { getNeonBadgeToneClasses, resolveUnifiedStatusVisual } from '../common/Badge';
 
 interface LeaderAssignMatrixPanelProps {
   // Data
@@ -69,7 +60,6 @@ interface LeaderAssignMatrixPanelProps {
   onClusterFilterChange: (cluster: string) => void;
   installerFilter: string;
   onInstallerFilterChange: (inst: string) => void;
-  extraFilterCount?: number;
   onResetFilters: () => void;
 
   // Bulk selection & actions
@@ -78,15 +68,13 @@ interface LeaderAssignMatrixPanelProps {
   onSelectAllUnassigned: (checked: boolean) => void;
   onClearSelection: () => void;
   bulkQuickInstaller: string;
-  onBulkQuickInstallerChange: (name: string, installerId?: string) => void;
+  onBulkQuickInstallerChange: (name: string) => void;
   onExecuteBulkQuickAssign: () => void;
+  onExecuteAutoBalance: () => void;
 
   // Per-card actions
   isLeaderRole: boolean;
-  isSubmittingAssign?: boolean;
-  isLoadingInstallers?: boolean;
-  enforceStrictQuotaLimit?: boolean;
-  onInlineAssign: (ticket: Ticket, installerName: string, installerId?: string) => void;
+  onInlineAssign: (ticket: Ticket, installerName: string) => void;
   onOpenReassignModal: (ticket: Ticket) => void;
   onOpenWhatsAppModal: (ticket: Ticket) => void;
   onSelectTicket: (ticket: Ticket) => void;
@@ -109,6 +97,7 @@ interface LeaderAssignMatrixPanelProps {
     progressPercent: number;
     color: string;
   };
+  onOpenColumnSettings: () => void;
   onExportCopy: () => void;
   onExportCSV: () => void;
   onExportExcel: () => void;
@@ -129,13 +118,36 @@ function getCustomerInitials(name?: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
-function getInstallerBadgeInfo(ticket: Ticket): { label: string; cls: string; dot?: string } {
-  const raw = !isTicketAssignedName(ticket.installerName) ? 'Unassigned' : ticket.statusWOInstaller || 'Assigned';
-  const resolved = resolveUnifiedStatusVisual(raw, 'wo_installer');
+function getInstallerBadgeInfo(ticket: Ticket): { label: string; cls: string } {
+  const s = String(ticket.statusWOInstaller || 'Unassigned').trim();
+  const up = s.toUpperCase();
+  if (!ticket.installerName || up === 'UNASSIGNED') {
+    return {
+      label: 'UNASSIGNED',
+      cls: 'bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-amber-700 text-[#9D661F] dark:text-amber-300'
+    };
+  }
+  if (up === 'COMPLETED' || up === 'INSTALLED') {
+    return {
+      label: up,
+      cls: 'bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-emerald-700 text-[#218A63] dark:text-emerald-300'
+    };
+  }
+  if (up === 'ON SITE' || up === 'EN ROUTE' || up === 'IN PROGRESS') {
+    return {
+      label: up,
+      cls: 'bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#DCE3F2] dark:border-[#5B35B1] text-[#5145A6] dark:text-[#dab9ff]'
+    };
+  }
+  if (up === 'FAILED / CANCELLED' || up === 'PENDING TECHNICAL') {
+    return {
+      label: up,
+      cls: 'bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[#9B2C37] dark:text-rose-300'
+    };
+  }
   return {
-    label: resolved.label,
-    cls: resolved.style,
-    dot: resolved.dot
+    label: up,
+    cls: 'bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#DCE3F2] dark:border-[#58149c]/50 text-[#5145A6] dark:text-[#dab9ff]'
   };
 }
 
@@ -144,30 +156,30 @@ function getWhatsAppBadgeInfo(ticket: Ticket): { label: string; cls: string } {
   if (raw.includes('confirm')) {
     return {
       label: 'WA: CONFIRMED',
-      cls: getNeonBadgeToneClasses('emerald_neon').container
+      cls: 'bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-[#16a36a]/30 text-[#218A63] dark:text-emerald-300'
     };
   }
   if (raw.includes('open') || raw.includes('read') || raw.includes('sent')) {
     return {
       label: 'WA: OPENED',
-      cls: getNeonBadgeToneClasses('amber_neon').container
+      cls: 'bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-[#16a36a]/30 text-[#218A63] dark:text-emerald-300'
     };
   }
   if (raw.includes('unreachable') || raw.includes('fail') || raw.includes('cancel')) {
     return {
       label: 'WA: UNREACHABLE',
-      cls: getNeonBadgeToneClasses('crimson_neon').container
+      cls: 'bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-[#ba1a1a]/30 text-[#9B2C37] dark:text-rose-300'
     };
   }
   if (raw.includes('reschedule')) {
     return {
       label: 'WA: RESCHEDULE',
-      cls: getNeonBadgeToneClasses('blue_neon').container
+      cls: 'bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-[#fcd34d] text-[#9D661F] dark:text-amber-300'
     };
   }
   return {
     label: 'WA: READY',
-    cls: getNeonBadgeToneClasses('blue_neon').container
+    cls: 'bg-[#DDF4F4] dark:bg-[#261942] border border-[#BDE4E8] dark:border-[#4b386b] text-[#2E7D8B] dark:text-[#dab9ff]'
   };
 }
 
@@ -197,7 +209,6 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
   onClusterFilterChange,
   installerFilter,
   onInstallerFilterChange,
-  extraFilterCount = 0,
   onResetFilters,
   selectedTicketIds,
   onToggleSelectTicket,
@@ -206,10 +217,8 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
   bulkQuickInstaller,
   onBulkQuickInstallerChange,
   onExecuteBulkQuickAssign,
+  onExecuteAutoBalance,
   isLeaderRole,
-  isSubmittingAssign = false,
-  isLoadingInstallers = false,
-  enforceStrictQuotaLimit = false,
   onInlineAssign,
   onOpenReassignModal,
   onOpenWhatsAppModal,
@@ -219,6 +228,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
   renderBodyCell,
   expandedRowIds,
   classifyTicketOperational,
+  onOpenColumnSettings,
   onExportCopy,
   onExportCSV,
   onExportExcel,
@@ -232,10 +242,10 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
   const [pendingInlineChoice, setPendingInlineChoice] = useState<Record<string, string>>({});
   const { isCompactUI } = useResponsiveViewport();
 
-  const unassignedTicketsOnPage = paginatedTickets.filter(t => !isTicketAssignedName(t.installerName));
+  const unassignedTicketsInView = filteredTickets.filter(t => !t.installerName);
   const allUnassignedChecked =
-    unassignedTicketsOnPage.length > 0 &&
-    unassignedTicketsOnPage.every(t => selectedTicketIds.includes(t.id));
+    unassignedTicketsInView.length > 0 &&
+    unassignedTicketsInView.every(t => selectedTicketIds.includes(t.id));
 
   const techLookupMap = new Map<string, TechnicianCapacitySummary>();
   technicians.forEach(tech => {
@@ -244,15 +254,13 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
   const effectiveViewMode: 'cards' | 'table' = isCompactUI ? 'cards' : 'table';
 
-  const activeFilterCount =
-    (searchQuery.trim() ? 1 : 0) +
-    (slotFilter !== 'ALL' ? 1 : 0) +
-    (statusFilter !== 'all' ? 1 : 0) +
-    (categoryFilter !== 'ALL' ? 1 : 0) +
-    (clusterFilter !== 'ALL' ? 1 : 0) +
-    (installerFilter !== 'ALL' ? 1 : 0) +
-    extraFilterCount;
-  const hasActiveFilters = activeFilterCount > 0;
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    slotFilter !== 'ALL' ||
+    statusFilter !== 'all' ||
+    categoryFilter !== 'ALL' ||
+    clusterFilter !== 'ALL' ||
+    installerFilter !== 'ALL';
 
   const slotSource = slotTicketsSource || filteredTickets;
   const slotTabItems = [
@@ -300,7 +308,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
             className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums ${
               statusFilter === 'all' && categoryFilter === 'ALL'
                 ? 'bg-white/20 text-white'
-                : 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
+                : 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]'
             }`}
           >
             {unassignedCount}
@@ -334,7 +342,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
       {/* FILTER & CONTROLS BAR */}
       <div className="mj-enterprise-card rounded-2xl p-3.5 space-y-3">
         {/* SLOT GROUPING QUICK TABS */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 border-b border-[#DDE6F0] dark:border-[#35105E]">
           {slotTabItems.map(tab => {
             const isSlotActive = slotFilter === tab.id;
             return (
@@ -345,7 +353,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                   isSlotActive
                     ? 'tactile-chip-active'
-                    : 'tactile-chip text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
+                    : 'tactile-chip text-[#52647A] dark:text-[#CEC0E8]'
                 }`}
               >
                 <Clock className="w-3 h-3 opacity-85" />
@@ -354,7 +362,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono tabular-nums ${
                     isSlotActive
                       ? 'bg-white/20 text-white'
-                      : 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
+                      : 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]'
                   }`}
                 >
                   {tab.count}
@@ -364,54 +372,86 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
           })}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
-          <div className="flex flex-wrap items-center gap-2">
-            {isCompactUI && (
-              <>
-                <HeaderSearchPopover
-                  label="Cari WO"
-                  value={searchQuery}
-                  onChange={onSearchChange}
-                  placeholder="Cari WO / ID / Alamat / ODP..."
-                />
-                <HeaderCategoryDropdown
-                  label="Cluster"
-                  value={clusterFilter}
-                  defaultValue="ALL"
-                  allLabel="Semua Cluster"
-                  options={[
-                    { value: 'ALL', label: 'Semua Cluster' },
-                    ...clusterOptions.map(c => ({ value: c, label: c }))
-                  ]}
-                  onChange={onClusterFilterChange}
-                />
-              </>
-            )}
-
-            {installerFilter !== 'ALL' && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-semibold">
-                <span>Filter Teknisi: {installerFilter}</span>
-                <button
-                  type="button"
-                  onClick={() => onInstallerFilterChange('ALL')}
-                  className="hover:text-[#9B2C37] dark:hover:text-[#ba1a1a] font-bold cursor-pointer"
-                >
-                  ×
-                </button>
-              </span>
-            )}
-
-            <TableResetFilterButton
-              activeCount={activeFilterCount}
-              onReset={onResetFilters}
-              label="Reset Search/Filter"
-              testId="leader-assign-reset-filters"
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Search Input */}
+          <div className="relative flex-1 min-w-[190px]">
+            <Search className="w-3.5 h-3.5 text-[#8492A5] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => onSearchChange(e.target.value)}
+              placeholder="Cari WO / ID Pelanggan / Alamat / ODP..."
+              className="tactile-debossed-input w-full pl-8.5 pr-3 py-2 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#3E246F] rounded-xl text-xs text-[#26364A] dark:text-white placeholder:text-[#8492A5] focus:outline-hidden focus:border-[#6657C8] dark:focus:border-[#58149c]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 ml-auto">
+          {/* Slot Waktu Filter */}
+          <select
+            value={slotFilter}
+            onChange={e => onSlotFilterChange(e.target.value)}
+            className="px-3 py-2 bg-[#FFFFFF] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#3E246F] rounded-xl text-xs font-semibold text-[#26364A] dark:text-white focus:outline-hidden focus:border-[#6657C8] dark:focus:border-[#58149c] cursor-pointer"
+          >
+            <option value="ALL">Semua Slot</option>
+            <option value="1">Slot 1 (09:00 - 11:00)</option>
+            <option value="2">Slot 2 (11:00 - 13:00)</option>
+            <option value="3">Slot 3 (13:00 - 15:00)</option>
+            <option value="4">Slot 4 (15:00 - 17:00)</option>
+          </select>
+
+          {/* Status Antrean Assign Filter (Unassigned Only) */}
+          <select
+            value={statusFilter === 'unassigned' ? 'unassigned' : 'all'}
+            onChange={e => onStatusFilterChange(e.target.value)}
+            className="px-3 py-2 bg-[#FFFFFF] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#3E246F] rounded-xl text-xs font-semibold text-[#26364A] dark:text-white focus:outline-hidden focus:border-[#6657C8] dark:focus:border-[#58149c] cursor-pointer"
+          >
+            <option value="all">Semua Belum Ditugaskan ({unassignedCount})</option>
+          </select>
+
+          {/* Sub-Cluster Filter */}
+          <select
+            value={clusterFilter}
+            onChange={e => onClusterFilterChange(e.target.value)}
+            className="w-full sm:w-auto sm:max-w-[175px] px-3 py-2 bg-[#FFFFFF] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#3E246F] rounded-xl text-xs font-semibold text-[#26364A] dark:text-white focus:outline-hidden focus:border-[#6657C8] dark:focus:border-[#58149c] cursor-pointer"
+          >
+            <option value="ALL">Semua Cluster</option>
+            {clusterOptions.map(c => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Active Installer Filter indicator + Table Extra Controls */}
+        {(installerFilter !== 'ALL' || hasActiveFilters || effectiveViewMode === 'table') && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DDE6F0] dark:border-[#3E246F] text-[11px]">
+            <div className="flex flex-wrap items-center gap-2">
+              {installerFilter !== 'ALL' && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#EAE8FF] dark:bg-[#261942] border border-[#DCE3F2] dark:border-[#4B386B] text-[#5145A6] dark:text-[#dab9ff] font-semibold">
+                  <span>Filter Teknisi: {installerFilter}</span>
+                  <button
+                    type="button"
+                    onClick={() => onInstallerFilterChange('ALL')}
+                    className="hover:text-[#9B2C37] dark:hover:text-[#ba1a1a] font-bold cursor-pointer"
+                  >
+                    ×
+                  </button>
+                </span>
+              )}
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={onResetFilters}
+                  className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1 px-2.5 py-1 rounded-lg cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset Filter</span>
+                </button>
+              )}
+            </div>
+
             {effectiveViewMode === 'table' && (
-              <>
+              <div className="flex flex-wrap items-center gap-1.5 ml-auto">
                 <button
                   type="button"
                   onClick={onExportCopy}
@@ -444,97 +484,110 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   <Printer className="w-3 h-3" />
                   <span>Print</span>
                 </button>
-              </>
+                <button
+                  type="button"
+                  onClick={onOpenColumnSettings}
+                  className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 rounded-lg text-[#5145A6] dark:text-[#dab9ff] flex items-center gap-1 cursor-pointer"
+                >
+                  <Sliders className="w-3 h-3" />
+                  <span>Atur Kolom</span>
+                </button>
+              </div>
             )}
           </div>
-        </div>
+        )}
 
-        {/* ACTIVE PAGE QUICK SELECT ROW (Cards view or quick check) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#3E246F] text-xs">
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none font-semibold text-[var(--theme-text-primary)] dark:text-white">
-            <input
-              type="checkbox"
-              checked={allUnassignedChecked}
-              disabled={unassignedTicketsOnPage.length === 0}
-              onChange={e => onSelectAllUnassigned(e.target.checked)}
-              className="w-4 h-4 accent-[var(--theme-primary)] dark:accent-[#58149c] rounded border-[var(--theme-border)] cursor-pointer"
-            />
-            <span>
-              Pilih Semua Unassigned Halaman Ini ({unassignedTicketsOnPage.length} WO)
-            </span>
-          </label>
-          {!isLeaderRole && (
-            <span className="px-2.5 py-1 rounded-lg bg-[var(--theme-bg-secondary)] dark:bg-[#261942] border border-[var(--theme-border)] dark:border-[#4B386B] text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+        {/* BULK SELECTION & AUTO-BALANCE ROW */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2.5 border-t border-[#DDE6F0] dark:border-[#3E246F] text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none font-semibold text-[#26364A] dark:text-white">
+              <input
+                type="checkbox"
+                checked={allUnassignedChecked}
+                disabled={unassignedTicketsInView.length === 0}
+                onChange={e => onSelectAllUnassigned(e.target.checked)}
+                className="w-4 h-4 accent-[#6657C8] dark:accent-[#58149c] rounded border-[#DDE6F0] cursor-pointer"
+              />
+              <span>
+                Pilih Semua Unassigned ({unassignedTicketsInView.length} WO)
+              </span>
+            </label>
+
+            {selectedTicketIds.length > 0 && (
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
+                  • {selectedTicketIds.length} WO Terpilih
+                </span>
+                <button
+                  type="button"
+                  onClick={onClearSelection}
+                  className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] hover:text-[#9B2C37] dark:hover:text-[#ba1a1a] underline cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            )}
+          </div>
+
+          {isLeaderRole ? (
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <select
+                value={bulkQuickInstaller}
+                onChange={e => onBulkQuickInstallerChange(e.target.value)}
+                className="px-3 py-2 sm:py-1.5 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#4B386B] rounded-xl text-xs font-medium text-[#26364A] dark:text-white w-full sm:w-auto sm:min-w-[180px] focus:outline-hidden focus:border-[#6657C8] dark:focus:border-[#58149c]"
+              >
+                <option value="">Tugaskan Terpilih Ke...</option>
+                {technicians.map(tech => (
+                  <option
+                    key={tech.installer.id}
+                    value={tech.installer.name}
+                    disabled={tech.isFull}
+                  >
+                    {tech.installer.name} ({tech.assignedCount}/{tech.maxLimit})
+                    {tech.isFull ? ' - PENUH' : ''}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                disabled={!bulkQuickInstaller || selectedTicketIds.length === 0}
+                onClick={onExecuteBulkQuickAssign}
+                className="mj-btn-leader-primary mj-btn-compact px-3.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>Tugaskan</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onExecuteAutoBalance}
+                title="Auto-Balance Slot: distribusikan otomatis WO Unassigned sesuai slot waktu & sisa kuota terendah"
+                className="mj-btn-leader-neutral mj-btn-compact px-3 py-1.5 text-[#5145A6] dark:text-[#dab9ff] cursor-pointer shrink-0 flex items-center gap-1.5"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span className="text-[11px] font-bold">Auto-Balance</span>
+              </button>
+            </div>
+          ) : (
+            <span className="px-2.5 py-1 rounded-lg bg-[#EDF3F8] dark:bg-[#261942] border border-[#DDE6F0] dark:border-[#4B386B] text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">
               Mode Monitoring Read-Only (Write eksklusif Leader)
             </span>
           )}
         </div>
       </div>
 
-      {/* CONTEXTUAL BULK SELECTION TOOLBAR (Rendered ONLY when >= 1 WO selected) */}
-      <TableSelectionToolbar
-        selectedCount={selectedTicketIds.length}
-        label="WO terpilih"
-        onClearSelection={onClearSelection}
-      >
-        {isLeaderRole && (
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <SearchableInstallerSelect
-              value={bulkQuickInstaller}
-              onChange={(val, opt) => onBulkQuickInstallerChange(val, opt?.id)}
-              options={technicians.map<SearchableInstallerOption>(tech => ({
-                id: tech.installer.id,
-                name: tech.installer.name,
-                username: tech.installer.username,
-                assignedCount: tech.assignedCount,
-                maxLimit: tech.maxLimit,
-                isFull: tech.isFull,
-                area: tech.installer.area
-              }))}
-              placeholder="Tugaskan Terpilih Ke..."
-              searchPlaceholder="Cari nama atau username..."
-              isLoading={isLoadingInstallers}
-              disableFullOptions={enforceStrictQuotaLimit}
-              compact
-              allowEmptyOption
-              emptyOptionLabel="Tugaskan Terpilih Ke..."
-              ariaLabel="Pilih teknisi untuk penugasan massal"
-              className="w-full sm:w-auto sm:min-w-[220px]"
-              testId="leader-bulk-quick-installer-select"
-            />
-
-            <button
-              type="button"
-              data-testid="leader-bulk-quick-assign-btn"
-              aria-busy={isSubmittingAssign}
-              disabled={isSubmittingAssign || !isLeaderRole}
-              onClick={onExecuteBulkQuickAssign}
-              className={`mj-btn-leader-primary mj-btn-compact px-3.5 py-1.5 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed ${
-                isSubmittingAssign ? 'mj-btn-loading' : ''
-              }`}
-            >
-              {isSubmittingAssign ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <UserCheck className="w-3.5 h-3.5" />
-              )}
-              <span>{isSubmittingAssign ? 'Menyimpan...' : 'Tugaskan'}</span>
-            </button>
-          </div>
-        )}
-      </TableSelectionToolbar>
-
       {/* BODY: EMPTY STATE OR STITCH CARDS OR CLASSIC TABLE */}
       {filteredTickets.length === 0 ? (
         <div className="mj-enterprise-card rounded-2xl p-10 text-center space-y-3">
-          <div className="w-11 h-11 rounded-2xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] flex items-center justify-center mx-auto">
+          <div className="w-11 h-11 rounded-2xl bg-[#EAE8FF] dark:bg-[#2E1B59] text-[#5145A6] dark:text-[#dab9ff] flex items-center justify-center mx-auto">
             <Clock className="w-5 h-5" />
           </div>
           <div>
-            <h4 className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
+            <h4 className="font-bold text-sm text-[#26364A] dark:text-white">
               Tidak ada Work Order yang cocok dengan filter aktif
             </h4>
-            <p className="text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0] mt-1">
+            <p className="text-xs text-[#8492A5] dark:text-[#A79BC0] mt-1">
               Coba ubah filter Slot Waktu, Status, Kategori, atau kata kunci pencarian Anda.
             </p>
           </div>
@@ -553,14 +606,14 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
         <div className={`grid gap-3.5 ${isCompactUI ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-2'}`}>
           {paginatedTickets.map(t => {
             const isSelected = selectedTicketIds.includes(t.id);
-            const isUnassigned = !isTicketAssignedName(t.installerName);
+            const isUnassigned = !t.installerName;
             const instBadge = getInstallerBadgeInfo(t);
             const waBadge = getWhatsAppBadgeInfo(t);
             const slotIdx = normalizeSlotIndex(t.slotTime);
             const slotBadgeLabel = formatSlotBadgeLabel(t.slotTime);
 
-            const assignedTech = isTicketAssignedName(t.installerName)
-              ? techLookupMap.get(String(t.installerName).toLowerCase().trim())
+            const assignedTech = t.installerName
+              ? techLookupMap.get(t.installerName.toLowerCase().trim())
               : undefined;
 
             const sortedInlineCandidates = [...technicians].sort((a, b) => {
@@ -596,12 +649,12 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
             return (
               <div
                 key={t.id}
-                className={`rounded-2xl p-4 transition-all flex flex-col justify-between gap-3 shadow-[0_3px_12px_rgba(var(--theme-text-rgb),0.05)] ${
+                className={`rounded-2xl p-4 transition-all flex flex-col justify-between gap-3 shadow-[0_3px_12px_rgba(38,54,74,0.05)] ${
                   isSelected
-                    ? 'border-[1.5px] border-[var(--theme-primary)] dark:border-[#58149c] ring-2 ring-[#B7ACEB]/70 dark:ring-[#dab9ff]/70 bg-[var(--theme-bg)] dark:bg-[#27184A]'
+                    ? 'border-[1.5px] border-[#6657C8] dark:border-[#58149c] ring-2 ring-[#B7ACEB]/70 dark:ring-[#dab9ff]/70 bg-[#F4F7FB] dark:bg-[#27184A]'
                     : isUnassigned
-                    ? 'border border-[var(--theme-border)] dark:border-[#4b386b] bg-white dark:bg-[#1E1238] hover:border-[var(--theme-primary)] dark:hover:border-[#a380fe]'
-                    : 'border border-[var(--theme-border)] dark:border-[#3E246F] bg-white dark:bg-[#1E1238] hover:border-[#B7ACEB] dark:hover:border-[#d0bcff]'
+                    ? 'border border-[#DDE6F0] dark:border-[#4b386b] bg-white dark:bg-[#1E1238] hover:border-[#6657C8] dark:hover:border-[#a380fe]'
+                    : 'border border-[#DDE6F0] dark:border-[#3E246F] bg-white dark:bg-[#1E1238] hover:border-[#B7ACEB] dark:hover:border-[#d0bcff]'
                 }`}
               >
                 {/* Row 1: Checkbox + #WO + Category Pill + Slot/Status */}
@@ -613,12 +666,12 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                         checked={isSelected}
                         onChange={() => onToggleSelectTicket(t.id)}
                         aria-label={`Pilih ${t.woNumber}`}
-                        className="w-4 h-4 accent-[var(--theme-primary)] dark:accent-[#58149c] rounded border-[var(--theme-border)] dark:border-[#cec3d4] cursor-pointer shrink-0"
+                        className="w-4 h-4 accent-[#6657C8] dark:accent-[#58149c] rounded border-[#DCE3F2] dark:border-[#cec3d4] cursor-pointer shrink-0"
                       />
                       <button
                         type="button"
                         onClick={() => onSelectTicket(t)}
-                        className="font-mono font-extrabold text-[13.5px] text-[var(--theme-text-primary)] dark:text-white hover:text-[var(--theme-primary-deep)] dark:hover:text-[#dab9ff] hover:underline tabular-nums cursor-pointer"
+                        className="font-mono font-extrabold text-[13.5px] text-[#26364A] dark:text-white hover:text-[#5145A6] dark:hover:text-[#dab9ff] hover:underline tabular-nums cursor-pointer"
                       >
                         {t.woNumber}
                       </button>
@@ -626,7 +679,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           isUrgentOrIncident
                             ? 'bg-[#FCE9EB] dark:bg-rose-950/70 text-[#9B2C37] dark:text-rose-300'
-                            : 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
+                            : 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]'
                         }`}
                       >
                         {t.ticketCategory || 'FTTH'}
@@ -635,29 +688,20 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${instBadge.cls}`}
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${instBadge.cls}`}
                       >
-                        {instBadge.dot && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${instBadge.dot}`} />}
-                        <span>{instBadge.label}</span>
+                        {instBadge.label}
                       </span>
                     </div>
                   </div>
 
-                  {/* Primary Cluster Priority Strip (first info after checkbox/WO on mobile) */}
-                  <div className="flex flex-wrap items-center gap-1.5 pl-6">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#5B35B1] text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] leading-snug">
-                      <MapPin className="w-3 h-3 shrink-0" />
-                      <span>Cluster: {t.clusterName || t.area || '-'}</span>
-                    </span>
-                  </div>
-
                   {/* Secondary meta line: Slot Time & WA status */}
                   <div className="flex flex-wrap items-center gap-1.5 pl-6 text-[11px]">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold tabular-nums">
-                      <Clock className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#CEC0E8] font-semibold tabular-nums">
+                      <Clock className="w-3 h-3 text-[#5145A6] dark:text-[#dab9ff]" />
                       {slotBadgeLabel}
                     </span>
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-all duration-200 backdrop-blur-sm ${waBadge.cls}`}>
+                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${waBadge.cls}`}>
                       {waBadge.label}
                     </span>
                   </div>
@@ -665,7 +709,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
                 {/* Optional Real OTDR/OPM Telemetry Bar (Only shown if real OPM exists in DB) */}
                 {realOpm !== undefined && realOpm !== null && String(realOpm).trim() !== '' && (
-                  <div className="rounded-xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#120924] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#35105E] p-3 space-y-1">
+                  <div className="rounded-xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-none dark:bg-[#120924] text-[#26364A] dark:text-white border border-[#BDE4E8] dark:border-[#35105E] p-3 space-y-1">
                     <div className="flex items-center justify-between text-[10.5px] font-mono">
                       <span className="flex items-center gap-1.5 font-bold text-[#9D661F] dark:text-amber-300 uppercase">
                         <span className="w-2 h-2 rounded-full bg-amber-500 dark:bg-amber-400" />
@@ -676,7 +720,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                       </span>
                     </div>
                     {(t.remarksWOInstaller || t.technicalReport?.technicalDescription) && (
-                      <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#e8ddff] line-clamp-2">
+                      <p className="text-[11px] text-[#52647A] dark:text-[#e8ddff] line-clamp-2">
                         {t.remarksWOInstaller || t.technicalReport?.technicalDescription}
                       </p>
                     )}
@@ -690,31 +734,31 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                         <span>Kendala Lapangan ({t.kendalaReports.length})</span>
                       </span>
-                      <span className="font-mono text-[10px] text-[var(--theme-text-muted)] dark:text-amber-200/80">
+                      <span className="font-mono text-[10px] text-[#8492A5] dark:text-amber-200/80">
                         {t.kendalaReports[0]?.createdAt ? `${formatJakartaTimeOnly(t.kendalaReports[0].createdAt)} WIB` : ''}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--theme-text-primary)] dark:text-amber-100 line-clamp-2">
+                    <p className="text-[11px] text-[#26364A] dark:text-amber-100 line-clamp-2">
                       {t.kendalaReports[0]?.description}
                     </p>
                   </div>
                 )}
 
                 {/* Customer & Network Info Card */}
-                <div className="bg-[var(--theme-bg)] dark:bg-[#160D29] rounded-xl p-3 border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+                <div className="bg-[#F4F7FB] dark:bg-[#160D29] rounded-xl p-3 border border-[#DDE6F0] dark:border-[#35105E] space-y-2">
                   <div className="flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-extrabold text-xs flex items-center justify-center shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#EAE8FF] dark:bg-[#2E1B59] text-[#5145A6] dark:text-[#dab9ff] font-extrabold text-xs flex items-center justify-center shrink-0">
                         {getCustomerInitials(t.customerName)}
                       </div>
                       <div className="min-w-0">
                         <div
-                          className="font-bold text-[13.5px] text-[var(--theme-text-primary)] dark:text-white truncate"
+                          className="font-bold text-[13.5px] text-[#26364A] dark:text-white truncate"
                           style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                         >
                           {t.customerName}
                         </div>
-                        <div className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#CEC0E8] truncate tabular-nums">
+                        <div className="text-[11px] font-mono text-[#8492A5] dark:text-[#CEC0E8] truncate tabular-nums">
                           ID: {t.idCustomer || t.customerId || '-'} · {t.customerPhone || '-'}
                         </div>
                       </div>
@@ -733,10 +777,10 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   <button
                     type="button"
                     onClick={() => openCustomerAddressInGoogleMaps(t)}
-                    className="w-full flex items-start gap-1.5 text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-primary-deep)] dark:hover:text-[#dab9ff] text-left group cursor-pointer"
+                    className="w-full flex items-start gap-1.5 text-[11.5px] text-[#52647A] dark:text-[#CEC0E8] hover:text-[#5145A6] dark:hover:text-[#dab9ff] text-left group cursor-pointer"
                     title="Buka alamat pelanggan di Google Maps"
                   >
-                    <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0 mt-0.5" />
+                    <MapPin className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff] shrink-0 mt-0.5" />
                     <span className="line-clamp-2 group-hover:underline">
                       {[t.streetName, t.clusterName, t.area].filter(Boolean).join(', ') || 'Alamat belum tercatat'}
                     </span>
@@ -744,13 +788,13 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
 
                   {/* ODP / FAT Network Strip */}
                   {(t.fdtCode || t.fatCode || t.remarksAgent) && (
-                    <div className="pt-1.5 border-t border-[var(--theme-border)] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <span className="inline-flex items-center gap-1 font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#e8ddff]">
-                        <GitBranch className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                    <div className="pt-1.5 border-t border-[#DDE6F0] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-mono font-bold text-[#26364A] dark:text-[#e8ddff]">
+                        <GitBranch className="w-3 h-3 text-[#5145A6] dark:text-[#dab9ff]" />
                         {t.fatCode || t.fdtCode || 'ODP/FAT -'}
                       </span>
                       {t.fdtCode && t.fatCode && (
-                        <span className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+                        <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#CEC0E8]">
                           OLT/FDT: {t.fdtCode}
                         </span>
                       )}
@@ -763,14 +807,14 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   isLeaderRole ? (
                     <div className="space-y-2">
                       {/* Stitch Recommended Technician Selector Box */}
-                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4b386b]">
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#160D29] border border-[#DCE3F2] dark:border-[#4b386b]">
                         <div className="flex items-center gap-2 min-w-0 flex-1">
-                          <div className="w-7 h-7 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] flex items-center justify-center shrink-0">
+                          <div className="w-7 h-7 rounded-full bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff] flex items-center justify-center shrink-0">
                             <UserCheck className="w-3.5 h-3.5" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] uppercase">
+                              <span className="text-[10px] font-bold text-[#5145A6] dark:text-[#dab9ff] uppercase">
                                 {pendingInlineChoice[t.id] ? 'Teknisi Dipilih' : 'Rekomendasi Slot'}
                               </span>
                               {chosenTechObj && (
@@ -780,32 +824,28 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                               )}
                             </div>
                             <div className="relative flex items-center">
-                              <SearchableInstallerSelect
+                              <select
                                 value={chosenInstallerName}
-                                onChange={val =>
+                                onChange={e =>
                                   setPendingInlineChoice(prev => ({
                                     ...prev,
-                                    [t.id]: val
+                                    [t.id]: e.target.value
                                   }))
                                 }
-                                options={sortedInlineCandidates.map<SearchableInstallerOption>(tech => ({
-                                  id: tech.installer.id,
-                                  name: tech.installer.name,
-                                  username: tech.installer.username,
-                                  assignedCount: tech.assignedCount,
-                                  maxLimit: tech.maxLimit,
-                                  isFull: tech.isFull,
-                                  area: tech.installer.area
-                                }))}
-                                placeholder="Belum ada teknisi aktif"
-                                searchPlaceholder="Cari nama / username..."
-                                isLoading={isLoadingInstallers}
-                                compact
-                                ariaLabel={`Pilih teknisi untuk ${t.woNumber}`}
-                                className="w-full mt-0.5"
-                                triggerClassName="w-full bg-transparent px-0 py-0.5 font-bold text-xs text-[var(--theme-text-primary)] dark:text-white border-0 min-h-[26px]"
-                                testId={`inline-assign-select-${t.woNumber || t.id}`}
-                              />
+                                aria-label={`Pilih teknisi untuk ${t.woNumber}`}
+                                className="w-full appearance-none bg-transparent pr-5 py-0.5 font-bold text-xs text-[#26364A] dark:text-white focus:outline-hidden cursor-pointer truncate"
+                              >
+                                {sortedInlineCandidates.length === 0 ? (
+                                  <option value="">Belum ada teknisi aktif</option>
+                                ) : (
+                                  sortedInlineCandidates.map(tech => (
+                                    <option key={tech.installer.id} value={tech.installer.name} className="bg-white dark:bg-[#1E1238]">
+                                      {tech.installer.name} ({tech.assignedCount}/{tech.maxLimit} Slot{tech.isFull ? ' · PENUH' : ''})
+                                    </option>
+                                  ))
+                                )}
+                              </select>
+                              <ChevronDown className="w-3.5 h-3.5 text-[#8492A5] dark:text-[#7d7484] pointer-events-none absolute right-0" />
                             </div>
                           </div>
                         </div>
@@ -815,25 +855,21 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          disabled={!chosenInstallerName || isSubmittingAssign}
+                          disabled={!chosenInstallerName}
                           onClick={() => {
-                            if (!chosenInstallerName || isSubmittingAssign) return;
-                            onInlineAssign(t, chosenInstallerName, chosenTechObj?.installer.id);
+                            if (!chosenInstallerName) return;
+                            onInlineAssign(t, chosenInstallerName);
                             setPendingInlineChoice(prev => {
                               const next = { ...prev };
                               delete next[t.id];
                               return next;
                             });
                           }}
-                          className="mj-btn-leader-primary flex-1 py-2.5 px-3 text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          className="mj-btn-leader-primary flex-1 py-2.5 px-3 text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Zap className="w-3.5 h-3.5" />
                           <span>
-                            {isSubmittingAssign
-                              ? 'Menyimpan...'
-                              : chosenFirstName
-                              ? `Assign Cepat ke ${chosenFirstName}`
-                              : 'Assign Teknisi'}
+                            {chosenFirstName ? `Assign Cepat ke ${chosenFirstName}` : 'Assign Teknisi'}
                           </span>
                         </button>
 
@@ -842,7 +878,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                           onClick={() => onSelectTicket(t)}
                           className="mj-btn-leader-neutral mj-btn-compact px-3 py-2 text-xs flex items-center gap-1 cursor-pointer shrink-0"
                         >
-                          <Info className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                          <Info className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
                           <span>Detail</span>
                         </button>
 
@@ -872,7 +908,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   )
                 ) : (
                   <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+                    <span className="text-[11px] font-semibold text-[#8492A5] dark:text-[#CEC0E8]">
                       Sudah memiliki penugasan teknisi (kelola di Reassign WO)
                     </span>
                     <button
@@ -890,13 +926,13 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
         </div>
       ) : (
         /* CLASSIC TABLE VIEW (PRESERVED WITH COLUMN CUSTOMIZER & EXPANDABLE ROWS) */
-        <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] shadow-[0_2px_8px_rgba(var(--theme-text-rgb),0.04)] overflow-hidden">
+        <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] shadow-[0_2px_8px_rgba(38,54,74,0.04)] overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse mj-zebra-table">
-              <thead className="bg-[var(--theme-bg-secondary)] dark:bg-[#35105E] text-[var(--theme-text-secondary)] dark:text-white text-[11px] font-bold uppercase sticky top-0 z-10 border-b border-[var(--theme-border)] dark:border-[#431599] [&_button]:text-[var(--theme-text-primary)] dark:[&_button]:text-white [&_button:hover]:text-[var(--theme-primary-deep)] dark:[&_button:hover]:text-[#E9D5FF] [&_svg]:text-[var(--theme-primary-deep)]/90 dark:[&_svg]:text-white/90">
+              <thead className="bg-[#EDF3F8] dark:bg-[#35105E] text-[#52647A] dark:text-white text-[11px] font-bold uppercase sticky top-0 z-10 border-b border-[#DDE6F0] dark:border-[#431599] [&_button]:text-[#26364A] dark:[&_button]:text-white [&_button:hover]:text-[#5145A6] dark:[&_button:hover]:text-[#E9D5FF] [&_svg]:text-[#5145A6]/90 dark:[&_svg]:text-white/90">
                 <tr>{visibleColumns.map(col => renderHeaderCell(col))}</tr>
               </thead>
-              <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#2E1859]">
+              <tbody className="divide-y divide-[#DDE6F0] dark:divide-[#2E1859]">
                 {paginatedTickets.map(t => {
                   const { label, progressPercent } = classifyTicketOperational(t);
                   const isSelected = selectedTicketIds.includes(t.id);
@@ -904,8 +940,8 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                   return (
                     <React.Fragment key={t.id}>
                       <tr
-                        className={`transition-colors hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#261942] ${
-                          isSelected ? 'bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E]' : ''
+                        className={`transition-colors hover:bg-[#EDF3F8] dark:hover:bg-[#261942] ${
+                          isSelected ? 'bg-[#EAE8FF] dark:bg-[#2C1A4E]' : ''
                         }`}
                       >
                         {visibleColumns.map(col =>
@@ -913,34 +949,34 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                         )}
                       </tr>
                       {isExpanded && (
-                        <tr className="bg-[var(--theme-bg)] dark:bg-[#160D29]">
+                        <tr className="bg-[#F4F7FB] dark:bg-[#160D29]">
                           <td colSpan={visibleColumns.length} className="p-4">
                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                               <div className="space-y-1.5">
-                                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white block">
+                                <span className="font-bold text-[#26364A] dark:text-white block">
                                   Detail Lokasi &amp; Alamat Pelanggan
                                 </span>
-                                <div className="text-[var(--theme-text-secondary)] dark:text-[#CBD5E1]">
+                                <div className="text-[#52647A] dark:text-[#CBD5E1]">
                                   <strong>Alamat Lengkap:</strong> {t.streetName || '-'}
                                 </div>
-                                <div className="text-[var(--theme-text-secondary)] dark:text-[#CBD5E1]">
+                                <div className="text-[#52647A] dark:text-[#CBD5E1]">
                                   <strong>Patokan:</strong> {t.streetAlternatif || 'Tidak ada'}
                                 </div>
-                                <div className="text-[var(--theme-text-secondary)] dark:text-[#CBD5E1]">
+                                <div className="text-[#52647A] dark:text-[#CBD5E1]">
                                   <strong>Area &amp; Cluster:</strong> {t.area} · {t.clusterName || '-'}
                                 </div>
                                 <button
                                   type="button"
                                   onClick={() => openCustomerAddressInGoogleMaps(t)}
-                                  className="mj-btn-leader-neutral mj-btn-compact inline-flex items-center gap-1.5 px-3 py-1.5 mt-1 text-xs text-[var(--theme-primary-deep)] dark:text-[#dab9ff] rounded-lg cursor-pointer"
+                                  className="mj-btn-leader-neutral mj-btn-compact inline-flex items-center gap-1.5 px-3 py-1.5 mt-1 text-xs text-[#5145A6] dark:text-[#dab9ff] rounded-lg cursor-pointer"
                                 >
                                   <MapPin className="w-3.5 h-3.5" />
                                   <span>Buka di Google Maps</span>
                                 </button>
                               </div>
 
-                              <div className="space-y-1 font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CBD5E1]">
-                                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white block font-sans text-xs">
+                              <div className="space-y-1 font-mono text-[11px] text-[#52647A] dark:text-[#CBD5E1]">
+                                <span className="font-bold text-[#26364A] dark:text-white block font-sans text-xs">
                                   Data Jaringan &amp; Perangkat
                                 </span>
                                 <div>OLT / FDT Code: <strong>{t.fdtCode || '-'}</strong></div>
@@ -950,12 +986,12 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
                               </div>
 
                               <div className="space-y-1.5">
-                                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white block text-xs">
+                                <span className="font-bold text-[#26364A] dark:text-white block text-xs">
                                   Catatan &amp; Status Kerja (WIB)
                                 </span>
-                                <div className="p-2.5 rounded-lg bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#3E246F] text-[var(--theme-text-secondary)] dark:text-[#CBD5E1] text-[11px] space-y-1">
+                                <div className="p-2.5 rounded-lg bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#3E246F] text-[#52647A] dark:text-[#CBD5E1] text-[11px] space-y-1">
                                   <div>{t.remarksWOInstaller || t.remarksAgent || 'Belum ada catatan.'}</div>
-                                  <div className="pt-1 border-t border-[var(--theme-border)] dark:border-[#3E246F] flex flex-wrap gap-3 font-mono text-[10.5px]">
+                                  <div className="pt-1 border-t border-[#DDE6F0] dark:border-[#3E246F] flex flex-wrap gap-3 font-mono text-[10.5px]">
                                     <span>Status: <strong>{getTicketWorkStatus(t).status}</strong></span>
                                     <span>Check-in: <strong>{t.checkInAt ? formatJakartaTimeOnly(t.checkInAt) : '-'}</strong></span>
                                     <span>Check-out: <strong>{t.checkOutAt ? formatJakartaTimeOnly(t.checkOutAt) : '-'}</strong></span>
@@ -976,7 +1012,7 @@ export const LeaderAssignMatrixPanel: React.FC<LeaderAssignMatrixPanelProps> = (
       )}
 
       {/* PAGINATION FOOTER */}
-      <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] overflow-hidden shadow-[0_2px_6px_rgba(var(--theme-text-rgb),0.03)]">
+      <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] overflow-hidden shadow-[0_2px_6px_rgba(38,54,74,0.03)]">
         <PaginationBar
           currentPage={currentPage}
           totalPages={rowsPerPage === -1 ? 1 : totalPages}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ErrorDetails, sanitizeErrorMessage } from '../../services/errorSystem';
 import {
   AlertTriangle,
@@ -12,7 +12,6 @@ import {
   Terminal
 } from 'lucide-react';
 import { MoraJawsLogo } from './MoraJawsLogo';
-import { useModalLayer } from '../../hooks/useModalLayer';
 
 export interface GlobalErrorAlertProps {
   error: ErrorDetails | null;
@@ -28,23 +27,6 @@ export const GlobalErrorAlert: React.FC<GlobalErrorAlertProps> = ({
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
-  const alertActive = isOpen && Boolean(error);
-  const alertZ = useModalLayer(alertActive, {
-    tier: 'critical',
-    hidesBottomNav: true,
-    lockScroll: true
-  });
-
-  useEffect(() => {
-    if (!alertActive || typeof document === 'undefined') return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isRetrying) {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [alertActive, isRetrying, onClose]);
 
   if (!isOpen || !error) return null;
 
@@ -84,8 +66,7 @@ export const GlobalErrorAlert: React.FC<GlobalErrorAlertProps> = ({
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="alert-dialog-title"
-      style={{ zIndex: alertZ }}
-      className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-[#30104B]/65 backdrop-blur-[6px] animate-in fade-in duration-200"
+      className="fixed inset-0 z-[10000] flex items-end sm:items-center justify-center p-0 sm:p-5 bg-[#30104B]/65 backdrop-blur-[6px] animate-in fade-in duration-200"
     >
       {/* Click outside backdrop */}
       <div className="absolute inset-0" onClick={onClose} />

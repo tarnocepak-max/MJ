@@ -1,10 +1,4 @@
 import { Ticket, Contractor, User, CoverageArea, RootCauseCategory } from '../types/index.ts';
-import { stripBase64BlobsFromTicket } from '../utils/safeStorage';
-import {
-  ensureMutationIdempotencyKey,
-  recoverInterruptedSyncItems,
-  selectStaleCacheTicketsToKeep
-} from './offlineSyncEngineHelpers';
 
 export interface SyncQueueItem {
   id: string;
@@ -17,12 +11,6 @@ export interface SyncQueueItem {
   status: 'pending' | 'syncing' | 'synced' | 'failed';
   retryCount: number;
   error?: string;
-  lastError?: string;
-  idempotencyKey?: string;
-  nextRetryAt?: string;
-  baseUpdatedAt?: string;
-  conflictDetected?: boolean;
-  conflictReason?: string;
   user: {
     id: string;
     name: string;
@@ -120,22 +108,17 @@ export async function openOfflineDb(): Promise<IDBDatabase> {
 }
 
 /**
- * Save sanitized ticket snapshots into offline IndexedDB (bounded & stripped of Base64 blobs)
+ * Save full list of tickets into offline IndexedDB
  */
-export async function saveTicketsOffline(tickets: Ticket[], maxCachedTickets = 500): Promise<void> {
+export async function saveTicketsOffline(tickets: Ticket[]): Promise<void> {
   const db = await openOfflineDb();
-  const { kept } = selectStaleCacheTicketsToKeep(Array.isArray(tickets) ? tickets : [], {
-    maxTickets: maxCachedTickets,
-    maxAgeDays: 30
-  });
   return new Promise((resolve, reject) => {
     const tx = db.transaction('tickets', 'readwrite');
     const store = tx.objectStore('tickets');
 
-    kept.forEach(ticket => {
-      if (ticket && ticket.id) {
-        store.put(stripBase64BlobsFromTicket(ticket));
-      }
+    // Put each ticket
+    tickets.forEach(ticket => {
+      store.put(ticket);
     });
 
     tx.oncomplete = () => resolve();
@@ -144,44 +127,14 @@ export async function saveTicketsOffline(tickets: Ticket[], maxCachedTickets = 5
 }
 
 /**
- * Safely prunes stale synced ticket cache entries while ALWAYS preserving unsynced/pending tickets.
- */
-export async function cleanupStaleTicketCache(maxCachedTickets = 500, maxAgeDays = 14): Promise<number> {
-  const db = await openOfflineDb();
-  const all = await getOfflineTickets().catch(() => []);
-  if (all.length === 0) return 0;
-
-  const { kept, removedCount } = selectStaleCacheTicketsToKeep(all, {
-    maxTickets: maxCachedTickets,
-    maxAgeDays
-  });
-
-  if (removedCount === 0) return 0;
-
-  const keptIds = new Set(kept.map(t => t.id));
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('tickets', 'readwrite');
-    const store = tx.objectStore('tickets');
-    for (const item of all) {
-      if (item?.id && !keptIds.has(item.id)) {
-        store.delete(item.id);
-      }
-    }
-    tx.oncomplete = () => resolve(removedCount);
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
- * Save or update a single sanitized ticket offline
+ * Save or update a single ticket offline
  */
 export async function saveTicketOffline(ticket: Ticket): Promise<void> {
-  if (!ticket || !ticket.id) return;
   const db = await openOfflineDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction('tickets', 'readwrite');
     const store = tx.objectStore('tickets');
-    const req = store.put(stripBase64BlobsFromTicket(ticket));
+    const req = store.put(ticket);
 
     req.onsuccess = () => resolve();
     req.onerror = () => reject(req.error);
@@ -212,19 +165,10 @@ export async function addToSyncQueue(
   item: Omit<SyncQueueItem, 'id' | 'createdAt' | 'status' | 'retryCount'>
 ): Promise<SyncQueueItem> {
   const db = await openOfflineDb();
-  const createdAt = new Date().toISOString();
-  const idempotencyKey = ensureMutationIdempotencyKey({
-    explicitKey: item.idempotencyKey || item.payload?.idempotencyKey || item.payload?.entry?.idempotencyKey,
-    action: item.action,
-    entityId: item.entityId,
-    actorId: item.user?.id,
-    createdAt
-  });
   const queueItem: SyncQueueItem = {
     ...item,
-    idempotencyKey,
     id: 'sync-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7),
-    createdAt,
+    createdAt: new Date().toISOString(),
     status: 'pending',
     retryCount: 0
   };
@@ -251,61 +195,12 @@ export async function getPendingSyncQueue(): Promise<SyncQueueItem[]> {
 
     req.onsuccess = () => {
       const all: SyncQueueItem[] = req.result || [];
-      const pending = all.filter(i => i.status === 'pending' || i.status === 'failed' || i.status === 'syncing');
+      const pending = all.filter(i => i.status === 'pending' || i.status === 'failed');
       // Sort oldest first (FIFO)
       pending.sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
       resolve(pending);
     };
     req.onerror = () => reject(req.error);
-  });
-}
-
-/**
- * Recover any items left in 'syncing' state after an abrupt browser reload/crash.
- */
-export async function recoverInterruptedSyncQueueItems(): Promise<number> {
-  const db = await openOfflineDb();
-  const all = await getAllSyncQueue().catch(() => []);
-  const { recoveredItems, recoveredCount } = recoverInterruptedSyncItems(
-    all as any[]
-  );
-  if (recoveredCount === 0) return 0;
-
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('syncQueue', 'readwrite');
-    const store = tx.objectStore('syncQueue');
-    recoveredItems.forEach((item: any, idx: number) => {
-      if (all[idx]?.status === 'syncing') {
-        store.put(item);
-      }
-    });
-    tx.oncomplete = () => resolve(recoveredCount);
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
- * Reset failed items back to 'pending' when user explicitly clicks Retry / Retry Failed Queue.
- */
-export async function resetFailedQueueItemsForRetry(): Promise<number> {
-  const db = await openOfflineDb();
-  const all = await getAllSyncQueue().catch(() => []);
-  const failed = all.filter(i => i.status === 'failed');
-  if (failed.length === 0) return 0;
-
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('syncQueue', 'readwrite');
-    const store = tx.objectStore('syncQueue');
-    failed.forEach(item => {
-      store.put({
-        ...item,
-        status: 'pending',
-        retryCount: 0,
-        nextRetryAt: undefined
-      });
-    });
-    tx.oncomplete = () => resolve(failed.length);
-    tx.onerror = () => reject(tx.error);
   });
 }
 
@@ -428,7 +323,7 @@ export async function getSyncHistory(): Promise<SyncHistoryRecord[]> {
  * Default offline settings
  */
 export const DEFAULT_OFFLINE_SETTINGS: OfflineSettings = {
-  conflictResolution: 'server_wins',
+  conflictResolution: 'local_wins',
   autoSyncOnReconnect: true,
   simulateOffline: false,
   lastSyncedAt: null,
@@ -537,13 +432,9 @@ export async function importOfflineDbBackup(jsonString: string): Promise<{ succe
 
     if (Array.isArray(parsed.syncQueue) && parsed.syncQueue.length > 0) {
       const db = await openOfflineDb();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('syncQueue', 'readwrite');
-        const store = tx.objectStore('syncQueue');
-        parsed.syncQueue.forEach((item: SyncQueueItem) => store.put(item));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
+      const tx = db.transaction('syncQueue', 'readwrite');
+      const store = tx.objectStore('syncQueue');
+      parsed.syncQueue.forEach((item: SyncQueueItem) => store.put(item));
     }
 
     if (parsed.settings) {
@@ -613,46 +504,3 @@ export async function clearEntireOfflineDb(): Promise<void> {
     tx.onerror = () => reject(tx.error);
   });
 }
-
-/**
- * Store a key-value record in IndexedDB masterCache (used for legacy backups & local draft assets)
- */
-export async function putMasterCacheValue<T = any>(key: string, value: T): Promise<void> {
-  const db = await openOfflineDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('masterCache', 'readwrite');
-    const store = tx.objectStore('masterCache');
-    const req = store.put({ key, value, updatedAt: new Date().toISOString() });
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
-}
-
-/**
- * Read a key-value record from IndexedDB masterCache
- */
-export async function getMasterCacheValue<T = any>(key: string): Promise<T | null> {
-  const db = await openOfflineDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('masterCache', 'readonly');
-    const store = tx.objectStore('masterCache');
-    const req = store.get(key);
-    req.onsuccess = () => resolve(req.result ? (req.result.value as T) : null);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-/**
- * Remove a key-value record from IndexedDB masterCache
- */
-export async function deleteMasterCacheValue(key: string): Promise<void> {
-  const db = await openOfflineDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('masterCache', 'readwrite');
-    const store = tx.objectStore('masterCache');
-    const req = store.delete(key);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-  });
-}
-

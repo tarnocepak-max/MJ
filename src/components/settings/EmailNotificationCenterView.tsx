@@ -15,23 +15,17 @@ import {
   Smartphone,
   Save,
   Loader2,
+  Search,
   Play,
   Zap,
   Database,
   Lock,
+  Calendar,
   XCircle
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { getAuthHeaders } from '../../services/authService';
-import {
-  HeaderCategoryDropdown,
-  HeaderDateSortFilterPopover,
-  HeaderSearchPopover,
-  HeaderSortButton,
-  TableResetFilterButton
-} from '../common/InteractiveTableHeader';
-import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
 
 type EmailSubTab = 'general' | 'rules' | 'templates' | 'logs';
 
@@ -134,7 +128,7 @@ function statusBadgeMeta(status: string): { label: string; cls: string } {
     case 'queued':
       return {
         label: 'Queued',
-        cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-primary-border)] dark:bg-[#2E1459] dark:text-[#DAB9FF] dark:border-[#5B35B1]'
+        cls: 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-[#2E1459] dark:text-[#DAB9FF] dark:border-[#5B35B1]'
       };
     case 'processing':
       return {
@@ -240,57 +234,6 @@ export const EmailNotificationCenterView: React.FC = () => {
     status: 'ALL',
     search: ''
   });
-  const [logSort, setLogSort] = useState<SortState>({ column: null, direction: null });
-
-  const sortedLogs = React.useMemo(
-    () =>
-      sortDataArray(logs, logSort, (log, col) => {
-        switch (col) {
-          case 'createdAt':
-            return log.createdAt ? new Date(log.createdAt) : null;
-          case 'recipient':
-            return log.recipientName || log.recipientEmail || null;
-          case 'event':
-            return eventTypeLabel(log.notificationType) || log.relatedWoNumber || null;
-          case 'subject':
-            return log.subject || null;
-          case 'status':
-            return log.deliveryStatus || null;
-          case 'provider':
-            return log.providerMessageId || log.errorMessage || null;
-          default:
-            return null;
-        }
-      }),
-    [logs, logSort]
-  );
-
-  const activeLogFilterCount =
-    (logFilters.dateFrom ? 1 : 0) +
-    (logFilters.dateTo ? 1 : 0) +
-    (logFilters.role !== 'ALL' ? 1 : 0) +
-    (logFilters.notificationType !== 'ALL' ? 1 : 0) +
-    (logFilters.status !== 'ALL' ? 1 : 0) +
-    (logFilters.search.trim() ? 1 : 0);
-
-  const handleResetLogFilters = () => {
-    setLogFilters({
-      dateFrom: '',
-      dateTo: '',
-      role: 'ALL',
-      notificationType: 'ALL',
-      status: 'ALL',
-      search: ''
-    });
-    setLogSort({ column: null, direction: null });
-  };
-
-  const handleToggleLogSort = (col: string) => {
-    setLogSort(prev => ({
-      column: prev.column === col && getNextSortDirection(prev.direction) === null ? null : col,
-      direction: prev.column === col ? getNextSortDirection(prev.direction) : 'asc'
-    }));
-  };
 
   const loadConfigAndTemplates = useCallback(async () => {
     if (!isSuperadmin) return;
@@ -411,10 +354,10 @@ export const EmailNotificationCenterView: React.FC = () => {
         <div className="w-12 h-12 bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 rounded-2xl flex items-center justify-center mx-auto">
           <ShieldAlert className="w-6 h-6" />
         </div>
-        <h3 className="font-display font-extrabold text-base text-[var(--theme-text-primary)] dark:text-white">
+        <h3 className="font-display font-extrabold text-base text-[#26364A] dark:text-white">
           Akses Ditolak: Email Notification Center
         </h3>
-        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+        <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
           Konfigurasi automated email, template HTML, dan delivery logs hanya dapat diakses oleh <strong>Superadmin</strong>.
         </p>
       </div>
@@ -605,15 +548,15 @@ export const EmailNotificationCenterView: React.FC = () => {
       <div className="card-3d-lavender rounded-2xl p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--theme-primary-soft)] via-[var(--theme-secondary-soft)] to-[#E2ECFA] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:from-[#58149C] dark:via-[#431599] dark:to-[#240B47] dark:text-white flex items-center justify-center shrink-0">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#EAE8FF] via-[#DDF4F4] to-[#E2ECFA] text-[#5145A6] border border-[#C5BEEF] dark:border-transparent dark:from-[#58149C] dark:via-[#431599] dark:to-[#240B47] dark:text-white flex items-center justify-center shrink-0">
               <Mail className="w-6 h-6" />
             </div>
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
+                <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#26364A] dark:text-white tracking-tight">
                   Email Notification Center
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF] border border-[var(--theme-primary-border)] dark:border-[#5B35B1]">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-[#EAE8FF] text-[#5145A6] dark:bg-[#2E1459] dark:text-[#DAB9FF] border border-[#C5BEEF] dark:border-[#5B35B1]">
                   SUPERADMIN ONLY · WIB
                 </span>
                 {providerHealth && (
@@ -629,7 +572,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-2xl leading-relaxed">
+              <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] max-w-2xl leading-relaxed">
                 Otomasi notifikasi email berbasis queue untuk Daily Reset, New WO Leader, WO Assignment, WO Reassignment, dan Daily Summary.
               </p>
             </div>
@@ -638,10 +581,10 @@ export const EmailNotificationCenterView: React.FC = () => {
           {/* Master Switch */}
           <div className="mj-tactile-well px-4 py-3 rounded-xl flex items-center gap-3 shrink-0">
             <div>
-              <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+              <div className="text-xs font-extrabold text-[#26364A] dark:text-white">
                 Master Email System
               </div>
-              <div className="text-[11px] font-semibold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
+              <div className="text-[11px] font-semibold text-[#5145A6] dark:text-[#D8B4FE]">
                 {config.enabled ? 'Aktif (Auto-Queue Berjalan)' : 'Nonaktif (Ditangguhkan)'}
               </div>
             </div>
@@ -650,7 +593,7 @@ export const EmailNotificationCenterView: React.FC = () => {
               disabled={isSavingConfig || isLoading}
               onClick={() => void handleSaveConfig({ enabled: !config.enabled })}
               className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50 ${
-                config.enabled ? 'bg-[var(--theme-primary)] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
+                config.enabled ? 'bg-[#6657C8] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
               }`}
               title="Aktif/Nonaktifkan Sistem Email Otomatis"
             >
@@ -672,7 +615,7 @@ export const EmailNotificationCenterView: React.FC = () => {
           className={`px-3.5 py-2 min-h-[38px] rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
             subTab === 'general'
               ? 'btn-3d-primary text-white font-bold'
-              : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:bg-white/75 dark:hover:bg-[#261942]'
+              : 'text-[#52647A] dark:text-[#CEC0E8] hover:bg-white/75 dark:hover:bg-[#261942]'
           }`}
         >
           <Sliders className="w-3.5 h-3.5" />
@@ -685,7 +628,7 @@ export const EmailNotificationCenterView: React.FC = () => {
           className={`px-3.5 py-2 min-h-[38px] rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
             subTab === 'rules'
               ? 'btn-3d-primary text-white font-bold'
-              : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:bg-white/75 dark:hover:bg-[#261942]'
+              : 'text-[#52647A] dark:text-[#CEC0E8] hover:bg-white/75 dark:hover:bg-[#261942]'
           }`}
         >
           <Clock className="w-3.5 h-3.5" />
@@ -698,7 +641,7 @@ export const EmailNotificationCenterView: React.FC = () => {
           className={`px-3.5 py-2 min-h-[38px] rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
             subTab === 'templates'
               ? 'btn-3d-primary text-white font-bold'
-              : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:bg-white/75 dark:hover:bg-[#261942]'
+              : 'text-[#52647A] dark:text-[#CEC0E8] hover:bg-white/75 dark:hover:bg-[#261942]'
           }`}
         >
           <FileCode2 className="w-3.5 h-3.5" />
@@ -711,7 +654,7 @@ export const EmailNotificationCenterView: React.FC = () => {
           className={`px-3.5 py-2 min-h-[38px] rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
             subTab === 'logs'
               ? 'btn-3d-primary text-white font-bold'
-              : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:bg-white/75 dark:hover:bg-[#261942]'
+              : 'text-[#52647A] dark:text-[#CEC0E8] hover:bg-white/75 dark:hover:bg-[#261942]'
           }`}
         >
           <History className="w-3.5 h-3.5" />
@@ -720,7 +663,7 @@ export const EmailNotificationCenterView: React.FC = () => {
       </div>
 
       {isLoading ? (
-        <div className="card-3d-lavender rounded-2xl p-10 flex items-center justify-center gap-2 text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+        <div className="card-3d-lavender rounded-2xl p-10 flex items-center justify-center gap-2 text-xs font-bold text-[#5145A6] dark:text-[#DAB9FF]">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>Memuat konfigurasi Email Notification Center...</span>
         </div>
@@ -732,12 +675,12 @@ export const EmailNotificationCenterView: React.FC = () => {
           {subTab === 'general' && (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
               <div className="xl:col-span-7 card-3d-lavender rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E]">
                   <div>
-                    <h3 className="font-display font-extrabold text-sm text-[var(--theme-text-primary)] dark:text-white">
+                    <h3 className="font-display font-extrabold text-sm text-[#26364A] dark:text-white">
                       Identitas Pengirim &amp; Konfigurasi Utama
                     </h3>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                       Pengaturan nama pengirim, alamat email pengirim terverifikasi, reply-to, dan zona waktu.
                     </p>
                   </div>
@@ -745,7 +688,7 @@ export const EmailNotificationCenterView: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div className="space-y-1.5">
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
                       Sender Name
                     </label>
                     <input
@@ -753,12 +696,12 @@ export const EmailNotificationCenterView: React.FC = () => {
                       value={config.senderName}
                       onChange={e => setConfig(prev => ({ ...prev, senderName: e.target.value }))}
                       placeholder="MoraJaws Ops Dispatch"
-                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[var(--theme-bg)] dark:bg-[#160D29] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-bold text-[#26364A] dark:text-white focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
                       Sender Email
                     </label>
                     <input
@@ -766,12 +709,12 @@ export const EmailNotificationCenterView: React.FC = () => {
                       value={config.senderEmail}
                       onChange={e => setConfig(prev => ({ ...prev, senderEmail: e.target.value }))}
                       placeholder="noreply@domainanda.com"
-                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[var(--theme-bg)] dark:bg-[#160D29] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-bold text-[#26364A] dark:text-white focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
                       Reply-To Email
                     </label>
                     <input
@@ -779,23 +722,23 @@ export const EmailNotificationCenterView: React.FC = () => {
                       value={config.replyToEmail}
                       onChange={e => setConfig(prev => ({ ...prev, replyToEmail: e.target.value }))}
                       placeholder="ops-support@domainanda.com"
-                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[var(--theme-bg)] dark:bg-[#160D29] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-bold text-[#26364A] dark:text-white focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <label className="block text-[11px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
                       Default Timezone
                     </label>
-                    <div className="flex items-center justify-between px-3 py-2 rounded-xl tactile-debossed-input bg-[var(--theme-bg)] dark:bg-[#160D29] text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#D8B4FE]">
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-bold text-[#52647A] dark:text-[#D8B4FE]">
                       <span>Asia/Jakarta (WIB)</span>
-                      <Lock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#A78BFA]" />
+                      <Lock className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#A78BFA]" />
                     </div>
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                  <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                  <span className="text-[11px] text-[#8492A5] dark:text-[#A79BC0]">
                     {config.updatedAt
                       ? `Terakhir disimpan: ${new Date(config.updatedAt).toLocaleString('id-ID')}`
                       : 'Belum pernah disimpan'}
@@ -817,10 +760,10 @@ export const EmailNotificationCenterView: React.FC = () => {
                 <div className="card-3d-lavender rounded-2xl p-5 space-y-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <h3 className="font-display font-extrabold text-sm text-[var(--theme-text-primary)] dark:text-white">
+                      <h3 className="font-display font-extrabold text-sm text-[#26364A] dark:text-white">
                         Provider Status (Gmail SMTP · STARTTLS)
                       </h3>
-                      <p className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
+                      <p className="text-[10.5px] text-[#52647A] dark:text-[#CEC0E8] mt-0.5">
                         Test Connection memverifikasi SMTP &amp; mengirim email percobaan ke alamat pengirim sendiri.
                       </p>
                     </div>
@@ -843,14 +786,14 @@ export const EmailNotificationCenterView: React.FC = () => {
                   {providerHealth && (
                     <div className="space-y-2 text-xs">
                       <div className="mj-tactile-well p-3 rounded-xl flex items-center justify-between gap-2">
-                        <span className="font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Endpoint &amp; Enkripsi</span>
-                        <span className="font-mono text-[10.5px] font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                        <span className="font-bold text-[#52647A] dark:text-[#CEC0E8]">Endpoint &amp; Enkripsi</span>
+                        <span className="font-mono text-[10.5px] font-extrabold text-[#26364A] dark:text-white">
                           {providerHealth.smtpHost}:{providerHealth.smtpPort} · {providerHealth.smtpSecure ? 'SSL/TLS' : 'STARTTLS'}
                         </span>
                       </div>
 
                       <div className="mj-tactile-well p-3 rounded-xl flex items-center justify-between gap-2">
-                        <span className="font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">SMTP_USER (Server Secret)</span>
+                        <span className="font-bold text-[#52647A] dark:text-[#CEC0E8]">SMTP_USER (Server Secret)</span>
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
                             providerHealth.smtpUserConfigured
@@ -863,7 +806,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                       </div>
 
                       <div className="mj-tactile-well p-3 rounded-xl flex items-center justify-between gap-2">
-                        <span className="font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">SMTP_PASS (App Password)</span>
+                        <span className="font-bold text-[#52647A] dark:text-[#CEC0E8]">SMTP_PASS (App Password)</span>
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
                             providerHealth.smtpPassConfigured
@@ -877,7 +820,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                       </div>
 
                       <div className="mj-tactile-well p-3 rounded-xl flex items-center justify-between gap-2">
-                        <span className="font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Migration 019 Tables</span>
+                        <span className="font-bold text-[#52647A] dark:text-[#CEC0E8]">Migration 019 Tables</span>
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
                             providerHealth.dedicatedTablesReady
@@ -890,18 +833,18 @@ export const EmailNotificationCenterView: React.FC = () => {
                         </span>
                       </div>
 
-                      <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] space-y-1">
+                      <div className="p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[11px] text-[#52647A] dark:text-[#CEC0E8] space-y-1">
                         <div>
                           <span className="font-bold">Header From:</span>{' '}
-                          <span className="font-mono text-[var(--theme-text-primary)] dark:text-white">{providerHealth.resolvedFromPreview}</span>
+                          <span className="font-mono text-[#26364A] dark:text-white">{providerHealth.resolvedFromPreview}</span>
                         </div>
                         <div>
                           <span className="font-bold">Reply-To:</span>{' '}
-                          <span className="font-mono text-[var(--theme-text-primary)] dark:text-white">{providerHealth.resolvedReplyToPreview || '-'}</span>
+                          <span className="font-mono text-[#26364A] dark:text-white">{providerHealth.resolvedReplyToPreview || '-'}</span>
                         </div>
                         <div>
                           <span className="font-bold">Target Self-Test:</span>{' '}
-                          <span className="font-mono text-[var(--theme-text-primary)] dark:text-white">
+                          <span className="font-mono text-[#26364A] dark:text-white">
                             {providerHealth.resolvedSenderEmail || 'Belum dikonfigurasi'}
                           </span>
                         </div>
@@ -936,10 +879,10 @@ export const EmailNotificationCenterView: React.FC = () => {
                 {/* Send Test Email */}
                 <div className="card-3d-lavender rounded-2xl p-5 space-y-3">
                   <div>
-                    <h3 className="font-display font-extrabold text-sm text-[var(--theme-text-primary)] dark:text-white">
+                    <h3 className="font-display font-extrabold text-sm text-[#26364A] dark:text-white">
                       Send Test Email
                     </h3>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                       Uji pengiriman aktual via Gmail SMTP ke alamat email penerima menggunakan template aktif.
                     </p>
                   </div>
@@ -949,7 +892,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                       value={testRecipientEmail}
                       onChange={e => setTestRecipientEmail(e.target.value)}
                       placeholder="superadmin@gmail.com"
-                      className="flex-1 px-3 py-2 rounded-xl tactile-debossed-input bg-[var(--theme-bg)] dark:bg-[#160D29] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none"
+                      className="flex-1 px-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-bold text-[#26364A] dark:text-white focus:outline-none"
                     />
                     <button
                       type="button"
@@ -983,12 +926,12 @@ export const EmailNotificationCenterView: React.FC = () => {
           {/* ============================================================== */}
           {subTab === 'rules' && (
             <div className="card-3d-lavender rounded-2xl p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E]">
                 <div>
-                  <h3 className="font-display font-extrabold text-sm text-[var(--theme-text-primary)] dark:text-white">
+                  <h3 className="font-display font-extrabold text-sm text-[#26364A] dark:text-white">
                     Aturan Event &amp; Jadwal Pengiriman Otomatis
                   </h3>
-                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                     Aktifkan/nonaktifkan masing-masing event email beserta jadwal operasional WIB.
                   </p>
                 </div>
@@ -1008,16 +951,16 @@ export const EmailNotificationCenterView: React.FC = () => {
                 {/* 1. Daily Reset */}
                 <div className="mj-tactile-well p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                    <div className="text-xs font-extrabold text-[#26364A] dark:text-white">
                       1. Daily Reset Notification (Leader &amp; Installer)
                     </div>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                       Dikirim setelah proses Daily Reset WIB selesai. Maksimal 1 ringkasan per penerima per tanggal operasional.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WIB:</span>
+                      <span className="text-[10.5px] font-bold text-[#52647A] dark:text-[#CEC0E8]">WIB:</span>
                       <input
                         type="time"
                         value={config.rules.dailyReset.scheduleTime}
@@ -1030,7 +973,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                             }
                           }))
                         }
-                        className="px-2.5 py-1.5 rounded-lg tactile-debossed-input bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[var(--theme-text-primary)] dark:text-white"
+                        className="px-2.5 py-1.5 rounded-lg tactile-debossed-input bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[#26364A] dark:text-white"
                       />
                     </div>
                     <button
@@ -1054,7 +997,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                         }))
                       }
                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
-                        config.rules.dailyReset.enabled ? 'bg-[var(--theme-primary)] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
+                        config.rules.dailyReset.enabled ? 'bg-[#6657C8] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
                       }`}
                     >
                       <span
@@ -1069,10 +1012,10 @@ export const EmailNotificationCenterView: React.FC = () => {
                 {/* 2. New WO Leader */}
                 <div className="mj-tactile-well p-4 rounded-xl flex items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                    <div className="text-xs font-extrabold text-[#26364A] dark:text-white">
                       2. New WO Notification — Leader
                     </div>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                       Hanya dikirim saat WO baru berhasil dipetakan ke Contractor/Area Leader yang valid.
                     </p>
                   </div>
@@ -1085,7 +1028,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                       }))
                     }
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
-                      config.rules.newWoLeader.enabled ? 'bg-[var(--theme-primary)] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
+                      config.rules.newWoLeader.enabled ? 'bg-[#6657C8] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
                     }`}
                   >
                     <span
@@ -1099,10 +1042,10 @@ export const EmailNotificationCenterView: React.FC = () => {
                 {/* 3. WO Assigned Installer */}
                 <div className="mj-tactile-well p-4 rounded-xl flex items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                    <div className="text-xs font-extrabold text-[#26364A] dark:text-white">
                       3. WO Assignment Notification — Installer
                     </div>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                       Dikirim eksklusif kepada akun Installer yang ditunjuk saat Leader melakukan assignment WO.
                     </p>
                   </div>
@@ -1118,7 +1061,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                       }))
                     }
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
-                      config.rules.woAssignedInstaller.enabled ? 'bg-[var(--theme-primary)] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
+                      config.rules.woAssignedInstaller.enabled ? 'bg-[#6657C8] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
                     }`}
                   >
                     <span
@@ -1132,10 +1075,10 @@ export const EmailNotificationCenterView: React.FC = () => {
                 {/* 4. WO Reassignment */}
                 <div className="mj-tactile-well p-4 rounded-xl flex items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                    <div className="text-xs font-extrabold text-[#26364A] dark:text-white">
                       4. WO Reassignment Notification (Prev &amp; New Installer)
                     </div>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                       Mengirim pemberitahuan pengalihan kepada Installer lama dan baru hanya jika teknisi benar-benar berubah.
                     </p>
                   </div>
@@ -1148,7 +1091,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                       }))
                     }
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer shrink-0 ${
-                      config.rules.woReassigned.enabled ? 'bg-[var(--theme-primary)] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
+                      config.rules.woReassigned.enabled ? 'bg-[#6657C8] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
                     }`}
                   >
                     <span
@@ -1162,16 +1105,16 @@ export const EmailNotificationCenterView: React.FC = () => {
                 {/* 5. Daily Summary */}
                 <div className="mj-tactile-well p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+                    <div className="text-xs font-extrabold text-[#26364A] dark:text-white">
                       5. Daily Summary Operasional
                     </div>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                       Rekapitulasi Total WO, Assigned, Completed, Pending, Belum Dikerjakan, dan Bermasalah sesuai data database terkini.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">WIB:</span>
+                      <span className="text-[10.5px] font-bold text-[#52647A] dark:text-[#CEC0E8]">WIB:</span>
                       <input
                         type="time"
                         value={config.rules.dailySummary.scheduleTime}
@@ -1184,7 +1127,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                             }
                           }))
                         }
-                        className="px-2.5 py-1.5 rounded-lg tactile-debossed-input bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[var(--theme-text-primary)] dark:text-white"
+                        className="px-2.5 py-1.5 rounded-lg tactile-debossed-input bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[#26364A] dark:text-white"
                       />
                     </div>
                     <button
@@ -1208,7 +1151,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                         }))
                       }
                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
-                        config.rules.dailySummary.enabled ? 'bg-[var(--theme-primary)] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
+                        config.rules.dailySummary.enabled ? 'bg-[#6657C8] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
                       }`}
                     >
                       <span
@@ -1231,13 +1174,13 @@ export const EmailNotificationCenterView: React.FC = () => {
               {/* Left 5 cols: Selector + Editor */}
               <div className="xl:col-span-5 card-3d-lavender rounded-2xl p-5 space-y-4">
                 <div className="space-y-2">
-                  <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
                     Pilih Template Email (7 Skenario)
                   </label>
                   <select
                     value={selectedTemplateKey}
                     onChange={e => setSelectedTemplateKey(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl text-xs font-bold bg-[var(--theme-bg)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-primary-border)] dark:border-[#4A258D] focus:outline-none"
+                    className="w-full px-3 py-2.5 rounded-xl text-xs font-bold bg-[#F4F7FB] dark:bg-[#160D29] text-[#26364A] dark:text-white border border-[#C5BEEF] dark:border-[#4A258D] focus:outline-none"
                   >
                     {templates.map(tpl => (
                       <option key={tpl.templateKey} value={tpl.templateKey}>
@@ -1246,7 +1189,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                     ))}
                   </select>
                   {selectedTemplate && (
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                       {selectedTemplate.description}
                     </p>
                   )}
@@ -1255,8 +1198,8 @@ export const EmailNotificationCenterView: React.FC = () => {
                 {/* Enable/Disable Template */}
                 <div className="mj-tactile-well p-3 rounded-xl flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">Enable Notification Template</div>
-                    <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <div className="text-xs font-bold text-[#26364A] dark:text-white">Enable Notification Template</div>
+                    <div className="text-[10.5px] text-[#52647A] dark:text-[#CEC0E8]">
                       {draftTplEnabled ? 'Template aktif untuk event terkait' : 'Template dinonaktifkan'}
                     </div>
                   </div>
@@ -1265,7 +1208,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                     disabled={isSavingTemplate}
                     onClick={() => void handleSaveTemplate(!draftTplEnabled)}
                     className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
-                      draftTplEnabled ? 'bg-[var(--theme-primary)] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
+                      draftTplEnabled ? 'bg-[#6657C8] dark:bg-[#58149C]' : 'bg-[#CBD5E1] dark:bg-[#35105E]'
                     }`}
                   >
                     <span
@@ -1279,7 +1222,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                 {/* Editor Fields */}
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
                       Subject Email
                     </label>
                     <input
@@ -1287,12 +1230,12 @@ export const EmailNotificationCenterView: React.FC = () => {
                       value={draftSubject}
                       onFocus={() => setActiveField('subject')}
                       onChange={e => setDraftSubject(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[var(--theme-bg)] dark:bg-[#160D29] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-bold text-[#26364A] dark:text-white focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
                       Greeting
                     </label>
                     <input
@@ -1300,12 +1243,12 @@ export const EmailNotificationCenterView: React.FC = () => {
                       value={draftGreeting}
                       onFocus={() => setActiveField('greeting')}
                       onChange={e => setDraftGreeting(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[var(--theme-bg)] dark:bg-[#160D29] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-bold text-[#26364A] dark:text-white focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
                       Body Content
                     </label>
                     <textarea
@@ -1313,12 +1256,12 @@ export const EmailNotificationCenterView: React.FC = () => {
                       value={draftBodyIntro}
                       onFocus={() => setActiveField('bodyIntro')}
                       onChange={e => setDraftBodyIntro(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[var(--theme-bg)] dark:bg-[#160D29] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                    <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
                       Footer Note
                     </label>
                     <textarea
@@ -1326,23 +1269,23 @@ export const EmailNotificationCenterView: React.FC = () => {
                       value={draftFooterText}
                       onFocus={() => setActiveField('footerText')}
                       onChange={e => setDraftFooterText(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[var(--theme-bg)] dark:bg-[#160D29] text-xs font-medium text-[var(--theme-text-primary)] dark:text-white focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-medium text-[#26364A] dark:text-white focus:outline-none"
                     />
                   </div>
                 </div>
 
                 {/* Placeholders */}
                 <div className="space-y-1.5">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
                     Sisipkan Placeholder ke "{activeField}"
                   </div>
-                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
+                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E]">
                     {placeholders.map(p => (
                       <button
                         key={p.token}
                         type="button"
                         onClick={() => handleInsertPlaceholder(p.token)}
-                        className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-white hover:bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] dark:hover:bg-[#3F1C78] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#5B35B1] cursor-pointer transition-colors"
+                        className="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-white hover:bg-[#EAE8FF] dark:bg-[#2E1459] dark:hover:bg-[#3F1C78] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DDE6F0] dark:border-[#5B35B1] cursor-pointer transition-colors"
                         title={`${p.label} — Contoh: ${p.example}`}
                       >
                         {p.token}
@@ -1394,17 +1337,17 @@ export const EmailNotificationCenterView: React.FC = () => {
 
               {/* Right 7 cols: Live HTML Preview (DEMO) */}
               <div className="xl:col-span-7 card-3d-lavender rounded-2xl p-5 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E]">
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-extrabold bg-cyan-50 text-cyan-700 border border-cyan-200 dark:bg-cyan-950/60 dark:text-cyan-300 dark:border-cyan-700">
                         DEMO PREVIEW
                       </span>
-                      <span className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
+                      <span className="text-xs font-extrabold text-[#26364A] dark:text-white truncate">
                         Live Rendered HTML Preview
                       </span>
                     </div>
-                    <div className="text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                    <div className="text-[11px] font-mono text-[#52647A] dark:text-[#CEC0E8] truncate">
                       Subject: {previewSubject || '-'}
                     </div>
                   </div>
@@ -1416,7 +1359,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
                         previewViewport === 'desktop'
                           ? 'btn-3d-primary text-white'
-                          : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
+                          : 'text-[#52647A] dark:text-[#CEC0E8]'
                       }`}
                     >
                       <Monitor className="w-3.5 h-3.5" />
@@ -1428,7 +1371,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
                         previewViewport === 'mobile'
                           ? 'btn-3d-primary text-white'
-                          : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
+                          : 'text-[#52647A] dark:text-[#CEC0E8]'
                       }`}
                     >
                       <Smartphone className="w-3.5 h-3.5" />
@@ -1464,7 +1407,7 @@ export const EmailNotificationCenterView: React.FC = () => {
           {subTab === 'logs' && (
             <div className="space-y-4">
               {/* Queue Summary & Actions */}
-              <div className="card-3d-lavender rounded-2xl p-4 sm:p-5">
+              <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2">
                     {[
@@ -1477,7 +1420,7 @@ export const EmailNotificationCenterView: React.FC = () => {
                     ].map(stat => (
                       <span
                         key={stat.key}
-                        className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-[var(--theme-bg)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border border-[var(--theme-border)] dark:border-[#35105E]"
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-[#F4F7FB] dark:bg-[#160D29] text-[#26364A] dark:text-white border border-[#DDE6F0] dark:border-[#35105E]"
                       >
                         {stat.label}: {queueCounts[stat.key] || 0}
                       </span>
@@ -1485,10 +1428,6 @@ export const EmailNotificationCenterView: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <TableResetFilterButton
-                      activeCount={activeLogFilterCount}
-                      onReset={handleResetLogFilters}
-                    />
                     <button
                       type="button"
                       disabled={isProcessingQueue}
@@ -1509,201 +1448,175 @@ export const EmailNotificationCenterView: React.FC = () => {
                     </button>
                   </div>
                 </div>
+
+                {/* Filters */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                  <div className="lg:col-span-2 relative">
+                    <Search className="w-3.5 h-3.5 text-[#8492A5] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={logFilters.search}
+                      onChange={e => setLogFilters(prev => ({ ...prev, search: e.target.value }))}
+                      placeholder="Cari WO Number, email, provider ID..."
+                      className="w-full pl-8 pr-3 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-semibold text-[#26364A] dark:text-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-[#8492A5] shrink-0" />
+                    <input
+                      type="date"
+                      value={logFilters.dateFrom}
+                      onChange={e => setLogFilters(prev => ({ ...prev, dateFrom: e.target.value }))}
+                      className="w-full px-2.5 py-2 rounded-xl tactile-debossed-input bg-[#F4F7FB] dark:bg-[#160D29] text-xs font-mono text-[#26364A] dark:text-white"
+                      title="Tanggal Mulai"
+                    />
+                  </div>
+
+                  <select
+                    value={logFilters.role}
+                    onChange={e => setLogFilters(prev => ({ ...prev, role: e.target.value }))}
+                    className="px-2.5 py-2 rounded-xl text-xs font-bold bg-[#F4F7FB] dark:bg-[#160D29] text-[#26364A] dark:text-white border border-[#DDE6F0] dark:border-[#35105E]"
+                  >
+                    <option value="ALL">Semua Role</option>
+                    <option value="leader">Leader</option>
+                    <option value="installer">Installer</option>
+                    <option value="super_admin">Superadmin</option>
+                  </select>
+
+                  <select
+                    value={logFilters.notificationType}
+                    onChange={e => setLogFilters(prev => ({ ...prev, notificationType: e.target.value }))}
+                    className="px-2.5 py-2 rounded-xl text-xs font-bold bg-[#F4F7FB] dark:bg-[#160D29] text-[#26364A] dark:text-white border border-[#DDE6F0] dark:border-[#35105E]"
+                  >
+                    <option value="ALL">Semua Jenis Event</option>
+                    <option value="daily_reset">Daily Reset</option>
+                    <option value="new_wo_leader">New WO Leader</option>
+                    <option value="wo_assigned_installer">WO Assignment</option>
+                    <option value="wo_reassigned">WO Reassignment</option>
+                    <option value="daily_summary">Daily Summary</option>
+                    <option value="test_email">Test Email</option>
+                  </select>
+
+                  <select
+                    value={logFilters.status}
+                    onChange={e => setLogFilters(prev => ({ ...prev, status: e.target.value }))}
+                    className="px-2.5 py-2 rounded-xl text-xs font-bold bg-[#F4F7FB] dark:bg-[#160D29] text-[#26364A] dark:text-white border border-[#DDE6F0] dark:border-[#35105E]"
+                  >
+                    <option value="ALL">Semua Status</option>
+                    <option value="queued">Queued</option>
+                    <option value="processing">Processing</option>
+                    <option value="sent">Sent</option>
+                    <option value="delivered">Delivered</option>
+                    <option value="retry_pending">Retry Pending</option>
+                    <option value="failed">Failed</option>
+                    <option value="skipped">Skipped</option>
+                  </select>
+                </div>
               </div>
 
-              {/* Logs Table with Embedded Header Controls */}
+              {/* Logs Table */}
               <div className="card-3d-lavender rounded-2xl overflow-hidden">
                 {isLoadingLogs ? (
-                  <div className="p-10 flex items-center justify-center gap-2 text-xs font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                  <div className="p-10 flex items-center justify-center gap-2 text-xs font-bold text-[#5145A6] dark:text-[#DAB9FF]">
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>Memuat Email Delivery Logs...</span>
+                  </div>
+                ) : logs.length === 0 ? (
+                  <div className="p-10 text-center space-y-2">
+                    <Mail className="w-8 h-8 text-[#8492A5] mx-auto" />
+                    <div className="text-xs font-bold text-[#26364A] dark:text-white">
+                      Belum ada riwayat pengiriman email yang sesuai filter
+                    </div>
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+                      Aktifkan modul email notification atau kirim test email untuk memantau log secara real-time.
+                    </p>
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
-                        <tr className="bg-[var(--theme-bg)] dark:bg-[#160D29] border-b border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-extrabold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#A79BC0]">
-                          <th className="py-3 px-4 whitespace-nowrap">
-                            <HeaderDateSortFilterPopover
-                              label="Waktu (WIB)"
-                              sortActive={logSort.column === 'createdAt'}
-                              sortDir={logSort.column === 'createdAt' ? logSort.direction : null}
-                              onCycleSort={() => handleToggleLogSort('createdAt')}
-                              exactDate=""
-                              dateFrom={logFilters.dateFrom}
-                              dateTo={logFilters.dateTo}
-                              onChangeDates={next =>
-                                setLogFilters(prev => ({
-                                  ...prev,
-                                  dateFrom: next.dateFrom,
-                                  dateTo: next.dateTo
-                                }))
-                              }
-                              supportsExactDate={false}
-                            />
-                          </th>
-                          <th className="py-3 px-4 whitespace-nowrap">
-                            <HeaderCategoryDropdown
-                              label="Penerima & Role"
-                              value={logFilters.role}
-                              allLabel="Semua Role"
-                              options={[
-                                { value: 'leader', label: 'Leader' },
-                                { value: 'installer', label: 'Installer' },
-                                { value: 'super_admin', label: 'Superadmin' }
-                              ]}
-                              onChange={val => setLogFilters(prev => ({ ...prev, role: val }))}
-                              sortActive={logSort.column === 'recipient'}
-                              sortDir={logSort.column === 'recipient' ? logSort.direction : null}
-                              onCycleSort={() => handleToggleLogSort('recipient')}
-                            />
-                          </th>
-                          <th className="py-3 px-4 whitespace-nowrap">
-                            <HeaderCategoryDropdown
-                              label="Event / WO"
-                              value={logFilters.notificationType}
-                              allLabel="Semua Jenis Event"
-                              options={[
-                                { value: 'daily_reset', label: 'Daily Reset' },
-                                { value: 'new_wo_leader', label: 'New WO Leader' },
-                                { value: 'wo_assigned_installer', label: 'WO Assignment' },
-                                { value: 'wo_reassigned', label: 'WO Reassignment' },
-                                { value: 'daily_summary', label: 'Daily Summary' },
-                                { value: 'test_email', label: 'Test Email' }
-                              ]}
-                              onChange={val => setLogFilters(prev => ({ ...prev, notificationType: val }))}
-                              sortActive={logSort.column === 'event'}
-                              sortDir={logSort.column === 'event' ? logSort.direction : null}
-                              onCycleSort={() => handleToggleLogSort('event')}
-                            />
-                          </th>
-                          <th className="py-3 px-4 whitespace-nowrap">
-                            <HeaderSearchPopover
-                              label="Subject"
-                              value={logFilters.search}
-                              onChange={val => setLogFilters(prev => ({ ...prev, search: val }))}
-                              placeholder="Cari WO Number, email, provider ID..."
-                              sortActive={logSort.column === 'subject'}
-                              sortDir={logSort.column === 'subject' ? logSort.direction : null}
-                              onCycleSort={() => handleToggleLogSort('subject')}
-                            />
-                          </th>
-                          <th className="py-3 px-4 whitespace-nowrap">
-                            <HeaderCategoryDropdown
-                              label="Status"
-                              value={logFilters.status}
-                              allLabel="Semua Status"
-                              options={[
-                                { value: 'queued', label: 'Queued' },
-                                { value: 'processing', label: 'Processing' },
-                                { value: 'sent', label: 'Sent' },
-                                { value: 'delivered', label: 'Delivered' },
-                                { value: 'retry_pending', label: 'Retry Pending' },
-                                { value: 'failed', label: 'Failed' },
-                                { value: 'skipped', label: 'Skipped' }
-                              ]}
-                              onChange={val => setLogFilters(prev => ({ ...prev, status: val }))}
-                              sortActive={logSort.column === 'status'}
-                              sortDir={logSort.column === 'status' ? logSort.direction : null}
-                              onCycleSort={() => handleToggleLogSort('status')}
-                            />
-                          </th>
-                          <th className="py-3 px-4 whitespace-nowrap">
-                            <HeaderSortButton
-                              label="Provider ID / Error"
-                              sortActive={logSort.column === 'provider'}
-                              sortDir={logSort.column === 'provider' ? logSort.direction : null}
-                              onCycleSort={() => handleToggleLogSort('provider')}
-                            />
-                          </th>
+                        <tr className="bg-[#F4F7FB] dark:bg-[#160D29] border-b border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-extrabold uppercase tracking-wider text-[#52647A] dark:text-[#A79BC0]">
+                          <th className="py-3 px-4">Waktu (WIB)</th>
+                          <th className="py-3 px-4">Penerima &amp; Role</th>
+                          <th className="py-3 px-4">Event / WO</th>
+                          <th className="py-3 px-4">Subject</th>
+                          <th className="py-3 px-4">Status</th>
+                          <th className="py-3 px-4">Provider ID / Error</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#35105E]">
-                        {sortedLogs.length === 0 ? (
-                          <tr>
-                            <td colSpan={6} className="p-10 text-center space-y-2">
-                              <Mail className="w-8 h-8 text-[var(--theme-text-muted)] mx-auto" />
-                              <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
-                                Belum ada riwayat pengiriman email yang sesuai filter
-                              </div>
-                              <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                                Aktifkan modul email notification, kirim test email, atau reset filter pada header kolom.
-                              </p>
-                            </td>
-                          </tr>
-                        ) : (
-                          sortedLogs.map(log => {
-                            const badge = statusBadgeMeta(log.deliveryStatus);
-                            return (
-                              <tr key={log.id} className="hover:bg-[var(--theme-surface-soft)] dark:hover:bg-[#22123F]/60">
-                                <td className="py-3 px-4 font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] whitespace-nowrap">
-                                  {new Date(log.createdAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })}
-                                </td>
-                                <td className="py-3 px-4">
-                                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">
-                                    {log.recipientName || '-'}
+                      <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#35105E]">
+                        {logs.map(log => {
+                          const badge = statusBadgeMeta(log.deliveryStatus);
+                          return (
+                            <tr key={log.id} className="hover:bg-[#F8FAFD] dark:hover:bg-[#22123F]/60">
+                              <td className="py-3 px-4 font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8] whitespace-nowrap">
+                                {new Date(log.createdAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })}
+                              </td>
+                              <td className="py-3 px-4">
+                                <div className="font-bold text-[#26364A] dark:text-white">
+                                  {log.recipientName || '-'}
+                                </div>
+                                <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+                                  {log.recipientEmail || '(tanpa email)'} ·{' '}
+                                  <span className="uppercase font-mono">{log.recipientRole || '-'}</span>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                <div className="font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                                  {eventTypeLabel(log.notificationType)}
+                                </div>
+                                {log.relatedWoNumber && (
+                                  <div className="text-[11px] font-mono text-[#26364A] dark:text-white">
+                                    {log.relatedWoNumber}
                                   </div>
-                                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                                    {log.recipientEmail || '(tanpa email)'} ·{' '}
-                                    <span className="uppercase font-mono">{log.recipientRole || '-'}</span>
+                                )}
+                                {(log.metadata?.previousInstaller || log.metadata?.newInstaller) && (
+                                  <div className="text-[10px] text-[#52647A] dark:text-[#CEC0E8]">
+                                    {log.metadata?.previousInstaller ? `${log.metadata.previousInstaller} → ` : ''}
+                                    {log.metadata?.newInstaller || '-'}
                                   </div>
-                                </td>
-                                <td className="py-3 px-4 whitespace-nowrap">
-                                  <div className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                                    {eventTypeLabel(log.notificationType)}
+                                )}
+                              </td>
+                              <td className="py-3 px-4 max-w-[260px]">
+                                <div className="truncate font-semibold text-[#26364A] dark:text-white" title={log.subject}>
+                                  {log.subject}
+                                </div>
+                                {log.metadata?.eventId && (
+                                  <div className="text-[10px] font-mono text-[#8492A5] truncate" title={String(log.metadata.eventId)}>
+                                    Evt: {String(log.metadata.eventId)}
                                   </div>
-                                  {log.relatedWoNumber && (
-                                    <div className="text-[11px] font-mono text-[var(--theme-text-primary)] dark:text-white">
-                                      {log.relatedWoNumber}
-                                    </div>
-                                  )}
-                                  {(log.metadata?.previousInstaller || log.metadata?.newInstaller) && (
-                                    <div className="text-[10px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                                      {log.metadata?.previousInstaller ? `${log.metadata.previousInstaller} → ` : ''}
-                                      {log.metadata?.newInstaller || '-'}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="py-3 px-4 max-w-[260px]">
-                                  <div className="truncate font-semibold text-[var(--theme-text-primary)] dark:text-white" title={log.subject}>
-                                    {log.subject}
+                                )}
+                              </td>
+                              <td className="py-3 px-4 whitespace-nowrap">
+                                <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold border ${badge.cls}`}>
+                                  {badge.label}
+                                </span>
+                                {log.metadata?.processedAt && (
+                                  <div className="text-[9.5px] font-mono text-[#8492A5] mt-0.5">
+                                    {new Date(log.metadata.processedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB
                                   </div>
-                                  {log.metadata?.eventId && (
-                                    <div className="text-[10px] font-mono text-[var(--theme-text-muted)] truncate" title={String(log.metadata.eventId)}>
-                                      Evt: {String(log.metadata.eventId)}
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="py-3 px-4 whitespace-nowrap">
-                                  <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold border ${badge.cls}`}>
-                                    {badge.label}
-                                  </span>
-                                  {log.metadata?.processedAt && (
-                                    <div className="text-[9.5px] font-mono text-[var(--theme-text-muted)] mt-0.5">
-                                      {new Date(log.metadata.processedAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB
-                                    </div>
-                                  )}
-                                </td>
-                                <td className="py-3 px-4 max-w-[240px]">
-                                  {log.providerMessageId && (
-                                    <div className="text-[10.5px] font-mono text-emerald-700 dark:text-emerald-300 truncate">
-                                      ID: {log.providerMessageId}
-                                    </div>
-                                  )}
-                                  {log.errorMessage && (
-                                    <div className="text-[10.5px] text-rose-600 dark:text-rose-300 flex items-start gap-1">
-                                      <XCircle className="w-3 h-3 shrink-0 mt-0.5" />
-                                      <span className="line-clamp-2">{log.errorMessage}</span>
-                                    </div>
-                                  )}
-                                  {!log.providerMessageId && !log.errorMessage && (
-                                    <span className="text-[11px] text-[var(--theme-text-muted)]">-</span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })
-                        )}
+                                )}
+                              </td>
+                              <td className="py-3 px-4 max-w-[240px]">
+                                {log.providerMessageId && (
+                                  <div className="text-[10.5px] font-mono text-emerald-700 dark:text-emerald-300 truncate">
+                                    ID: {log.providerMessageId}
+                                  </div>
+                                )}
+                                {log.errorMessage && (
+                                  <div className="text-[10.5px] text-rose-600 dark:text-rose-300 flex items-start gap-1">
+                                    <XCircle className="w-3 h-3 shrink-0 mt-0.5" />
+                                    <span className="line-clamp-2">{log.errorMessage}</span>
+                                  </div>
+                                )}
+                                {!log.providerMessageId && !log.errorMessage && (
+                                  <span className="text-[11px] text-[#8492A5]">-</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

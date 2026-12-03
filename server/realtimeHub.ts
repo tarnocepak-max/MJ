@@ -229,7 +229,8 @@ export class RealtimeSandboxHub {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no'
+      'X-Accel-Buffering': 'no',
+      'Access-Control-Allow-Origin': '*'
     });
 
     // Disable socket idle timeout for long-lived streaming

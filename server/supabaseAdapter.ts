@@ -1,25 +1,12 @@
-import crypto from 'crypto';
-import { getSupabaseBackendClient, getSupabaseClientConfigDiagnostic } from './supabaseClient.ts';
+import { getSupabaseBackendClient } from './supabaseClient.ts';
 import type { ServerUser } from '../server.ts';
-import {
-  doesAreaScopeMatch,
-  doesContractorScopeMatch,
-  formatScopeLabel,
-  isAreaMatch,
-  isContractorMatch,
-  mapSupabaseMessageToModel
-} from './appFlowHelpers.ts';
+import { isAreaMatch, isContractorMatch, mapSupabaseMessageToModel } from './appFlowHelpers.ts';
 import {
   attachClassificationMetadata,
   classifyWorkOrderServer,
   getJakartaDateStringServer,
   type WoClassification
 } from './woClassificationService.ts';
-import {
-  canonicalCustomerKey,
-  computeNonDestructiveCustomerMerge,
-  extractWhitelistPayloadFromObject
-} from '../src/services/importWhitelistCore.ts';
 
 // ==============================================================================
 // MORAJAWS SUPABASE DATA ACCESS LAYER & HARDENED ADAPTER
@@ -33,19 +20,6 @@ export const PROTECTED_PRODUCTION_WO_IDS = new Set<string>([
   'wo_imp_1793825458959_262dei'
 ]);
 
-export type SupabaseErrorCategory =
-  | 'not_configured'
-  | 'starting_up'
-  | 'timeout'
-  | 'network'
-  | 'schema'
-  | 'auth_key'
-  | 'permission'
-  | 'validation'
-  | 'duplicate'
-  | 'not_found'
-  | 'internal';
-
 export interface SupabaseOpError {
   code: string;
   message: string;
@@ -54,12 +28,7 @@ export interface SupabaseOpError {
   httpStatus?: number;
   table?: string;
   operation?: string;
-  category?: SupabaseErrorCategory;
-  correlationId?: string;
-  timestamp?: string;
   isConnectionError?: boolean;
-  isStartingUp?: boolean;
-  isTimeout?: boolean;
   isSchemaError?: boolean;
   isDuplicate?: boolean;
   isNotFound?: boolean;
@@ -82,9 +51,6 @@ export interface BulkImportResult {
   skippedDuplicates: number;
   invalidCount: number;
   failedCount: number;
-  partialSuccess?: boolean;
-  importedWoNumbers: string[];
-  failedWoNumbers: string[];
   duplicateInFileWoNumbers: string[];
   duplicateExistingWoNumbers: string[];
   invalidRows: Array<{ index: number; reason: string; rawWo?: string }>;
@@ -100,53 +66,14 @@ export interface DateValidationResult {
 
 /**
  * Classifies Supabase / PostgREST errors into structured, distinguishable categories.
- * Differentiates startup/recovery (57P03 / COMING_UP), timeouts, network failures,
- * missing schema, auth key / permission / RLS, validation, duplicate conflicts, and not found.
+ * Differentiates network connection, missing schema, permission/RLS, validation, duplicate conflicts, and not found.
  */
 export function classifySupabaseError(
   error: any,
-  context?: { table?: string; operation?: string; correlationId?: string }
+  context?: { table?: string; operation?: string }
 ): SupabaseOpError {
-  const rawCode = String(error?.code || error?.cause?.code || '').trim();
-  const code = rawCode.toUpperCase();
-  const rawMsg = String(error?.message || error?.cause?.message || '').trim();
-  const msg = rawMsg.toLowerCase();
-  const rawName = String(error?.name || '').toLowerCase();
-  const upstreamStatus = Number(error?.status || error?.statusCode || 0);
-  const correlationId = context?.correlationId || `sb_${crypto.randomBytes(6).toString('hex')}`;
-  const timestamp = new Date().toISOString();
-
-  const isStartingUp =
-    code === '57P03' ||
-    code === '57P01' ||
-    code === '53300' ||
-    code === 'PGRST000' ||
-    code === 'PGRST001' ||
-    code === 'PGRST002' ||
-    code === 'PGRST003' ||
-    upstreamStatus === 502 ||
-    upstreamStatus === 503 ||
-    upstreamStatus === 504 ||
-    msg.includes('starting up') ||
-    msg.includes('shutting down') ||
-    msg.includes('coming_up') ||
-    msg.includes('service unavailable') ||
-    msg.includes('bad gateway') ||
-    msg.includes('gateway timeout') ||
-    msg.includes('project is paused') ||
-    msg.includes('could not connect') ||
-    msg.includes('connection terminated');
-
-  const isTimeout =
-    rawName === 'timeouterror' ||
-    rawName === 'aborterror' ||
-    code === 'ETIMEDOUT' ||
-    code === 'UND_ERR_CONNECT_TIMEOUT' ||
-    code === 'REQUEST_TIMEOUT' ||
-    msg.includes('etimedout') ||
-    msg.includes('timeout') ||
-    msg.includes('timed out') ||
-    msg.includes('melebihi batas waktu');
+  const code = String(error?.code || '').toUpperCase();
+  const msg = String(error?.message || '').toLowerCase();
 
   const isSchemaError =
     code === 'PGRST205' ||
@@ -157,17 +84,9 @@ export function classifySupabaseError(
     msg.includes('does not exist') ||
     msg.includes('relation');
 
-  const isAuthKeyError =
-    code === 'PGRST301' ||
-    code === '28P01' ||
-    code === '28000' ||
-    msg.includes('invalid api key') ||
-    msg.includes('apikey') ||
-    (msg.includes('jwt') && (msg.includes('expired') || msg.includes('invalid') || msg.includes('malformed')));
-
   const isPermissionError =
-    isAuthKeyError ||
     code === '42501' ||
+    code === 'PGRST301' ||
     msg.includes('permission denied') ||
     msg.includes('row-level security') ||
     msg.includes('insufficient privilege');
@@ -193,38 +112,16 @@ export function classifySupabaseError(
     msg.includes('no rows') ||
     msg.includes('not found');
 
-  const isNetworkTransport =
-    isStartingUp ||
-    isTimeout ||
-    code.startsWith('08') ||
-    code === 'ECONNREFUSED' ||
-    code === 'ENOTFOUND' ||
-    code === 'EAI_AGAIN' ||
-    code === 'ECONNRESET' ||
-    code === 'EPIPE' ||
+  const isConnectionError =
     msg.includes('fetch failed') ||
     msg.includes('failed to fetch') ||
-    msg.includes('enotfound') ||
-    msg.includes('eai_again') ||
+    msg.includes('network') ||
     msg.includes('econnrefused') ||
-    msg.includes('econnreset') ||
-    msg.includes('network');
+    msg.includes('etimedout') ||
+    code === 'ECONNREFUSED' ||
+    code === 'ETIMEDOUT';
 
-  const isConnectionError = isNetworkTransport;
-  const isNotConfigured = code === 'NOT_CONFIGURED';
-  const isUnavailable = isConnectionError || isSchemaError || isNotConfigured || isAuthKeyError;
-
-  let category: SupabaseErrorCategory = 'internal';
-  if (isNotConfigured) category = 'not_configured';
-  else if (isStartingUp) category = 'starting_up';
-  else if (isTimeout) category = 'timeout';
-  else if (isNetworkTransport) category = 'network';
-  else if (isSchemaError) category = 'schema';
-  else if (isAuthKeyError) category = 'auth_key';
-  else if (isPermissionError) category = 'permission';
-  else if (isDuplicate) category = 'duplicate';
-  else if (isValidationError) category = 'validation';
-  else if (isNotFound) category = 'not_found';
+  const isUnavailable = isConnectionError || isSchemaError || code === 'NOT_CONFIGURED';
 
   let httpStatus = 500;
   if (isUnavailable) {
@@ -237,24 +134,17 @@ export function classifySupabaseError(
     httpStatus = 400;
   } else if (isNotFound) {
     httpStatus = 404;
-  } else if (upstreamStatus >= 400 && upstreamStatus < 600) {
-    httpStatus = upstreamStatus;
   }
 
   return {
-    code: rawCode || (upstreamStatus ? `HTTP_${upstreamStatus}` : isTimeout ? 'ETIMEDOUT' : 'DB_ERROR'),
-    message: rawMsg || (upstreamStatus ? `Database gateway error (HTTP ${upstreamStatus})` : 'Database operation failed'),
+    code: error?.code || 'DB_ERROR',
+    message: error?.message || 'Database operation failed',
     details: error?.details || undefined,
     hint: error?.hint || undefined,
     httpStatus,
     table: context?.table,
     operation: context?.operation,
-    category,
-    correlationId,
-    timestamp,
     isConnectionError,
-    isStartingUp,
-    isTimeout,
     isSchemaError,
     isDuplicate,
     isNotFound,
@@ -289,17 +179,7 @@ export function isValidCalendarDate(year: number, month: number, day: number): b
  * - Never returns today's date if input is empty or invalid
  */
 export function toDateOnlyString(val: unknown): string | null {
-  if (val === null || val === undefined || val === '') return null;
-  if (val instanceof Date) {
-    if (Number.isNaN(val.getTime())) return null;
-    const dtf = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Jakarta',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    });
-    return dtf.format(val);
-  }
+  if (!val) return null;
   const str = String(val).trim();
   if (!str || str === '-' || str === 'null' || str === 'undefined') return null;
 
@@ -389,43 +269,24 @@ export function parseAndValidateDateForUpdate(val: unknown, fieldName: string): 
  * Normalizes WO Number for canonical deduplication.
  * Strips outer whitespace, converts to uppercase, removes internal spaces.
  */
-export function normalizeWoNumber(rawWo?: unknown): string {
-  if (rawWo === null || rawWo === undefined) return '';
-  if (typeof rawWo !== 'string' && typeof rawWo !== 'number') return '';
-  return String(rawWo).trim().toUpperCase().replace(/\s+/g, '');
+export function normalizeWoNumber(rawWo?: string | null): string {
+  if (!rawWo || typeof rawWo !== 'string') return '';
+  return rawWo.trim().toUpperCase().replace(/\s+/g, '');
 }
 
 /**
  * Lowercased canonical WO key for case-insensitive and space-free deduplication.
  */
-export function canonicalWoKey(rawWo?: unknown): string {
-  if (rawWo === null || rawWo === undefined) return '';
-  if (typeof rawWo !== 'string' && typeof rawWo !== 'number') return '';
-  return String(rawWo).trim().toLowerCase().replace(/\s+/g, '');
-}
-
-function normalizeString(value: unknown, fieldName = 'input'): string {
-  if (typeof value !== 'string') {
-    throw new Error(`Invalid string input for ${fieldName}`);
-  }
-  return value.replace(/\s+/g, ' ').trim();
-}
-
-function optionalNormalizedString(value: unknown): string | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.replace(/\s+/g, ' ').trim();
-  return trimmed || undefined;
+export function canonicalWoKey(rawWo?: string | null): string {
+  if (!rawWo || typeof rawWo !== 'string') return '';
+  return rawWo.trim().toLowerCase().replace(/\s+/g, '');
 }
 
 /**
  * Escapes PostgREST ILIKE pattern metacharacters so identifiers are matched
  * exactly rather than treating user-supplied '%' or '_' as wildcards.
  */
-function escapePostgrestLikeValue(value: unknown): string {
-  if (typeof value !== 'string') {
-    throw new Error('Invalid string input for escapePostgrestLikeValue');
-  }
+function escapePostgrestLikeValue(value: string): string {
   return value.replace(/[\\%_]/g, '\\$&');
 }
 
@@ -549,7 +410,6 @@ export function postgresRowToUser(row: any): ServerUser {
     mustChangePassword: Boolean(row.must_change_password),
     sessionVersion,
     isDeleted: Boolean(row.is_deleted),
-    isArchived: Boolean(row.is_archived),
     deletedAt: row.deleted_at || undefined,
     deletedBy: row.deleted_by || undefined,
     deletionReason: row.deletion_reason || undefined,
@@ -587,9 +447,9 @@ export function ticketToPostgresRow(ticket: any): Record<string, any> {
     leaderId: ticket.leaderId || null,
     leaderContact: ticket.leaderContact || null,
     installerId: ticket.installerId || null,
-    installerUid: ticket.installerUid || ticket.installerId || null,
-    assignedTo: ticket.assignedTo || ticket.installerName || null,
-    assignedToUid: ticket.assignedToUid || ticket.installerId || null,
+    installerUid: ticket.installerUid || null,
+    assignedTo: ticket.assignedTo || null,
+    assignedToUid: ticket.assignedToUid || null,
     progressReports: Array.isArray(ticket.progressReports) ? ticket.progressReports : [],
     kendalaReports: Array.isArray(ticket.kendalaReports) ? ticket.kendalaReports : [],
     reportStatusId: ticket.reportStatusId || null,
@@ -619,157 +479,125 @@ export function ticketToPostgresRow(ticket: any): Record<string, any> {
     distributedAt: ticket.distributedAt || null,
     distributedBy: ticket.distributedBy || null,
     closedById: ticket.closedById || null,
-    approvalHistory: Array.isArray(ticket.approvalHistory) ? ticket.approvalHistory : [],
-    reopenedAt: ticket.reopenedAt || null,
-    reopenedBy: ticket.reopenedBy || null,
-    reopenedById: ticket.reopenedById || null,
-    reopenCount: typeof ticket.reopenCount === 'number' ? ticket.reopenCount : 0,
-    reopenHistory: Array.isArray(ticket.reopenHistory) ? ticket.reopenHistory : [],
     houseLocation: ticket.houseLocation || null,
     fatLocation: ticket.fatLocation || null,
-    rescheduledFromWoId: ticket.rescheduledFromWoId || null,
-    rescheduledFromWoNumber: ticket.rescheduledFromWoNumber || null,
-    originalWoId: ticket.originalWoId || null,
-    originalWoNumber: ticket.originalWoNumber || null,
-    rescheduledToWoId: ticket.rescheduledToWoId || null,
-    rescheduledToWoNumber: ticket.rescheduledToWoNumber || null,
-    rescheduledAt: ticket.rescheduledAt || null,
-    rescheduledBy: ticket.rescheduledBy || null,
-    rescheduledById: ticket.rescheduledById || null,
-    rescheduleReason: ticket.rescheduleReason || null,
-    isRescheduledReplacement: typeof ticket.isRescheduledReplacement === 'boolean'
-      ? ticket.isRescheduledReplacement
-      : Boolean(ticket.rescheduledFromWoId),
-    isRescheduledSuperseded: typeof ticket.isRescheduledSuperseded === 'boolean'
-      ? ticket.isRescheduledSuperseded
-      : Boolean(ticket.rescheduledToWoId),
     ...(ticket.payload && typeof ticket.payload === 'object' ? ticket.payload : {})
   };
 
-  const safeText = (v: unknown): string | null => {
-    if (v === null || v === undefined) return null;
-    const s = String(v).trim();
-    return s.length > 0 ? s : null;
-  };
-  const contractorVal = safeText(ticket.contractorName ?? ticket.contactorName);
-  const woNumStr = safeText(ticket.woNumber) || safeText(ticket.workOrderNumber) || '';
-  const workOrderNumStr = safeText(ticket.workOrderNumber) || woNumStr || null;
-  const custIdStr = safeText(ticket.idCustomer) || safeText(ticket.customerId);
-  const chatMsgCount = typeof ticket.chatMessagesCount === 'number' && Number.isFinite(ticket.chatMessagesCount)
-    ? Math.max(0, Math.floor(ticket.chatMessagesCount))
-    : 0;
+  const contractorVal = ticket.contractorName ?? ticket.contactorName ?? null;
+  const contactorVal = ticket.contactorName ?? ticket.contractorName ?? null;
 
   return {
-    id: safeText(ticket.id) || ('wo_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)),
-    wo_number: woNumStr,
-    work_order_number: workOrderNumStr,
-    id_customer: custIdStr,
-    customer_id: safeText(ticket.customerId) || custIdStr,
-    ticket_number: safeText(ticket.ticketNumber),
+    id: ticket.id || ('wo_' + Date.now() + '_' + Math.random().toString(36).substring(2, 8)),
+    wo_number: ticket.woNumber || ticket.workOrderNumber,
+    work_order_number: ticket.workOrderNumber || ticket.woNumber || null,
+    id_customer: ticket.idCustomer || ticket.customerId || null,
+    customer_id: ticket.customerId || ticket.idCustomer || null,
+    ticket_number: ticket.ticketNumber || null,
     ticket_date: toDateOnlyString(ticket.ticketDate),
     date: toDateOnlyString(ticket.date),
     appointment_date: toDateOnlyString(ticket.appointmentDate),
-    date_upload: safeText(ticket.dateUpload),
-    file_name: safeText(ticket.fileName),
-    agent_id: safeText(ticket.agentId),
+    date_upload: ticket.dateUpload || null,
+    file_name: ticket.fileName || null,
+    agent_id: ticket.agentId || null,
 
     // Customer
-    customer_name: safeText(ticket.customerName) || safeText(ticket.endUserName),
-    end_user_name: safeText(ticket.endUserName) || safeText(ticket.customerName),
-    customer_phone: safeText(ticket.customerPhone),
-    customer_contact1: safeText(ticket.customerContact1) || safeText(ticket.customerPhone),
-    customer_contact2: safeText(ticket.customerContact2),
-    customer_contact3: safeText(ticket.customerContact3),
-    customer_phone_normalized: safeText(ticket.customerPhoneNormalized),
-    street_name: safeText(ticket.streetName),
-    street_alternatif: safeText(ticket.streetAlternatif),
-    address: safeText(ticket.address),
-    city: safeText(ticket.city),
-    postal_code: safeText(ticket.postalCode),
-    cluster_name: safeText(ticket.clusterName),
-    area: safeText(ticket.area),
+    customer_name: ticket.customerName || ticket.endUserName || null,
+    end_user_name: ticket.endUserName || ticket.customerName || null,
+    customer_phone: ticket.customerPhone || null,
+    customer_contact1: ticket.customerContact1 || ticket.customerPhone || null,
+    customer_contact2: ticket.customerContact2 || null,
+    customer_contact3: ticket.customerContact3 || null,
+    customer_phone_normalized: ticket.customerPhoneNormalized || null,
+    street_name: ticket.streetName || null,
+    street_alternatif: ticket.streetAlternatif || null,
+    address: ticket.address || null,
+    city: ticket.city || null,
+    postal_code: ticket.postalCode || null,
+    cluster_name: ticket.clusterName || null,
+    area: ticket.area || null,
 
     // Schedule & Category
-    appointment_type: safeText(ticket.appointmentType),
-    slot_time: safeText(ticket.slotTime),
-    ticket_category: safeText(ticket.ticketCategory),
-    initial_ticket_category: safeText(ticket.initialTicketCategory),
+    appointment_type: ticket.appointmentType || null,
+    slot_time: ticket.slotTime || null,
+    ticket_category: ticket.ticketCategory || null,
+    initial_ticket_category: ticket.initialTicketCategory || null,
 
     // Telecom FTTH
-    installation_type: safeText(ticket.installationType),
-    service_type: safeText(ticket.serviceType),
-    homepass_type: safeText(ticket.homepassType),
-    homepass_detail_id: safeText(ticket.homepassDetailId),
-    olt_code: safeText(ticket.oltCode),
-    fdt_code: safeText(ticket.fdtCode),
-    fat_code: safeText(ticket.fatCode),
-    fat_port: safeText(ticket.fatPort),
-    dropcore_length: safeText(ticket.dropcoreLength),
-    plan: safeText(ticket.plan),
-    service_aging_maintenance: safeText(ticket.serviceAgingMaintenance),
-    vendor_name: safeText(ticket.vendorName),
-    router: safeText(ticket.router),
-    ont_brand: safeText(ticket.ontBrand),
-    ont_model: safeText(ticket.ontModel),
-    router_brand: safeText(ticket.routerBrand),
-    router_model: safeText(ticket.routerModel),
-    router_serial_number: safeText(ticket.routerSerialNumber),
-    stb1_sn: safeText(ticket.stb1Sn),
-    stb1_mac: safeText(ticket.stb1Mac),
-    stb2_sn: safeText(ticket.stb2Sn),
-    stb2_mac: safeText(ticket.stb2Mac),
-    stb3_sn: safeText(ticket.stb3Sn),
-    stb3_mac: safeText(ticket.stb3Mac),
-    ont_serial_number: safeText(ticket.ontSerialNumber),
-    ont_mac_address: safeText(ticket.ontMacAddress),
-    rg_serial_number: safeText(ticket.rgSerialNumber),
-    rg_mac_address: safeText(ticket.rgMacAddress),
+    installation_type: ticket.installationType || null,
+    service_type: ticket.serviceType || null,
+    homepass_type: ticket.homepassType || null,
+    homepass_detail_id: ticket.homepassDetailId || null,
+    olt_code: ticket.oltCode || null,
+    fdt_code: ticket.fdtCode || null,
+    fat_code: ticket.fatCode || null,
+    fat_port: ticket.fatPort || null,
+    dropcore_length: ticket.dropcoreLength || null,
+    plan: ticket.plan || null,
+    service_aging_maintenance: ticket.serviceAgingMaintenance || null,
+    vendor_name: ticket.vendorName || null,
+    router: ticket.router || null,
+    ont_brand: ticket.ontBrand || null,
+    ont_model: ticket.ontModel || null,
+    router_brand: ticket.routerBrand || null,
+    router_model: ticket.routerModel || null,
+    router_serial_number: ticket.routerSerialNumber || null,
+    stb1_sn: ticket.stb1Sn || null,
+    stb1_mac: ticket.stb1Mac || null,
+    stb2_sn: ticket.stb2Sn || null,
+    stb2_mac: ticket.stb2Mac || null,
+    stb3_sn: ticket.stb3Sn || null,
+    stb3_mac: ticket.stb3Mac || null,
+    ont_serial_number: ticket.ontSerialNumber || null,
+    ont_mac_address: ticket.ontMacAddress || null,
+    rg_serial_number: ticket.rgSerialNumber || null,
+    rg_mac_address: ticket.rgMacAddress || null,
 
     // Contractors & Technicians
-    contractor_id: safeText(ticket.contractorId),
+    contractor_id: ticket.contractorId || null,
     contractor_name: contractorVal,
-    contactor_name: contractorVal,
-    leader_name: safeText(ticket.leaderName),
-    corlap_name: safeText(ticket.corlapName),
-    corlap_contact: safeText(ticket.corlapContact),
-    installer_id: safeText(ticket.installerId),
-    installer_uid: safeText(ticket.installerUid) || safeText(ticket.installerId),
-    assigned_to: safeText(ticket.assignedTo) || safeText(ticket.installerName),
-    assigned_to_uid: safeText(ticket.assignedToUid) || safeText(ticket.installerId),
-    installer_name: safeText(ticket.installerName),
-    installer_contact: safeText(ticket.installerContact),
-    installer_contact2: safeText(ticket.installerContact2),
-    installer_email: safeText(ticket.installerEmail),
-    date_assign_agent: safeText(ticket.dateAssignAgent),
-    date_assign_technician: safeText(ticket.dateAssignTechnician),
-    assigned_at: safeText(ticket.assignedAt),
-    assigned_by: safeText(ticket.assignedBy),
-    reassigned_at: safeText(ticket.reassignedAt),
-    reassigned_by: safeText(ticket.reassignedBy),
-    reassignment_reason: safeText(ticket.reassignmentReason),
+    contactor_name: contactorVal,
+    leader_name: ticket.leaderName || null,
+    corlap_name: ticket.corlapName || null,
+    corlap_contact: ticket.corlapContact || null,
+    installer_id: ticket.installerId || null,
+    installer_uid: ticket.installerUid || ticket.installerId || null,
+    assigned_to: ticket.assignedTo || ticket.installerName || null,
+    assigned_to_uid: ticket.assignedToUid || ticket.installerId || null,
+    installer_name: ticket.installerName || null,
+    installer_contact: ticket.installerContact || null,
+    installer_contact2: ticket.installerContact2 || null,
+    installer_email: ticket.installerEmail || null,
+    date_assign_agent: ticket.dateAssignAgent || null,
+    date_assign_technician: ticket.dateAssignTechnician || null,
+    assigned_at: ticket.assignedAt || null,
+    assigned_by: ticket.assignedBy || null,
+    reassigned_at: ticket.reassignedAt || null,
+    reassigned_by: ticket.reassignedBy || null,
+    reassignment_reason: ticket.reassignmentReason || null,
 
     // Operational Statuses
-    distribution_status: safeText(ticket.distributionStatus) || 'pending',
-    distribution_notes: safeText(ticket.distributionNotes),
-    status_wo_agent: safeText(ticket.statusWOAgent) || 'Pending',
-    status_wo_installer: safeText(ticket.statusWOInstaller) || 'Unassigned',
-    status_whatsapp: safeText(ticket.statusWhatsApp) || 'not_prepared',
-    remarks_wo_installer: safeText(ticket.remarksWOInstaller),
-    remarks_agent: safeText(ticket.remarksAgent),
-    remarks: safeText(ticket.remarks),
+    distribution_status: ticket.distributionStatus || 'pending',
+    distribution_notes: ticket.distributionNotes || null,
+    status_wo_agent: ticket.statusWOAgent || 'Pending',
+    status_wo_installer: ticket.statusWOInstaller || 'Unassigned',
+    status_whatsapp: ticket.statusWhatsApp || 'not_prepared',
+    remarks_wo_installer: ticket.remarksWOInstaller || null,
+    remarks_agent: ticket.remarksAgent || null,
+    remarks: ticket.remarks || null,
 
     // WhatsApp Tracking
-    wa_message_preview: safeText(ticket.waMessagePreview),
-    wa_generated_url: safeText(ticket.waGeneratedUrl),
-    wa_last_opened_at: safeText(ticket.waLastOpenedAt),
-    wa_confirmed_at: safeText(ticket.waConfirmedAt),
-    wa_confirmed_by: safeText(ticket.waConfirmedBy),
-    wa_confirmation_notes: safeText(ticket.waConfirmationNotes),
+    wa_message_preview: ticket.waMessagePreview || null,
+    wa_generated_url: ticket.waGeneratedUrl || null,
+    wa_last_opened_at: ticket.waLastOpenedAt || null,
+    wa_confirmed_at: ticket.waConfirmedAt || null,
+    wa_confirmed_by: ticket.waConfirmedBy || null,
+    wa_confirmation_notes: ticket.waConfirmationNotes || null,
 
     // Chat stats & Sessions
-    chat_messages_count: chatMsgCount,
-    last_message_at: safeText(ticket.lastMessageAt),
-    last_message_snippet: safeText(ticket.lastMessageSnippet),
+    chat_messages_count: typeof ticket.chatMessagesCount === 'number' ? ticket.chatMessagesCount : 0,
+    last_message_at: ticket.lastMessageAt || null,
+    last_message_snippet: ticket.lastMessageSnippet || null,
     check_in_at: ticket.checkInAt || null,
     work_session_status: ticket.workSessionStatus || null,
     work_sessions: Array.isArray(ticket.workSessions) ? ticket.workSessions : [],
@@ -790,9 +618,9 @@ export function ticketToPostgresRow(ticket: any): Record<string, any> {
     deleted_by: ticket.deletedBy || null,
     deletion_reason: ticket.deletionReason || null,
 
-    // Dynamic unmapped headers & batch (strict whitelist mode ignores extra columns)
-    unmapped_headers: [],
-    additional_fields: {},
+    // Dynamic unmapped headers & batch
+    unmapped_headers: Array.isArray(ticket.unmappedHeaders) ? ticket.unmappedHeaders : [],
+    additional_fields: ticket.additionalFields && typeof ticket.additionalFields === 'object' ? ticket.additionalFields : {},
     imported_at: ticket.importedAt || null,
     import_date: toDateOnlyString(ticket.importDate),
     import_batch_id: ticket.importBatchId || null,
@@ -904,10 +732,7 @@ export function postgresRowToTicket(row: any): any {
     statusWOInstaller: row.status_wo_installer || 'Unassigned',
     statusWhatsApp: row.status_whatsapp || 'not_prepared',
     remarksWOInstaller: row.remarks_wo_installer || undefined,
-    remarksAgent:
-      row.remarks_agent !== undefined && row.remarks_agent !== null
-        ? row.remarks_agent || undefined
-        : payload.remarksAgent || undefined,
+    remarksAgent: row.remarks_agent || undefined,
     remarks: row.remarks || undefined,
 
     // Payload restored fields
@@ -934,7 +759,6 @@ export function postgresRowToTicket(row: any): any {
     dispatchApprovalStatus: payload.dispatchApprovalStatus || undefined,
     ticketResult: payload.ticketResult || (payload.approvalStatus === 'APPROVED' ? 'Closed' : undefined),
     approvalNotes: payload.approvalNotes || undefined,
-    verificationNotes: payload.verificationNotes || undefined,
     approvedAt: payload.approvedAt || undefined,
     approvedBy: payload.approvedBy || undefined,
     approvedById: payload.approvedById || undefined,
@@ -965,16 +789,9 @@ export function postgresRowToTicket(row: any): any {
     closedBy: row.closed_by || undefined,
     closedById: payload.closedById || row.closed_by_id || undefined,
     closeNotes: row.close_notes || undefined,
-    reopenReason: row.reopen_reason || payload.reopenReason || undefined,
-    reopenedAt: payload.reopenedAt || undefined,
-    reopenedBy: payload.reopenedBy || undefined,
-    reopenedById: payload.reopenedById || undefined,
-    reopenCount: typeof payload.reopenCount === 'number' ? payload.reopenCount : undefined,
-    reopenHistory: Array.isArray(payload.reopenHistory) ? payload.reopenHistory : [],
-    approvalHistory: Array.isArray(payload.approvalHistory) ? payload.approvalHistory : [],
-    verificationHistory: Array.isArray(payload.verificationHistory) ? payload.verificationHistory : [],
+    reopenReason: row.reopen_reason || undefined,
 
-    technicalReport: row.technical_report || payload.technicalReport || undefined,
+    technicalReport: row.technical_report || undefined,
     rosetRedamanDbm: payload.rosetRedamanDbm ?? undefined,
     fatRedamanDbm: payload.fatRedamanDbm ?? undefined,
     dropcoreLengthMeter: payload.dropcoreLengthMeter ?? undefined,
@@ -988,27 +805,6 @@ export function postgresRowToTicket(row: any): any {
     deletedAt: row.deleted_at || undefined,
     deletedBy: row.deleted_by || undefined,
     deletionReason: row.deletion_reason || undefined,
-
-    rescheduledFromWoId: payload.rescheduledFromWoId || row.rescheduled_from_wo_id || undefined,
-    rescheduledFromWoNumber: payload.rescheduledFromWoNumber || row.rescheduled_from_wo_number || undefined,
-    originalWoId: payload.originalWoId || row.original_wo_id || undefined,
-    originalWoNumber: payload.originalWoNumber || row.original_wo_number || undefined,
-    rescheduledToWoId: payload.rescheduledToWoId || row.rescheduled_to_wo_id || undefined,
-    rescheduledToWoNumber: payload.rescheduledToWoNumber || row.rescheduled_to_wo_number || undefined,
-    rescheduledAt: payload.rescheduledAt || row.rescheduled_at || undefined,
-    rescheduledBy: payload.rescheduledBy || row.rescheduled_by || undefined,
-    rescheduledById: payload.rescheduledById || row.rescheduled_by_id || undefined,
-    rescheduleReason: payload.rescheduleReason || row.reschedule_reason || undefined,
-    isRescheduledReplacement: typeof payload.isRescheduledReplacement === 'boolean'
-      ? payload.isRescheduledReplacement
-      : typeof row.is_rescheduled_replacement === 'boolean'
-      ? row.is_rescheduled_replacement
-      : Boolean(payload.rescheduledFromWoId || row.rescheduled_from_wo_id),
-    isRescheduledSuperseded: typeof payload.isRescheduledSuperseded === 'boolean'
-      ? payload.isRescheduledSuperseded
-      : typeof row.is_rescheduled_superseded === 'boolean'
-      ? row.is_rescheduled_superseded
-      : Boolean(payload.rescheduledToWoId || row.rescheduled_to_wo_id),
 
     unmappedHeaders: Array.isArray(row.unmapped_headers) ? row.unmapped_headers : [],
     additionalFields: row.additional_fields && typeof row.additional_fields === 'object' ? row.additional_fields : {},
@@ -1060,25 +856,12 @@ export async function findUserInSupabase(identifier: string): Promise<ServerUser
  * - Returns immediately if database error occurs at any step.
  */
 export async function findUserInSupabaseDetailed(identifier: string): Promise<SupabaseOpResult<ServerUser | null>> {
-  const correlationId = `auth_lookup_${crypto.randomBytes(6).toString('hex')}`;
   const client = getSupabaseBackendClient();
   if (!client) {
-    const diag = getSupabaseClientConfigDiagnostic();
     return {
       success: false,
       data: null,
-      error: {
-        code: 'NOT_CONFIGURED',
-        category: 'not_configured',
-        httpStatus: 503,
-        table: 'users',
-        operation: 'FIND_USER_INIT',
-        correlationId,
-        timestamp: new Date().toISOString(),
-        isUnavailable: true,
-        details: { reasonCode: diag.reasonCode, activeEnv: diag.activeEnv },
-        message: diag.message || 'Supabase client belum dikonfigurasi.'
-      }
+      error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' }
     };
   }
 
@@ -1086,7 +869,7 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
     return {
       success: false,
       data: null,
-      error: { code: 'INVALID_IDENTIFIER', message: 'Identifier wajib berupa string non-kosong.', correlationId }
+      error: { code: 'INVALID_IDENTIFIER', message: 'Identifier wajib berupa string non-kosong.' }
     };
   }
 
@@ -1095,29 +878,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
     return {
       success: false,
       data: null,
-      error: { code: 'INVALID_IDENTIFIER', message: 'Identifier tidak memuat nilai yang valid.', correlationId }
+      error: { code: 'INVALID_IDENTIFIER', message: 'Identifier tidak memuat nilai yang valid.' }
     };
   }
-
-  const logAndFail = (errObj: any, operation: string): SupabaseOpResult<ServerUser | null> => {
-    const classified = classifySupabaseError(errObj, {
-      table: 'users',
-      operation,
-      correlationId
-    });
-    console.error('[Supabase DAL] User lookup failed:', {
-      correlationId: classified.correlationId,
-      table: classified.table,
-      operation: classified.operation,
-      category: classified.category,
-      code: classified.code,
-      httpStatus: classified.httpStatus,
-      message: classified.message,
-      hint: classified.hint,
-      timestamp: classified.timestamp
-    });
-    return { success: false, data: null, error: classified };
-  };
 
   try {
     // 1. Check exact match on primary key id
@@ -1129,7 +892,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
       .maybeSingle();
 
     if (errId) {
-      return logAndFail(errId, 'SELECT_USER_BY_ID');
+      const classified = classifySupabaseError(errId);
+      console.error('[Supabase DAL] findUser query error (id):', classified.message);
+      return { success: false, data: null, error: classified };
     }
     if (byId) {
       return { success: true, data: postgresRowToUser(byId) };
@@ -1149,7 +914,8 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
         if (errAuthUid) {
           const errCode = String(errAuthUid.code || '');
           if (!errCode.includes('42703') && !errAuthUid.message?.includes('column')) {
-            return logAndFail(errAuthUid, 'SELECT_USER_BY_AUTH_UID');
+            const classified = classifySupabaseError(errAuthUid);
+            return { success: false, data: null, error: classified };
           }
         }
         if (byAuthUid) {
@@ -1168,7 +934,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
         .maybeSingle();
 
       if (errEmail) {
-        return logAndFail(errEmail, 'SELECT_USER_BY_EMAIL');
+        const classified = classifySupabaseError(errEmail);
+        console.error('[Supabase DAL] findUser query error (email):', classified.message);
+        return { success: false, data: null, error: classified };
       }
       if (byEmail) {
         return { success: true, data: postgresRowToUser(byEmail) };
@@ -1182,7 +950,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
         .limit(5);
 
       if (errAlt) {
-        return logAndFail(errAlt, 'SELECT_USER_BY_ALT_EMAIL');
+        const classified = classifySupabaseError(errAlt);
+        console.error('[Supabase DAL] findUser query error (alt_email):', classified.message);
+        return { success: false, data: null, error: classified };
       }
       if (Array.isArray(byAltList) && byAltList.length > 0) {
         const cleanTarget = raw.toLowerCase().trim();
@@ -1203,7 +973,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
       .maybeSingle();
 
     if (errUser) {
-      return logAndFail(errUser, 'SELECT_USER_BY_USERNAME');
+      const classified = classifySupabaseError(errUser);
+      console.error('[Supabase DAL] findUser query error (username):', classified.message);
+      return { success: false, data: null, error: classified };
     }
     if (byUsername) {
       return { success: true, data: postgresRowToUser(byUsername) };
@@ -1212,7 +984,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
     // User legitimately not found across all search criteria
     return { success: true, data: null };
   } catch (err: any) {
-    return logAndFail(err, 'FIND_USER_EXCEPTION');
+    const classified = classifySupabaseError(err);
+    console.error('[Supabase DAL] findUser connection exception:', classified.message);
+    return { success: false, data: null, error: classified };
   }
 }
 
@@ -1483,190 +1257,6 @@ export async function deleteUserInSupabase(
 // DATA ACCESS LAYER: WORK ORDERS / TICKETS
 // ------------------------------------------------------------------------------
 
-export const WORK_ORDER_OPTIONAL_COMPAT_COLS = [
-  'installer_id',
-  'installer_uid',
-  'assigned_to',
-  'assigned_to_uid',
-  'leader_id',
-  'leader_contact',
-  'distributed_at',
-  'distributed_by',
-  'chat_category',
-  'house_location',
-  'fat_location'
-] as const;
-
-const WORK_ORDER_OPTIONAL_COMPAT_SET = new Set<string>(WORK_ORDER_OPTIONAL_COMPAT_COLS);
-const missingWorkOrderColumnsCache = new Set<string>();
-
-export function resetWorkOrderSchemaCompatCacheForTests(): void {
-  missingWorkOrderColumnsCache.clear();
-}
-
-export function extractMissingWorkOrderColumnFromError(err: any): string | null {
-  const msg = String(err?.message || '');
-  const pgrstMatch = msg.match(/could not find the ['"]([a-z0-9_]+)['"] column/i);
-  if (pgrstMatch?.[1]) {
-    return pgrstMatch[1].toLowerCase();
-  }
-  const pgMatch = msg.match(/column\s+(?:[a-z0-9_]+\.)?["']?([a-z0-9_]+)["']?\s+does not exist/i);
-  if (pgMatch?.[1]) {
-    return pgMatch[1].toLowerCase();
-  }
-  return null;
-}
-
-function recordMissingWorkOrderColumn(err: any): string | null {
-  const col = extractMissingWorkOrderColumnFromError(err);
-  if (col && col !== 'payload') {
-    missingWorkOrderColumnsCache.add(col);
-    return col;
-  }
-  const msgLower = String(err?.message || '').toLowerCase();
-  for (const optCol of WORK_ORDER_OPTIONAL_COMPAT_COLS) {
-    if (msgLower.includes(optCol)) {
-      missingWorkOrderColumnsCache.add(optCol);
-      return optCol;
-    }
-  }
-  return null;
-}
-
-function stripMissingWorkOrderOptionalColumns(
-  row: Record<string, any>,
-  extraColsToStrip: Iterable<string> = []
-): Record<string, any> {
-  const next: Record<string, any> = { ...row };
-  for (const col of missingWorkOrderColumnsCache) {
-    if (col !== 'payload' && col in next) {
-      delete next[col];
-    }
-  }
-  for (const col of extraColsToStrip) {
-    if (col !== 'payload' && col in next) {
-      delete next[col];
-    }
-  }
-  return next;
-}
-
-export const WORK_ORDER_LIST_COLUMNS_ARRAY = [
-  'id',
-  'wo_number',
-  'work_order_number',
-  'id_customer',
-  'customer_id',
-  'ticket_number',
-  'ticket_date',
-  'date',
-  'appointment_date',
-  'date_upload',
-  'file_name',
-  'agent_id',
-  'customer_name',
-  'end_user_name',
-  'customer_phone',
-  'customer_contact1',
-  'customer_contact2',
-  'customer_contact3',
-  'customer_phone_normalized',
-  'street_name',
-  'street_alternatif',
-  'address',
-  'city',
-  'postal_code',
-  'cluster_name',
-  'area',
-  'appointment_type',
-  'slot_time',
-  'ticket_category',
-  'initial_ticket_category',
-  'installation_type',
-  'service_type',
-  'homepass_type',
-  'homepass_detail_id',
-  'olt_code',
-  'fdt_code',
-  'fat_code',
-  'fat_port',
-  'dropcore_length',
-  'plan',
-  'service_aging_maintenance',
-  'vendor_name',
-  'router',
-  'ont_brand',
-  'ont_model',
-  'router_brand',
-  'router_model',
-  'router_serial_number',
-  'ont_serial_number',
-  'ont_mac_address',
-  'rg_serial_number',
-  'rg_mac_address',
-  'contractor_id',
-  'contractor_name',
-  'contactor_name',
-  'leader_name',
-  'corlap_name',
-  'corlap_contact',
-  'installer_id',
-  'installer_uid',
-  'assigned_to',
-  'assigned_to_uid',
-  'installer_name',
-  'installer_contact',
-  'installer_contact2',
-  'installer_email',
-  'date_assign_agent',
-  'date_assign_technician',
-  'assigned_at',
-  'assigned_by',
-  'reassigned_at',
-  'reassigned_by',
-  'reassignment_reason',
-  'distribution_status',
-  'distribution_notes',
-  'status_wo_agent',
-  'status_wo_installer',
-  'status_whatsapp',
-  'remarks_wo_installer',
-  'remarks_agent',
-  'remarks',
-  'chat_messages_count',
-  'last_message_at',
-  'last_message_snippet',
-  'check_in_at',
-  'work_session_status',
-  'closed_at',
-  'closed_by',
-  'close_notes',
-  'reopen_reason',
-  'is_archived',
-  'archived_at',
-  'archived_by',
-  'is_deleted',
-  'deleted_at',
-  'deleted_by',
-  'deletion_reason',
-  'imported_at',
-  'import_date',
-  'import_batch_id',
-  'house_location',
-  'fat_location',
-  'payload',
-  'created_at',
-  'updated_at',
-  'updated_by'
-];
-
-export const WORK_ORDER_LIST_COLUMNS = WORK_ORDER_LIST_COLUMNS_ARRAY.join(', ');
-
-function getCompatWorkOrderListColumns(): string {
-  if (missingWorkOrderColumnsCache.size === 0) return WORK_ORDER_LIST_COLUMNS;
-  return WORK_ORDER_LIST_COLUMNS_ARRAY.filter(col => !missingWorkOrderColumnsCache.has(col)).join(', ');
-}
-
 export interface GetWorkOrdersOptions {
   limit?: number;
   offset?: number;
@@ -1676,37 +1266,10 @@ export interface GetWorkOrdersOptions {
   contractorId?: string;
   installerName?: string;
   appointmentDate?: string;
-  lightweight?: boolean;
-}
-
-/**
- * Sanitizes free-text input used inside PostgREST `.or(...ilike...)` filters
- * to prevent filter-syntax injection via delimiters, wildcards, or quotes.
- */
-function sanitizePostgrestIlikeTerm(raw: string): string {
-  return String(raw || '')
-    .trim()
-    .replace(/[,%()*\\"'`]/g, '');
-}
-
-/**
- * Sanitizes and safely quotes an exact-match value inside PostgREST `.or(...eq...)`.
- */
-function sanitizePostgrestQuotedValue(raw: string): string {
-  const cleaned = String(raw || '')
-    .trim()
-    .replace(/[\r\n\0"\\]/g, '');
-  if (!cleaned) return '""';
-  if (/^[a-zA-Z0-9_.-]+$/.test(cleaned)) {
-    return cleaned;
-  }
-  return `"${cleaned}"`;
 }
 
 /**
  * Fetches Work Orders from Supabase with flexible filtering.
- * When `lightweight: true`, avoids downloading heavy JSONB columns (`technical_report`, `work_sessions`, `kendala_reports`, etc.).
- * Automatically paginates in 1,000-row chunks when no explicit limit/offset is provided so older WOs beyond 1,000 rows are never silently truncated.
  */
 export async function getWorkOrdersFromSupabase(options: GetWorkOrdersOptions = {}): Promise<SupabaseOpResult<any[]>> {
   const client = getSupabaseBackendClient();
@@ -1714,8 +1277,9 @@ export async function getWorkOrdersFromSupabase(options: GetWorkOrdersOptions = 
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
   }
 
-  const buildBaseQuery = (selectCols: string) => {
-    let query = client.from('work_orders').select(selectCols);
+  try {
+    let query = client.from('work_orders').select('*');
+
     if (!options.includeDeleted) {
       query = query.eq('is_deleted', false);
     }
@@ -1734,355 +1298,28 @@ export async function getWorkOrdersFromSupabase(options: GetWorkOrdersOptions = 
     if (options.appointmentDate) {
       query = query.eq('appointment_date', options.appointmentDate);
     }
-    return query.order('created_at', { ascending: false }).order('id', { ascending: true });
-  };
 
-  try {
-    const getActiveSelect = (forceWildcard = false) =>
-      forceWildcard ? '*' : (options.lightweight ? getCompatWorkOrderListColumns() : '*');
-    const hasExplicitLimit = typeof options.limit === 'number' && options.limit > 0;
-    const hasExplicitOffset = typeof options.offset === 'number' && options.offset >= 0;
+    query = query.order('created_at', { ascending: false });
 
-    if (hasExplicitLimit || hasExplicitOffset) {
-      let forceWildcard = false;
-      let data: any[] | null = null;
-      let error: any = null;
-      for (let attempt = 0; attempt < 8; attempt++) {
-        let query = buildBaseQuery(getActiveSelect(forceWildcard));
-        if (hasExplicitOffset && hasExplicitLimit) {
-          query = query.range(options.offset!, options.offset! + options.limit! - 1);
-        } else if (hasExplicitLimit) {
-          query = query.limit(options.limit!);
-        }
-        const res = await query;
-        data = res.data as any;
-        error = res.error;
-        if (!error || !options.lightweight || !isMissingSchemaObjectError(error) || forceWildcard) {
-          break;
-        }
-        const recorded = recordMissingWorkOrderColumn(error);
-        if (!recorded) forceWildcard = true;
-      }
-
-      if (error) {
-        const classified = classifySupabaseError(error);
-        console.error('[Supabase DAL] getWorkOrders error:', classified.message);
-        return { success: false, error: classified };
-      }
-
-      return { success: true, data: (data || []).map(postgresRowToTicket) };
+    if (typeof options.limit === 'number' && options.limit > 0) {
+      query = query.limit(options.limit);
+    }
+    if (typeof options.offset === 'number' && options.offset > 0) {
+      query = query.range(options.offset, options.offset + (options.limit || 50) - 1);
     }
 
-    // Unbounded read: paginate deterministically in 1,000-row chunks to bypass PostgREST max_rows=1000 truncation
-    const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 25;
-    const allRows: any[] = [];
-    let useFallbackColumns = false;
-
-    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
-      const start = chunkIdx * CHUNK_SIZE;
-      const end = start + CHUNK_SIZE - 1;
-
-      let data: any[] | null = null;
-      let error: any = null;
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const res = await buildBaseQuery(getActiveSelect(useFallbackColumns)).range(start, end);
-        data = res.data as any;
-        error = res.error;
-        if (!error || !options.lightweight || !isMissingSchemaObjectError(error) || useFallbackColumns) {
-          break;
-        }
-        const recorded = recordMissingWorkOrderColumn(error);
-        if (!recorded) useFallbackColumns = true;
-      }
-
-      if (error) {
-        const classified = classifySupabaseError(error);
-        console.error('[Supabase DAL] getWorkOrders chunk error:', classified.message);
-        return { success: false, error: classified };
-      }
-
-      const rows = Array.isArray(data) ? data : [];
-      allRows.push(...rows);
-      if (rows.length < CHUNK_SIZE) {
-        break;
-      }
+    const { data, error } = await query;
+    if (error) {
+      const classified = classifySupabaseError(error);
+      console.error('[Supabase DAL] getWorkOrders error:', classified.message);
+      return { success: false, error: classified };
     }
 
-    return { success: true, data: allRows.map(postgresRowToTicket) };
+    const tickets = (data || []).map(postgresRowToTicket);
+    return { success: true, data: tickets };
   } catch (err: any) {
     const classified = classifySupabaseError(err);
     return { success: false, error: classified };
-  }
-}
-
-export interface DbPaginatedWorkOrdersOptions extends GetWorkOrdersOptions {
-  page?: number;
-  limit?: number;
-  contractor?: string;
-  statusWOAgent?: string;
-  statusWOInstaller?: string;
-  search?: string;
-  updatedSince?: string;
-  sortBy?: string;
-  sortDir?: 'asc' | 'desc';
-  userRole?: string;
-  userId?: string;
-  userContractor?: string;
-}
-
-export interface DbPaginatedWorkOrdersResult {
-  tickets: any[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-}
-
-/**
- * True database-level paginated & filtered query against Supabase `work_orders` using `.range()` + `{ count: 'exact' }`.
- * Selects lightweight columns by default to prevent downloading heavy photo/JSON payloads during table browsing.
- */
-export async function getWorkOrdersFromSupabasePaginated(
-  options: DbPaginatedWorkOrdersOptions = {}
-): Promise<SupabaseOpResult<DbPaginatedWorkOrdersResult>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-
-  const page = Math.max(1, Number(options.page || 1) || 1);
-  const limit = Math.min(500, Math.max(1, Number(options.limit || 50) || 50));
-  const offset = typeof options.offset === 'number' && options.offset >= 0
-    ? options.offset
-    : (page - 1) * limit;
-
-  const sortColMap: Record<string, string> = {
-    updatedAt: 'updated_at',
-    createdAt: 'created_at',
-    appointmentDate: 'appointment_date',
-    woNumber: 'wo_number',
-    customerName: 'customer_name',
-    area: 'area',
-    statusWOAgent: 'status_wo_agent',
-    statusWOInstaller: 'status_wo_installer'
-  };
-  const orderCol = sortColMap[String(options.sortBy || 'updatedAt')] || 'updated_at';
-  const ascending = options.sortDir === 'asc';
-
-  const applyFilters = (baseQuery: any, useExtendedInstallerCols = true) => {
-    let q = baseQuery;
-    if (!options.includeDeleted) {
-      q = q.eq('is_deleted', false);
-    }
-    if (!options.includeArchived) {
-      q = q.eq('is_archived', false);
-    }
-    if (options.area && options.area.toLowerCase() !== 'all') {
-      q = q.ilike('area', options.area.trim());
-    }
-    if (options.contractorId) {
-      q = q.eq('contractor_id', options.contractorId.trim());
-    }
-    if (options.contractor && options.contractor.toLowerCase() !== 'all') {
-      const cVal = sanitizePostgrestIlikeTerm(options.contractor);
-      if (cVal) {
-        q = q.or(`contractor_name.ilike.%${cVal}%,contactor_name.ilike.%${cVal}%`);
-      }
-    }
-    if (options.installerName) {
-      q = q.ilike('installer_name', options.installerName.trim());
-    }
-    if (options.appointmentDate) {
-      q = q.eq('appointment_date', options.appointmentDate.trim());
-    }
-    if (options.statusWOAgent && options.statusWOAgent.toLowerCase() !== 'all') {
-      q = q.ilike('status_wo_agent', options.statusWOAgent.trim());
-    }
-    if (options.statusWOInstaller && options.statusWOInstaller.toLowerCase() !== 'all') {
-      q = q.ilike('status_wo_installer', options.statusWOInstaller.trim());
-    }
-    if (options.updatedSince) {
-      q = q.gte('updated_at', options.updatedSince);
-    }
-    if (options.search && options.search.trim()) {
-      const s = sanitizePostgrestIlikeTerm(options.search);
-      if (s) {
-        q = q.or(
-          `wo_number.ilike.%${s}%,id_customer.ilike.%${s}%,customer_name.ilike.%${s}%,area.ilike.%${s}%,contractor_name.ilike.%${s}%,installer_name.ilike.%${s}%`
-        );
-      }
-    }
-    // DB-level role scoping pushdown (defense-in-depth alongside scopeTicketsForUser)
-    if (options.userRole === 'installer' && options.userId) {
-      const safeUid = sanitizePostgrestQuotedValue(options.userId);
-      const installerOrParts: string[] = [];
-      if (useExtendedInstallerCols) {
-        if (!missingWorkOrderColumnsCache.has('installer_id')) {
-          installerOrParts.push(`installer_id.eq.${safeUid}`);
-        }
-        if (!missingWorkOrderColumnsCache.has('installer_uid')) {
-          installerOrParts.push(`installer_uid.eq.${safeUid}`);
-        }
-        if (!missingWorkOrderColumnsCache.has('assigned_to_uid')) {
-          installerOrParts.push(`assigned_to_uid.eq.${safeUid}`);
-        }
-      }
-      installerOrParts.push(
-        `payload->>installerId.eq.${safeUid}`,
-        `payload->>installerUid.eq.${safeUid}`,
-        `payload->>assignedToUid.eq.${safeUid}`
-      );
-      q = q.or(installerOrParts.join(','));
-    } else if (options.userRole === 'leader' && options.userContractor) {
-      const lc = sanitizePostgrestIlikeTerm(options.userContractor);
-      if (lc) {
-        q = q.or(`contractor_name.ilike.%${lc}%,contactor_name.ilike.%${lc}%`);
-      }
-    }
-    return q;
-  };
-
-  try {
-    let useExtendedCols = !(
-      missingWorkOrderColumnsCache.has('installer_id') &&
-      missingWorkOrderColumnsCache.has('installer_uid') &&
-      missingWorkOrderColumnsCache.has('assigned_to_uid')
-    );
-    let forceWildcardSelect = false;
-    let data: any[] | null = null;
-    let count: number | null = null;
-    let error: any = null;
-
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const selectCols =
-        options.lightweight !== false
-          ? forceWildcardSelect
-            ? '*'
-            : getCompatWorkOrderListColumns()
-          : '*';
-      let query = applyFilters(
-        client.from('work_orders').select(selectCols, { count: 'exact' }),
-        useExtendedCols
-      );
-      query = query.order(orderCol, { ascending }).order('id', { ascending: true }).range(offset, offset + limit - 1);
-
-      const res = await query;
-      data = res.data as any;
-      count = res.count;
-      error = res.error;
-      if (!error || !isMissingSchemaObjectError(error)) {
-        break;
-      }
-      const recorded = recordMissingWorkOrderColumn(error);
-      if (
-        recorded === 'installer_id' &&
-        missingWorkOrderColumnsCache.has('installer_uid') &&
-        missingWorkOrderColumnsCache.has('assigned_to_uid')
-      ) {
-        useExtendedCols = false;
-      }
-      if (!recorded) {
-        if (forceWildcardSelect) break;
-        forceWildcardSelect = true;
-      }
-    }
-
-    if (error) {
-      return { success: false, error: classifySupabaseError(error) };
-    }
-
-    const total = typeof count === 'number' ? count : (data || []).length;
-    const totalPages = Math.max(1, Math.ceil(total / limit));
-    const tickets = (data || []).map(postgresRowToTicket);
-
-    return {
-      success: true,
-      data: {
-        tickets,
-        total,
-        page,
-        limit,
-        totalPages
-      }
-    };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err) };
-  }
-}
-
-export async function getWorkOrdersByImportJobFromSupabase(
-  jobId: string,
-  options: { limit?: number } = {}
-): Promise<SupabaseOpResult<any[]>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-  const cleanJobId = String(jobId || '').trim();
-  if (!cleanJobId) {
-    return { success: false, error: { code: 'INVALID_JOB_ID', message: 'Job ID import tidak valid.' } };
-  }
-
-  const maxRows = Math.min(5000, Math.max(1, Number(options.limit || 3000) || 3000));
-  const safePrefix = sanitizePostgrestIlikeTerm(`${cleanJobId}_b`);
-  const chunkSize = 1000;
-  const collected: any[] = [];
-  let forceWildcardSelect = false;
-
-  try {
-    let offset = 0;
-    while (collected.length < maxRows) {
-      const fetchSize = Math.min(chunkSize, maxRows - collected.length);
-      let pageData: any[] | null = null;
-      let pageError: any = null;
-
-      for (let attempt = 0; attempt < 6; attempt++) {
-        const selectCols = forceWildcardSelect ? '*' : getCompatWorkOrderListColumns();
-        let query = client
-          .from('work_orders')
-          .select(selectCols)
-          .eq('is_deleted', false)
-          .eq('is_archived', false);
-
-        if (!missingWorkOrderColumnsCache.has('import_batch_id')) {
-          query = query.ilike('import_batch_id', `${safePrefix}%`);
-        } else {
-          query = query.ilike('payload->>importBatchId', `${safePrefix}%`);
-        }
-
-        const res = await query
-          .order('updated_at', { ascending: false })
-          .order('id', { ascending: true })
-          .range(offset, offset + fetchSize - 1);
-
-        pageData = res.data as any;
-        pageError = res.error;
-        if (!pageError || !isMissingSchemaObjectError(pageError)) {
-          break;
-        }
-        const recorded = recordMissingWorkOrderColumn(pageError);
-        if (!recorded) {
-          if (forceWildcardSelect) break;
-          forceWildcardSelect = true;
-        }
-      }
-
-      if (pageError) {
-        return { success: false, error: classifySupabaseError(pageError) };
-      }
-
-      const rows = Array.isArray(pageData) ? pageData : [];
-      collected.push(...rows.map(postgresRowToTicket));
-      if (rows.length < fetchSize) {
-        break;
-      }
-      offset += rows.length;
-    }
-
-    return { success: true, data: collected };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err) };
   }
 }
 
@@ -2102,11 +1339,7 @@ export function stripHeavyFieldsForCriticalPhase(ticket: any): any {
         opticalPowerDbm: ticket.technicalReport.opticalPowerDbm,
         submittedBy: ticket.technicalReport.submittedBy,
         submittedAt: ticket.technicalReport.submittedAt,
-        verifiedByDispatch: ticket.technicalReport.verifiedByDispatch,
-        verifiedAt: ticket.technicalReport.verifiedAt,
-        verifiedBy: ticket.technicalReport.verifiedBy,
-        verifiedById: ticket.technicalReport.verifiedById,
-        verificationNotes: ticket.technicalReport.verificationNotes
+        verifiedByDispatch: ticket.technicalReport.verifiedByDispatch
       }
     : undefined;
 
@@ -2142,7 +1375,6 @@ export interface PaginatedWorkOrdersOptions extends GetWorkOrdersOptions {
 
 /**
  * Fetches Work Orders updated since an ISO timestamp for efficient delta sync.
- * Paginates cleanly in 1,000-row chunks so bulk imports (>500 WOs) are never truncated on delta sync.
  */
 export async function getWorkOrdersUpdatedSinceFromSupabase(
   sinceIso: string
@@ -2152,208 +1384,17 @@ export async function getWorkOrdersUpdatedSinceFromSupabase(
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
   }
   try {
-    const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 10;
-    const allRows: any[] = [];
-    let useFallbackColumns = false;
+    const { data, error } = await client
+      .from('work_orders')
+      .select('*')
+      .gte('updated_at', sinceIso)
+      .order('updated_at', { ascending: false })
+      .limit(500);
 
-    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
-      const start = chunkIdx * CHUNK_SIZE;
-      const end = start + CHUNK_SIZE - 1;
-
-      let data: any[] | null = null;
-      let error: any = null;
-      for (let attempt = 0; attempt < 8; attempt++) {
-        const cols = useFallbackColumns ? '*' : getCompatWorkOrderListColumns();
-        const res = await client
-          .from('work_orders')
-          .select(cols)
-          .gte('updated_at', sinceIso)
-          .order('updated_at', { ascending: false })
-          .order('id', { ascending: true })
-          .range(start, end);
-        data = res.data as any;
-        error = res.error;
-        if (!error || !isMissingSchemaObjectError(error) || useFallbackColumns) {
-          break;
-        }
-        const recorded = recordMissingWorkOrderColumn(error);
-        if (!recorded) useFallbackColumns = true;
-      }
-
-      if (error) {
-        return { success: false, error: classifySupabaseError(error) };
-      }
-
-      const rows = Array.isArray(data) ? data : [];
-      allRows.push(...rows);
-      if (rows.length < CHUNK_SIZE) {
-        break;
-      }
+    if (error) {
+      return { success: false, error: classifySupabaseError(error) };
     }
-
-    return { success: true, data: allRows.map(postgresRowToTicket) };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err) };
-  }
-}
-
-/**
- * Lightweight query for Work Order IDs soft-deleted since a delta timestamp.
- * Avoids downloading all active/archived rows with SELECT * on every polling tick.
- */
-export async function getDeletedWorkOrderIdsSinceFromSupabase(
-  sinceIso: string
-): Promise<SupabaseOpResult<string[]>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-  try {
-    const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 10;
-    const allIds: string[] = [];
-
-    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
-      const start = chunkIdx * CHUNK_SIZE;
-      const end = start + CHUNK_SIZE - 1;
-      const { data, error } = await client
-        .from('work_orders')
-        .select('id')
-        .eq('is_deleted', true)
-        .gte('updated_at', sinceIso)
-        .order('id', { ascending: true })
-        .range(start, end);
-
-      if (error) {
-        return { success: false, error: classifySupabaseError(error) };
-      }
-      const rows = Array.isArray(data) ? data : [];
-      rows.forEach((r: any) => {
-        if (r?.id) allIds.push(String(r.id));
-      });
-      if (rows.length < CHUNK_SIZE) {
-        break;
-      }
-    }
-    return {
-      success: true,
-      data: allIds
-    };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err) };
-  }
-}
-
-/**
- * Lightweight query for active work order scope metadata used in delta message sync.
- */
-export async function getScopedActiveWorkOrderHeadsFromSupabase(): Promise<SupabaseOpResult<any[]>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-  try {
-    const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 25;
-    const allRows: any[] = [];
-
-    const HEAD_COLUMNS = [
-      'id',
-      'wo_number',
-      'contractor_id',
-      'contractor_name',
-      'contactor_name',
-      'area',
-      'appointment_date',
-      'check_in_at',
-      'check_out_at',
-      'work_session_status',
-      'status_wo_agent',
-      'status_wo_installer',
-      'approval_status',
-      'ticket_result',
-      'closed_at',
-      'installer_id',
-      'installer_uid',
-      'assigned_to_uid',
-      'installer_name',
-      'leader_name',
-      'corlap_name',
-      'is_deleted',
-      'is_archived',
-      'payload'
-    ];
-
-    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
-      const start = chunkIdx * CHUNK_SIZE;
-      const end = start + CHUNK_SIZE - 1;
-      let data: any[] | null = null;
-      let error: any = null;
-      let forceWildcard = false;
-
-      for (let attempt = 0; attempt < 6; attempt++) {
-        const activeCols = forceWildcard
-          ? '*'
-          : HEAD_COLUMNS.filter(c => !missingWorkOrderColumnsCache.has(c)).join(', ');
-        const res = await client
-          .from('work_orders')
-          .select(activeCols)
-          .eq('is_deleted', false)
-          .eq('is_archived', false)
-          .order('id', { ascending: true })
-          .range(start, end);
-        data = res.data as any;
-        error = res.error;
-        if (!error || !isMissingSchemaObjectError(error) || forceWildcard) {
-          break;
-        }
-        const recorded = recordMissingWorkOrderColumn(error);
-        if (!recorded) forceWildcard = true;
-      }
-
-      if (error) {
-        return { success: false, error: classifySupabaseError(error) };
-      }
-      const rows = Array.isArray(data) ? data : [];
-      allRows.push(...rows);
-      if (rows.length < CHUNK_SIZE) {
-        break;
-      }
-    }
-
-    return {
-      success: true,
-      data: allRows.map((row: any) => {
-        const p = row?.payload && typeof row.payload === 'object' ? row.payload : {};
-        return {
-          id: String(row.id),
-          woNumber: row.wo_number,
-          contractorId: row.contractor_id || undefined,
-          contractorName: row.contractor_name || row.contactor_name || '',
-          contactorName: row.contactor_name || row.contractor_name || '',
-          area: row.area || '',
-          appointmentDate: row.appointment_date || p.appointmentDate || p.appointment_date || undefined,
-          checkInAt: row.check_in_at || p.checkInAt || undefined,
-          checkOutAt: row.check_out_at || p.checkOutAt || undefined,
-          workSessionStatus: row.work_session_status || p.workSessionStatus || undefined,
-          workSessions: Array.isArray(p.workSessions) ? p.workSessions : undefined,
-          statusWOAgent: row.status_wo_agent || p.statusWOAgent || undefined,
-          statusWOInstaller: row.status_wo_installer || p.statusWOInstaller || undefined,
-          approvalStatus: row.approval_status || p.approvalStatus || undefined,
-          ticketResult: row.ticket_result || p.ticketResult || undefined,
-          closedAt: row.closed_at || p.closedAt || undefined,
-          installerId: p.installerId || row.installer_id || undefined,
-          installerUid: p.installerUid || row.installer_uid || undefined,
-          assignedToUid: p.assignedToUid || row.assigned_to_uid || undefined,
-          installerName: row.installer_name || undefined,
-          leaderName: row.leader_name || undefined,
-          corlapName: row.corlap_name || undefined,
-          isDeleted: Boolean(row.is_deleted),
-          isArchived: Boolean(row.is_archived)
-        };
-      })
-    };
+    return { success: true, data: (data || []).map(postgresRowToTicket) };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -2446,139 +1487,6 @@ export async function getClassifiedWorkOrdersFromSupabase(
 }
 
 /**
- * Fetches Work Orders updated since the start of the operational WIB day (`00:00:00+07:00`)
- * for Ticket MyRepublic Daily Approval Monitoring.
- * Uses DB-level `is_deleted = false`, `is_archived = false`, and `updated_at >= startUtcIso`
- * pushdown + deterministic 1,000-row chunked pagination so large historical tables are never scanned.
- */
-export async function getTicketMyRepublicDailyCandidatesFromSupabase(options: {
-  startUtcIso: string;
-  includeDeleted?: boolean;
-  includeArchived?: boolean;
-}): Promise<SupabaseOpResult<any[]>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-
-  try {
-    const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 20;
-    const allRows: any[] = [];
-
-    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
-      const start = chunkIdx * CHUNK_SIZE;
-      const end = start + CHUNK_SIZE - 1;
-
-      let query = client.from('work_orders').select('*');
-      if (!options.includeDeleted) {
-        query = query.eq('is_deleted', false);
-      }
-      if (!options.includeArchived) {
-        query = query.eq('is_archived', false);
-      }
-      if (options.startUtcIso) {
-        query = query.gte('updated_at', options.startUtcIso);
-      }
-
-      const { data, error } = await query
-        .order('updated_at', { ascending: false })
-        .order('id', { ascending: true })
-        .range(start, end);
-
-      if (error) {
-        const classified = classifySupabaseError(error);
-        console.error('[Supabase DAL] getTicketMyRepublicDailyCandidates error:', classified.message);
-        return { success: false, error: classified };
-      }
-
-      const rows = Array.isArray(data) ? data : [];
-      allRows.push(...rows);
-      if (rows.length < CHUNK_SIZE) {
-        break;
-      }
-    }
-
-    return { success: true, data: allRows.map(postgresRowToTicket) };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err) };
-  }
-}
-
-/**
- * Fetches active non-deleted, non-archived Work Orders excluding explicit 'Unassigned'
- * rows for Ticket MyRepublic -> WO Assigned tab using lightweight list columns
- * and deterministic 1,000-row chunked pagination.
- */
-export async function getTicketMyRepublicAssignedCandidatesFromSupabase(options: {
-  includeDeleted?: boolean;
-  includeArchived?: boolean;
-} = {}): Promise<SupabaseOpResult<any[]>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-
-  try {
-    const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 50;
-    const allRows: any[] = [];
-    let forceWildcardSelect = false;
-
-    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
-      const start = chunkIdx * CHUNK_SIZE;
-      const end = start + CHUNK_SIZE - 1;
-
-      let data: any[] | null = null;
-      let error: any = null;
-
-      for (let attempt = 0; attempt < 6; attempt++) {
-        const selectCols = forceWildcardSelect ? '*' : getCompatWorkOrderListColumns();
-        let query = client.from('work_orders').select(selectCols);
-        if (!options.includeDeleted) {
-          query = query.eq('is_deleted', false);
-        }
-        if (!options.includeArchived) {
-          query = query.eq('is_archived', false);
-        }
-        query = query.or('status_wo_installer.is.null,status_wo_installer.neq.Unassigned');
-
-        const res = await query
-          .order('updated_at', { ascending: false })
-          .order('id', { ascending: true })
-          .range(start, end);
-
-        data = res.data as any;
-        error = res.error;
-        if (!error || !isMissingSchemaObjectError(error) || forceWildcardSelect) {
-          break;
-        }
-        const recorded = recordMissingWorkOrderColumn(error);
-        if (!recorded) {
-          forceWildcardSelect = true;
-        }
-      }
-
-      if (error) {
-        const classified = classifySupabaseError(error);
-        console.error('[Supabase DAL] getTicketMyRepublicAssignedCandidates error:', classified.message);
-        return { success: false, error: classified };
-      }
-
-      const rows = Array.isArray(data) ? data : [];
-      allRows.push(...rows);
-      if (rows.length < CHUNK_SIZE) {
-        break;
-      }
-    }
-
-    return { success: true, data: allRows.map(postgresRowToTicket) };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err) };
-  }
-}
-
-/**
  * Fetches a single Work Order by ID.
  */
 export async function getWorkOrderByIdFromSupabase(id: string): Promise<SupabaseOpResult<any | null>> {
@@ -2614,10 +1522,7 @@ export async function getWorkOrderByIdFromSupabase(id: string): Promise<Supabase
  * Fetches a single Work Order by WO Number.
  * Searches with case-insensitive whitespace-trimmed query.
  */
-export async function getWorkOrderByWoNumberFromSupabase(
-  woNumber: string,
-  options: { includeDeleted?: boolean } = {}
-): Promise<SupabaseOpResult<any | null>> {
+export async function getWorkOrderByWoNumberFromSupabase(woNumber: string): Promise<SupabaseOpResult<any | null>> {
   const client = getSupabaseBackendClient();
   if (!client) {
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
@@ -2629,18 +1534,10 @@ export async function getWorkOrderByWoNumberFromSupabase(
   }
 
   try {
-    let query = client
+    const { data, error } = await client
       .from('work_orders')
       .select('*')
-      .ilike('wo_number', cleanWo);
-
-    if (!options.includeDeleted) {
-      query = query.eq('is_deleted', false);
-    }
-
-    const { data, error } = await query
-      .order('created_at', { ascending: false })
-      .limit(1)
+      .ilike('wo_number', cleanWo)
       .maybeSingle();
 
     if (error) {
@@ -2658,30 +1555,16 @@ export async function getWorkOrderByWoNumberFromSupabase(
 /**
  * Fetches a single Work Order by ID or WO Number from Supabase.
  */
-export async function getWorkOrderByIdOrWoNumberFromSupabase(
-  identifier: string,
-  options: { includeDeleted?: boolean } = {}
-): Promise<SupabaseOpResult<any | null>> {
+export async function getWorkOrderByIdOrWoNumberFromSupabase(identifier: string): Promise<SupabaseOpResult<any | null>> {
   if (!identifier || typeof identifier !== 'string' || !identifier.trim()) {
     return { success: false, error: { code: 'INVALID_ID', message: 'ID atau Nomor WO wajib diisi.' } };
   }
   const clean = identifier.trim();
   const byId = await getWorkOrderByIdFromSupabase(clean);
   if (byId.success && byId.data) {
-    if (!options.includeDeleted && byId.data.isDeleted) {
-      // Check if an active re-imported WO exists with the same WO number; otherwise treat as deleted (not found)
-      const woCandidate = byId.data.woNumber ? String(byId.data.woNumber).trim() : '';
-      if (woCandidate) {
-        const byActiveWo = await getWorkOrderByWoNumberFromSupabase(woCandidate, { includeDeleted: false });
-        if (byActiveWo.success && byActiveWo.data) {
-          return byActiveWo;
-        }
-      }
-      return { success: true, data: null };
-    }
     return byId;
   }
-  return await getWorkOrderByWoNumberFromSupabase(clean, options);
+  return await getWorkOrderByWoNumberFromSupabase(clean);
 }
 
 /**
@@ -2704,28 +1587,12 @@ export async function insertWorkOrderToSupabase(ticket: any): Promise<SupabaseOp
   }
 
   try {
-    let compatRow = stripMissingWorkOrderOptionalColumns(ticketToPostgresRow(ticket));
-    let data: any = null;
-    let error: any = null;
-
-    for (let attempt = 0; attempt <= WORK_ORDER_OPTIONAL_COMPAT_COLS.length; attempt++) {
-      const res = await client
-        .from('work_orders')
-        .insert([compatRow])
-        .select('*')
-        .single();
-      data = res.data;
-      error = res.error;
-      if (!error || !isMissingSchemaObjectError(error)) {
-        break;
-      }
-      const missingCol = recordMissingWorkOrderColumn(error);
-      if (!missingCol || !(missingCol in compatRow) || (!WORK_ORDER_OPTIONAL_COMPAT_SET.has(missingCol) && missingCol !== 'payload')) {
-        if (!missingCol || !(missingCol in compatRow)) break;
-      }
-      if (missingCol === 'payload') break;
-      compatRow = stripMissingWorkOrderOptionalColumns(compatRow, [missingCol]);
-    }
+    const row = ticketToPostgresRow(ticket);
+    const { data, error } = await client
+      .from('work_orders')
+      .insert([row])
+      .select('*')
+      .single();
 
     if (error) {
       const classified = classifySupabaseError(error);
@@ -2941,7 +1808,7 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
       updateRow.appointment_type = updates.appointmentType ?? updates.appointment_type;
     }
     if (updates.slotTime !== undefined || updates.slot_time !== undefined) {
-      updateRow.slot_time = updates.slotTime !== undefined ? updates.slotTime : updates.slot_time;
+      updateRow.slot_time = updates.slotTime ?? updates.slot_time;
     }
     if (updates.ticketCategory !== undefined || updates.ticket_category !== undefined) {
       updateRow.ticket_category = updates.ticketCategory ?? updates.ticket_category;
@@ -3024,87 +1891,72 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
       updateRow.corlap_contact = updates.corlapContact ?? updates.corlap_contact;
     }
     if (updates.installerId !== undefined || updates.installer_id !== undefined) {
-      updateRow.installer_id = updates.installerId !== undefined ? updates.installerId : updates.installer_id;
+      updateRow.installer_id = updates.installerId ?? updates.installer_id;
     }
     if (updates.installerUid !== undefined || updates.installer_uid !== undefined) {
-      updateRow.installer_uid = updates.installerUid !== undefined ? updates.installerUid : updates.installer_uid;
+      updateRow.installer_uid = updates.installerUid ?? updates.installer_uid;
     }
     if (updates.assignedTo !== undefined || updates.assigned_to !== undefined) {
-      updateRow.assigned_to = updates.assignedTo !== undefined ? updates.assignedTo : updates.assigned_to;
+      updateRow.assigned_to = updates.assignedTo ?? updates.assigned_to;
     }
     if (updates.assignedToUid !== undefined || updates.assigned_to_uid !== undefined) {
-      updateRow.assigned_to_uid = updates.assignedToUid !== undefined ? updates.assignedToUid : updates.assigned_to_uid;
+      updateRow.assigned_to_uid = updates.assignedToUid ?? updates.assigned_to_uid;
     }
     if (updates.installerName !== undefined || updates.installer_name !== undefined) {
-      updateRow.installer_name = updates.installerName !== undefined ? updates.installerName : updates.installer_name;
+      updateRow.installer_name = updates.installerName ?? updates.installer_name;
     }
     if (updates.installerContact !== undefined || updates.installer_contact !== undefined) {
-      updateRow.installer_contact = updates.installerContact !== undefined ? updates.installerContact : updates.installer_contact;
+      updateRow.installer_contact = updates.installerContact ?? updates.installer_contact;
     }
     if (updates.installerContact2 !== undefined || updates.installer_contact2 !== undefined) {
-      updateRow.installer_contact2 = updates.installerContact2 !== undefined ? updates.installerContact2 : updates.installer_contact2;
+      updateRow.installer_contact2 = updates.installerContact2 ?? updates.installer_contact2;
     }
     if (updates.installerEmail !== undefined || updates.installer_email !== undefined) {
-      updateRow.installer_email = updates.installerEmail !== undefined ? updates.installerEmail : updates.installer_email;
+      updateRow.installer_email = updates.installerEmail ?? updates.installer_email;
     }
     if (updates.dateAssignAgent !== undefined || updates.date_assign_agent !== undefined) {
-      updateRow.date_assign_agent = updates.dateAssignAgent !== undefined ? updates.dateAssignAgent : updates.date_assign_agent;
+      updateRow.date_assign_agent = updates.dateAssignAgent ?? updates.date_assign_agent;
     }
     if (updates.dateAssignTechnician !== undefined || updates.date_assign_technician !== undefined) {
-      updateRow.date_assign_technician = updates.dateAssignTechnician !== undefined ? updates.dateAssignTechnician : updates.date_assign_technician;
+      updateRow.date_assign_technician = updates.dateAssignTechnician ?? updates.date_assign_technician;
     }
     if (updates.assignedAt !== undefined || updates.assigned_at !== undefined) {
-      updateRow.assigned_at = updates.assignedAt !== undefined ? updates.assignedAt : updates.assigned_at;
+      updateRow.assigned_at = updates.assignedAt ?? updates.assigned_at;
     }
     if (updates.assignedBy !== undefined || updates.assigned_by !== undefined) {
-      updateRow.assigned_by = updates.assignedBy !== undefined ? updates.assignedBy : updates.assigned_by;
+      updateRow.assigned_by = updates.assignedBy ?? updates.assigned_by;
     }
     if (updates.reassignedAt !== undefined || updates.reassigned_at !== undefined) {
-      updateRow.reassigned_at = updates.reassignedAt !== undefined ? updates.reassignedAt : updates.reassigned_at;
+      updateRow.reassigned_at = updates.reassignedAt ?? updates.reassigned_at;
     }
     if (updates.reassignedBy !== undefined || updates.reassigned_by !== undefined) {
-      updateRow.reassigned_by = updates.reassignedBy !== undefined ? updates.reassignedBy : updates.reassigned_by;
+      updateRow.reassigned_by = updates.reassignedBy ?? updates.reassigned_by;
     }
     if (updates.reassignmentReason !== undefined || updates.reassignment_reason !== undefined) {
-      updateRow.reassignment_reason = updates.reassignmentReason !== undefined ? updates.reassignmentReason : updates.reassignment_reason;
+      updateRow.reassignment_reason = updates.reassignmentReason ?? updates.reassignment_reason;
     }
 
     // Operational statuses (never altered automatically)
     if (updates.distributionStatus !== undefined || updates.distribution_status !== undefined) {
-      updateRow.distribution_status = updates.distributionStatus !== undefined ? updates.distributionStatus : updates.distribution_status;
+      updateRow.distribution_status = updates.distributionStatus ?? updates.distribution_status;
     }
     if (updates.distributionNotes !== undefined || updates.distribution_notes !== undefined) {
-      updateRow.distribution_notes = updates.distributionNotes !== undefined ? updates.distributionNotes : updates.distribution_notes;
+      updateRow.distribution_notes = updates.distributionNotes ?? updates.distribution_notes;
     }
     if (updates.statusWOAgent !== undefined || updates.statusWoAgent !== undefined || updates.status_wo_agent !== undefined) {
-      updateRow.status_wo_agent =
-        updates.statusWOAgent !== undefined
-          ? updates.statusWOAgent
-          : updates.statusWoAgent !== undefined
-          ? updates.statusWoAgent
-          : updates.status_wo_agent;
+      updateRow.status_wo_agent = updates.statusWOAgent ?? updates.statusWoAgent ?? updates.status_wo_agent;
     }
     if (updates.statusWOInstaller !== undefined || updates.statusWoInstaller !== undefined || updates.status_wo_installer !== undefined) {
-      updateRow.status_wo_installer =
-        updates.statusWOInstaller !== undefined
-          ? updates.statusWOInstaller
-          : updates.statusWoInstaller !== undefined
-          ? updates.statusWoInstaller
-          : updates.status_wo_installer;
+      updateRow.status_wo_installer = updates.statusWOInstaller ?? updates.statusWoInstaller ?? updates.status_wo_installer;
     }
     if (updates.statusWhatsApp !== undefined || updates.status_whatsapp !== undefined) {
-      updateRow.status_whatsapp = updates.statusWhatsApp !== undefined ? updates.statusWhatsApp : updates.status_whatsapp;
+      updateRow.status_whatsapp = updates.statusWhatsApp ?? updates.status_whatsapp;
     }
     if (updates.remarksWOInstaller !== undefined || updates.remarksWoInstaller !== undefined || updates.remarks_wo_installer !== undefined) {
-      updateRow.remarks_wo_installer =
-        updates.remarksWOInstaller !== undefined
-          ? updates.remarksWOInstaller
-          : updates.remarksWoInstaller !== undefined
-          ? updates.remarksWoInstaller
-          : updates.remarks_wo_installer;
+      updateRow.remarks_wo_installer = updates.remarksWOInstaller ?? updates.remarksWoInstaller ?? updates.remarks_wo_installer;
     }
     if (updates.remarksAgent !== undefined || updates.remarks_agent !== undefined) {
-      updateRow.remarks_agent = updates.remarksAgent !== undefined ? updates.remarksAgent : updates.remarks_agent;
+      updateRow.remarks_agent = updates.remarksAgent ?? updates.remarks_agent;
     }
     if (updates.remarks !== undefined) updateRow.remarks = updates.remarks;
 
@@ -3203,7 +2055,7 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
       };
     }
     if (updates.updatedBy !== undefined || updates.updated_by !== undefined) {
-      updateRow.updated_by = updates.updatedBy !== undefined ? updates.updatedBy : updates.updated_by;
+      updateRow.updated_by = updates.updatedBy ?? updates.updated_by;
     }
 
     // JSONB payload merging (safely retains untouched custom data)
@@ -3227,7 +2079,6 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
     if (updates.dispatchApprovalStatus !== undefined) mergedPayload.dispatchApprovalStatus = updates.dispatchApprovalStatus;
     if (updates.ticketResult !== undefined) mergedPayload.ticketResult = updates.ticketResult;
     if (updates.approvalNotes !== undefined) mergedPayload.approvalNotes = updates.approvalNotes;
-    if (updates.verificationNotes !== undefined) mergedPayload.verificationNotes = updates.verificationNotes;
     if (updates.approvedAt !== undefined) mergedPayload.approvedAt = updates.approvedAt;
     if (updates.approvedBy !== undefined) mergedPayload.approvedBy = updates.approvedBy;
     if (updates.approvedById !== undefined) mergedPayload.approvedById = updates.approvedById;
@@ -3248,17 +2099,6 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
     if (updates.distributedAt !== undefined) mergedPayload.distributedAt = updates.distributedAt;
     if (updates.distributedBy !== undefined) mergedPayload.distributedBy = updates.distributedBy;
     if (updates.closedById !== undefined) mergedPayload.closedById = updates.closedById;
-    if (updates.remarksAgent !== undefined || updates.remarks_agent !== undefined) {
-      mergedPayload.remarksAgent = updates.remarksAgent !== undefined ? updates.remarksAgent : updates.remarks_agent;
-    }
-    if (updates.approvalHistory !== undefined) mergedPayload.approvalHistory = updates.approvalHistory;
-    if (updates.verificationHistory !== undefined) mergedPayload.verificationHistory = updates.verificationHistory;
-    if (updates.reopenReason !== undefined) mergedPayload.reopenReason = updates.reopenReason;
-    if (updates.reopenedAt !== undefined) mergedPayload.reopenedAt = updates.reopenedAt;
-    if (updates.reopenedBy !== undefined) mergedPayload.reopenedBy = updates.reopenedBy;
-    if (updates.reopenedById !== undefined) mergedPayload.reopenedById = updates.reopenedById;
-    if (updates.reopenCount !== undefined) mergedPayload.reopenCount = updates.reopenCount;
-    if (updates.reopenHistory !== undefined) mergedPayload.reopenHistory = updates.reopenHistory;
     if (updates.rosetRedamanDbm !== undefined) mergedPayload.rosetRedamanDbm = updates.rosetRedamanDbm;
     if (updates.fatRedamanDbm !== undefined) mergedPayload.fatRedamanDbm = updates.fatRedamanDbm;
     if (updates.dropcoreLengthMeter !== undefined) mergedPayload.dropcoreLengthMeter = updates.dropcoreLengthMeter;
@@ -3266,77 +2106,29 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
     if (updates.customerSignatureUrl !== undefined) mergedPayload.customerSignatureUrl = updates.customerSignatureUrl;
     if (updates.houseLocation !== undefined) mergedPayload.houseLocation = updates.houseLocation;
     if (updates.fatLocation !== undefined) mergedPayload.fatLocation = updates.fatLocation;
-    if (updates.rescheduledFromWoId !== undefined) mergedPayload.rescheduledFromWoId = updates.rescheduledFromWoId;
-    if (updates.rescheduledFromWoNumber !== undefined) mergedPayload.rescheduledFromWoNumber = updates.rescheduledFromWoNumber;
-    if (updates.originalWoId !== undefined) mergedPayload.originalWoId = updates.originalWoId;
-    if (updates.originalWoNumber !== undefined) mergedPayload.originalWoNumber = updates.originalWoNumber;
-    if (updates.rescheduledToWoId !== undefined) mergedPayload.rescheduledToWoId = updates.rescheduledToWoId;
-    if (updates.rescheduledToWoNumber !== undefined) mergedPayload.rescheduledToWoNumber = updates.rescheduledToWoNumber;
-    if (updates.rescheduledAt !== undefined) mergedPayload.rescheduledAt = updates.rescheduledAt;
-    if (updates.rescheduledBy !== undefined) mergedPayload.rescheduledBy = updates.rescheduledBy;
-    if (updates.rescheduledById !== undefined) mergedPayload.rescheduledById = updates.rescheduledById;
-    if (updates.rescheduleReason !== undefined) mergedPayload.rescheduleReason = updates.rescheduleReason;
-    if (updates.isRescheduledReplacement !== undefined) mergedPayload.isRescheduledReplacement = updates.isRescheduledReplacement;
-    if (updates.isRescheduledSuperseded !== undefined) mergedPayload.isRescheduledSuperseded = updates.isRescheduledSuperseded;
     if (updates.payload && typeof updates.payload === 'object') {
       Object.assign(mergedPayload, updates.payload);
     }
 
     updateRow.payload = mergedPayload;
 
-    // 3. Execute partial update (pre-strip cached missing optional columns + iterative schema-compat retry;
-    // canonical values such as installerId/installerUid/assignedTo/assignedToUid remain preserved in JSONB payload)
-    let compatUpdateRow = stripMissingWorkOrderOptionalColumns(updateRow);
-    let data: any = null;
-    let error: any = null;
-    const maxCompatRetries = WORK_ORDER_OPTIONAL_COMPAT_COLS.length + 1;
-
-    for (let attempt = 0; attempt <= maxCompatRetries; attempt++) {
-      const res = await client
-        .from('work_orders')
-        .update(compatUpdateRow)
-        .eq('id', cleanId)
-        .select('*')
-        .single();
-      data = res.data;
-      error = res.error;
-
-      if (!error || !isMissingSchemaObjectError(error)) {
-        break;
-      }
-
-      const missingCol = recordMissingWorkOrderColumn(error);
-      const colsToStrip: string[] = [];
-      if (missingCol && missingCol !== 'payload' && missingCol in compatUpdateRow) {
-        colsToStrip.push(missingCol);
-      } else {
-        const msgLower = String(error?.message || '').toLowerCase();
-        for (const col of WORK_ORDER_OPTIONAL_COMPAT_COLS) {
-          if (col in compatUpdateRow && msgLower.includes(col)) {
-            colsToStrip.push(col);
-          }
-        }
-      }
-
-      if (colsToStrip.length === 0) {
-        break;
-      }
-
-      console.warn(
-        `[Supabase DAL] updateWorkOrder(${cleanId}) schema mismatch (${error?.code || 'ERR'}): retrying without unmigrated optional column(s) [${colsToStrip.join(', ')}] (canonical values preserved in payload)`
-      );
-      compatUpdateRow = stripMissingWorkOrderOptionalColumns(compatUpdateRow, colsToStrip);
-    }
+    // 3. Execute partial update
+    const { data, error } = await client
+      .from('work_orders')
+      .update(updateRow)
+      .eq('id', cleanId)
+      .select('*')
+      .single();
 
     if (error) {
-      const classified = classifySupabaseError(error, { table: 'work_orders', operation: 'UPDATE' });
-      console.error('[Supabase DAL] updateWorkOrder error:', classified.code, classified.message);
+      const classified = classifySupabaseError(error);
+      console.error('[Supabase DAL] updateWorkOrder error:', classified.message);
       return { success: false, error: classified };
     }
 
     return { success: true, data: postgresRowToTicket(data) };
   } catch (err: any) {
-    const classified = classifySupabaseError(err, { table: 'work_orders', operation: 'UPDATE' });
+    const classified = classifySupabaseError(err);
     return { success: false, error: classified };
   }
 }
@@ -3369,9 +2161,9 @@ export async function appendProgressReportHistoryToSupabase(entry: {
   finalWoStatus: string;
   isCheckOutTriggered?: boolean;
   payload?: Record<string, any>;
-}): Promise<{ persisted: boolean; skippedSchemaPending?: boolean; error?: SupabaseOpError }> {
+}): Promise<{ persisted: boolean; skippedSchemaPending?: boolean }> {
   const client = getSupabaseBackendClient();
-  if (!client) return { persisted: false, error: classifySupabaseError({ message: 'Supabase client unavailable' }, { table: 'wo_progress_report_history', operation: 'INSERT' }) };
+  if (!client) return { persisted: false };
   try {
     const { error } = await client.from('wo_progress_report_history').insert([
       {
@@ -3409,45 +2201,12 @@ export async function appendProgressReportHistoryToSupabase(entry: {
       if (code === '42P01' || code === 'PGRST205' || String(error.message || '').includes('does not exist')) {
         return { persisted: false, skippedSchemaPending: true };
       }
-      const classified = classifySupabaseError(error, { table: 'wo_progress_report_history', operation: 'INSERT' });
-      console.warn('[Supabase DAL] appendProgressReportHistory error:', classified.code, classified.message);
-      return { persisted: false, error: classified };
+      console.warn('[Supabase DAL] appendProgressReportHistory warning:', error.message);
+      return { persisted: false };
     }
     return { persisted: true };
-  } catch (err: any) {
-    const classified = classifySupabaseError(err, { table: 'wo_progress_report_history', operation: 'INSERT' });
-    return { persisted: false, error: classified };
-  }
-}
-
-export async function getProgressReportHistoryFromSupabase(options?: {
-  ticketId?: string;
-  limit?: number;
-}): Promise<{ success: boolean; data: any[]; skippedSchemaPending?: boolean; error?: SupabaseOpError }> {
-  const client = getSupabaseBackendClient();
-  if (!client) return { success: false, data: [] };
-  try {
-    let query = client
-      .from('wo_progress_report_history')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(options?.limit || 1000);
-    if (options?.ticketId) {
-      query = query.eq('ticket_id', options.ticketId);
-    }
-    const { data, error } = await query;
-    if (error) {
-      const code = String(error.code || '');
-      if (code === '42P01' || code === 'PGRST205' || String(error.message || '').includes('does not exist')) {
-        return { success: true, data: [], skippedSchemaPending: true };
-      }
-      const classified = classifySupabaseError(error, { table: 'wo_progress_report_history', operation: 'SELECT' });
-      return { success: false, data: [], error: classified };
-    }
-    return { success: true, data: Array.isArray(data) ? data : [] };
-  } catch (err: any) {
-    const classified = classifySupabaseError(err, { table: 'wo_progress_report_history', operation: 'SELECT' });
-    return { success: false, data: [], error: classified };
+  } catch {
+    return { persisted: false };
   }
 }
 
@@ -3549,309 +2308,6 @@ export async function getKendalaReportsByTicketFromSupabase(ticketId: string): P
   }
 }
 
-/**
- * Persists attachment metadata in existing `public.attachments` table.
- */
-export async function insertAttachmentToSupabase(entry: {
-  id: string;
-  fileId?: string;
-  workOrderId?: string | null;
-  ticketId?: string | null;
-  woNumber?: string | null;
-  fileName: string;
-  fileType?: string | null;
-  fileSize?: number | null;
-  storageProvider: string;
-  storagePath?: string | null;
-  downloadUrl?: string | null;
-  senderId?: string | null;
-  senderName?: string | null;
-  senderRole?: string | null;
-  validationStatus?: string | null;
-  payload?: Record<string, any>;
-  uploadedAt?: string;
-}): Promise<{ persisted: boolean; skippedSchemaPending?: boolean; error?: string }> {
-  const client = getSupabaseBackendClient();
-  if (!client) return { persisted: false, error: 'Supabase client belum dikonfigurasi.' };
-  try {
-    const row = {
-      id: entry.id,
-      file_id: entry.fileId || entry.id,
-      work_order_id: entry.workOrderId || null,
-      ticket_id: entry.ticketId || entry.workOrderId || null,
-      wo_number: entry.woNumber || null,
-      file_name: entry.fileName,
-      file_type: entry.fileType || null,
-      file_size: typeof entry.fileSize === 'number' && entry.fileSize >= 0 ? entry.fileSize : null,
-      storage_provider: entry.storageProvider || 'supabase',
-      storage_path: entry.storagePath || null,
-      download_url: entry.downloadUrl || null,
-      sender_id: entry.senderId || null,
-      sender_name: entry.senderName || null,
-      sender_role: entry.senderRole || null,
-      validation_status: entry.validationStatus || 'verified',
-      payload: entry.payload || {},
-      uploaded_at: entry.uploadedAt || new Date().toISOString()
-    };
-
-    const { error } = await client.from('attachments').upsert([row], { onConflict: 'id' });
-    if (error) {
-      if (isMissingSchemaObjectError(error)) {
-        return { persisted: false, skippedSchemaPending: true };
-      }
-      // Retry with work_order_id=null if FK fails due to non-persisted WO reference
-      if (String(error.code || '') === '23503' && row.work_order_id) {
-        const retry = await client
-          .from('attachments')
-          .upsert([{ ...row, work_order_id: null }], { onConflict: 'id' });
-        if (!retry.error) return { persisted: true };
-      }
-      console.warn('[Supabase DAL] insertAttachment warning:', error.message);
-      return { persisted: false, error: error.message };
-    }
-    return { persisted: true };
-  } catch (err: any) {
-    return { persisted: false, error: err?.message };
-  }
-}
-
-/**
- * Upserts geo-tagged photo evidence metadata into `public.wo_photo_evidence`.
- */
-export async function upsertWoPhotoEvidenceToSupabase(entry: {
-  id: string;
-  ticketId: string;
-  woNumber: string;
-  slotKey: string;
-  slotTitle: string;
-  storagePath?: string;
-  photoUrl: string;
-  fileName?: string;
-  fileSizeBytes?: number;
-  mimeType?: string;
-  latitude?: number;
-  longitude?: number;
-  gpsAccuracyMeters?: number;
-  altitudeMeters?: number;
-  headingDeg?: number;
-  speedMps?: number;
-  capturedAt: string;
-  uploadedAt?: string;
-  technicianId: string;
-  technicianName?: string;
-  locationSource?: string;
-  permissionStatus?: string;
-  geotagStatus?: string;
-  captureMethod?: string;
-  sha256?: string;
-  clientCaptureId?: string;
-  metadata?: Record<string, any>;
-}): Promise<{ persisted: boolean; skippedSchemaPending?: boolean; error?: string }> {
-  const client = getSupabaseBackendClient();
-  if (!client) return { persisted: false, error: 'Supabase client belum dikonfigurasi.' };
-  try {
-    if (entry.slotKey === 'fat_port') {
-      return { persisted: false, skippedSchemaPending: true };
-    }
-    const allowedSlots = new Set([
-      'opm',
-      'barcode_sn',
-      'fat_pole',
-      'customer_install',
-      'customer_house',
-      'fat_attenuation'
-    ]);
-    if (!allowedSlots.has(entry.slotKey)) {
-      return { persisted: false, error: `Slot key "${entry.slotKey}" tidak termasuk skema wo_photo_evidence.` };
-    }
-
-    const row = {
-      id: entry.id,
-      ticket_id: entry.ticketId,
-      wo_number: entry.woNumber,
-      slot_key: entry.slotKey,
-      slot_title: entry.slotTitle || entry.slotKey,
-      storage_path: entry.storagePath || null,
-      photo_url: entry.photoUrl,
-      file_name: entry.fileName || null,
-      file_size_bytes: typeof entry.fileSizeBytes === 'number' ? entry.fileSizeBytes : null,
-      mime_type: entry.mimeType || null,
-      latitude: typeof entry.latitude === 'number' ? entry.latitude : null,
-      longitude: typeof entry.longitude === 'number' ? entry.longitude : null,
-      gps_accuracy_meters: typeof entry.gpsAccuracyMeters === 'number' ? entry.gpsAccuracyMeters : null,
-      altitude_meters: typeof entry.altitudeMeters === 'number' ? entry.altitudeMeters : null,
-      heading_deg: typeof entry.headingDeg === 'number' ? entry.headingDeg : null,
-      speed_mps: typeof entry.speedMps === 'number' ? entry.speedMps : null,
-      captured_at: entry.capturedAt || new Date().toISOString(),
-      uploaded_at: entry.uploadedAt || new Date().toISOString(),
-      technician_id: entry.technicianId,
-      technician_name: entry.technicianName || null,
-      location_source: entry.locationSource || null,
-      permission_status: entry.permissionStatus || null,
-      geotag_status: entry.geotagStatus || 'missing',
-      capture_method: entry.captureMethod === 'gallery' ? 'gallery' : 'camera',
-      sha256: entry.sha256 || null,
-      client_capture_id: entry.clientCaptureId || null,
-      metadata: entry.metadata || {},
-      updated_at: new Date().toISOString()
-    };
-
-    const { error } = await client.from('wo_photo_evidence').upsert([row], { onConflict: 'id' });
-    if (error) {
-      if (isMissingSchemaObjectError(error)) {
-        return { persisted: false, skippedSchemaPending: true };
-      }
-      console.warn('[Supabase DAL] upsertWoPhotoEvidence warning:', error.message);
-      return { persisted: false, error: error.message };
-    }
-    return { persisted: true };
-  } catch (err: any) {
-    return { persisted: false, error: err?.message };
-  }
-}
-
-export async function deleteWoPhotoEvidenceRowFromSupabase(
-  ticketId: string,
-  slotKey: string
-): Promise<{ deleted: boolean }> {
-  const client = getSupabaseBackendClient();
-  if (!client) return { deleted: false };
-  try {
-    const { error } = await client
-      .from('wo_photo_evidence')
-      .delete()
-      .eq('ticket_id', ticketId)
-      .eq('slot_key', slotKey);
-    if (error) return { deleted: false };
-    return { deleted: true };
-  } catch {
-    return { deleted: false };
-  }
-}
-
-export async function getWoPhotoEvidenceByTicketFromSupabase(
-  ticketId: string
-): Promise<{ success: boolean; data: any[]; skippedSchemaPending?: boolean; error?: string }> {
-  const client = getSupabaseBackendClient();
-  if (!client) return { success: false, data: [], error: 'Supabase client belum dikonfigurasi.' };
-  const cleanTicketId = String(ticketId || '').trim();
-  if (!cleanTicketId) return { success: true, data: [] };
-
-  try {
-    const { data, error } = await client
-      .from('wo_photo_evidence')
-      .select('*')
-      .eq('ticket_id', cleanTicketId)
-      .order('uploaded_at', { ascending: false });
-
-    if (error) {
-      if (isMissingSchemaObjectError(error)) {
-        return { success: true, data: [], skippedSchemaPending: true };
-      }
-      return { success: false, data: [], error: error.message };
-    }
-
-    const mapped = (data || []).map((row: any) => {
-      const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {};
-      const capturedAtIso = row.captured_at ? new Date(row.captured_at).toISOString() : undefined;
-      const uploadedAtIso = row.uploaded_at ? new Date(row.uploaded_at).toISOString() : undefined;
-      return {
-        id: row.id,
-        slotKey: row.slot_key,
-        title: row.slot_title || row.slot_key,
-        url: row.photo_url,
-        storagePath: row.storage_path || undefined,
-        fileName: row.file_name || undefined,
-        fileSizeBytes: typeof row.file_size_bytes === 'number' ? row.file_size_bytes : undefined,
-        mimeType: row.mime_type || undefined,
-        capturedAt: capturedAtIso
-          ? new Intl.DateTimeFormat('id-ID', {
-              timeZone: 'Asia/Jakarta',
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-              hour12: false
-            }).format(new Date(capturedAtIso))
-          : undefined,
-        capturedAtIso,
-        uploadedAt: uploadedAtIso,
-        latitude: typeof row.latitude === 'number' ? row.latitude : undefined,
-        longitude: typeof row.longitude === 'number' ? row.longitude : undefined,
-        gpsAccuracyMeters: typeof row.gps_accuracy_meters === 'number' ? row.gps_accuracy_meters : undefined,
-        altitudeMeters: typeof row.altitude_meters === 'number' ? row.altitude_meters : undefined,
-        headingDeg: typeof row.heading_deg === 'number' ? row.heading_deg : undefined,
-        speedMps: typeof row.speed_mps === 'number' ? row.speed_mps : undefined,
-        locationSource: row.location_source || undefined,
-        permissionStatus: row.permission_status || undefined,
-        geotagStatus: row.geotag_status || 'missing',
-        captureMethod: row.capture_method === 'gallery' ? 'gallery' : 'camera',
-        technicianId: row.technician_id || undefined,
-        technicianName: row.technician_name || undefined,
-        woNumber: row.wo_number || undefined,
-        clientCaptureId: row.client_capture_id || undefined,
-        sha256: row.sha256 || undefined,
-        badgeText: typeof meta.badgeText === 'string' ? meta.badgeText : undefined,
-        statusTag: typeof meta.statusTag === 'string' ? meta.statusTag : undefined,
-        fieldNotes: typeof meta.fieldNotes === 'string' ? meta.fieldNotes : undefined,
-        uploadStatus: 'uploaded'
-      };
-    });
-
-    return { success: true, data: mapped };
-  } catch (err: any) {
-    return { success: false, data: [], error: err?.message || 'Gagal mengambil wo_photo_evidence.' };
-  }
-}
-
-export async function hydrateTicketPhotoEvidenceFromSupabase<T extends Record<string, any>>(ticket: T): Promise<T> {
-  if (!ticket || !ticket.id) return ticket;
-  const evRes = await getWoPhotoEvidenceByTicketFromSupabase(String(ticket.id));
-  if (!evRes.success || !Array.isArray(evRes.data) || evRes.data.length === 0) {
-    return ticket;
-  }
-
-  const prevTr = ticket.technicalReport && typeof ticket.technicalReport === 'object'
-    ? ticket.technicalReport
-    : {};
-  const existingSlots: any[] = Array.isArray(prevTr.photoSlots) ? prevTr.photoSlots : [];
-  const mergedByKey = new Map<string, any>();
-
-  // Start with wo_photo_evidence rows (ordered newest first -> keep first per slotKey)
-  for (const dbSlot of evRes.data) {
-    if (dbSlot?.slotKey && !mergedByKey.has(dbSlot.slotKey)) {
-      mergedByKey.set(dbSlot.slotKey, dbSlot);
-    }
-  }
-  // Overlay any slots already recorded in work_orders.technical_report.photoSlots if newer or missing from table (e.g. fat_port)
-  for (const s of existingSlots) {
-    if (!s || !s.slotKey) continue;
-    const prev = mergedByKey.get(s.slotKey);
-    if (!prev) {
-      mergedByKey.set(s.slotKey, s);
-      continue;
-    }
-    const prevTs = prev.uploadedAt ? Date.parse(prev.uploadedAt) : 0;
-    const nextTs = s.uploadedAt ? Date.parse(s.uploadedAt) : 0;
-    if (Number.isFinite(nextTs) && (!Number.isFinite(prevTs) || nextTs >= prevTs)) {
-      mergedByKey.set(s.slotKey, s);
-    }
-  }
-
-  const mergedSlots = Array.from(mergedByKey.values());
-  const mergedPhotos = mergedSlots.map(s => s?.url).filter(Boolean);
-
-  return {
-    ...ticket,
-    technicalReport: {
-      ...prevTr,
-      ticketId: prevTr.ticketId || ticket.id,
-      photoSlots: mergedSlots,
-      photos: mergedPhotos.length > 0 ? mergedPhotos : prevTr.photos
-    },
-    photoEvidenceCount: mergedSlots.length
-  };
-}
-
 export async function appendDistributionLogToSupabase(entry: {
   id: string;
   ticketId?: string;
@@ -3922,8 +2378,6 @@ export async function deleteWorkOrderFromSupabase(
   }
 
   const cleanId = id.trim();
-  const actor = String(deletedBy || '').trim() || 'Superadmin';
-  const cleanReason = String(reason || '').trim() || 'Soft deleted via Superadmin';
 
   if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
     return {
@@ -3936,40 +2390,13 @@ export async function deleteWorkOrderFromSupabase(
   }
 
   try {
-    let { data: existingCheck, error: lookupError } = await client
+    const { data: existingCheck } = await client
       .from('work_orders')
-      .select('id, wo_number, is_deleted')
+      .select('id, wo_number')
       .eq('id', cleanId)
       .maybeSingle();
 
-    if (!lookupError && !existingCheck) {
-      const normWo = normalizeWoNumber(cleanId);
-      if (normWo) {
-        const byWo = await client
-          .from('work_orders')
-          .select('id, wo_number, is_deleted')
-          .ilike('wo_number', normWo)
-          .eq('is_deleted', false)
-          .limit(1)
-          .maybeSingle();
-        if (!byWo.error && byWo.data) {
-          existingCheck = byWo.data;
-        }
-      }
-    }
-
-    if (lookupError) {
-      return { success: false, error: classifySupabaseError(lookupError) };
-    }
-
-    if (!existingCheck) {
-      return {
-        success: false,
-        error: { code: 'NOT_FOUND', isNotFound: true, message: `Work Order dengan ID "${cleanId}" tidak ditemukan.` }
-      };
-    }
-
-    if (PROTECTED_PRODUCTION_WO_IDS.has(existingCheck.id) || PROTECTED_PRODUCTION_WO_IDS.has(existingCheck.wo_number)) {
+    if (existingCheck && (PROTECTED_PRODUCTION_WO_IDS.has(existingCheck.id) || PROTECTED_PRODUCTION_WO_IDS.has(existingCheck.wo_number))) {
       return {
         success: false,
         error: {
@@ -3979,18 +2406,16 @@ export async function deleteWorkOrderFromSupabase(
       };
     }
 
-    const nowIso = new Date().toISOString();
     const { data, error } = await client
       .from('work_orders')
       .update({
         is_deleted: true,
-        deleted_at: nowIso,
-        deleted_by: actor,
-        deletion_reason: cleanReason,
-        updated_at: nowIso,
-        updated_by: actor
+        deleted_at: new Date().toISOString(),
+        deleted_by: deletedBy || 'System',
+        deletion_reason: reason || 'Soft deleted via Super Admin',
+        updated_at: new Date().toISOString()
       })
-      .eq('id', existingCheck.id)
+      .eq('id', cleanId)
       .select('*');
 
     if (error) {
@@ -4101,7 +2526,6 @@ export async function restoreWorkOrderInSupabase(id: string, restoredBy?: string
   }
 
   const cleanId = id.trim();
-  const actor = String(restoredBy || '').trim() || 'Superadmin';
 
   if (PROTECTED_PRODUCTION_WO_IDS.has(cleanId)) {
     return {
@@ -4114,40 +2538,13 @@ export async function restoreWorkOrderInSupabase(id: string, restoredBy?: string
   }
 
   try {
-    let { data: existingCheck, error: lookupError } = await client
+    const { data: existingCheck } = await client
       .from('work_orders')
-      .select('id, wo_number, is_deleted, is_archived')
+      .select('id, wo_number')
       .eq('id', cleanId)
       .maybeSingle();
 
-    if (!lookupError && !existingCheck) {
-      const normWo = normalizeWoNumber(cleanId);
-      if (normWo) {
-        const byWo = await client
-          .from('work_orders')
-          .select('id, wo_number, is_deleted, is_archived')
-          .ilike('wo_number', normWo)
-          .order('deleted_at', { ascending: false, nullsFirst: false })
-          .limit(1)
-          .maybeSingle();
-        if (!byWo.error && byWo.data) {
-          existingCheck = byWo.data;
-        }
-      }
-    }
-
-    if (lookupError) {
-      return { success: false, error: classifySupabaseError(lookupError) };
-    }
-
-    if (!existingCheck) {
-      return {
-        success: false,
-        error: { code: 'NOT_FOUND', isNotFound: true, message: `Work Order dengan ID "${cleanId}" tidak ditemukan.` }
-      };
-    }
-
-    if (PROTECTED_PRODUCTION_WO_IDS.has(existingCheck.id) || PROTECTED_PRODUCTION_WO_IDS.has(existingCheck.wo_number)) {
+    if (existingCheck && (PROTECTED_PRODUCTION_WO_IDS.has(existingCheck.id) || PROTECTED_PRODUCTION_WO_IDS.has(existingCheck.wo_number))) {
       return {
         success: false,
         error: {
@@ -4157,31 +2554,6 @@ export async function restoreWorkOrderInSupabase(id: string, restoredBy?: string
       };
     }
 
-    // Check if restoring a soft-deleted WO would collide with an already re-imported active WO
-    const normExistingWo = normalizeWoNumber(existingCheck.wo_number || '');
-    if (existingCheck.is_deleted && normExistingWo) {
-      const { data: activeConflict } = await client
-        .from('work_orders')
-        .select('id, wo_number')
-        .eq('is_deleted', false)
-        .ilike('wo_number', normExistingWo)
-        .neq('id', existingCheck.id)
-        .limit(1)
-        .maybeSingle();
-
-      if (activeConflict) {
-        return {
-          success: false,
-          error: {
-            code: 'DUPLICATE_ACTIVE_WO',
-            isDuplicate: true,
-            message: `Tidak dapat memulihkan WO ${existingCheck.wo_number} karena sudah terdapat WO aktif dengan nomor yang sama (${activeConflict.id}).`
-          }
-        };
-      }
-    }
-
-    const nowIso = new Date().toISOString();
     const { data, error } = await client
       .from('work_orders')
       .update({
@@ -4192,10 +2564,10 @@ export async function restoreWorkOrderInSupabase(id: string, restoredBy?: string
         is_archived: false,
         archived_at: null,
         archived_by: null,
-        updated_at: nowIso,
-        updated_by: actor
+        updated_at: new Date().toISOString(),
+        updated_by: restoredBy || 'System'
       })
-      .eq('id', existingCheck.id)
+      .eq('id', cleanId)
       .select('*');
 
     if (error) {
@@ -4214,63 +2586,6 @@ export async function restoreWorkOrderInSupabase(id: string, restoredBy?: string
   } catch (err: any) {
     const classified = classifySupabaseError(err);
     return { success: false, error: classified };
-  }
-}
-
-/**
- * Fetches soft-deleted Work Orders for Superadmin Recovery / Restore Console.
- */
-export async function getDeletedWorkOrdersFromSupabase(
-  options: { limit?: number; search?: string } = {}
-): Promise<SupabaseOpResult<any[]>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-
-  const limit = Math.min(1000, Math.max(1, Number(options.limit || 200) || 200));
-  const cleanSearch = sanitizePostgrestIlikeTerm(options.search || '');
-
-  const buildQuery = (cols: string) => {
-    let q = client
-      .from('work_orders')
-      .select(cols)
-      .eq('is_deleted', true);
-
-    if (cleanSearch) {
-      q = q.or(
-        `wo_number.ilike.%${cleanSearch}%,id_customer.ilike.%${cleanSearch}%,customer_name.ilike.%${cleanSearch}%,area.ilike.%${cleanSearch}%,contractor_name.ilike.%${cleanSearch}%`
-      );
-    }
-
-    return q
-      .order('deleted_at', { ascending: false, nullsFirst: false })
-      .order('id', { ascending: true })
-      .limit(limit);
-  };
-
-  try {
-    let data: any[] | null = null;
-    let error: any = null;
-    let forceWildcard = false;
-    for (let attempt = 0; attempt < 8; attempt++) {
-      const res = await buildQuery(forceWildcard ? '*' : getCompatWorkOrderListColumns());
-      data = res.data as any;
-      error = res.error;
-      if (!error || !isMissingSchemaObjectError(error) || forceWildcard) {
-        break;
-      }
-      const recorded = recordMissingWorkOrderColumn(error);
-      if (!recorded) forceWildcard = true;
-    }
-
-    if (error) {
-      return { success: false, error: classifySupabaseError(error) };
-    }
-
-    return { success: true, data: (data || []).map(postgresRowToTicket) };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err) };
   }
 }
 
@@ -4315,150 +2630,6 @@ export async function deleteSandboxWorkOrderHardFromSupabase(woNumber: string): 
 }
 
 /**
- * Checks whether an active (non-deleted) replacement Work Order already exists
- * for the given original WO ID via JSONB payload->>rescheduledFromWoId.
- */
-export async function findReplacementWorkOrderByOriginalIdInSupabase(
-  originalWoId: string
-): Promise<SupabaseOpResult<any | null>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-  const cleanOrigId = String(originalWoId || '').trim();
-  if (!cleanOrigId) {
-    return { success: true, data: null };
-  }
-
-  try {
-    const { data, error } = await client
-      .from('work_orders')
-      .select('*')
-      .eq('is_deleted', false)
-      .filter('payload->>rescheduledFromWoId', 'eq', cleanOrigId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (error) {
-      return { success: false, error: classifySupabaseError(error, { table: 'work_orders', operation: 'SELECT' }) };
-    }
-    return { success: true, data: data ? postgresRowToTicket(data) : null };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'SELECT' }) };
-  }
-}
-
-/**
- * Lists existing active WO numbers matching a given prefix to compute collision-free
- * reschedule WO numbers (e.g. WO-123-RS1, WO-123-RS2).
- */
-export async function listWoNumbersByPrefixFromSupabase(
-  prefix: string
-): Promise<SupabaseOpResult<string[]>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-  const cleanPrefix = normalizeWoNumber(prefix);
-  if (!cleanPrefix) {
-    return { success: true, data: [] };
-  }
-
-  try {
-    const { data, error } = await client
-      .from('work_orders')
-      .select('wo_number')
-      .eq('is_deleted', false)
-      .ilike('wo_number', `${escapePostgrestLikeValue(cleanPrefix)}%`)
-      .limit(500);
-
-    if (error) {
-      return { success: false, error: classifySupabaseError(error, { table: 'work_orders', operation: 'SELECT' }) };
-    }
-    const woList = (data || [])
-      .map((r: any) => String(r?.wo_number || '').trim())
-      .filter(Boolean);
-    return { success: true, data: woList };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'SELECT' }) };
-  }
-}
-
-/**
- * Compensating rollback helper strictly for newly inserted replacement Work Orders
- * when the subsequent old-WO update fails during Reschedule Overdue WO.
- */
-export async function rollbackRescheduleCreatedWorkOrderInSupabase(
-  newWoId: string,
-  expectedOriginalWoId: string
-): Promise<SupabaseOpResult<boolean>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
-  }
-  const cleanNewId = String(newWoId || '').trim();
-  const cleanOrigId = String(expectedOriginalWoId || '').trim();
-  if (!cleanNewId || !cleanOrigId || PROTECTED_PRODUCTION_WO_IDS.has(cleanNewId)) {
-    return {
-      success: false,
-      error: { code: 'INVALID_ROLLBACK_TARGET', message: 'Target rollback WO reschedule tidak valid.' }
-    };
-  }
-
-  try {
-    const { data: row, error: fetchErr } = await client
-      .from('work_orders')
-      .select('id, payload')
-      .eq('id', cleanNewId)
-      .maybeSingle();
-
-    if (fetchErr) {
-      return { success: false, error: classifySupabaseError(fetchErr, { table: 'work_orders', operation: 'SELECT' }) };
-    }
-    if (!row) {
-      return { success: true, data: true };
-    }
-    const rowFromId = String(row?.payload?.rescheduledFromWoId || '').trim();
-    if (rowFromId !== cleanOrigId) {
-      return {
-        success: false,
-        error: { code: 'ROLLBACK_MISMATCH', message: 'WO target bukan hasil reschedule dari WO asal yang diharapkan.' }
-      };
-    }
-
-    const { error: delErr } = await client
-      .from('work_orders')
-      .delete()
-      .eq('id', cleanNewId);
-
-    if (!delErr) {
-      return { success: true, data: true };
-    }
-
-    // Fallback to soft-delete if RLS/FK prevents hard delete
-    const nowIso = new Date().toISOString();
-    const { error: softErr } = await client
-      .from('work_orders')
-      .update({
-        is_deleted: true,
-        deleted_at: nowIso,
-        deleted_by: 'SYSTEM_RESCHEDULE_ROLLBACK',
-        deletion_reason: `Compensating rollback for failed reschedule of ${cleanOrigId}`,
-        updated_at: nowIso
-      })
-      .eq('id', cleanNewId);
-
-    if (softErr) {
-      return { success: false, error: classifySupabaseError(softErr, { table: 'work_orders', operation: 'DELETE' }) };
-    }
-    return { success: true, data: true };
-  } catch (err: any) {
-    return { success: false, error: classifySupabaseError(err, { table: 'work_orders', operation: 'DELETE' }) };
-  }
-}
-
-/**
  * Hardened Bulk Import of Work Orders to Supabase.
  * - WO Number is strictly mandatory; empty numbers are rejected and logged.
  * - Consistently normalizes WO numbers across all channels.
@@ -4485,9 +2656,6 @@ export async function bulkImportWorkOrdersToSupabase(
     skippedDuplicates: 0,
     invalidCount: 0,
     failedCount: 0,
-    partialSuccess: false,
-    importedWoNumbers: [],
-    failedWoNumbers: [],
     duplicateInFileWoNumbers: [],
     duplicateExistingWoNumbers: [],
     invalidRows: [],
@@ -4499,7 +2667,7 @@ export async function bulkImportWorkOrdersToSupabase(
   }
 
   try {
-    // 1. Validate each ticket (non-empty WO, valid types, valid date if provided) & detect intra-file duplicates
+    // 1. Validate each ticket and detect duplicates within incoming file
     const validBatchMap = new Map<string, any>();
 
     tickets.forEach((t, index) => {
@@ -4509,66 +2677,19 @@ export async function bulkImportWorkOrdersToSupabase(
         return;
       }
 
-      const rawWoVal = t.woNumber ?? t.workOrderNumber ?? t.wo_number ?? '';
-      const rawTrimmed = (typeof rawWoVal === 'string' || typeof rawWoVal === 'number')
-        ? String(rawWoVal).trim()
-        : '';
-      const normWo = normalizeWoNumber(rawWoVal);
-      const canonicalKey = canonicalWoKey(rawWoVal);
+      const rawWo = t.woNumber || t.workOrderNumber || t.wo_number || '';
+      const normWo = normalizeWoNumber(rawWo);
+      const canonicalKey = canonicalWoKey(rawWo);
 
       if (!normWo || normWo.length < 3) {
         result.invalidCount++;
         result.invalidRows.push({
           index: index + 1,
           reason: 'Nomor WO kosong atau tidak memenuhi panjang minimum 3 karakter.',
-          rawWo: String(rawWoVal)
+          rawWo: String(rawWo)
         });
         return;
       }
-
-      // Validate primitive types on customer identity & name fields
-      const rawCustVal = t.idCustomer ?? t.customerId;
-      if (rawCustVal !== undefined && rawCustVal !== null && typeof rawCustVal !== 'string' && typeof rawCustVal !== 'number') {
-        result.invalidCount++;
-        result.invalidRows.push({
-          index: index + 1,
-          reason: 'Tipe data Customer ID harus berupa string atau angka.',
-          rawWo: normWo
-        });
-        return;
-      }
-      const rawCustNameVal = t.customerName ?? t.endUserName;
-      if (rawCustNameVal !== undefined && rawCustNameVal !== null && typeof rawCustNameVal !== 'string' && typeof rawCustNameVal !== 'number') {
-        result.invalidCount++;
-        result.invalidRows.push({
-          index: index + 1,
-          reason: 'Tipe data Customer Name harus berupa teks.',
-          rawWo: normWo
-        });
-        return;
-      }
-
-      // Reject explicitly malformed appointmentDate rather than silently erasing it
-      const rawAppDate = t.appointmentDate;
-      let normalizedAppDate: string | null = null;
-      if (rawAppDate !== undefined && rawAppDate !== null && String(rawAppDate).trim() !== '' && String(rawAppDate).trim() !== '-' && String(rawAppDate).trim().toLowerCase() !== 'null') {
-        normalizedAppDate = toDateOnlyString(rawAppDate);
-        if (!normalizedAppDate) {
-          result.invalidCount++;
-          result.invalidRows.push({
-            index: index + 1,
-            reason: `Format Appointment Date "${String(rawAppDate)}" tidak valid atau bukan tanggal kalender sah.`,
-            rawWo: normWo
-          });
-          return;
-        }
-      }
-
-      const sanitizedTicket = extractWhitelistPayloadFromObject(t, {
-        preserveInternalDistributionFields: true,
-        preserveExplicitTestOperationalFields: true
-      });
-      if (t.createdAt && typeof t.createdAt === 'string') sanitizedTicket.createdAt = t.createdAt;
 
       if (validBatchMap.has(canonicalKey)) {
         result.skippedDuplicates++;
@@ -4576,127 +2697,30 @@ export async function bulkImportWorkOrdersToSupabase(
         return;
       }
 
-      validBatchMap.set(canonicalKey, {
-        ...sanitizedTicket,
-        appointmentDate: normalizedAppDate ?? (sanitizedTicket.appointmentDate || undefined),
-        canonicalKey,
-        normWo,
-        rawTrimmed
-      });
+      validBatchMap.set(canonicalKey, { ...t, canonicalKey, normWo });
     });
 
     const uniqueCandidates = Array.from(validBatchMap.values());
     if (uniqueCandidates.length === 0) {
-      const onlyInvalid = result.invalidCount > 0 && result.skippedDuplicates === 0;
-      return {
-        success: !onlyInvalid && result.failedCount === 0,
-        data: result,
-        ...(onlyInvalid
-          ? {
-              error: {
-                code: 'VALIDATION_ERROR',
-                httpStatus: 400,
-                isValidationError: true,
-                message: result.invalidRows[0]?.reason || 'Semua baris import tidak valid.'
-              }
-            }
-          : {})
-      };
+      return { success: result.failedCount === 0, data: result };
     }
 
-    // 2. Non-destructive ID Customer merge for active existing WOs (Existing Non-Empty > Incoming)
-    const incomingCustomerIds = Array.from(
-      new Set(
-        uniqueCandidates
-          .map(c => canonicalCustomerKey(c.idCustomer ?? c.customerId))
-          .filter(Boolean)
-      )
-    );
-    if (incomingCustomerIds.length > 0) {
-      const activeByCustomer = new Map<string, Record<string, any>[]>();
-      for (let i = 0; i < incomingCustomerIds.length; i += 100) {
-        const cidSlice = incomingCustomerIds.slice(i, i + 100);
-        const [byIdCustRes, byCustIdRes] = await Promise.all([
-          client
-            .from('work_orders')
-            .select('*')
-            .eq('is_deleted', false)
-            .eq('is_archived', false)
-            .in('id_customer', cidSlice),
-          client
-            .from('work_orders')
-            .select('*')
-            .eq('is_deleted', false)
-            .eq('is_archived', false)
-            .in('customer_id', cidSlice)
-        ]);
-        const seenRowIds = new Set<string>();
-        const combinedRows = [...(byIdCustRes.data || []), ...(byCustIdRes.data || [])];
-        for (const row of combinedRows) {
-          if (!row?.id || seenRowIds.has(row.id)) continue;
-          seenRowIds.add(row.id);
-          const cid = canonicalCustomerKey(row.id_customer ?? row.customer_id);
-          if (!cid) continue;
-          if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
-          activeByCustomer.get(cid)!.push(row);
-        }
-      }
-
-      for (const candidate of uniqueCandidates) {
-        const cid = canonicalCustomerKey(candidate.idCustomer ?? candidate.customerId);
-        if (!cid) continue;
-        const matchedExistingRows = activeByCustomer.get(cid) || [];
-        for (const existingRow of matchedExistingRows) {
-          const mergeRes = computeNonDestructiveCustomerMerge(existingRow, candidate);
-          const patchKeys = Object.keys(mergeRes.postgresPatch);
-          if (patchKeys.length === 0) continue;
-
-          let safePatch = stripMissingWorkOrderOptionalColumns({
-            ...mergeRes.postgresPatch,
-            updated_at: new Date().toISOString(),
-            updated_by: importedBy || 'ImportMerge'
-          });
-          for (let attempt = 0; attempt <= WORK_ORDER_OPTIONAL_COMPAT_COLS.length; attempt++) {
-            const { error: patchErr } = await client
-              .from('work_orders')
-              .update(safePatch)
-              .eq('id', existingRow.id)
-              .eq('is_deleted', false)
-              .eq('is_archived', false);
-            if (!patchErr || !isMissingSchemaObjectError(patchErr)) {
-              if (!patchErr) {
-                Object.assign(existingRow, mergeRes.postgresPatch);
-              }
-              break;
-            }
-            const missingCol = recordMissingWorkOrderColumn(patchErr);
-            if (!missingCol || missingCol === 'payload') break;
-            safePatch = stripMissingWorkOrderOptionalColumns(safePatch, [missingCol]);
-          }
-        }
-      }
-    }
-
-    // 3. Query Supabase for existing WO numbers in chunks of 150
+    // 2. Query Supabase for existing WO numbers in chunks of 200
+    // Gather both exact strings and normalized candidates
     const existingInDbCanonicalSet = new Set<string>();
-    const checkChunkSize = 150;
+    const checkChunkSize = 200;
 
     for (let i = 0; i < uniqueCandidates.length; i += checkChunkSize) {
       const slice = uniqueCandidates.slice(i, i + checkChunkSize);
-      const sliceWoList = Array.from(
-        new Set(
-          slice.flatMap(c => [c.normWo, c.rawTrimmed, c.rawTrimmed.toUpperCase()]).filter(Boolean)
-        )
-      );
+      const sliceWoList = slice.map(c => c.normWo);
 
       const { data: existingRows, error: searchError } = await client
         .from('work_orders')
         .select('wo_number')
-        .eq('is_deleted', false)
         .in('wo_number', sliceWoList);
 
       if (searchError) {
-        const classified = classifySupabaseError(searchError, { table: 'work_orders', operation: 'duplicate_check' });
+        const classified = classifySupabaseError(searchError);
         console.error('[Supabase DAL] bulkImport duplicate check query failed:', classified.message);
         return { success: false, error: classified };
       }
@@ -4707,7 +2731,7 @@ export async function bulkImportWorkOrdersToSupabase(
       });
     }
 
-    // 4. Separate candidate rows: skip those already in DB, prepare fresh rows
+    // 3. Separate candidate rows: skip those already in DB, prepare fresh rows
     const rowsToInsert: Record<string, any>[] = [];
 
     for (const candidate of uniqueCandidates) {
@@ -4715,101 +2739,65 @@ export async function bulkImportWorkOrdersToSupabase(
         result.skippedDuplicates++;
         result.duplicateExistingWoNumbers.push(candidate.normWo);
       } else {
-        const row = stripMissingWorkOrderOptionalColumns(
-          ticketToPostgresRow({
-            ...candidate,
-            woNumber: candidate.normWo,
-            workOrderNumber: candidate.normWo,
-            additionalFields: {},
-            unmappedHeaders: [],
-            importBatchId: batchId || `batch_${Date.now()}`,
-            importedAt: new Date().toISOString(),
-            updatedBy: importedBy || 'Import'
-          })
-        );
+        const row = ticketToPostgresRow({
+          ...candidate,
+          woNumber: candidate.normWo,
+          workOrderNumber: candidate.normWo,
+          importBatchId: batchId || `batch_${Date.now()}`,
+          importedAt: new Date().toISOString(),
+          updatedBy: importedBy || 'Import'
+        });
         rowsToInsert.push(row);
       }
     }
 
-    // 4. Primary Defense: Insert fresh rows in chunks of 50 with schema-compat retry & row-level isolation on failure
+    // 4. Primary Defense: Insert fresh rows in chunks of 50
+    // If PostgreSQL 23505 (unique constraint violation) occurs:
+    // Isolate the duplicate rows, mark them as duplicate conflicts, and do not fail the entire batch.
     const insertChunkSize = 50;
 
     for (let i = 0; i < rowsToInsert.length; i += insertChunkSize) {
-      let chunk = rowsToInsert.slice(i, i + insertChunkSize).map(r => stripMissingWorkOrderOptionalColumns(r));
-      let insertError: any = null;
-      for (let attempt = 0; attempt <= WORK_ORDER_OPTIONAL_COMPAT_COLS.length; attempt++) {
-        const res = await client.from('work_orders').insert(chunk);
-        insertError = res.error;
-        if (!insertError || !isMissingSchemaObjectError(insertError)) {
-          break;
-        }
-        const missingCol = recordMissingWorkOrderColumn(insertError);
-        if (!missingCol || missingCol === 'payload') break;
-        chunk = chunk.map(r => stripMissingWorkOrderOptionalColumns(r, [missingCol]));
-      }
+      const chunk = rowsToInsert.slice(i, i + insertChunkSize);
+      const { error: insertError } = await client.from('work_orders').insert(chunk);
 
       if (insertError) {
-        const classified = classifySupabaseError(insertError, { table: 'work_orders', operation: 'bulk_insert' });
+        const classified = classifySupabaseError(insertError);
 
-        if (!classified.isUnavailable) {
-          // Isolate duplicate (23505) or single-row validation failures without losing valid rows in this chunk
-          for (const rawSingleRow of chunk) {
-            let singleRow = stripMissingWorkOrderOptionalColumns(rawSingleRow);
-            let singleErr: any = null;
-            for (let attempt = 0; attempt <= WORK_ORDER_OPTIONAL_COMPAT_COLS.length; attempt++) {
-              const sRes = await client.from('work_orders').insert([singleRow]);
-              singleErr = sRes.error;
-              if (!singleErr || !isMissingSchemaObjectError(singleErr)) {
-                break;
-              }
-              const missingCol = recordMissingWorkOrderColumn(singleErr);
-              if (!missingCol || missingCol === 'payload') break;
-              singleRow = stripMissingWorkOrderOptionalColumns(singleRow, [missingCol]);
-            }
+        if (classified.isDuplicate || classified.code === '23505') {
+          // Race-condition duplicate or unindexed legacy spacing duplicate:
+          // Fall back to row-by-row insertion to salvage non-duplicate records in this chunk
+          for (const singleRow of chunk) {
+            const { error: singleErr } = await client.from('work_orders').insert([singleRow]);
             if (singleErr) {
-              const singleClassified = classifySupabaseError(singleErr, { table: 'work_orders', operation: 'single_insert_fallback' });
+              const singleClassified = classifySupabaseError(singleErr);
               if (singleClassified.isDuplicate || singleClassified.code === '23505') {
                 result.skippedDuplicates++;
                 result.duplicateExistingWoNumbers.push(singleRow.wo_number);
               } else {
                 result.failedCount++;
-                result.failedWoNumbers.push(singleRow.wo_number);
                 result.failedErrors.push(`Gagal mengimpor WO ${singleRow.wo_number}: ${singleClassified.message}`);
               }
             } else {
               result.imported++;
-              result.importedWoNumbers.push(singleRow.wo_number);
             }
           }
         } else {
           result.failedCount += chunk.length;
-          chunk.forEach(r => result.failedWoNumbers.push(r.wo_number));
-          result.failedErrors.push(`Gagal mengimpor chunk ${i + 1}-${i + chunk.length}: ${classified.message}`);
+          result.failedErrors.push(`Gagal mengimpor chunk ${i} - ${i + chunk.length}: ${classified.message}`);
         }
       } else {
         result.imported += chunk.length;
-        chunk.forEach(r => result.importedWoNumbers.push(r.wo_number));
       }
     }
 
     const hasFailed = result.failedCount > 0 || result.failedErrors.length > 0;
-    result.partialSuccess = result.imported > 0 && hasFailed;
     return {
       success: !hasFailed,
-      data: result,
-      ...(hasFailed
-        ? {
-            error: {
-              code: result.partialSuccess ? 'PARTIAL_IMPORT_FAILURE' : 'BULK_IMPORT_FAILED',
-              httpStatus: result.partialSuccess ? 207 : 500,
-              message: result.failedErrors[0] || `${result.failedCount} Work Order gagal disimpan ke database.`
-            }
-          }
-        : {})
+      data: result
     };
   } catch (err: any) {
-    const classified = classifySupabaseError(err, { table: 'work_orders', operation: 'bulk_import' });
-    return { success: false, data: result, error: classified };
+    const classified = classifySupabaseError(err);
+    return { success: false, error: classified };
   }
 }
 
@@ -4993,12 +2981,11 @@ export async function getTicketMessagesFromSupabase(ticketIdOrWo: string): Promi
   if (!client) {
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
   }
-  const safeTarget = sanitizePostgrestQuotedValue(ticketIdOrWo);
   try {
     const { data, error } = await client
       .from('ticket_messages')
       .select('*')
-      .or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`)
+      .or(`ticket_id.eq.${ticketIdOrWo},wo_number.eq.${ticketIdOrWo}`)
       .order('created_at', { ascending: true });
     if (error) {
       return { success: false, error: classifySupabaseError(error) };
@@ -5017,14 +3004,13 @@ export async function getTicketMessagesPaginatedFromSupabase(
   if (!client) {
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
   }
-  const safeTarget = sanitizePostgrestQuotedValue(ticketIdOrWo);
   try {
     const limit = Math.min(Math.max(Number(options?.limit) || 50, 1), 200);
     const before = options?.before ? String(options.before).trim() : '';
     let query = client
       .from('ticket_messages')
       .select('*')
-      .or(`ticket_id.eq.${safeTarget},wo_number.eq.${safeTarget}`)
+      .or(`ticket_id.eq.${ticketIdOrWo},wo_number.eq.${ticketIdOrWo}`)
       .order('created_at', { ascending: false })
       .limit(limit + 1);
     if (before) {
@@ -5339,35 +3325,6 @@ export async function markTicketMessagesReadInSupabase(
 // DATA ACCESS LAYER: WHATSAPP TEMPLATES
 // ------------------------------------------------------------------------------
 
-export function postgresRowToWaTemplate(row: any): any {
-  if (!row || typeof row !== 'object') return row;
-  const payload = row.payload && typeof row.payload === 'object' ? row.payload : {};
-  const resolvedBody =
-    typeof payload.messageBody === 'string'
-      ? payload.messageBody
-      : typeof row.body === 'string'
-      ? row.body
-      : typeof row.messageBody === 'string'
-      ? row.messageBody
-      : '';
-  return {
-    id: String(row.id || payload.id || ''),
-    name: typeof row.name === 'string' ? row.name : String(payload.name || ''),
-    description: typeof payload.description === 'string' ? payload.description : (typeof row.description === 'string' ? row.description : ''),
-    category: typeof row.category === 'string' ? row.category : (typeof payload.category === 'string' ? payload.category : ''),
-    messageBody: resolvedBody,
-    body: typeof row.body === 'string' ? row.body : resolvedBody,
-    availableVariables: Array.isArray(payload.availableVariables) ? payload.availableVariables : [],
-    isDefault: typeof payload.isDefault === 'boolean' ? payload.isDefault : Boolean(row.is_default),
-    active: row.active !== false,
-    editableByRole: Array.isArray(payload.editableByRole) ? payload.editableByRole : ['super_admin', 'dispatch', 'leader'],
-    createdBy: row.created_by || payload.createdBy || 'System',
-    updatedBy: row.updated_by || payload.updatedBy || 'System',
-    version: typeof payload.version === 'number' ? payload.version : 1,
-    lastUpdated: row.updated_at || payload.lastUpdated || row.created_at || new Date().toISOString()
-  };
-}
-
 export async function getWaTemplatesFromSupabase(): Promise<SupabaseOpResult<any[]>> {
   const client = getSupabaseBackendClient();
   if (!client) {
@@ -5378,7 +3335,7 @@ export async function getWaTemplatesFromSupabase(): Promise<SupabaseOpResult<any
     if (error) {
       return { success: false, error: classifySupabaseError(error) };
     }
-    return { success: true, data: (data || []).map(postgresRowToWaTemplate) };
+    return { success: true, data: data || [] };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -5390,45 +3347,23 @@ export async function insertWaTemplateToSupabase(template: any): Promise<Supabas
     return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' } };
   }
   try {
-    const resolvedBody =
-      typeof template?.messageBody === 'string'
-        ? template.messageBody
-        : typeof template?.body === 'string'
-        ? template.body
-        : '';
-    const existingPayload = template?.payload && typeof template.payload === 'object' ? template.payload : {};
-    const nowIso = new Date().toISOString();
-    const mergedPayload = {
-      ...existingPayload,
-      description: typeof template?.description === 'string' ? template.description : existingPayload.description || '',
-      messageBody: resolvedBody,
-      availableVariables: Array.isArray(template?.availableVariables)
-        ? template.availableVariables
-        : (Array.isArray(existingPayload.availableVariables) ? existingPayload.availableVariables : []),
-      isDefault: typeof template?.isDefault === 'boolean' ? template.isDefault : Boolean(existingPayload.isDefault),
-      editableByRole: Array.isArray(template?.editableByRole)
-        ? template.editableByRole
-        : (Array.isArray(existingPayload.editableByRole) ? existingPayload.editableByRole : ['super_admin', 'dispatch', 'leader']),
-      version: typeof template?.version === 'number' ? template.version : (typeof existingPayload.version === 'number' ? existingPayload.version : 1),
-      lastUpdated: typeof template?.lastUpdated === 'string' ? template.lastUpdated : nowIso
-    };
     const row = {
-      id: template?.id || `template_${Date.now()}`,
-      name: typeof template?.name === 'string' ? template.name : '',
-      category: typeof template?.category === 'string' ? template.category : null,
-      body: resolvedBody,
-      active: template?.active !== false,
-      created_by: template?.createdBy || null,
-      updated_by: template?.updatedBy || null,
-      payload: mergedPayload,
-      created_at: template?.createdAt || nowIso,
-      updated_at: nowIso
+      id: template.id || `template_${Date.now()}`,
+      name: template.name,
+      category: template.category || null,
+      body: template.body || '',
+      active: template.active !== false,
+      created_by: template.createdBy || null,
+      updated_by: template.updatedBy || null,
+      payload: template.payload && typeof template.payload === 'object' ? template.payload : {},
+      created_at: template.createdAt || new Date().toISOString(),
+      updated_at: new Date().toISOString()
     };
-    const { data, error } = await client.from('wa_templates').upsert([row], { onConflict: 'id' }).select().maybeSingle();
+    const { data, error } = await client.from('wa_templates').insert([row]).select().maybeSingle();
     if (error) {
       return { success: false, error: classifySupabaseError(error) };
     }
-    return { success: true, data: data ? postgresRowToWaTemplate(data) : postgresRowToWaTemplate(row) };
+    return { success: true, data };
   } catch (err: any) {
     return { success: false, error: classifySupabaseError(err) };
   }
@@ -6217,22 +4152,15 @@ export async function insertAssignmentHistoryToSupabase(entry: any): Promise<Sup
   }
 
   try {
-    const rawWo = entry.woNumber ?? entry.wo_number;
+    const rawWo = entry.woNumber || entry.wo_number || '';
     const normWo = normalizeWoNumber(rawWo);
-    const cleanWo = normWo || optionalNormalizedString(rawWo);
-    if (!cleanWo) {
-      return {
-        success: false,
-        error: { code: 'INVALID_WO_NUMBER', message: 'Nomor WO pada riwayat penugasan wajib diisi.' }
-      };
-    }
-    const performedBy = optionalNormalizedString(entry.performedBy || entry.performed_by || entry.leaderName) || 'System';
-    const performedByRole = optionalNormalizedString(entry.performedByRole || entry.performed_by_role) || 'leader';
+    const performedBy = entry.performedBy || entry.performed_by || entry.leaderName || 'System';
+    const performedByRole = entry.performedByRole || entry.performed_by_role || 'leader';
 
     const row = {
       id: entry.id || `hist_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       work_order_id: entry.workOrderId || entry.work_order_id || entry.ticketId || null,
-      wo_number: cleanWo,
+      wo_number: normWo || rawWo,
       contractor_id: entry.contractorId || entry.contractor_id || null,
       contractor_name: entry.contractorName || entry.contractor_name || null,
       leader_id: entry.leaderId || entry.leader_id || null,
@@ -6472,12 +4400,8 @@ export interface AssignTicketOptions {
   performedByRole?: string;
   performedById?: string;
   userContractor?: string | null;
-  userContractorId?: string | null;
   userArea?: string | null;
   userRole?: string;
-  requestId?: string;
-  requireUnassigned?: boolean;
-  idempotencyKey?: string;
 }
 
 export interface ReassignTicketOptions {
@@ -6494,110 +4418,20 @@ export interface ReassignTicketOptions {
   performedByRole?: string;
   performedById?: string;
   userContractor?: string | null;
-  userContractorId?: string | null;
   userArea?: string | null;
   userRole?: string;
-  requestId?: string;
 }
 
 export interface ConsistentAssignmentResult {
   workOrder: any;
   history: any;
-  idempotent?: boolean;
-}
-
-const inFlightAssignLocks = new Map<string, Promise<SupabaseOpResult<ConsistentAssignmentResult>>>();
-const recentAssignIdempotencyCache = new Map<
-  string,
-  { expiresAt: number; result: SupabaseOpResult<ConsistentAssignmentResult> }
->();
-
-function readAssignIdempotencyCache(
-  idempotencyKey?: string,
-  targetKey?: string
-): SupabaseOpResult<ConsistentAssignmentResult> | null {
-  const idem = String(idempotencyKey || '').trim();
-  const key = String(targetKey || '').trim().toLowerCase();
-  if (!idem || !key) return null;
-  const cacheKey = `${idem}::${key}`;
-  const hit = recentAssignIdempotencyCache.get(cacheKey);
-  if (!hit) return null;
-  if (Date.now() > hit.expiresAt) {
-    recentAssignIdempotencyCache.delete(cacheKey);
-    return null;
-  }
-  return {
-    success: true,
-    data: {
-      ...(hit.result.data as ConsistentAssignmentResult),
-      idempotent: true
-    }
-  };
-}
-
-function writeAssignIdempotencyCache(
-  idempotencyKey: string | undefined,
-  keys: string[],
-  result: SupabaseOpResult<ConsistentAssignmentResult>
-) {
-  const idem = String(idempotencyKey || '').trim();
-  if (!idem || !result.success || !result.data) return;
-  const nowMs = Date.now();
-  if (recentAssignIdempotencyCache.size > 500) {
-    for (const [k, v] of recentAssignIdempotencyCache.entries()) {
-      if (v.expiresAt <= nowMs) recentAssignIdempotencyCache.delete(k);
-    }
-  }
-  const expiresAt = nowMs + 60_000;
-  for (const rawKey of keys) {
-    const clean = String(rawKey || '').trim().toLowerCase();
-    if (!clean) continue;
-    recentAssignIdempotencyCache.set(`${idem}::${clean}`, { expiresAt, result });
-  }
 }
 
 /**
  * Hardened atomic-like assignment with compensating rollback.
- * Strictly enforces Leader-only assignment, Contractor + Area scope, active Installer check,
- * per-WO serialization lock against double-click races, and optional strict Unassigned-only guard.
+ * Strictly enforces Leader-only assignment, Contractor + Area scope, active Installer check, and soft-deleted protected WOs.
  */
 export async function assignTicketInSupabase(
-  options: AssignTicketOptions
-): Promise<SupabaseOpResult<ConsistentAssignmentResult>> {
-  const rawLockKey = options.workOrderIdOrWoNumber ?? options.ticketIdOrWoNumber;
-  const cleanLockKey = typeof rawLockKey === 'string' ? rawLockKey.trim().toLowerCase() : '';
-  if (!cleanLockKey) {
-    return assignTicketInSupabaseCore(options);
-  }
-
-  const cachedHit = readAssignIdempotencyCache(options.idempotencyKey, cleanLockKey);
-  if (cachedHit) {
-    return cachedHit;
-  }
-
-  const previousLock = inFlightAssignLocks.get(cleanLockKey);
-  const currentRun = (async (): Promise<SupabaseOpResult<ConsistentAssignmentResult>> => {
-    if (previousLock) {
-      await previousLock.catch(() => null);
-    }
-    const postWaitHit = readAssignIdempotencyCache(options.idempotencyKey, cleanLockKey);
-    if (postWaitHit) {
-      return postWaitHit;
-    }
-    return assignTicketInSupabaseCore(options);
-  })();
-
-  inFlightAssignLocks.set(cleanLockKey, currentRun);
-  try {
-    return await currentRun;
-  } finally {
-    if (inFlightAssignLocks.get(cleanLockKey) === currentRun) {
-      inFlightAssignLocks.delete(cleanLockKey);
-    }
-  }
-}
-
-async function assignTicketInSupabaseCore(
   options: AssignTicketOptions
 ): Promise<SupabaseOpResult<ConsistentAssignmentResult>> {
   const {
@@ -6612,98 +4446,43 @@ async function assignTicketInSupabaseCore(
     performedByRole,
     performedById,
     userContractor,
-    userContractorId,
     userArea,
-    userRole,
-    requestId,
-    requireUnassigned = false,
-    idempotencyKey
+    userRole
   } = options;
 
-  const logFail = (stage: string, code: string, message: string, extra?: Record<string, any>) => {
-    console.warn(
-      `[WO_ASSIGN] req=${requestId || '-'} stage=${stage} code=${code} leader=${performedById || performedBy} wo=${String(workOrderIdOrWoNumber || ticketIdOrWoNumber || '-')} inst=${String(installerId || installerName || '-')} msg=${message}`,
-      extra ? JSON.stringify(extra) : ''
-    );
-  };
+  if (userRole && userRole !== 'leader') {
+    return {
+      success: false,
+      error: {
+        code: 'REQUIRE_LEADER_ROLE',
+        message: 'Akses Ditolak: Hanya role Leader yang berwenang melakukan assignment WO ke teknisi.'
+      }
+    };
+  }
 
-  try {
-    if (userRole && String(userRole).trim().toLowerCase() !== 'leader') {
-      const msg = 'Akses Ditolak: Hanya role Leader yang berwenang melakukan assignment WO ke teknisi.';
-      logFail('ROLE_CHECK', 'REQUIRE_LEADER_ROLE', msg);
-      return {
-        success: false,
-        error: {
-          code: 'REQUIRE_LEADER_ROLE',
-          httpStatus: 403,
-          message: msg,
-          details: { stage: 'ROLE_CHECK', requestId }
-        }
-      };
-    }
+  const effInstallerName = (installerName || installerId || '').trim();
+  if (!effInstallerName) {
+    return { success: false, error: { code: 'INVALID_INPUT', message: 'Nama teknisi tujuan wajib diisi.' } };
+  }
 
-    if (
-      (installerId !== undefined && installerId !== null && typeof installerId !== 'string') ||
-      (installerName !== undefined && installerName !== null && typeof installerName !== 'string')
-    ) {
-      const msg = 'Format ID atau nama teknisi tujuan tidak valid.';
-      logFail('VALIDATION', 'INVALID_INPUT', msg);
-      return {
-        success: false,
-        error: { code: 'INVALID_INPUT', httpStatus: 400, message: msg, details: { stage: 'VALIDATION', requestId } }
-      };
-    }
-
-    const cleanInstallerIdInput = optionalNormalizedString(installerId);
-    const cleanInstallerNameInput = optionalNormalizedString(installerName);
-    const effInstallerName = cleanInstallerNameInput || cleanInstallerIdInput || '';
-    if (!effInstallerName) {
-      const msg = 'Nama atau ID teknisi tujuan wajib diisi.';
-      logFail('VALIDATION', 'INVALID_INPUT', msg);
-      return {
-        success: false,
-        error: { code: 'INVALID_INPUT', httpStatus: 400, message: msg, details: { stage: 'VALIDATION', requestId } }
-      };
-    }
-
-    const rawWoKey = workOrderIdOrWoNumber ?? ticketIdOrWoNumber;
-    let cleanKey = '';
-    try {
-      cleanKey = normalizeString(rawWoKey, 'workOrderIdOrWoNumber');
-    } catch {
-      cleanKey = '';
-    }
-    if (!cleanKey) {
-      const msg = 'ID atau nomor WO wajib diisi.';
-      logFail('VALIDATION', 'INVALID_ID', msg);
-      return {
-        success: false,
-        error: { code: 'INVALID_ID', httpStatus: 400, message: msg, details: { stage: 'VALIDATION', requestId } }
-      };
-    }
+  const cleanKey = (workOrderIdOrWoNumber || ticketIdOrWoNumber || '').trim();
+  if (!cleanKey) {
+    return { success: false, error: { code: 'INVALID_ID', message: 'ID atau nomor WO wajib diisi.' } };
+  }
 
   if (PROTECTED_PRODUCTION_WO_IDS.has(cleanKey)) {
-    const msg = 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.';
-    logFail('PROTECTED_CHECK', 'PROTECTED_PRODUCTION_RECORD', msg);
     return {
       success: false,
       error: {
         code: 'PROTECTED_PRODUCTION_RECORD',
-        httpStatus: 403,
-        message: msg,
-        details: { stage: 'PROTECTED_CHECK', requestId }
+        message: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.'
       }
     };
   }
 
   const client = getSupabaseBackendClient();
   if (!client) {
-    const msg = 'Supabase client belum dikonfigurasi.';
-    logFail('DB_CLIENT', 'NOT_CONFIGURED', msg);
-    return {
-      success: false,
-      error: { code: 'NOT_CONFIGURED', httpStatus: 503, message: msg, isUnavailable: true, details: { stage: 'DB_CLIENT', requestId } }
-    };
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.', isUnavailable: true } };
   }
 
   // 1. Fetch current WO from Supabase
@@ -6717,341 +4496,124 @@ async function assignTicketInSupabaseCore(
       targetWO = supaByWo.data;
     } else {
       if (supaRes.error?.isUnavailable || supaByWo.error?.isUnavailable) {
-        const msg = 'Database authoritative Supabase tidak tersedia.';
-        logFail('WO_LOOKUP', 'DATABASE_UNAVAILABLE', msg);
-        return {
-          success: false,
-          error: { code: 'DATABASE_UNAVAILABLE', httpStatus: 503, message: msg, isUnavailable: true, details: { stage: 'WO_LOOKUP', requestId } }
-        };
+        return { success: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Database authoritative Supabase tidak tersedia.', isUnavailable: true } };
       }
-      const msg = `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`;
-      logFail('WO_LOOKUP', 'NOT_FOUND', msg);
-      return {
-        success: false,
-        error: { code: 'NOT_FOUND', httpStatus: 404, isNotFound: true, message: msg, details: { stage: 'WO_LOOKUP', requestId } }
-      };
+      return { success: false, error: { code: 'NOT_FOUND', isNotFound: true, message: `Work Order "${cleanKey}" tidak ditemukan di database Supabase.` } };
     }
   }
 
   if (PROTECTED_PRODUCTION_WO_IDS.has(targetWO.id) || PROTECTED_PRODUCTION_WO_IDS.has(targetWO.woNumber)) {
-    const msg = 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.';
-    logFail('PROTECTED_CHECK', 'PROTECTED_RECORD', msg);
     return {
       success: false,
       error: {
         code: 'PROTECTED_RECORD',
-        httpStatus: 403,
-        message: msg,
-        details: { stage: 'PROTECTED_CHECK', workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
+        message: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.'
       }
     };
   }
 
-  if (targetWO.isDeleted || targetWO.isArchived) {
-    const msg = `Work Order ${targetWO.woNumber || targetWO.id} sudah dihapus atau diarsipkan sehingga tidak dapat ditugaskan.`;
-    logFail('WO_STATE_CHECK', 'WO_DELETED_OR_ARCHIVED', msg);
-    return {
-      success: false,
-      error: {
-        code: 'WO_DELETED_OR_ARCHIVED',
-        httpStatus: 409,
-        message: msg,
-        details: { stage: 'WO_STATE_CHECK', workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
-      }
-    };
-  }
-
-  if (
-    targetWO.statusWOInstaller === 'Completed' ||
-    targetWO.statusWOInstaller === 'Installed' ||
-    targetWO.statusWOAgent === 'Done' ||
-    targetWO.statusWOAgent === 'Closed' ||
-    targetWO.ticketResult === 'Closed'
-  ) {
-    const msg = `Work Order ${targetWO.woNumber || targetWO.id} telah selesai atau ditutup sehingga tidak dapat ditugaskan.`;
-    logFail('WO_STATE_CHECK', 'WO_COMPLETED_OR_CLOSED', msg);
-    return {
-      success: false,
-      error: {
-        code: 'WO_COMPLETED_OR_CLOSED',
-        httpStatus: 409,
-        message: msg,
-        details: { stage: 'WO_STATE_CHECK', workOrderId: targetWO.id, woNumber: targetWO.woNumber, requestId }
-      }
-    };
-  }
-
-    const targetWoNumber = optionalNormalizedString(targetWO.woNumber);
-    if (!targetWoNumber) {
-      const msg = `Work Order (${targetWO.id || cleanKey}) tidak memiliki Nomor WO yang valid untuk penugasan.`;
-      logFail('WO_STATE_CHECK', 'INVALID_WO_NUMBER', msg);
-      return {
-        success: false,
-        error: {
-          code: 'INVALID_WO_NUMBER',
-          httpStatus: 400,
-          message: msg,
-          details: { stage: 'WO_STATE_CHECK', workOrderId: targetWO.id, requestId }
-        }
-      };
-    }
-
-    // 2. Validate Leader contractor & area scope (supports both contractorId & free-text contractor name; fails closed when empty)
-    const woContrName = String(targetWO.contactorName || targetWO.contractorName || '').trim();
-    const woContrId = String(targetWO.contractorId || '').trim();
-    const leaderScopeLabel = formatScopeLabel(userContractor, userContractorId);
-    if (userRole === 'leader') {
-      const contractorOk = doesContractorScopeMatch({
-        userContractorId,
-        userContractorName: userContractor,
-        targetContractorId: woContrId,
-        targetContractorName: woContrName
-      });
-      if (!contractorOk) {
-        const msg = `Akses Ditolak: WO ${targetWoNumber} (Mitra: ${formatScopeLabel(woContrName, woContrId)}) berada di luar cakupan mitra kontraktor Anda (${leaderScopeLabel}).`;
-        logFail('WO_SCOPE_CHECK', 'SCOPE_MISMATCH', msg, { woContrId, woContrName, userContractorId, userContractor });
-        return {
-          success: false,
-          error: {
-            code: 'SCOPE_MISMATCH',
-            httpStatus: 403,
-            message: msg,
-            details: { stage: 'WO_SCOPE_CHECK', workOrderId: targetWO.id, woNumber: targetWoNumber, requestId }
-          }
-        };
-      }
-      if (!doesAreaScopeMatch(userArea, targetWO.area)) {
-        const msg = `Akses Ditolak: Work Order ${targetWoNumber} berada di area "${targetWO.area || 'Kosong'}", di luar cakupan wilayah Anda (${userArea}).`;
-        logFail('WO_AREA_CHECK', 'SCOPE_MISMATCH', msg);
-        return {
-          success: false,
-          error: {
-            code: 'SCOPE_MISMATCH',
-            httpStatus: 403,
-            message: msg,
-            details: { stage: 'WO_AREA_CHECK', workOrderId: targetWO.id, woNumber: targetWoNumber, requestId }
-          }
-        };
-      }
-    }
-
-    // 2b. Resolve and strictly validate target Installer account from Supabase users
-    let resolvedInstallerId = cleanInstallerIdInput;
-    let resolvedInstallerName = effInstallerName;
-  const usersRes = await getUsersFromSupabase(false);
-  if (!usersRes.success || !Array.isArray(usersRes.data)) {
-    const msg = 'Gagal memverifikasi akun Installer dari database Supabase.';
-    logFail('INSTALLER_LOOKUP', 'DATABASE_UNAVAILABLE', msg);
-    return {
-      success: false,
-      error: {
-        code: 'DATABASE_UNAVAILABLE',
-        httpStatus: 503,
-        message: msg,
-        isUnavailable: true,
-        details: { stage: 'INSTALLER_LOOKUP', requestId }
-      }
-    };
-  }
-
-  const allInstallers = usersRes.data.filter(u => String(u.role || '').trim().toLowerCase() === 'installer');
-  let matchedInstaller: any = null;
-  if (resolvedInstallerId) {
-    matchedInstaller = allInstallers.find(u => u.id === resolvedInstallerId) || null;
-  } else {
-    const cleanNeedle = effInstallerName.toLowerCase().replace(/\s+/g, ' ');
-    const normStr = (v: unknown) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const byUsername = allInstallers.filter(u => !u.isDeleted && normStr(u.username) === cleanNeedle);
-    if (byUsername.length === 1) {
-      matchedInstaller = byUsername[0];
-    } else {
-      const activeByName = allInstallers.filter(
-        u => !u.isDeleted && u.active !== false && normStr(u.name) === cleanNeedle
-      );
-      const scopedActiveByName = (userContractor || userContractorId)
-        ? activeByName.filter(u =>
-            doesContractorScopeMatch({
-              userContractorId,
-              userContractorName: userContractor,
-              targetContractorId: u.contractorId,
-              targetContractorName: u.contractor
-            })
-          )
-        : activeByName;
-
-      const candidateList = scopedActiveByName.length > 0 ? scopedActiveByName : activeByName;
-      if (candidateList.length > 1) {
-        const msg = `Nama teknisi "${effInstallerName}" ambigu (${candidateList.length} akun ditemukan). Pilih teknisi menggunakan ID akun yang spesifik.`;
-        logFail('INSTALLER_LOOKUP', 'INVALID_INPUT', msg);
-        return {
-          success: false,
-          error: {
-            code: 'INVALID_INPUT',
-            httpStatus: 400,
-            message: msg,
-            details: { stage: 'INSTALLER_LOOKUP', requestId }
-          }
-        };
-      }
-      matchedInstaller =
-        candidateList[0] ||
-        allInstallers.find(
-          u => normStr(u.name) === cleanNeedle || normStr(u.username) === cleanNeedle
-        ) ||
-        null;
-    }
-  }
-
-  if (!matchedInstaller) {
-    const msg = `Akun teknisi "${effInstallerName}" tidak ditemukan di direktori Installer.`;
-    logFail('INSTALLER_LOOKUP', 'INVALID_INPUT', msg);
-    return {
-      success: false,
-      error: {
-        code: 'INVALID_INPUT',
-        httpStatus: 400,
-        message: msg,
-        details: { stage: 'INSTALLER_LOOKUP', requestId }
-      }
-    };
-  }
-  if (!matchedInstaller.active || matchedInstaller.isDeleted) {
-    const msg = `Teknisi "${matchedInstaller.name}" sedang tidak aktif atau telah dihapus dari sistem.`;
-    logFail('INSTALLER_STATUS_CHECK', 'INVALID_INPUT', msg);
-    return {
-      success: false,
-      error: {
-        code: 'INVALID_INPUT',
-        httpStatus: 400,
-        message: msg,
-        details: { stage: 'INSTALLER_STATUS_CHECK', installerId: matchedInstaller.id, requestId }
-      }
-    };
-  }
-
-  if (userContractor || userContractorId) {
-    const instContrOk = doesContractorScopeMatch({
-      userContractorId,
-      userContractorName: userContractor,
-      targetContractorId: matchedInstaller.contractorId,
-      targetContractorName: matchedInstaller.contractor
-    });
-    if (!instContrOk) {
-      const msg = `Teknisi "${matchedInstaller.name}" (${formatScopeLabel(matchedInstaller.contractor, matchedInstaller.contractorId)}) berada di luar cakupan Contractor Anda (${leaderScopeLabel}).`;
-      logFail('INSTALLER_SCOPE_CHECK', 'SCOPE_MISMATCH', msg);
+  // 2. Validate Leader contractor & area scope (fail closed when WO contractor/area is empty)
+  const woContr = String(targetWO.contactorName || targetWO.contractorName || '').trim();
+  if (userRole === 'leader') {
+    if (!userContractor || !woContr || !isContractorMatch(woContr, userContractor)) {
       return {
         success: false,
         error: {
           code: 'SCOPE_MISMATCH',
-          httpStatus: 403,
-          message: msg,
-          details: { stage: 'INSTALLER_SCOPE_CHECK', installerId: matchedInstaller.id, requestId }
+          message: `Akses Ditolak: Anda hanya dapat menugaskan Work Order dalam cakupan mitra kontraktor Anda (${userContractor || '-'}).`
+        }
+      };
+    }
+    if (userArea && (!targetWO.area || !isAreaMatch(targetWO.area, userArea))) {
+      return {
+        success: false,
+        error: {
+          code: 'SCOPE_MISMATCH',
+          message: `Akses Ditolak: Work Order ${targetWO.woNumber} berada di area "${targetWO.area || 'Kosong'}", di luar cakupan wilayah Anda (${userArea}).`
         }
       };
     }
   }
-  if (userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
-    const msg = `Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${userArea}).`;
-    logFail('INSTALLER_AREA_CHECK', 'SCOPE_MISMATCH', msg);
+
+  // 2b. Resolve and strictly validate target Installer account from Supabase users
+  let resolvedInstallerId = installerId?.trim() || undefined;
+  let resolvedInstallerName = effInstallerName;
+  const usersRes = await getUsersFromSupabase(false);
+  if (!usersRes.success || !Array.isArray(usersRes.data)) {
     return {
       success: false,
       error: {
-        code: 'SCOPE_MISMATCH',
-        httpStatus: 403,
-        message: msg,
-        details: { stage: 'INSTALLER_AREA_CHECK', installerId: matchedInstaller.id, requestId }
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Gagal memverifikasi akun Installer dari database Supabase.',
+        isUnavailable: true
       }
     };
   }
 
-  const validatedInstId = optionalNormalizedString(matchedInstaller.id);
-  const validatedInstName = optionalNormalizedString(matchedInstaller.name) || optionalNormalizedString(matchedInstaller.username);
-  if (!validatedInstId || !validatedInstName) {
-    const msg = 'Data akun teknisi di database tidak lengkap (ID atau nama teknisi kosong).';
-    logFail('INSTALLER_VALIDATION', 'INVALID_INPUT', msg);
+  const allInstallers = usersRes.data.filter(u => u.role === 'installer');
+  let matchedInstaller: any = null;
+  if (resolvedInstallerId) {
+    matchedInstaller = allInstallers.find(u => u.id === resolvedInstallerId) || null;
+  } else {
+    const cleanNeedle = effInstallerName.toLowerCase();
+    const byUsername = allInstallers.filter(u => !u.isDeleted && u.username.trim().toLowerCase() === cleanNeedle);
+    if (byUsername.length === 1) {
+      matchedInstaller = byUsername[0];
+    } else {
+      const byName = allInstallers.filter(u => !u.isDeleted && u.name.trim().toLowerCase() === cleanNeedle);
+      if (byName.length > 1) {
+        return {
+          success: false,
+          error: {
+            code: 'INVALID_INPUT',
+            message: `Nama teknisi "${effInstallerName}" ambigu (${byName.length} akun ditemukan). Pilih teknisi menggunakan ID akun yang spesifik.`
+          }
+        };
+      }
+      matchedInstaller = byName[0] || allInstallers.find(u => u.name.trim().toLowerCase() === cleanNeedle || u.username.trim().toLowerCase() === cleanNeedle) || null;
+    }
+  }
+
+  if (!matchedInstaller) {
     return {
       success: false,
       error: {
         code: 'INVALID_INPUT',
-        httpStatus: 400,
-        message: msg,
-        details: { stage: 'INSTALLER_VALIDATION', requestId }
+        message: `Akun teknisi "${effInstallerName}" tidak ditemukan di direktori Installer.`
       }
     };
   }
-  resolvedInstallerId = validatedInstId;
-  resolvedInstallerName = validatedInstName;
-
-  // 2c. Re-check per-request idempotency cache (including by resolved WO id) and strict Unassigned-only guard
-  const resolvedIdemHit = readAssignIdempotencyCache(idempotencyKey, targetWO.id);
-  if (resolvedIdemHit) {
-    return resolvedIdemHit;
-  }
-
-  const existingInstNameRaw = String(targetWO.installerName || '').trim();
-  const hasExistingInstName = Boolean(
-    existingInstNameRaw &&
-    existingInstNameRaw.toLowerCase() !== 'unassigned' &&
-    existingInstNameRaw !== '-'
-  );
-  const existingInstallerId = String(targetWO.installerId || targetWO.installerUid || targetWO.assignedToUid || '').trim();
-  const existingInstallerName = existingInstNameRaw.toLowerCase();
-  const existingStatusNorm = String(targetWO.statusWOInstaller || '').trim().toLowerCase();
-  const isAlreadyAssigned =
-    hasExistingInstName ||
-    Boolean(existingInstallerId) ||
-    (Boolean(existingStatusNorm) && existingStatusNorm !== 'unassigned');
-
-  if (requireUnassigned && isAlreadyAssigned) {
-    const currentOwner = hasExistingInstName
-      ? existingInstNameRaw
-      : existingInstallerId || targetWO.statusWOInstaller || 'teknisi lain';
-    const msg = `Work Order ${targetWO.woNumber || targetWO.id} sudah ditugaskan kepada ${currentOwner}. Gunakan fitur Reassign WO untuk mengalihkan teknisi.`;
-    logFail('WO_ASSIGNED_GUARD', 'WO_ALREADY_ASSIGNED', msg, {
-      workOrderId: targetWO.id,
-      woNumber: targetWO.woNumber,
-      existingInstallerId,
-      existingInstallerName: existingInstNameRaw,
-      statusWOInstaller: targetWO.statusWOInstaller
-    });
+  if (!matchedInstaller.active || matchedInstaller.isDeleted) {
     return {
       success: false,
       error: {
-        code: 'WO_ALREADY_ASSIGNED',
-        httpStatus: 409,
-        message: msg,
-        details: {
-          stage: 'WO_ASSIGNED_GUARD',
-          workOrderId: targetWO.id,
-          woNumber: targetWO.woNumber,
-          currentInstallerName: existingInstNameRaw || null,
-          currentInstallerId: existingInstallerId || null,
-          requestId
-        }
+        code: 'INVALID_INPUT',
+        message: `Teknisi "${matchedInstaller.name}" sedang tidak aktif atau telah dihapus dari sistem.`
       }
     };
   }
-
-  const requestedSlot = String(slotTime || '').trim();
-  const existingSlot = String(targetWO.slotTime || '').trim();
-  const hasNewRemarks = Boolean(remarks && String(remarks).trim());
-  if (
-    resolvedInstallerId &&
-    existingInstallerId === resolvedInstallerId &&
-    existingInstallerName === resolvedInstallerName.trim().toLowerCase() &&
-    (!requestedSlot || requestedSlot === existingSlot) &&
-    !hasNewRemarks &&
-    existingStatusNorm !== 'unassigned'
-  ) {
+  const instContr = String(matchedInstaller.contractorId || matchedInstaller.contractor || '').trim();
+  const instContrName = String(matchedInstaller.contractor || '').trim();
+  if (userContractor && (!instContr || (!isContractorMatch(instContr, userContractor) && (!instContrName || !isContractorMatch(instContrName, userContractor))))) {
     return {
-      success: true,
-      data: {
-        workOrder: targetWO,
-        history: null,
-        idempotent: true
+      success: false,
+      error: {
+        code: 'SCOPE_MISMATCH',
+        message: `Teknisi "${matchedInstaller.name}" berada di luar cakupan Contractor Anda (${userContractor}).`
       }
     };
   }
+  if (userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
+    return {
+      success: false,
+      error: {
+        code: 'SCOPE_MISMATCH',
+        message: `Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${userArea}).`
+      }
+    };
+  }
+  resolvedInstallerId = matchedInstaller.id;
+  resolvedInstallerName = matchedInstaller.name;
 
   // 3. Snapshot original state for rollback compensation
   const originalState: Record<string, any> = {
@@ -7099,20 +4661,9 @@ async function assignTicketInSupabaseCore(
   // 4. Update Work Order in Supabase
   const updateRes = await updateWorkOrderInSupabase(targetWO.id, woUpdates);
   if (!updateRes.success) {
-    const errObj = updateRes.error || { code: 'WO_UPDATE_FAILED', message: 'Gagal memperbarui data penugasan Work Order di Supabase.' };
-    logFail('WO_UPDATE', errObj.code, errObj.message, { workOrderId: targetWO.id, woNumber: targetWO.woNumber });
     return {
       success: false,
-      error: {
-        ...errObj,
-        details: {
-          ...(typeof errObj.details === 'object' && errObj.details ? errObj.details : { rawDetails: errObj.details }),
-          stage: 'WO_UPDATE',
-          workOrderId: targetWO.id,
-          woNumber: targetWO.woNumber,
-          requestId
-        }
-      }
+      error: updateRes.error || { code: 'WO_UPDATE_FAILED', message: 'Gagal memperbarui data penugasan Work Order di Supabase.' }
     };
   }
 
@@ -7120,13 +4671,11 @@ async function assignTicketInSupabaseCore(
   const historyEntry = {
     workOrderId: targetWO.id,
     woNumber: targetWO.woNumber,
-    contractorId: woContrId || matchedInstaller.contractorId || userContractorId || null,
-    contractorName: woContrName || userContractor || matchedInstaller.contractor || 'MoraJaws Partner',
+    contractorName: targetWO.contactorName || targetWO.contractorName || userContractor || 'MoraJaws Partner',
     leaderName: performedBy,
     leaderId: performedById || null,
     previousInstallerName: targetWO.installerName || null,
     installerName: resolvedInstallerName,
-    installerContact: matchedInstaller.phone || null,
     slotTime: slotTime || targetWO.slotTime,
     appointmentDate: targetWO.appointmentDate,
     sourceAction: 'initial_assignment',
@@ -7134,30 +4683,21 @@ async function assignTicketInSupabaseCore(
     newStatus: nextStatus,
     reason: reason || 'Penugasan awal oleh Leader',
     notes: remarks || null,
-    performedById: performedById || null,
     performedBy,
-    performedByRole,
-    payload: {
-      installerId: resolvedInstallerId || null,
-      installerUsername: matchedInstaller.username || null,
-      previousInstallerId: targetWO.installerId || targetWO.installerUid || null
-    }
+    performedByRole
   };
 
   const histRes = await insertAssignmentHistoryToSupabase(historyEntry);
   if (!histRes.success) {
     const rollbackRes = await updateWorkOrderInSupabase(targetWO.id, originalState);
     if (!rollbackRes.success) {
-      console.error(`[CRITICAL PARTIAL FAILURE] req=${requestId || '-'} WO ${targetWO.id} (${targetWO.woNumber}) assignment update succeeded, but assignment history failed AND compensating rollback failed! Rollback error: ${rollbackRes.error?.message}`);
+      console.error(`[CRITICAL PARTIAL FAILURE] WO ${targetWO.id} (${targetWO.woNumber}) assignment update succeeded, but assignment history failed AND compensating rollback failed! Rollback error: ${rollbackRes.error?.message}`);
       return {
         success: false,
         error: {
           code: 'ASSIGNMENT_PARTIAL_FAILURE_INCONSISTENT',
-          httpStatus: 500,
           message: `Gagal menyimpan riwayat penugasan ke database Supabase dan pembatalan (rollback) juga gagal. Work Order ${targetWO.woNumber} berada dalam status inkonsisten (partial failure) dan memerlukan investigasi administrator.`,
           details: {
-            stage: 'ROLLBACK',
-            requestId,
             historyError: histRes.error,
             rollbackSucceeded: false,
             rollbackError: rollbackRes.error,
@@ -7170,16 +4710,13 @@ async function assignTicketInSupabaseCore(
       };
     }
 
-    console.warn(`[Compensating Rollback] req=${requestId || '-'} WO update reverted for ${targetWO.id} due to history insert failure: ${histRes.error?.message}. Rollback succeeded.`);
+    console.warn(`[Compensating Rollback] WO update reverted for ${targetWO.id} due to history insert failure: ${histRes.error?.message}. Rollback succeeded.`);
     return {
       success: false,
       error: {
         code: 'ASSIGNMENT_HISTORY_FAILED',
-        httpStatus: histRes.error?.isUnavailable ? 503 : 500,
-        message: `Gagal menyimpan riwayat penugasan (${histRes.error?.message || 'error database'}). Perubahan Work Order telah dibatalkan secara kompensatoris.`,
+        message: 'Gagal menyimpan riwayat penugasan ke database Supabase. Perubahan Work Order telah berhasil dibatalkan secara kompensatoris.',
         details: {
-          stage: 'HISTORY_INSERT',
-          requestId,
           historyError: histRes.error,
           rollbackSucceeded: true,
           partialFailure: false,
@@ -7191,31 +4728,13 @@ async function assignTicketInSupabaseCore(
     };
   }
 
-  const successResult: SupabaseOpResult<ConsistentAssignmentResult> = {
+  return {
     success: true,
     data: {
       workOrder: updateRes.data,
       history: histRes.data
     }
   };
-  writeAssignIdempotencyCache(
-    idempotencyKey,
-    [cleanKey, String(targetWO.id || ''), String(targetWO.woNumber || '')],
-    successResult
-  );
-  return successResult;
-  } catch (err: any) {
-    console.error(`[WO_ASSIGN_FATAL] req=${requestId || '-'} unexpected error:`, err?.stack || err);
-    return {
-      success: false,
-      error: {
-        code: 'INTERNAL_ASSIGN_ERROR',
-        httpStatus: 500,
-        message: 'Terjadi kesalahan internal saat memproses penugasan Work Order.',
-        details: { stage: 'UNEXPECTED_ERROR', requestId }
-      }
-    };
-  }
 }
 
 /**
@@ -7238,51 +4757,32 @@ export async function reassignTicketInSupabase(
     performedByRole,
     performedById,
     userContractor,
-    userContractorId,
     userArea,
-    userRole,
-    requestId
+    userRole
   } = options;
 
-  try {
-  if (userRole && String(userRole).trim().toLowerCase() !== 'leader') {
+  if (userRole && userRole !== 'leader') {
     return {
       success: false,
       error: {
         code: 'REQUIRE_LEADER_ROLE',
-        httpStatus: 403,
-        message: 'Akses Ditolak: Hanya role Leader yang berwenang melakukan reassign teknisi.',
-        details: { stage: 'ROLE_CHECK', requestId }
+        message: 'Akses Ditolak: Hanya role Leader yang berwenang melakukan reassign teknisi.'
       }
     };
   }
 
-  if (
-    (newInstallerId !== undefined && newInstallerId !== null && typeof newInstallerId !== 'string') ||
-    (installerId !== undefined && installerId !== null && typeof installerId !== 'string') ||
-    (newInstallerName !== undefined && newInstallerName !== null && typeof newInstallerName !== 'string') ||
-    (options.installerName !== undefined && options.installerName !== null && typeof options.installerName !== 'string')
-  ) {
-    return { success: false, error: { code: 'INVALID_INPUT', httpStatus: 400, message: 'Format ID atau nama teknisi tujuan tidak valid.', details: { stage: 'VALIDATION', requestId } } };
-  }
-
-  const effNewInstaller =
-    optionalNormalizedString(newInstallerName) ||
-    optionalNormalizedString(options.installerName) ||
-    optionalNormalizedString(newInstallerId) ||
-    optionalNormalizedString(installerId) ||
-    '';
+  const effNewInstaller = (newInstallerName || options.installerName || newInstallerId || installerId || '').trim();
   if (!effNewInstaller) {
-    return { success: false, error: { code: 'INVALID_INPUT', httpStatus: 400, message: 'Teknisi baru tujuan wajib dipilih.', details: { stage: 'VALIDATION', requestId } } };
+    return { success: false, error: { code: 'INVALID_INPUT', message: 'Teknisi baru tujuan wajib dipilih.' } };
   }
 
   if (!reason || typeof reason !== 'string' || reason.trim().length < 5) {
-    return { success: false, error: { code: 'INVALID_REASON', httpStatus: 400, message: 'Alasan reassign wajib diisi minimal 5 karakter untuk keperluan audit.', details: { stage: 'VALIDATION', requestId } } };
+    return { success: false, error: { code: 'INVALID_REASON', message: 'Alasan reassign wajib diisi minimal 5 karakter untuk keperluan audit.' } };
   }
 
-  const cleanKey = optionalNormalizedString(workOrderIdOrWoNumber ?? options.ticketIdOrWoNumber) || '';
+  const cleanKey = (workOrderIdOrWoNumber || options.ticketIdOrWoNumber || '').trim();
   if (!cleanKey) {
-    return { success: false, error: { code: 'INVALID_ID', httpStatus: 400, message: 'WO Number atau ID Tiket wajib disertakan.', details: { stage: 'VALIDATION', requestId } } };
+    return { success: false, error: { code: 'INVALID_ID', message: 'WO Number atau ID Tiket wajib disertakan.' } };
   }
 
   if (PROTECTED_PRODUCTION_WO_IDS.has(cleanKey)) {
@@ -7290,16 +4790,14 @@ export async function reassignTicketInSupabase(
       success: false,
       error: {
         code: 'PROTECTED_PRODUCTION_RECORD',
-        httpStatus: 403,
-        message: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.',
-        details: { stage: 'PROTECTED_CHECK', requestId }
+        message: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.'
       }
     };
   }
 
   const client = getSupabaseBackendClient();
   if (!client) {
-    return { success: false, error: { code: 'NOT_CONFIGURED', httpStatus: 503, message: 'Supabase client belum dikonfigurasi.', isUnavailable: true, details: { stage: 'DB_CLIENT', requestId } } };
+    return { success: false, error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.', isUnavailable: true } };
   }
 
   // 1. Fetch current WO from Supabase
@@ -7313,9 +4811,9 @@ export async function reassignTicketInSupabase(
       targetTicket = supaByWo.data;
     } else {
       if (supaGet.error?.isUnavailable || supaByWo.error?.isUnavailable) {
-        return { success: false, error: { code: 'DATABASE_UNAVAILABLE', httpStatus: 503, message: 'Database authoritative Supabase tidak tersedia.', isUnavailable: true, details: { stage: 'WO_LOOKUP', requestId } } };
+        return { success: false, error: { code: 'DATABASE_UNAVAILABLE', message: 'Database authoritative Supabase tidak tersedia.', isUnavailable: true } };
       }
-      return { success: false, error: { code: 'NOT_FOUND', httpStatus: 404, isNotFound: true, message: `Work Order "${cleanKey}" tidak ditemukan di database Supabase.`, details: { stage: 'WO_LOOKUP', requestId } } };
+      return { success: false, error: { code: 'NOT_FOUND', isNotFound: true, message: `Work Order "${cleanKey}" tidak ditemukan di database Supabase.` } };
     }
   }
 
@@ -7324,73 +4822,29 @@ export async function reassignTicketInSupabase(
       success: false,
       error: {
         code: 'PROTECTED_RECORD',
-        httpStatus: 403,
-        message: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.',
-        details: { stage: 'PROTECTED_CHECK', requestId }
+        message: 'Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang dimutasi.'
       }
     };
   }
 
-  if (targetTicket.isDeleted || targetTicket.isArchived) {
-    return {
-      success: false,
-      error: {
-        code: 'WO_DELETED_OR_ARCHIVED',
-        httpStatus: 409,
-        message: `Work Order ${targetTicket.woNumber || targetTicket.id} sudah dihapus atau diarsipkan sehingga tidak dapat direassign.`,
-        details: { stage: 'WO_STATE_CHECK', requestId }
-      }
-    };
-  }
-
-  if (
-    targetTicket.statusWOInstaller === 'Completed' ||
-    targetTicket.statusWOInstaller === 'Installed' ||
-    targetTicket.statusWOAgent === 'Done' ||
-    targetTicket.statusWOAgent === 'Closed' ||
-    targetTicket.ticketResult === 'Closed'
-  ) {
-    return {
-      success: false,
-      error: {
-        code: 'WO_COMPLETED_OR_CLOSED',
-        httpStatus: 409,
-        message: `Work Order ${targetTicket.woNumber || targetTicket.id} sudah selesai atau ditutup sehingga tidak dapat direassign.`,
-        details: { stage: 'WO_STATE_CHECK', requestId }
-      }
-    };
-  }
-
-  // 2. Validate contractor & area scope for Leader (supports both contractorId & free-text contractor name; fails closed when empty)
-  const woContrName = String(targetTicket.contactorName || targetTicket.contractorName || contractorName || '').trim();
-  const woContrId = String(targetTicket.contractorId || '').trim();
-  const leaderScopeLabel = formatScopeLabel(userContractor, userContractorId);
+  // 2. Validate contractor & area scope for Leader (fail closed when WO contractor/area is empty)
+  const woContr = String(targetTicket.contactorName || targetTicket.contractorName || contractorName || '').trim();
   if (userRole === 'leader') {
-    const contractorOk = doesContractorScopeMatch({
-      userContractorId,
-      userContractorName: userContractor,
-      targetContractorId: woContrId,
-      targetContractorName: woContrName
-    });
-    if (!contractorOk) {
+    if (!userContractor || !woContr || !isContractorMatch(woContr, userContractor)) {
       return {
         success: false,
         error: {
           code: 'SCOPE_MISMATCH',
-          httpStatus: 403,
-          message: `Akses Ditolak: Anda hanya dapat mereassign Work Order dalam cakupan mitra kontraktor Anda (${leaderScopeLabel}).`,
-          details: { stage: 'WO_SCOPE_CHECK', requestId }
+          message: `Akses Ditolak: Anda hanya dapat mereassign Work Order dalam cakupan mitra kontraktor Anda (${userContractor || '-'}).`
         }
       };
     }
-    if (!doesAreaScopeMatch(userArea, targetTicket.area)) {
+    if (userArea && (!targetTicket.area || !isAreaMatch(targetTicket.area, userArea))) {
       return {
         success: false,
         error: {
           code: 'SCOPE_MISMATCH',
-          httpStatus: 403,
-          message: `Akses Ditolak: Work Order ${targetTicket.woNumber} berada di area "${targetTicket.area || 'Kosong'}", di luar cakupan wilayah Anda (${userArea}).`,
-          details: { stage: 'WO_AREA_CHECK', requestId }
+          message: `Akses Ditolak: Work Order ${targetTicket.woNumber} berada di area "${targetTicket.area || 'Kosong'}", di luar cakupan wilayah Anda (${userArea}).`
         }
       };
     }
@@ -7405,56 +4859,33 @@ export async function reassignTicketInSupabase(
       success: false,
       error: {
         code: 'DATABASE_UNAVAILABLE',
-        httpStatus: 503,
         message: 'Gagal memverifikasi akun Installer tujuan dari database Supabase.',
-        isUnavailable: true,
-        details: { stage: 'INSTALLER_LOOKUP', requestId }
+        isUnavailable: true
       }
     };
   }
 
-  const allInstallers = usersRes.data.filter(u => String(u.role || '').trim().toLowerCase() === 'installer');
+  const allInstallers = usersRes.data.filter(u => u.role === 'installer');
   let matchedInstaller: any = null;
   if (resolvedNewInstallerId) {
     matchedInstaller = allInstallers.find(u => u.id === resolvedNewInstallerId) || null;
   } else {
-    const cleanNeedle = effNewInstaller.toLowerCase().replace(/\s+/g, ' ');
-    const normStr = (v: unknown) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const byUsername = allInstallers.filter(u => !u.isDeleted && normStr(u.username) === cleanNeedle);
+    const cleanNeedle = effNewInstaller.toLowerCase();
+    const byUsername = allInstallers.filter(u => !u.isDeleted && u.username.trim().toLowerCase() === cleanNeedle);
     if (byUsername.length === 1) {
       matchedInstaller = byUsername[0];
     } else {
-      const activeByName = allInstallers.filter(
-        u => !u.isDeleted && u.active !== false && normStr(u.name) === cleanNeedle
-      );
-      const scopedActiveByName = (userContractor || userContractorId)
-        ? activeByName.filter(u =>
-            doesContractorScopeMatch({
-              userContractorId,
-              userContractorName: userContractor,
-              targetContractorId: u.contractorId,
-              targetContractorName: u.contractor
-            })
-          )
-        : activeByName;
-      const candidateList = scopedActiveByName.length > 0 ? scopedActiveByName : activeByName;
-      if (candidateList.length > 1) {
+      const byName = allInstallers.filter(u => !u.isDeleted && u.name.trim().toLowerCase() === cleanNeedle);
+      if (byName.length > 1) {
         return {
           success: false,
           error: {
             code: 'INVALID_INPUT',
-            httpStatus: 400,
-            message: `Nama teknisi "${effNewInstaller}" ambigu (${candidateList.length} akun ditemukan). Pilih teknisi menggunakan ID akun yang spesifik.`,
-            details: { stage: 'INSTALLER_LOOKUP', requestId }
+            message: `Nama teknisi "${effNewInstaller}" ambigu (${byName.length} akun ditemukan). Pilih teknisi menggunakan ID akun yang spesifik.`
           }
         };
       }
-      matchedInstaller =
-        candidateList[0] ||
-        allInstallers.find(
-          u => normStr(u.name) === cleanNeedle || normStr(u.username) === cleanNeedle
-        ) ||
-        null;
+      matchedInstaller = byName[0] || allInstallers.find(u => u.name.trim().toLowerCase() === cleanNeedle || u.username.trim().toLowerCase() === cleanNeedle) || null;
     }
   }
 
@@ -7463,50 +4894,36 @@ export async function reassignTicketInSupabase(
       success: false,
       error: {
         code: 'INVALID_INPUT',
-        httpStatus: 400,
-        message: `Akun teknisi "${effNewInstaller}" tidak ditemukan di direktori Installer.`,
-        details: { stage: 'INSTALLER_LOOKUP', requestId }
+        message: `Akun teknisi "${effNewInstaller}" tidak ditemukan di direktori Installer.`
       }
     };
   }
-  if (!matchedInstaller.active || matchedInstaller.isDeleted || matchedInstaller.isArchived) {
+  if (!matchedInstaller.active || matchedInstaller.isDeleted) {
     return {
       success: false,
       error: {
         code: 'INVALID_INPUT',
-        httpStatus: 400,
-        message: `Teknisi "${matchedInstaller.name}" sedang tidak aktif atau telah dihapus dari sistem.`,
-        details: { stage: 'INSTALLER_STATUS_CHECK', requestId }
+        message: `Teknisi "${matchedInstaller.name}" sedang tidak aktif atau telah dihapus dari sistem.`
       }
     };
   }
-  if (userContractor || userContractorId) {
-    const instContrOk = doesContractorScopeMatch({
-      userContractorId,
-      userContractorName: userContractor,
-      targetContractorId: matchedInstaller.contractorId,
-      targetContractorName: matchedInstaller.contractor
-    });
-    if (!instContrOk) {
-      return {
-        success: false,
-        error: {
-          code: 'SCOPE_MISMATCH',
-          httpStatus: 403,
-          message: `Teknisi "${matchedInstaller.name}" berada di luar cakupan Contractor Anda (${leaderScopeLabel}).`,
-          details: { stage: 'INSTALLER_SCOPE_CHECK', requestId }
-        }
-      };
-    }
+  const instContr = String(matchedInstaller.contractorId || matchedInstaller.contractor || '').trim();
+  const instContrName = String(matchedInstaller.contractor || '').trim();
+  if (userContractor && (!instContr || (!isContractorMatch(instContr, userContractor) && (!instContrName || !isContractorMatch(instContrName, userContractor))))) {
+    return {
+      success: false,
+      error: {
+        code: 'SCOPE_MISMATCH',
+        message: `Teknisi "${matchedInstaller.name}" berada di luar cakupan Contractor Anda (${userContractor}).`
+      }
+    };
   }
   if (userArea && matchedInstaller.area && !isAreaMatch(matchedInstaller.area, userArea)) {
     return {
       success: false,
       error: {
         code: 'SCOPE_MISMATCH',
-        httpStatus: 403,
-        message: `Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${userArea}).`,
-        details: { stage: 'INSTALLER_AREA_CHECK', requestId }
+        message: `Teknisi "${matchedInstaller.name}" (${matchedInstaller.area}) berada di luar cakupan Area Anda (${userArea}).`
       }
     };
   }
@@ -7567,13 +4984,11 @@ export async function reassignTicketInSupabase(
   const historyEntry = {
     workOrderId: targetTicket.id,
     woNumber: targetTicket.woNumber,
-    contractorId: woContrId || matchedInstaller.contractorId || userContractorId || null,
-    contractorName: woContrName || userContractor || contractorName || 'Mitra Lapangan',
+    contractorName: userContractor || targetTicket.contactorName || targetTicket.contractorName || contractorName || 'Mitra Lapangan',
     leaderName: performedBy,
     leaderId: performedById || null,
     previousInstallerName: previousInstallerName?.trim() || targetTicket.installerName || 'Teknisi Sebelumnya',
     installerName: resolvedNewInstallerName,
-    installerContact: matchedInstaller.phone || null,
     slotTime: targetTicket.slotTime,
     appointmentDate: targetTicket.appointmentDate,
     sourceAction: 'reassign',
@@ -7581,30 +4996,21 @@ export async function reassignTicketInSupabase(
     newStatus: preservedStatus,
     reason: reason.trim(),
     notes: reason.trim(),
-    performedById: performedById || null,
     performedBy,
-    performedByRole,
-    payload: {
-      newInstallerId: resolvedNewInstallerId || null,
-      newInstallerUsername: matchedInstaller.username || null,
-      previousInstallerId: targetTicket.installerId || targetTicket.installerUid || null
-    }
+    performedByRole
   };
 
   const histRes = await insertAssignmentHistoryToSupabase(historyEntry);
   if (!histRes.success) {
     const rollbackRes = await updateWorkOrderInSupabase(targetTicket.id, originalState);
     if (!rollbackRes.success) {
-      console.error(`[CRITICAL PARTIAL FAILURE] req=${requestId || '-'} WO ${targetTicket.id} (${targetTicket.woNumber}) reassign update succeeded, but assignment history failed AND compensating rollback failed! Rollback error: ${rollbackRes.error?.message}`);
+      console.error(`[CRITICAL PARTIAL FAILURE] WO ${targetTicket.id} (${targetTicket.woNumber}) reassign update succeeded, but assignment history failed AND compensating rollback failed! Rollback error: ${rollbackRes.error?.message}`);
       return {
         success: false,
         error: {
           code: 'REASSIGN_PARTIAL_FAILURE_INCONSISTENT',
-          httpStatus: 500,
           message: `Gagal menyimpan riwayat penugasan ke database Supabase dan pembatalan (rollback) juga gagal. Work Order ${targetTicket.woNumber} berada dalam status inkonsisten (partial failure) dan memerlukan rekonsiliasi manual.`,
           details: {
-            stage: 'ROLLBACK',
-            requestId,
             historyError: histRes.error,
             rollbackSucceeded: false,
             rollbackError: rollbackRes.error,
@@ -7617,16 +5023,13 @@ export async function reassignTicketInSupabase(
       };
     }
 
-    console.warn(`[Compensating Rollback] req=${requestId || '-'} Reassign update reverted for ${targetTicket.id} due to history failure: ${histRes.error?.message}. Rollback succeeded.`);
+    console.warn(`[Compensating Rollback] Reassign update reverted for ${targetTicket.id} due to history failure: ${histRes.error?.message}. Rollback succeeded.`);
     return {
       success: false,
       error: {
         code: 'REASSIGN_HISTORY_FAILED',
-        httpStatus: histRes.error?.isUnavailable ? 503 : 500,
         message: 'Gagal menyimpan riwayat penugasan ke database authoritative Supabase. Perubahan Work Order telah berhasil dibatalkan secara kompensatoris.',
         details: {
-          stage: 'HISTORY_INSERT',
-          requestId,
           historyError: histRes.error,
           rollbackSucceeded: true,
           partialFailure: false,
@@ -7645,18 +5048,6 @@ export async function reassignTicketInSupabase(
       history: histRes.data
     }
   };
-  } catch (err: any) {
-    console.error(`[WO_REASSIGN_FATAL] req=${requestId || '-'} unexpected error:`, err?.stack || err);
-    return {
-      success: false,
-      error: {
-        code: 'INTERNAL_REASSIGN_ERROR',
-        httpStatus: 500,
-        message: 'Terjadi kesalahan internal saat memproses reassign Work Order.',
-        details: { stage: 'UNEXPECTED_ERROR', requestId }
-      }
-    };
-  }
 }
 
 // ------------------------------------------------------------------------------
@@ -8175,582 +5566,4 @@ export async function updateRolePermissionsInSupabase(
     return { success: false, error: classifySupabaseError(err, { table: 'roles', operation: 'UPDATE' }) };
   }
 }
-
-export interface SoftDeleteBatchItemOutcome {
-  key: string;
-  id?: string;
-  woNumber?: string;
-  status: 'deleted' | 'already_deleted' | 'protected' | 'locked' | 'not_found' | 'failed';
-  code?: string;
-  message?: string;
-}
-
-export interface SoftDeleteBatchResult {
-  success: boolean;
-  updatedTickets: any[];
-  outcomes: SoftDeleteBatchItemOutcome[];
-  succeededIds: string[];
-  alreadyDeletedIds: string[];
-  protectedIds: string[];
-  lockedIds: string[];
-  notFoundIds: string[];
-  failed: Array<{ id: string; code: string; message: string; isUnavailable?: boolean }>;
-  error?: SupabaseOpError;
-}
-
-const ACTIVE_IMPORT_JOB_STATUSES = new Set(['staging', 'queued', 'processing', 'pending', 'staged']);
-const PROTECTED_WO_NUMBERS_UPPER = new Set<string>([
-  'WO-EXPRESS-TEST-1793825456810',
-  'WO-DUP-TEST-1793825458804',
-  'WO-DUP-TEST-1793825458804-UNIQUE'
-]);
-
-/**
- * Performs a single-roundtrip batch soft-delete update on `work_orders` in Supabase.
- * Eliminates N+1 HTTP/SQL calls (e.g. 430 WOs in chunks of 80-100 = ~5-6 queries total instead of 860+).
- * Respects PROTECTED_PRODUCTION_WO_IDS, active import job locks, idempotent already-deleted rows,
- * and schema differences across staging/production columns.
- */
-export async function softDeleteWorkOrdersBatchInSupabase(
-  keys: string[],
-  reason: string,
-  deletedBy: string
-): Promise<SoftDeleteBatchResult> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return {
-      success: false,
-      updatedTickets: [],
-      outcomes: [],
-      succeededIds: [],
-      alreadyDeletedIds: [],
-      protectedIds: [],
-      lockedIds: [],
-      notFoundIds: [],
-      failed: [],
-      error: {
-        code: 'NOT_CONFIGURED',
-        message: 'Supabase client belum dikonfigurasi.',
-        httpStatus: 503,
-        isUnavailable: true
-      }
-    };
-  }
-
-  const cleanKeys = Array.from(new Set((keys || []).map(k => String(k || '').trim()).filter(Boolean)));
-  const actor = String(deletedBy || '').trim() || 'Superadmin';
-  const cleanReason = String(reason || '').trim() || 'Soft deleted via Superadmin';
-
-  const outcomes: SoftDeleteBatchItemOutcome[] = [];
-  const protectedIds: string[] = [];
-  const alreadyDeletedIds: string[] = [];
-  const lockedIds: string[] = [];
-  const notFoundIds: string[] = [];
-  const failed: Array<{ id: string; code: string; message: string; isUnavailable?: boolean }> = [];
-  const succeededIds: string[] = [];
-  const updatedTickets: any[] = [];
-
-  if (cleanKeys.length === 0) {
-    return {
-      success: true,
-      updatedTickets,
-      outcomes,
-      succeededIds,
-      alreadyDeletedIds,
-      protectedIds,
-      lockedIds,
-      notFoundIds,
-      failed
-    };
-  }
-
-  const lookupKeys: string[] = [];
-  for (const k of cleanKeys) {
-    if (PROTECTED_PRODUCTION_WO_IDS.has(k) || PROTECTED_WO_NUMBERS_UPPER.has(k.toUpperCase())) {
-      protectedIds.push(k);
-      outcomes.push({
-        key: k,
-        id: k,
-        status: 'protected',
-        code: 'PROTECTED_RECORD',
-        message: 'WO produksi historis dilindungi secara mutlak dan tidak boleh dihapus.'
-      });
-    } else {
-      lookupKeys.push(k);
-    }
-  }
-
-  if (lookupKeys.length === 0) {
-    return {
-      success: false,
-      updatedTickets,
-      outcomes,
-      succeededIds,
-      alreadyDeletedIds,
-      protectedIds,
-      lockedIds,
-      notFoundIds,
-      failed
-    };
-  }
-
-  try {
-    const matchedRowsByKey = new Map<string, any>();
-    const LOOKUP_CHUNK = 120;
-    let includeImportBatchCol = !missingWorkOrderColumnsCache.has('import_batch_id');
-
-    const runSelectIn = async (column: 'id' | 'wo_number', values: string[]) => {
-      let res: { data: any[] | null; error: any } = includeImportBatchCol
-        ? await client.from('work_orders').select('id, wo_number, is_deleted, import_batch_id').in(column, values)
-        : await client.from('work_orders').select('id, wo_number, is_deleted').in(column, values);
-      if (res.error && includeImportBatchCol && isMissingSchemaObjectError(res.error)) {
-        missingWorkOrderColumnsCache.add('import_batch_id');
-        includeImportBatchCol = false;
-        res = await client.from('work_orders').select('id, wo_number, is_deleted').in(column, values);
-      }
-      return res;
-    };
-
-    for (let i = 0; i < lookupKeys.length; i += LOOKUP_CHUNK) {
-      const slice = lookupKeys.slice(i, i + LOOKUP_CHUNK);
-      const idRes = await runSelectIn('id', slice);
-      if (idRes.error) {
-        const classified = classifySupabaseError(idRes.error, { table: 'work_orders', operation: 'SELECT' });
-        return {
-          success: false,
-          updatedTickets: [],
-          outcomes,
-          succeededIds,
-          alreadyDeletedIds,
-          protectedIds,
-          lockedIds,
-          notFoundIds,
-          failed: slice.map(id => ({ id, code: classified.code, message: classified.message, isUnavailable: classified.isUnavailable })),
-          error: classified
-        };
-      }
-
-      const foundIdsSet = new Set<string>();
-      for (const row of idRes.data || []) {
-        if (row?.id) {
-          foundIdsSet.add(String(row.id));
-          matchedRowsByKey.set(String(row.id), row);
-        }
-      }
-
-      const unresolved = slice.filter(k => !foundIdsSet.has(k));
-      if (unresolved.length > 0) {
-        const normalizedLookup = unresolved.map(u => normalizeWoNumber(u) || u).filter(Boolean);
-        const woRes = await runSelectIn('wo_number', Array.from(new Set([...unresolved, ...normalizedLookup])));
-        if (!woRes.error && Array.isArray(woRes.data)) {
-          for (const row of woRes.data) {
-            if (!row?.id) continue;
-            const rowWoUpper = String(row.wo_number || '').trim().toUpperCase();
-            for (const u of unresolved) {
-              if (matchedRowsByKey.has(u)) continue;
-              const uNorm = (normalizeWoNumber(u) || u).toUpperCase();
-              if (rowWoUpper === uNorm || rowWoUpper === u.toUpperCase()) {
-                matchedRowsByKey.set(u, row);
-              }
-            }
-          }
-        }
-      }
-    }
-
-    // Check active import locks in 1 query for all unique import_batch_id values
-    const batchIdsToCheck = Array.from(
-      new Set(
-        Array.from(matchedRowsByKey.values())
-          .map(r => String(r?.import_batch_id || '').trim())
-          .filter(Boolean)
-      )
-    );
-    const activeImportBatchIds = new Set<string>();
-    if (batchIdsToCheck.length > 0) {
-      for (let i = 0; i < batchIdsToCheck.length; i += 120) {
-        const { data: jobRows, error: jobErr } = await client
-          .from('import_jobs')
-          .select('id, status')
-          .in('id', batchIdsToCheck.slice(i, i + 120));
-        if (!jobErr && Array.isArray(jobRows)) {
-          for (const jr of jobRows) {
-            if (ACTIVE_IMPORT_JOB_STATUSES.has(String(jr?.status || '').toLowerCase())) {
-              activeImportBatchIds.add(String(jr.id));
-            }
-          }
-        }
-      }
-    }
-
-    const toUpdateRows: Array<{ key: string; row: any }> = [];
-    const seenRowIds = new Set<string>();
-
-    for (const key of lookupKeys) {
-      const row = matchedRowsByKey.get(key);
-      if (!row) {
-        notFoundIds.push(key);
-        outcomes.push({
-          key,
-          id: key,
-          status: 'not_found',
-          code: 'NOT_FOUND',
-          message: `Work Order "${key}" tidak ditemukan.`
-        });
-        continue;
-      }
-
-      const rowId = String(row.id);
-      const rowWo = String(row.wo_number || '');
-      if (
-        PROTECTED_PRODUCTION_WO_IDS.has(rowId) ||
-        PROTECTED_PRODUCTION_WO_IDS.has(rowWo) ||
-        PROTECTED_WO_NUMBERS_UPPER.has(rowWo.toUpperCase())
-      ) {
-        protectedIds.push(key);
-        outcomes.push({
-          key,
-          id: rowId,
-          woNumber: rowWo,
-          status: 'protected',
-          code: 'PROTECTED_RECORD',
-          message: 'WO produksi historis dilindungi secara mutlak dan tidak boleh dihapus.'
-        });
-        continue;
-      }
-
-      if (row.is_deleted) {
-        alreadyDeletedIds.push(rowId);
-        outcomes.push({
-          key,
-          id: rowId,
-          woNumber: rowWo,
-          status: 'already_deleted',
-          code: 'ALREADY_SOFT_DELETED',
-          message: 'Work Order sudah ditandai terhapus sebelumnya.'
-        });
-        continue;
-      }
-
-      const batchId = String(row.import_batch_id || '').trim();
-      if (batchId && activeImportBatchIds.has(batchId)) {
-        lockedIds.push(rowId);
-        outcomes.push({
-          key,
-          id: rowId,
-          woNumber: rowWo,
-          status: 'locked',
-          code: 'ACTIVE_IMPORT_IN_PROGRESS',
-          message: 'Work Order terkait job import yang masih aktif.'
-        });
-        continue;
-      }
-
-      if (!seenRowIds.has(rowId)) {
-        seenRowIds.add(rowId);
-        toUpdateRows.push({ key, row });
-      }
-    }
-
-    if (toUpdateRows.length > 0) {
-      const nowIso = new Date().toISOString();
-      const targetIds = toUpdateRows.map(x => String(x.row.id));
-      const basePatch: Record<string, any> = {
-        is_deleted: true,
-        deleted_at: nowIso,
-        deleted_by: actor,
-        deletion_reason: cleanReason,
-        updated_at: nowIso,
-        updated_by: actor
-      };
-
-      const UPDATE_CHUNK = 100;
-      for (let i = 0; i < targetIds.length; i += UPDATE_CHUNK) {
-        const chunkIds = targetIds.slice(i, i + UPDATE_CHUNK);
-        let patch = { ...basePatch };
-        let upData: any[] | null = null;
-        let upErr: any = null;
-
-        for (let attempt = 0; attempt < 5; attempt++) {
-          const res = await client
-            .from('work_orders')
-            .update(patch)
-            .in('id', chunkIds)
-            .eq('is_deleted', false)
-            .select('*');
-          upData = res.data as any;
-          upErr = res.error;
-          if (!upErr || !isMissingSchemaObjectError(upErr)) {
-            break;
-          }
-          const missingCol = extractMissingWorkOrderColumnFromError(upErr);
-          if (missingCol && missingCol in patch && !['is_deleted', 'deleted_at'].includes(missingCol)) {
-            delete patch[missingCol];
-          } else {
-            break;
-          }
-        }
-
-        if (upErr) {
-          const classified = classifySupabaseError(upErr, { table: 'work_orders', operation: 'UPDATE' });
-          for (const chunkId of chunkIds) {
-            failed.push({
-              id: chunkId,
-              code: classified.code,
-              message: classified.message,
-              isUnavailable: classified.isUnavailable
-            });
-            outcomes.push({
-              key: chunkId,
-              id: chunkId,
-              status: 'failed',
-              code: classified.code,
-              message: classified.message
-            });
-          }
-          return {
-            success: false,
-            updatedTickets,
-            outcomes,
-            succeededIds,
-            alreadyDeletedIds,
-            protectedIds,
-            lockedIds,
-            notFoundIds,
-            failed,
-            error: classified
-          };
-        }
-
-        const updatedById = new Map<string, any>();
-        for (const r of upData || []) {
-          if (r?.id) {
-            const ticket = postgresRowToTicket(r);
-            updatedTickets.push(ticket);
-            updatedById.set(String(r.id), ticket);
-          }
-        }
-
-        for (const chunkId of chunkIds) {
-          const ticket = updatedById.get(chunkId);
-          if (ticket) {
-            succeededIds.push(chunkId);
-            outcomes.push({
-              key: chunkId,
-              id: chunkId,
-              woNumber: ticket.woNumber,
-              status: 'deleted'
-            });
-          } else {
-            // Concurrent transaction already marked this row deleted -> idempotent
-            alreadyDeletedIds.push(chunkId);
-            outcomes.push({
-              key: chunkId,
-              id: chunkId,
-              status: 'already_deleted',
-              code: 'ALREADY_SOFT_DELETED',
-              message: 'Work Order sudah ditandai terhapus oleh transaksi lain.'
-            });
-          }
-        }
-      }
-    }
-
-    return {
-      success: failed.length === 0,
-      updatedTickets,
-      outcomes,
-      succeededIds,
-      alreadyDeletedIds,
-      protectedIds,
-      lockedIds,
-      notFoundIds,
-      failed
-    };
-  } catch (err: any) {
-    const classified = classifySupabaseError(err, { table: 'work_orders', operation: 'UPDATE' });
-    return {
-      success: false,
-      updatedTickets,
-      outcomes,
-      succeededIds,
-      alreadyDeletedIds,
-      protectedIds,
-      lockedIds,
-      notFoundIds,
-      failed: [{ id: cleanKeys[0] || '', code: classified.code, message: classified.message, isUnavailable: classified.isUnavailable }],
-      error: classified
-    };
-  }
-}
-
-export interface ImportDateWorkOrderSummary {
-  id: string;
-  woNumber: string;
-  importDate?: string | null;
-  date?: string | null;
-  importedAt?: string | null;
-  createdAt?: string | null;
-  importBatchId?: string | null;
-}
-
-/**
- * Queries lightweight active Work Order records matching a given `importDate` (`YYYY-MM-DD`)
- * directly in Supabase without downloading heavy JSONB columns across the entire table.
- */
-export async function findImportWorkOrdersByDateInSupabase(
-  importDate: string
-): Promise<SupabaseOpResult<ImportDateWorkOrderSummary[]>> {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return {
-      success: false,
-      error: {
-        code: 'NOT_CONFIGURED',
-        message: 'Supabase client belum dikonfigurasi.',
-        httpStatus: 503,
-        isUnavailable: true
-      }
-    };
-  }
-
-  const cleanDate = String(importDate || '').trim().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
-    return {
-      success: false,
-      error: {
-        code: 'INVALID_IMPORT_DATE',
-        message: 'Format tanggal import wajib YYYY-MM-DD.',
-        httpStatus: 400,
-        isValidationError: true
-      }
-    };
-  }
-
-  // Compute day bounds [-1d, +2d] to safely cover UTC vs Asia/Jakarta timestamps on imported_at / created_at
-  const baseMs = Date.parse(`${cleanDate}T00:00:00.000Z`);
-  const windowStartIso = new Date(baseMs - 24 * 60 * 60 * 1000).toISOString();
-  const windowEndIso = new Date(baseMs + 48 * 60 * 60 * 1000).toISOString();
-
-  const matchesImportDate = (row: any): boolean => {
-    if (!row || row.is_deleted || row.is_archived) return false;
-    const id = String(row.id || '');
-    const wo = String(row.wo_number || '');
-    if (
-      PROTECTED_PRODUCTION_WO_IDS.has(id) ||
-      PROTECTED_PRODUCTION_WO_IDS.has(wo) ||
-      PROTECTED_WO_NUMBERS_UPPER.has(wo.toUpperCase())
-    ) {
-      return false;
-    }
-    const impDate = row.import_date ? String(row.import_date).slice(0, 10) : '';
-    const impAt = row.imported_at
-      ? (String(row.imported_at).includes('T') ? String(row.imported_at).split('T')[0] : String(row.imported_at).slice(0, 10))
-      : '';
-    const crtAt = row.created_at
-      ? (String(row.created_at).includes('T') ? String(row.created_at).split('T')[0] : String(row.created_at).slice(0, 10))
-      : '';
-    const dt = row.date
-      ? (String(row.date).includes('T') ? String(row.date).split('T')[0] : String(row.date).slice(0, 10))
-      : '';
-    const resolved = impDate || impAt || crtAt || dt;
-    return resolved === cleanDate || dt === cleanDate;
-  };
-
-  try {
-    const CHUNK = 1000;
-    const MAX_CHUNKS = 20;
-    const matched: ImportDateWorkOrderSummary[] = [];
-    const seenIds = new Set<string>();
-    let includeImportDateCol = !missingWorkOrderColumnsCache.has('import_date');
-    let includeImportBatchCol = !missingWorkOrderColumnsCache.has('import_batch_id');
-
-    for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
-      const start = chunkIdx * CHUNK;
-      const end = start + CHUNK - 1;
-
-      let data: any[] | null = null;
-      let error: any = null;
-
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const cols = [
-          'id',
-          'wo_number',
-          ...(includeImportDateCol ? ['import_date'] : []),
-          'date',
-          'imported_at',
-          'created_at',
-          ...(includeImportBatchCol ? ['import_batch_id'] : []),
-          'is_deleted',
-          'is_archived'
-        ].join(', ');
-
-        const orClauses = [
-          ...(includeImportDateCol ? [`import_date.eq.${cleanDate}`] : []),
-          `date.eq.${cleanDate}`,
-          `and(imported_at.gte.${windowStartIso},imported_at.lte.${windowEndIso})`,
-          `and(created_at.gte.${windowStartIso},created_at.lte.${windowEndIso})`
-        ];
-
-        const res = await client
-          .from('work_orders')
-          .select(cols)
-          .eq('is_deleted', false)
-          .eq('is_archived', false)
-          .or(orClauses.join(','))
-          .order('created_at', { ascending: false })
-          .order('id', { ascending: true })
-          .range(start, end);
-
-        data = res.data as any;
-        error = res.error;
-        if (!error || !isMissingSchemaObjectError(error)) {
-          break;
-        }
-        const missingCol = extractMissingWorkOrderColumnFromError(error);
-        if (missingCol === 'import_date') {
-          missingWorkOrderColumnsCache.add('import_date');
-          includeImportDateCol = false;
-        } else if (missingCol === 'import_batch_id') {
-          missingWorkOrderColumnsCache.add('import_batch_id');
-          includeImportBatchCol = false;
-        } else {
-          break;
-        }
-      }
-
-      if (error) {
-        const classified = classifySupabaseError(error, { table: 'work_orders', operation: 'SELECT' });
-        return { success: false, error: classified };
-      }
-
-      const rows = Array.isArray(data) ? data : [];
-      for (const row of rows) {
-        if (!matchesImportDate(row)) continue;
-        const rowId = String(row.id || '');
-        if (!rowId || seenIds.has(rowId)) continue;
-        seenIds.add(rowId);
-        matched.push({
-          id: rowId,
-          woNumber: String(row.wo_number || ''),
-          importDate: row.import_date || null,
-          date: row.date || null,
-          importedAt: row.imported_at || null,
-          createdAt: row.created_at || null,
-          importBatchId: row.import_batch_id || null
-        });
-      }
-
-      if (rows.length < CHUNK) break;
-    }
-
-    return { success: true, data: matched };
-  } catch (err: any) {
-    return {
-      success: false,
-      error: classifySupabaseError(err, { table: 'work_orders', operation: 'SELECT' })
-    };
-  }
-}
-
 

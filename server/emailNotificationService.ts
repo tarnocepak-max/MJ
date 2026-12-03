@@ -152,12 +152,9 @@ const RETRY_BACKOFF_SECONDS = [30, 120, 300];
 const MAX_LOCAL_LOGS = 500;
 const MAX_LOCAL_QUEUE = 500;
 
-const EMAIL_CACHE_TTL_MS = 30_000;
 let persistenceHooks: EmailServicePersistenceHooks | null = null;
 let cachedConfig: EmailNotificationConfig | null = null;
-let cachedConfigLoadedAt = 0;
 let cachedTemplates: Record<EmailTemplateKey, EmailTemplateConfig> | null = null;
-let cachedTemplatesLoadedAt = 0;
 let dedicatedTablesMissing = false;
 let isWorkerProcessing = false;
 let workerDrainRequested = false;
@@ -368,9 +365,7 @@ export async function getEmailProviderHealth(): Promise<EmailProviderHealth> {
 }
 
 export async function getEmailNotificationConfig(): Promise<EmailNotificationConfig> {
-  if (cachedConfig && Date.now() - cachedConfigLoadedAt < EMAIL_CACHE_TTL_MS) {
-    return cachedConfig;
-  }
+  if (cachedConfig) return cachedConfig;
 
   if (isSupabaseConfigured() && !dedicatedTablesMissing) {
     const client = getSupabaseBackendClient();
@@ -396,19 +391,17 @@ export async function getEmailNotificationConfig(): Promise<EmailNotificationCon
           updatedBy: data.updated_by,
           updatedAt: data.updated_at
         });
-        cachedConfigLoadedAt = Date.now();
         return cachedConfig;
       }
 
       // Fallback to app_settings if migration 019 table isn't initialized yet
       const { data: appSet } = await client
         .from('app_settings')
-        .select('setting_value')
-        .eq('setting_key', 'email_notification_settings')
+        .select('value')
+        .eq('key', 'email_notification_settings')
         .maybeSingle();
-      if (appSet?.setting_value && typeof appSet.setting_value === 'object') {
-        cachedConfig = normalizeEmailConfig(appSet.setting_value);
-        cachedConfigLoadedAt = Date.now();
+      if (appSet?.value && typeof appSet.value === 'object') {
+        cachedConfig = normalizeEmailConfig(appSet.value);
         return cachedConfig;
       }
     }
@@ -417,12 +410,10 @@ export async function getEmailNotificationConfig(): Promise<EmailNotificationCon
   const localStore = persistenceHooks?.getLocalStore();
   if (localStore?.emailNotificationConfig) {
     cachedConfig = normalizeEmailConfig(localStore.emailNotificationConfig);
-    cachedConfigLoadedAt = Date.now();
     return cachedConfig;
   }
   if (localStore?.appSettings?.email_notification_settings) {
     cachedConfig = normalizeEmailConfig(localStore.appSettings.email_notification_settings);
-    cachedConfigLoadedAt = Date.now();
     return cachedConfig;
   }
 
@@ -432,7 +423,6 @@ export async function getEmailNotificationConfig(): Promise<EmailNotificationCon
     ...DEFAULT_CONFIG,
     enabled: smtpReady ? true : DEFAULT_CONFIG.enabled
   });
-  cachedConfigLoadedAt = Date.now();
   return cachedConfig;
 }
 
@@ -489,15 +479,11 @@ export async function saveEmailNotificationConfig(
       }
     }
     if (client && dedicatedTablesMissing) {
-      await client.from('app_settings').upsert(
-        {
-          setting_key: 'email_notification_settings',
-          setting_value: merged,
-          description: 'MoraJaws Email Notification global configuration',
-          updated_at: merged.updatedAt
-        },
-        { onConflict: 'setting_key' }
-      );
+      await client.from('app_settings').upsert({
+        key: 'email_notification_settings',
+        value: merged,
+        updated_at: merged.updatedAt
+      });
     }
   }
 
@@ -512,7 +498,6 @@ export async function saveEmailNotificationConfig(
   }
 
   cachedConfig = merged;
-  cachedConfigLoadedAt = Date.now();
   await persistenceHooks?.writeAuditLog?.(
     'Email Notification Config Updated',
     'email_notification_settings',
@@ -524,9 +509,7 @@ export async function saveEmailNotificationConfig(
 }
 
 export async function getEmailTemplates(): Promise<Record<EmailTemplateKey, EmailTemplateConfig>> {
-  if (cachedTemplates && Date.now() - cachedTemplatesLoadedAt < EMAIL_CACHE_TTL_MS) {
-    return cachedTemplates;
-  }
+  if (cachedTemplates) return cachedTemplates;
   const defaults = getDefaultEmailTemplates();
 
   if (isSupabaseConfigured() && !dedicatedTablesMissing) {
@@ -553,20 +536,19 @@ export async function getEmailTemplates(): Promise<Record<EmailTemplateKey, Emai
           }
         }
         cachedTemplates = merged;
-        cachedTemplatesLoadedAt = Date.now();
         return cachedTemplates;
       }
 
       if (dedicatedTablesMissing) {
         const { data: appSet } = await client
           .from('app_settings')
-          .select('setting_value')
-          .eq('setting_key', 'email_notification_templates')
+          .select('value')
+          .eq('key', 'email_notification_templates')
           .maybeSingle();
-        if (appSet?.setting_value && typeof appSet.setting_value === 'object') {
+        if (appSet?.value && typeof appSet.value === 'object') {
           const merged = { ...defaults };
           for (const key of Object.keys(defaults) as EmailTemplateKey[]) {
-            const override = (appSet.setting_value as Record<string, any>)[key];
+            const override = appSet.value[key];
             if (override && typeof override === 'object') {
               merged[key] = {
                 ...defaults[key],
@@ -581,7 +563,6 @@ export async function getEmailTemplates(): Promise<Record<EmailTemplateKey, Emai
             }
           }
           cachedTemplates = merged;
-          cachedTemplatesLoadedAt = Date.now();
           return cachedTemplates;
         }
       }
@@ -605,12 +586,10 @@ export async function getEmailTemplates(): Promise<Record<EmailTemplateKey, Emai
       }
     }
     cachedTemplates = merged;
-    cachedTemplatesLoadedAt = Date.now();
     return cachedTemplates;
   }
 
   cachedTemplates = defaults;
-  cachedTemplatesLoadedAt = Date.now();
   return cachedTemplates;
 }
 
@@ -663,15 +642,11 @@ export async function saveEmailTemplate(
       }
     }
     if (client && dedicatedTablesMissing) {
-      await client.from('app_settings').upsert(
-        {
-          setting_key: 'email_notification_templates',
-          setting_value: nextMap,
-          description: 'MoraJaws Email Notification templates',
-          updated_at: updated.updatedAt
-        },
-        { onConflict: 'setting_key' }
-      );
+      await client.from('app_settings').upsert({
+        key: 'email_notification_templates',
+        value: nextMap,
+        updated_at: updated.updatedAt
+      });
     }
   }
 
@@ -686,7 +661,6 @@ export async function saveEmailTemplate(
   }
 
   cachedTemplates = nextMap;
-  cachedTemplatesLoadedAt = Date.now();
   await persistenceHooks?.writeAuditLog?.(
     'Email Template Updated',
     templateKey,
@@ -2054,14 +2028,7 @@ export async function triggerDailyResetNotifications(params: {
   }
 
   if (queued > 0) {
-    const isServerless = Boolean(
-      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
-    );
-    if (isServerless) {
-      await processEmailQueueBatch(20).catch(() => {});
-    } else {
-      void processEmailQueueBatch(20).catch(() => {});
-    }
+    void processEmailQueueBatch(20).catch(() => {});
   }
   return { queued, deduped, skipped };
 }
@@ -2134,14 +2101,7 @@ export async function triggerNewWoLeaderNotifications(params: {
   }
 
   if (queued > 0) {
-    const isServerless = Boolean(
-      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
-    );
-    if (isServerless) {
-      await processEmailQueueBatch(15).catch(() => {});
-    } else {
-      void processEmailQueueBatch(15).catch(() => {});
-    }
+    void processEmailQueueBatch(15).catch(() => {});
   }
   return { queued, deduped, skipped };
 }
@@ -2324,14 +2284,7 @@ export async function triggerWoAssignedInstallerNotification(params: {
   });
 
   if (res.enqueued) {
-    const isServerless = Boolean(
-      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
-    );
-    if (isServerless) {
-      await processEmailQueueBatch(10).catch(() => {});
-    } else {
-      void processEmailQueueBatch(10).catch(() => {});
-    }
+    void processEmailQueueBatch(10).catch(() => {});
   }
   return res;
 }
@@ -2588,14 +2541,7 @@ export async function triggerWoReassignedNotifications(params: {
   }
 
   if (prevEnqueued || newEnqueued) {
-    const isServerless = Boolean(
-      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
-    );
-    if (isServerless) {
-      await processEmailQueueBatch(10).catch(() => {});
-    } else {
-      void processEmailQueueBatch(10).catch(() => {});
-    }
+    void processEmailQueueBatch(10).catch(() => {});
   }
 
   return { prevEnqueued, newEnqueued, unchangedSkipped: false };
@@ -2767,14 +2713,7 @@ export async function triggerDailySummaryNotifications(params: {
   }
 
   if (queued > 0) {
-    const isServerless = Boolean(
-      process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
-    );
-    if (isServerless) {
-      await processEmailQueueBatch(20).catch(() => {});
-    } else {
-      void processEmailQueueBatch(20).catch(() => {});
-    }
+    void processEmailQueueBatch(20).catch(() => {});
   }
   return { queued, deduped, skipped };
 }
@@ -2810,69 +2749,40 @@ function getJakartaHHmmNow(): { dateWIB: string; hhmmWIB: string } {
 
 let schedulerTimer: NodeJS.Timeout | null = null;
 
-export async function runScheduledEmailTick(options?: {
-  forceDailyResetWindow?: boolean;
-  forceDailySummaryWindow?: boolean;
-}): Promise<{
-  enabled: boolean;
-  queueResult?: Awaited<ReturnType<typeof processEmailQueueBatch>>;
-  dailyResetTriggered?: boolean;
-  dailySummaryTriggered?: boolean;
-  dateWIB: string;
-  hhmmWIB: string;
-}> {
-  const { dateWIB, hhmmWIB } = getJakartaHHmmNow();
-  const cfg = await getEmailNotificationConfig();
-  if (!cfg.enabled) {
-    return { enabled: false, dateWIB, hhmmWIB };
-  }
-
-  // 1. Drain due queued / retry_pending items
-  const queueResult = await processEmailQueueBatch(25);
-  let dailySummaryTriggered = false;
-  let dailyResetTriggered = false;
-
-  // 2. Check WIB schedule for Daily Summary & scheduled Daily Reset Notification window
-  if (
-    cfg.rules.dailySummary.enabled &&
-    (options?.forceDailySummaryWindow || hhmmWIB === cfg.rules.dailySummary.scheduleTime) &&
-    lastDailySummaryRunDateWIB !== dateWIB
-  ) {
-    lastDailySummaryRunDateWIB = dateWIB;
-    dailySummaryTriggered = true;
-    await triggerDailySummaryNotifications({ operationalDateWIB: dateWIB });
-  }
-
-  if (
-    cfg.rules.dailyReset.enabled &&
-    (options?.forceDailyResetWindow || hhmmWIB === cfg.rules.dailyReset.scheduleTime) &&
-    lastDailyResetTriggerDateWIB !== dateWIB
-  ) {
-    lastDailyResetTriggerDateWIB = dateWIB;
-    dailyResetTriggered = true;
-    // Daily reset idempotency guarantees at most 1 notification per recipient per operationalDateWIB
-    const activeOpDate = persistenceHooks?.getOperationalDateWIB() || dateWIB;
-    await triggerDailyResetNotifications({
-      operationalDateWIB: activeOpDate,
-      resetCompleted: activeOpDate === dateWIB
-    });
-  }
-
-  return {
-    enabled: true,
-    queueResult,
-    dailyResetTriggered,
-    dailySummaryTriggered,
-    dateWIB,
-    hhmmWIB
-  };
-}
-
 export function startEmailNotificationScheduler(): void {
   if (schedulerTimer) return;
   schedulerTimer = setInterval(async () => {
     try {
-      await runScheduledEmailTick();
+      const cfg = await getEmailNotificationConfig();
+      if (!cfg.enabled) return;
+
+      // 1. Drain due queued / retry_pending items
+      await processEmailQueueBatch(10);
+
+      // 2. Check WIB schedule for Daily Summary & scheduled Daily Reset Notification window
+      const { dateWIB, hhmmWIB } = getJakartaHHmmNow();
+      if (
+        cfg.rules.dailySummary.enabled &&
+        hhmmWIB === cfg.rules.dailySummary.scheduleTime &&
+        lastDailySummaryRunDateWIB !== dateWIB
+      ) {
+        lastDailySummaryRunDateWIB = dateWIB;
+        await triggerDailySummaryNotifications({ operationalDateWIB: dateWIB });
+      }
+
+      if (
+        cfg.rules.dailyReset.enabled &&
+        hhmmWIB === cfg.rules.dailyReset.scheduleTime &&
+        lastDailyResetTriggerDateWIB !== dateWIB
+      ) {
+        lastDailyResetTriggerDateWIB = dateWIB;
+        // Daily reset idempotency guarantees at most 1 notification per recipient per operationalDateWIB
+        const activeOpDate = persistenceHooks?.getOperationalDateWIB() || dateWIB;
+        await triggerDailyResetNotifications({
+          operationalDateWIB: activeOpDate,
+          resetCompleted: activeOpDate === dateWIB
+        });
+      }
     } catch {
       // Never crash main Express server process from background scheduler
     }
@@ -2885,9 +2795,7 @@ export function startEmailNotificationScheduler(): void {
 
 export function resetEmailServiceCachesForTesting(): void {
   cachedConfig = null;
-  cachedConfigLoadedAt = 0;
   cachedTemplates = null;
-  cachedTemplatesLoadedAt = 0;
   dedicatedTablesMissing = false;
   workerDrainRequested = false;
   lastDailySummaryRunDateWIB = null;

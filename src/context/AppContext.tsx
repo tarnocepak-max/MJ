@@ -29,8 +29,6 @@ import {
   DispatchApprovalWoAgentStatus,
   WOKpiSummary,
   WOKpiFilterKey,
-  WOKpiDrilldownFilter,
-  ActiveImportBatchFilter,
   OverdueSummaryMetrics,
   WoClassificationSummary,
   RealtimeConnectionState,
@@ -42,28 +40,9 @@ import {
   classifyWorkOrder,
   summarizeWorkOrderClassifications
 } from '../services/woClassificationService';
-import { isTicketVisibleToInstallerToday } from '../services/woLifecycleService';
-import { countTicketMyRepublicWoAssigned } from '../services/ticketMyRepublicHelpers';
-import { shouldShowSyncLoadingToast } from '../utils/syncToastPolicy';
-import {
-  installerGpsTracker,
-  buildInstallerGpsFailure,
-  INSTALLER_AUTO_GPS_STAGE_LABELS
-} from '../services/installerGpsTrackingService';
-import { validateMandatoryRemarks } from '../utils/verificationRemarksHelpers';
-import {
-  AssignmentActionResult,
-  ReassignActionResult,
-  executeReassignWorkOrderRequest,
-  formatAssignmentFailureMessage,
-  isContractorScopeMatchClient,
-  isTicketInLeaderScope,
-  isTicketUnassignedForInitialAssign,
-  resolveTargetInstallerClient
-} from '../services/assignmentClientHelpers';
+import { installerGpsTracker } from '../services/installerGpsTrackingService';
 import {
   dedupedFetch,
-  clearInFlightFetch,
   getWoCache,
   setWoCache,
   invalidateWoCache,
@@ -71,17 +50,8 @@ import {
   markTicketEditingState,
   isTicketBeingEdited,
   mergeDeltaTickets,
-  mergeProgressiveHydration,
-  reconcileFullTicketSnapshot
+  mergeProgressiveHydration
 } from '../services/woSyncEngine';
-import {
-  DebouncedDomainSyncCoordinator,
-  deriveGlobalSyncStatus,
-  GLOBAL_AUTO_SYNC_INTERVAL_MS,
-  GlobalSyncVisualStatus,
-  SequenceGuard,
-  shouldAdvanceWatermark
-} from '../services/globalRealtimeSyncService';
 
 import {
   INITIAL_SAMPLE_TICKETS,
@@ -102,13 +72,9 @@ import {
   runWODistributionEngine,
   extractContractorsFromTickets,
   generateContractorCode,
-  processRawImportWithEngine
+  processRawImportWithEngine,
+  reassignWOTechnician
 } from '../services/woFieldMappingEngine';
-import {
-  extractWhitelistPayloadFromObject,
-  computeNonDestructiveCustomerMerge,
-  canonicalCustomerKey
-} from '../services/importWhitelistCore';
 import {
   DEFAULT_PASSWORD_HASH,
   quickHash,
@@ -116,9 +82,7 @@ import {
   hasPermission as checkPermission,
   DEFAULT_ROLE_PERMISSIONS,
   setDynamicRolePermissions,
-  getRolePermissionsSnapshot,
-  authenticatedFetch,
-  tryRefreshMoraJawsSession
+  getRolePermissionsSnapshot
 } from '../services/authService';
 import { GoogleSheetsConfig, SheetSyncResult, DEFAULT_SHEETS_CONFIG } from '../types/sheets.ts';
 import {
@@ -129,26 +93,12 @@ import {
 import {
   calculateDurationMinutes,
   formatWorkDuration,
+  isProgressCategory,
   formatJakartaTimestamp
 } from '../services/workSessionService';
 import { useToast } from './ToastContext';
-import { useAnimation } from './AnimationContext';
-import { saveTicketsOffline, cacheMasterData, getOfflineTickets } from '../services/offlineDb';
-import {
-  evaluateServerConflictForOfflineMutation,
-  ensureMutationIdempotencyKey
-} from '../services/offlineSyncEngineHelpers';
-import {
-  safeLocalStorageGet,
-  safeLocalStorageSet,
-  safeLocalStorageRemove,
-  stripBase64BlobsFromTicket
-} from '../utils/safeStorage';
-import {
-  inspectAndMigrateLegacyTicketsStorage,
-  cleanupRedundantV4Caches
-} from '../services/localStorageMigration';
-import { useOfflineSync, AppSyncItemOutcome } from './OfflineSyncContext';
+import { saveTicketsOffline, cacheMasterData, getOfflineTickets, removeSyncQueueItem } from '../services/offlineDb';
+import { useOfflineSync } from './OfflineSyncContext';
 import {
   saveGlobalAppSettingsToSupabase,
   loadGlobalAppSettingsFromSupabase,
@@ -195,90 +145,13 @@ import {
   isTicketClosed,
   normalizeDispatchWoAgentStatus
 } from '../services/woLifecycleService';
-import {
-  evaluatePhotoEvidenceCompleteness,
-  evaluateReportPhotoEvidenceRequirement,
-  buildPhotoEvidenceIncompleteErrorMessage
-} from '../utils/photoEvidenceValidation';
-import type { SoftDeleteOperationState } from '../services/supabaseDb';
-import {
-  apiFetchJson,
-  createCombinedSignal,
-  createTimeoutError,
-  parseSafeApiResponse,
-  runBoundedConcurrency,
-  formatApiTransportError,
-  DEFAULT_API_TIMEOUT_MS,
-  HEAVY_API_TIMEOUT_MS
-} from '../utils/apiClient';
-
-export interface LoginFlashError {
-  message: string;
-  actionHint?: string;
-  code?: string;
-  identifier?: string;
-  role?: UserRole;
-}
-
-export interface PendingInstallerAuthPayload {
-  user: User;
-  accessToken?: string;
-  refreshToken?: string;
-  expiresAt?: string;
-  sessionId: string;
-  sessionVersion?: number;
-}
-
-export interface PreAuthInstallerLoginPayload extends PendingInstallerAuthPayload {
-  latitude: number;
-  longitude: number;
-  accuracyMeters?: number | null;
-  lastLocationAt?: string | null;
-}
 
 interface AppContextType {
   // Current user & RBAC
   currentUser: User;
   isLoggedIn: boolean;
-  login: (
-    username: string,
-    password: string,
-    options?: {
-      onStageChange?: (stageLabel: string) => void;
-      preCapturedPosition?: GeolocationPosition | null;
-      deferInstallerPortalEntry?: boolean;
-    }
-  ) => Promise<{
-    success: boolean;
-    error?: string;
-    user?: User;
-    pendingInstallerConfirmation?: boolean;
-    pendingInstallerPayload?: PendingInstallerAuthPayload;
-    errorCode?: string;
-    diagnosticCode?: string;
-    requestId?: string;
-    technicalDetails?: string;
-    actionHint?: string;
-  }>;
-  syncPendingInstallerOperationalData: (
-    payload: PendingInstallerAuthPayload,
-    options?: { syncWorkOrders?: boolean }
-  ) => Promise<{
-    ok: boolean;
-    error?: string;
-    errorCode?: string;
-  }>;
-  completePreAuthenticatedInstallerLogin: (
-    payload: PreAuthInstallerLoginPayload
-  ) => Promise<{
-    success: boolean;
-    error?: string;
-    user?: User;
-  }>;
-  logout: (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => void;
-  loginFlashError: LoginFlashError | null;
-  clearLoginFlashError: () => void;
-  installerAutoGpsStage: string | null;
+  login: (username: string, password: string) => Promise<{ success: boolean; error?: string; user?: User; errorCode?: string }>;
+  logout: () => void;
   refreshAuthSession: () => Promise<boolean>;
   users: User[];
   hasPermission: (permission: Permission) => boolean;
@@ -315,17 +188,8 @@ interface AppContextType {
   setKpiAreaFilter: (v: string) => void;
   lastKpiUpdatedAt: string | null;
   refreshKpiSummary: (opts?: { date?: string; contractor?: string; area?: string; silent?: boolean }) => Promise<void>;
-  activeKpiDrilldown: WOKpiDrilldownFilter | null;
-  setActiveKpiDrilldown: (val: WOKpiDrilldownFilter | null) => void;
-  activeImportBatchFilter: ActiveImportBatchFilter | null;
-  setActiveImportBatchFilter: (val: ActiveImportBatchFilter | null) => void;
-  importBatchTickets: Ticket[];
-  isLoadingImportBatchTickets: boolean;
-  loadTicketsForImportJob: (
-    jobId: string,
-    meta?: Partial<ActiveImportBatchFilter>
-  ) => Promise<{ success: boolean; tickets: Ticket[]; error?: string }>;
-  clearAllWoDrilldowns: () => void;
+  activeKpiDrilldown: { filterKey: WOKpiFilterKey; dateWIB?: string; contractor?: string; area?: string } | null;
+  setActiveKpiDrilldown: (val: { filterKey: WOKpiFilterKey; dateWIB?: string; contractor?: string; area?: string } | null) => void;
 
   // Supabase PostgreSQL Real-time Sync & Connectivity
   databaseStatus: 'connected' | 'connecting' | 'offline' | 'error';
@@ -333,22 +197,21 @@ interface AppContextType {
   isDatabaseReady: boolean;
   realtimeConnectionState: RealtimeConnectionState;
   realtimeStatusInfo: RealtimeStatusInfo;
-  globalSyncStatus: GlobalSyncVisualStatus;
   reconnectRealtimeNow: () => void;
 
   // Requirement F: Real-time Cloud Sync Status Management
   syncStatus: DataSyncStatus;
   lastSyncTime: string | null;
   syncError: string | null;
-  refreshDatabaseData: (options?: { userInitiated?: boolean }) => Promise<void>;
+  refreshDatabaseData: () => Promise<void>;
 
   // User Management (Super Admin Exclusive)
   registerDispatchAccount: (data: { name: string; username: string; phone?: string; email?: string }) => { success: boolean; user?: User; error?: string };
   registerLeaderAccount: (data: { name: string; username: string; phone?: string; contractor: string; area: string; email?: string }) => { success: boolean; user?: User; error?: string };
-  registerInstallerAccount: (data: { name: string; username: string; phone: string; email?: string; area?: string }) => Promise<{ success: boolean; user?: User; error?: string }>;
+  registerInstallerAccount: (data: { name: string; username: string; phone: string; email?: string }) => { success: boolean; user?: User; error?: string };
   toggleUserStatus: (userId: string) => { success: boolean; error?: string };
   resetUserPassword: (userId: string) => { success: boolean; newPassword?: string; error?: string };
-  deleteUser: (userId: string, reason: string, permanent?: boolean) => Promise<{ success: boolean; error?: string }>;
+  deleteUser: (userId: string, reason: string, permanent?: boolean) => { success: boolean; error?: string };
   updateUser: (userId: string, updates: Partial<User>) => Promise<{ success: boolean; error?: string }>;
   executeComprehensiveDeduplication: () => Promise<DuplicateAuditReport>;
 
@@ -373,7 +236,7 @@ interface AppContextType {
   saveTechnicalReport: (
     ticketId: string,
     reportData: Omit<TechnicalReport, 'id' | 'ticketId' | 'submittedAt' | 'submittedBy'>
-  ) => Promise<{ success: boolean; error?: string; code?: string }>;
+  ) => { success: boolean; error?: string; code?: string };
   saveProgressReport: (
     ticketId: string,
     data: {
@@ -387,7 +250,6 @@ interface AppContextType {
       reasonReportLabel?: string;
       rootcauseId?: string;
       rootcauseLabel?: string;
-      idempotencyKey?: string;
       technicalTelemetry?: {
         opticalPowerDbm?: string;
         fatRedamanDbm?: string;
@@ -401,26 +263,8 @@ interface AppContextType {
         customerConsentConfirmed?: boolean;
       };
     }
-  ) => Promise<{
-    success: boolean;
-    error?: string;
-    code?: string;
-    errorTitle?: string;
-    failureReason?: string;
-    report?: ProgressReportEntry;
-  }>;
-  verifyTechnicalReport: (ticketId: string, remarks: string) => Promise<{ success: boolean; error?: string }>;
-  bulkVerifyTechnicalReports: (
-    ticketIds: string[],
-    remarks: string
-  ) => Promise<{
-    success: boolean;
-    succeededCount: number;
-    failedCount: number;
-    succeededIds: string[];
-    failed: Array<{ ticketId: string; error: string }>;
-    error?: string;
-  }>;
+  ) => Promise<{ success: boolean; error?: string; code?: string; report?: ProgressReportEntry }>;
+  verifyTechnicalReport: (ticketId: string) => void;
   uploadWoPhotoEvidence: (
     ticketId: string,
     payload: {
@@ -456,28 +300,6 @@ interface AppContextType {
     error?: string;
     offline?: boolean;
   }>;
-  checkInWorkOrder: (
-    ticketId: string,
-    payload: {
-      latitude: number;
-      longitude: number;
-      gpsAccuracyMeters?: number;
-      altitudeMeters?: number;
-      headingDeg?: number;
-      speedMps?: number;
-      locationSource?: string;
-      permissionStatus?: string;
-      clientCaptureId?: string;
-      photoSlotId?: string;
-      fieldNotes?: string;
-    }
-  ) => Promise<{
-    success: boolean;
-    deduplicated?: boolean;
-    ticket?: Ticket;
-    error?: string;
-    code?: string;
-  }>;
   deleteWoPhotoEvidence: (
     ticketId: string,
     slotKey: import('../types/index.ts').TechnicalPhotoSlotKey
@@ -486,44 +308,30 @@ interface AppContextType {
     ticket?: Ticket;
     error?: string;
   }>;
-  startWorkOnTicket: (ticketId: string) => Promise<{ success: boolean; error?: string; ticket?: Ticket }>;
-  approveProgressReport: (
-    ticketId: string,
-    notes: string,
-    options?: {
-      woAgentStatus?: DispatchApprovalWoAgentStatus;
-      remarksAgent?: string;
-      remarksSource?: string;
-      referencedHistoryId?: string;
-      reusedExistingRemarks?: boolean;
-      ticketSnapshot?: Ticket;
-    }
-  ) => Promise<{ success: boolean; error?: string; code?: string; ticket?: Ticket }>;
-  bulkApproveProgressReports: (
-    ticketIds: string[],
-    remarks: string,
-    options?: { woAgentStatus?: DispatchApprovalWoAgentStatus; remarksAgent?: string }
-  ) => Promise<{
-    success: boolean;
-    succeededCount: number;
-    failedCount: number;
-    succeededIds: string[];
-    failed: Array<{ ticketId: string; error: string }>;
-    error?: string;
-  }>;
-  rejectProgressReport: (ticketId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
   submitKendalaReport: (
     ticketId: string,
     payload: {
       reasonId?: string;
-      reasonLabel: string;
+      reasonLabel?: string;
       description: string;
       fileData: string;
       fileName: string;
       mimeType: string;
       targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
     }
-  ) => Promise<{ success: boolean; error?: string; ticket?: Ticket }>;
+  ) => Promise<{
+    success: boolean;
+    kendalaReport?: import('../types/index.ts').KendalaReportEntry;
+    ticket?: Ticket;
+    error?: string;
+  }>;
+  startWorkOnTicket: (ticketId: string) => Promise<{ success: boolean; error?: string; ticket?: Ticket }>;
+  approveProgressReport: (
+    ticketId: string,
+    notes?: string,
+    options?: { woAgentStatus?: DispatchApprovalWoAgentStatus; remarksAgent?: string }
+  ) => Promise<{ success: boolean; error?: string }>;
+  rejectProgressReport: (ticketId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
 
   // Report Dropdown Categories (Report Status, Reason Report, Rootcause)
   reportDropdownCategories: ReportDropdownCategory[];
@@ -543,93 +351,26 @@ interface AppContextType {
   exceptionTickets: Ticket[];
   overdueSummary: OverdueSummaryMetrics;
   classificationSummary: WoClassificationSummary;
-  ticketMyRepublicCount: number;
   refreshOverdueTickets: () => Promise<void>;
-  refreshActiveTickets: (options?: { userInitiated?: boolean }) => Promise<void>;
-  refreshTicketById: (ticketId: string) => Promise<Ticket | null>;
+  refreshActiveTickets: () => Promise<void>;
   getTicketById: (id: string) => Ticket | undefined;
-  createTicket: (ticket: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>) => Promise<Ticket>;
-  updateTicket: (
-    id: string,
-    updates: Partial<Ticket>,
-    reason?: string
-  ) => { success: boolean; error?: string; promise?: Promise<{ success: boolean; error?: string }> };
-  assignTicketPersonnel: (ticketId: string, leaderName?: string, installerName?: string, installerId?: string, slotTime?: string) => Promise<AssignmentActionResult>;
-  bulkAssignPersonnel: (ticketIds: string[], leaderName?: string, installerName?: string, slotTime?: string, remarks?: string, installerId?: string) => Promise<AssignmentActionResult>;
-  reassignTicketPersonnel: (ticketId: string, newInstallerName: string, reason: string, newInstallerId?: string) => Promise<ReassignActionResult>;
-  rescheduleOverdueAppointment: (
-    ticketId: string,
-    newAppointmentDate: string,
-    reason?: string,
-    idempotencyKey?: string
-  ) => Promise<{
-    success: boolean;
-    ticket?: Ticket;
-    newTicket?: Ticket;
-    oldTicket?: Ticket;
-    oldAppointmentDate?: string | null;
-    newAppointmentDate?: string;
-    error?: string;
-  }>;
-  updateTicketStatus: (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => Promise<{ success: boolean; error?: string }>;
-  reopenTicket: (
-    ticketId: string,
-    reason: string
-  ) => Promise<{ success: boolean; ticket?: Ticket; error?: string; message?: string }>;
-  archiveTicket: (ticketId: string) => Promise<{ success: boolean; error?: string }>;
-  restoreTicket: (ticketId: string) => Promise<{ success: boolean; data?: Ticket; error?: string }>;
-  deleteTicket: (ticketId: string, reason: string, permanent?: boolean, options?: { silentToast?: boolean }) => Promise<{ success: boolean; error?: string }>;
-  bulkDeleteTickets: (
-    ticketIds: string[],
-    reason: string,
-    options?: {
-      operationId?: string;
-      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
-    }
-  ) => Promise<{
-    success: boolean;
-    count: number;
-    failedCount?: number;
-    operationId?: string;
-    operation?: SoftDeleteOperationState;
-    needsResume?: boolean;
-    error?: string;
-  }>;
-  deleteCustomerData: (customerId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+  createTicket: (ticket: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>) => Ticket;
+  updateTicket: (id: string, updates: Partial<Ticket>, reason?: string) => { success: boolean; error?: string };
+  assignTicketPersonnel: (ticketId: string, leaderName?: string, installerName?: string) => void;
+  bulkAssignPersonnel: (ticketIds: string[], leaderName?: string, installerName?: string, slotTime?: string, remarks?: string) => { success: boolean; count: number };
+  reassignTicketPersonnel: (ticketId: string, newInstallerName: string, reason: string) => { success: boolean; error?: string; historyEntry?: WOAssignmentHistory };
+  updateTicketStatus: (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => void;
+  reopenTicket: (ticketId: string, reason: string) => { success: boolean; error?: string };
+  archiveTicket: (ticketId: string) => void;
+  restoreTicket: (ticketId: string) => void;
+  deleteTicket: (ticketId: string, reason: string, permanent?: boolean) => { success: boolean; error?: string };
+  bulkDeleteTickets: (ticketIds: string[], reason: string) => { success: boolean; count: number; error?: string };
+  deleteCustomerData: (customerId: string, reason: string) => { success: boolean; error?: string };
   bulkImportTickets: (
     imported: Partial<Ticket>[],
     options?: { duplicatePolicy?: 'skip' | 'update_allowed' | 'review' }
-  ) => Promise<{
-    success: boolean;
-    partialSuccess?: boolean;
-    importedCount: number;
-    updatedCount?: number;
-    duplicatesIgnored: number;
-    invalidCount?: number;
-    failedCount?: number;
-    importedWoNumbers?: string[];
-    failedWoNumbers?: string[];
-    rejectedDuplicates?: string[];
-    distributedCount?: number;
-    undistributedCount?: number;
-    error?: string;
-  }>;
-  deleteImportedTicketsByDate: (
-    importDate: string,
-    reason: string,
-    options?: {
-      operationId?: string;
-      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
-    }
-  ) => Promise<{
-    success: boolean;
-    count: number;
-    failedCount?: number;
-    operationId?: string;
-    operation?: SoftDeleteOperationState;
-    needsResume?: boolean;
-    error?: string;
-  }>;
+  ) => { importedCount: number; updatedCount?: number; duplicatesIgnored: number; rejectedDuplicates?: string[]; distributedCount?: number; undistributedCount?: number };
+  deleteImportedTicketsByDate: (importDate: string, reason: string) => { success: boolean; count: number; error?: string };
 
   // Live Chat
   ticketMessages: TicketMessage[];
@@ -653,7 +394,7 @@ interface AppContextType {
   updateChatCategory: (id: string, updates: Partial<ChatCategoryConfig>, options?: { forceOverwrite?: boolean }) => Promise<{ success: boolean; error?: string }>;
   deleteChatCategory: (id: string, options?: { forceOverwrite?: boolean }) => Promise<{ success: boolean; error?: string }>;
   toggleChatCategoryActive: (id: string, options?: { forceOverwrite?: boolean }) => Promise<{ success: boolean; error?: string }>;
-  setTicketChatCategory: (ticketId: string, category: string) => Promise<boolean>;
+  setTicketChatCategory: (ticketId: string, category: string) => Promise<void>;
 
   // Hierarchical Droplist Management (Level 1: Status WO -> Level 2: Reason WO -> Level 3: Remarks)
   hierarchicalStatuses: HierarchicalStatus[];
@@ -679,9 +420,9 @@ interface AppContextType {
 
   // WhatsApp Operations
   templates: WhatsAppTemplate[];
-  createTemplate: (template: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>) => Promise<{ success: boolean; data?: WhatsAppTemplate; error?: string }>;
-  updateTemplate: (id: string, updates: Partial<WhatsAppTemplate>) => Promise<{ success: boolean; error?: string }>;
-  deleteTemplate: (id: string) => Promise<{ success: boolean; error?: string }>;
+  createTemplate: (template: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>) => WhatsAppTemplate;
+  updateTemplate: (id: string, updates: Partial<WhatsAppTemplate>) => void;
+  deleteTemplate: (id: string) => void;
   getWhatsAppPreviewForTicket: (ticketId: string, templateId?: string) => { text: string; url: string; error?: string; missingVars: string[] };
   recordWhatsAppOpened: (ticketId: string, url: string, messageBody: string) => void;
   recordWhatsAppConfirmed: (ticketId: string, notes: string) => void;
@@ -731,11 +472,11 @@ interface AppContextType {
   // Central Database Sync & Health
   isDataLoading: boolean;
   dataLoadError: string | null;
-  loadCentralData: (options?: { userInitiated?: boolean }) => Promise<void>;
+  loadCentralData: () => Promise<void>;
   syncStage: 'idle' | 'phase1_critical' | 'phase2_secondary' | 'phase3_background' | 'complete';
   isProgressiveHydrating: boolean;
   markTicketEditing: (ticketId: string | null | undefined, isEditing: boolean) => void;
-  revalidateWoView: (viewKey: string, options?: { force?: boolean; userInitiated?: boolean }) => Promise<void>;
+  revalidateWoView: (viewKey: string, options?: { force?: boolean }) => Promise<void>;
   loadTicketDetailOnDemand: (ticketId: string) => Promise<{ ticket?: Ticket; messages?: TicketMessage[]; activities?: any[] } | null>;
   completeMandatoryPasswordChange: (payload: {
     user: User;
@@ -771,7 +512,7 @@ const STORAGE_KEYS = {
   SHEETS_CONFIG: 'morajaws_sheets_config_v4'
 };
 
-// Purge legacy v1/v2/v3 sample storage keys on script evaluation (never touch morajaws_tickets_v4 before safe migration)
+// Purge legacy v1/v2/v3 sample storage keys on script evaluation
 try {
   const legacyKeys = [
     'morajaws_users_v3', 'morajaws_tickets_v3', 'morajaws_contractors_v3',
@@ -779,7 +520,7 @@ try {
     'morajaws_wa_logs_v3', 'morajaws_users_v2', 'morajaws_tickets_v2',
     'morajaws_contractors_v2', 'morajaws_messages_v2'
   ];
-  legacyKeys.forEach(k => safeLocalStorageRemove(k));
+  legacyKeys.forEach(k => localStorage.removeItem(k));
 } catch (e) {}
 
 export const normalizeContractor = (c: any): Contractor => {
@@ -837,33 +578,18 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { toast, showToast } = useToast();
-  const {
-    startDataLoadingOperation,
-    updateDataLoadingOperationProgress,
-    completeDataLoadingOperation,
-    failDataLoadingOperation,
-    removeBackgroundOperation
-  } = useAnimation();
   const { isOnline, enqueueChange, registerAppSyncHandler, setIsOfflineModalOpen } = useOfflineSync();
   const [isDataLoading, setIsDataLoading] = useState<boolean>(false);
   const [dataLoadError, setDataLoadError] = useState<string | null>(null);
-  const [loginFlashError, setLoginFlashError] = useState<LoginFlashError | null>(null);
-  const clearLoginFlashError = () => setLoginFlashError(null);
-  const [installerAutoGpsStage, setInstallerAutoGpsStage] = useState<string | null>(null);
   const [syncStage, setSyncStage] = useState<'idle' | 'phase1_critical' | 'phase2_secondary' | 'phase3_background' | 'complete'>('idle');
   const [isProgressiveHydrating, setIsProgressiveHydrating] = useState<boolean>(false);
   const lastDeltaWatermarkRef = useRef<string>(new Date().toISOString());
   const syncRetryCountRef = useRef<number>(0);
-  const lastRolePermVersionRef = useRef<number | null>(null);
-  const lastGlobalConfigVersionRef = useRef<string | number | null>(null);
   const protectedEditNotifiedRef = useRef<Set<string>>(new Set());
   const centralBootAbortRef = useRef<AbortController | null>(null);
   const deltaSyncAbortRef = useRef<AbortController | null>(null);
   const deltaSyncRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phase3IdleTimerRef = useRef<number | null>(null);
-  const syncSeqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
-  const explicitDataReloadRef = useRef<boolean>(false);
-  const initialSyncDoneRef = useRef<boolean>(false);
 
   const cancelPendingDeltaRetry = () => {
     if (deltaSyncRetryTimerRef.current) {
@@ -877,21 +603,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Content-Type': 'application/json'
     };
     try {
-      const sessionStr = safeLocalStorageGet('morajaws_auth_session');
+      const sessionStr = localStorage.getItem('morajaws_auth_session');
       if (sessionStr) {
         const sess = JSON.parse(sessionStr);
         if (sess.token) headers['Authorization'] = `Bearer ${sess.token}`;
+        if (sess.userId) headers['x-user-id'] = sess.userId;
+        if (sess.username) headers['x-username'] = sess.username;
       }
     } catch (e) {}
     return headers;
   };
-
-  const hasActiveAuthSession = (): boolean =>
-    Boolean(
-      getAuthHeaders()['Authorization'] ||
-        isLoggedInRef.current ||
-        safeLocalStorageGet('morajaws_logged_in') === 'true'
-    );
 
   // Supabase PostgreSQL Real-time Sync & Connectivity Status
   const [databaseStatus, setDatabaseStatus] = useState<'connected' | 'connecting' | 'offline' | 'error'>('connecting');
@@ -902,9 +623,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [syncStatus, setSyncStatus] = useState<DataSyncStatus>(navigator.onLine ? 'LOADING' : 'OFFLINE');
   const [lastSyncTime, setLastSyncTime] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
 
   // Global Super Admin Configs: Dynamic RBAC & 409 OCC Conflict State
   const [rolePermissions, setRolePermissions] = useState<Record<UserRole, string[]>>(() => getRolePermissionsSnapshot());
@@ -915,14 +633,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     retry: () => Promise<{ success: boolean; error?: string }>;
   } | null>(null);
 
-  const [users, setUsers] = useState<User[]>(() => DEFAULT_USERS);
+  const [users, setUsers] = useState<User[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.USERS);
+      if (saved) {
+        const parsed: User[] = JSON.parse(saved);
+        DEFAULT_USERS.forEach(defU => {
+          if (!parsed.some(u => u.id === defU.id || u.username.toLowerCase() === defU.username.toLowerCase())) {
+            parsed.push(defU);
+          }
+        });
+        return parsed;
+      }
+    } catch (e) {}
+    return DEFAULT_USERS;
+  });
 
   const [currentUser, setCurrentUser] = useState<User>(() => {
     try {
-      const stored = safeLocalStorageGet('morajaws_logged_in');
-      const sessionStr = safeLocalStorageGet('morajaws_auth_session');
+      const stored = localStorage.getItem('morajaws_logged_in');
+      const sessionStr = localStorage.getItem('morajaws_auth_session');
       if (stored === 'true' && sessionStr) {
         const session = JSON.parse(sessionStr);
+        const match = users.find(u => u.id === session.userId || u.username === session.username);
+        if (match) return match;
         if (session && session.userId && session.role) {
           return {
             id: session.userId,
@@ -943,73 +677,190 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return UNAUTHENTICATED_USER;
   });
 
-  const [contractors, setContractors] = useState<Contractor[]>(() =>
-    deduplicateContractors(DEFAULT_CONTRACTORS)
-  );
+  const [contractors, setContractors] = useState<Contractor[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.CONTRACTORS);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return deduplicateContractors(parsed);
+        }
+      }
+    } catch (e) {}
+    return deduplicateContractors(DEFAULT_CONTRACTORS);
+  });
 
-  const [coverageAreas, setCoverageAreas] = useState<CoverageArea[]>(() => DEFAULT_COVERAGE_AREAS);
+  const [coverageAreas, setCoverageAreas] = useState<CoverageArea[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.COVERAGE_AREAS);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return DEFAULT_COVERAGE_AREAS;
+  });
 
-  const [rootCauseCategories, setRootCauseCategories] = useState<RootCauseCategory[]>(
-    () => DEFAULT_ROOT_CAUSE_CATEGORIES
-  );
+  const [rootCauseCategories, setRootCauseCategories] = useState<RootCauseCategory[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.ROOT_CAUSES);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return DEFAULT_ROOT_CAUSE_CATEGORIES;
+  });
 
   const workResultsList = DEFAULT_WORK_RESULTS;
 
-  // Authoritative ticket state is hydrated strictly from Supabase PostgreSQL (never localStorage morajaws_tickets_v4)
-  const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [tickets, setTickets] = useState<Ticket[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.TICKETS);
+      if (saved) {
+        return JSON.parse(saved);
+      }
+    } catch (e) {
+      console.warn('Failed loading tickets from storage', e);
+    }
+    return [];
+  });
 
   const [ticketMessages, setTicketMessages] = useState<TicketMessage[]>([]);
 
-  const [templates, setTemplates] = useState<WhatsAppTemplate[]>(() => DEFAULT_WHATSAPP_TEMPLATES);
+  const [templates, setTemplates] = useState<WhatsAppTemplate[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.TEMPLATES);
+      if (saved) {
+        const parsed: WhatsAppTemplate[] = JSON.parse(saved);
+        const existingIds = new Set(parsed.map(t => t.id));
+        const missing = DEFAULT_WHATSAPP_TEMPLATES.filter(t => !existingIds.has(t.id));
+        return missing.length > 0 ? [...parsed, ...missing] : parsed;
+      }
+    } catch (e) {}
+    return DEFAULT_WHATSAPP_TEMPLATES;
+  });
 
-  const [workflowRules, setWorkflowRules] = useState<WorkflowRule[]>(() => DEFAULT_WORKFLOW_RULES);
+  const [workflowRules, setWorkflowRules] = useState<WorkflowRule[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.WORKFLOWS);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return DEFAULT_WORKFLOW_RULES;
+  });
 
-  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => [
-    {
-      id: 'audit-1',
-      action: 'MoraJaws System Initialized',
-      entity: 'auth',
-      entityId: 'sys-0',
-      details: 'MoraJaws operational with Supabase PostgreSQL as Single Source of Truth',
-      performedBy: 'System',
-      userRole: 'super_admin',
-      timestamp: new Date().toISOString()
-    }
-  ]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.AUDIT);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return [
+      {
+        id: 'audit-1',
+        action: 'MoraJaws System Initialized',
+        entity: 'auth',
+        entityId: 'sys-0',
+        details: 'MoraJaws operational with Contractors, Wi-Fi Root Cause Catalog, and Live Chat Engine',
+        performedBy: 'System',
+        userRole: 'super_admin',
+        timestamp: new Date().toISOString()
+      }
+    ];
+  });
 
   const [ticketActivities, setTicketActivities] = useState<TicketActivity[]>([]);
 
-  const [waLogs, setWaLogs] = useState<WhatsAppMessageLog[]>([]);
+  const [waLogs, setWaLogs] = useState<WhatsAppMessageLog[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.WA_LOGS);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return [];
+  });
 
-  const [headerMappings, setHeaderMappings] = useState<HeaderMapping[]>(() => STANDARD_HEADER_MAPPINGS);
+  const [headerMappings, setHeaderMappings] = useState<HeaderMapping[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.MAPPINGS);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return STANDARD_HEADER_MAPPINGS;
+  });
 
-  const [reportDropdownCategories, setReportDropdownCategories] = useState<ReportDropdownCategory[]>(
-    () => INITIAL_REPORT_DROPDOWN_CATEGORIES
-  );
+  const [reportDropdownCategories, setReportDropdownCategories] = useState<ReportDropdownCategory[]>(() => {
+    try {
+      const saved = localStorage.getItem('morajaws_report_dropdown_categories');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return INITIAL_REPORT_DROPDOWN_CATEGORIES;
+  });
 
   const [isDropdownCategoriesLoading, setIsDropdownCategoriesLoading] = useState(true);
 
-  // Contact Center Chat Categories state (hydrated from Supabase global config)
-  const [chatCategories, setChatCategories] = useState<ChatCategoryConfig[]>(() => INITIAL_CHAT_CATEGORIES);
-
-  // Hierarchical Droplists (Status -> Reason -> Remarks) state (hydrated from Supabase global config)
-  const [hierarchicalStatuses, setHierarchicalStatuses] = useState<HierarchicalStatus[]>(
-    () => INITIAL_HIERARCHICAL_DROPLISTS
-  );
-
-  const [canonicalFields, setCanonicalFields] = useState<CanonicalFieldConfig[]>(() => MASTER_CANONICAL_FIELDS);
-
-  // Debounced sanitized IndexedDB offline fallback mirror (NEVER writes tickets to localStorage)
   useEffect(() => {
-    if (!tickets || tickets.length === 0) return;
-    const timer = window.setTimeout(() => {
-      const sanitized = tickets.slice(0, 500).map(t => stripBase64BlobsFromTicket(t));
-      saveTicketsOffline(sanitized, 500).catch(e => console.warn('Failed saving sanitized offline tickets to IndexedDB', e));
-    }, 800);
-    return () => window.clearTimeout(timer);
+    try {
+      localStorage.setItem('morajaws_report_dropdown_categories', JSON.stringify(reportDropdownCategories));
+    } catch (e) {}
+  }, [reportDropdownCategories]);
+
+  // Contact Center Chat Categories state
+  const [chatCategories, setChatCategories] = useState<ChatCategoryConfig[]>(() => {
+    try {
+      const saved = localStorage.getItem('morajaws_chat_categories');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return INITIAL_CHAT_CATEGORIES;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('morajaws_chat_categories', JSON.stringify(chatCategories));
+    } catch (e) {}
+  }, [chatCategories]);
+
+  // Hierarchical Droplists (Status -> Reason -> Remarks) state
+  const [hierarchicalStatuses, setHierarchicalStatuses] = useState<HierarchicalStatus[]>(() => {
+    try {
+      const saved = localStorage.getItem('morajaws_hierarchical_droplists');
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return INITIAL_HIERARCHICAL_DROPLISTS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('morajaws_hierarchical_droplists', JSON.stringify(hierarchicalStatuses));
+    } catch (e) {}
+  }, [hierarchicalStatuses]);
+
+  const [canonicalFields, setCanonicalFields] = useState<CanonicalFieldConfig[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.CANONICAL_FIELDS);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return MASTER_CANONICAL_FIELDS;
+  });
+
+  // Persistent storage sync
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.CANONICAL_FIELDS, JSON.stringify(canonicalFields));
+  }, [canonicalFields]);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(users));
+  }, [users]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.CONTRACTORS, JSON.stringify(contractors));
+  }, [contractors]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.COVERAGE_AREAS, JSON.stringify(coverageAreas));
+  }, [coverageAreas]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.ROOT_CAUSES, JSON.stringify(rootCauseCategories));
+  }, [rootCauseCategories]);
+
+  // Persistent storage sync (localStorage & IndexedDB offline cache)
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.TICKETS, JSON.stringify(tickets));
+    saveTicketsOffline(tickets).catch(e => console.warn('Failed saving tickets to IndexedDB', e));
   }, [tickets]);
 
-  // Mirror lightweight master data catalogs into IndexedDB for offline access
+  // Mirror master data catalogs into IndexedDB for offline access
   useEffect(() => {
     cacheMasterData({
       contractors,
@@ -1019,20 +870,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }).catch(e => console.warn('Failed caching master data to IndexedDB', e));
   }, [contractors, users, coverageAreas, rootCauseCategories]);
 
-  // Load offline tickets from IndexedDB on startup ONLY when offline OR for unsynced pending edits
+  // Load offline tickets from IndexedDB on startup if available
   useEffect(() => {
     async function loadFromIndexedDb() {
       try {
         const offlineList = await getOfflineTickets();
-        if (!offlineList || offlineList.length === 0) return;
-        const isOfflineStart = typeof navigator !== 'undefined' && !navigator.onLine;
-        const relevantOffline = isOfflineStart
-          ? offlineList
-          : offlineList.filter(t => (t as any)?._offlineSyncStatus === 'pending');
-        if (relevantOffline.length > 0) {
+        if (offlineList && offlineList.length > 0) {
           setTickets(prev => {
             const existingMap = new Map(prev.map(t => [t.id, t]));
-            relevantOffline.forEach(t => existingMap.set(t.id, stripBase64BlobsFromTicket(t)));
+            offlineList.forEach(t => existingMap.set(t.id, t));
             return Array.from(existingMap.values());
           });
         }
@@ -1043,12 +889,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     loadFromIndexedDb();
   }, []);
 
-  const inFlightAssignmentKeysRef = useRef<Set<string>>(new Set());
-  const progressReportInFlightRef = useRef<Set<string>>(new Set());
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(() => {
     try {
-      const stored = safeLocalStorageGet('morajaws_logged_in');
-      const session = safeLocalStorageGet('morajaws_auth_session');
+      const stored = localStorage.getItem('morajaws_logged_in');
+      const session = localStorage.getItem('morajaws_auth_session');
       if (stored === 'true' && session) {
         return true;
       }
@@ -1093,7 +937,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!isLoggedInRef.current || currentUserRef.current?.mustChangePassword) return;
       runDeltaSync({ force: true }).catch(() => {});
       scheduleKpiRefreshRef.current?.();
-      authenticatedFetch('/api/livechat/presence')
+      fetch('/api/livechat/presence', { headers: getAuthHeaders() })
         .then(r => (r.ok ? r.json() : null))
         .then(data => {
           if (data?.success && Array.isArray(data.users)) {
@@ -1281,12 +1125,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  // Supabase Express SSE Subscriptions & Master Global Sync (10s auto-sync for all active roles)
+  // Supabase Express SSE Subscriptions & Master Sync
   useEffect(() => {
-    if (!isLoggedIn || !currentUser?.id || !hasActiveAuthSession()) {
-      return;
-    }
-
     let unsubWorkOrders: (() => void) | null = null;
     let unsubMessages: (() => void) | null = null;
     let unsubPresence: (() => void) | null = null;
@@ -1301,20 +1141,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let isCancelled = false;
 
     const handleOnline = () => {
-      setIsBrowserOnline(true);
-      if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession()) return;
       cancelPendingDeltaRetry();
       setSyncStatus('SYNCING');
       setDatabaseStatus('connecting');
       if (ticketsRef.current.length > 0) {
         runDeltaSync({ force: true }).catch(() => {});
-        scheduleKpiRefreshRef.current?.();
       } else {
-        refreshDatabaseData({ userInitiated: false }).catch(() => {});
+        refreshDatabaseData().catch(() => {});
       }
     };
     const handleOffline = () => {
-      setIsBrowserOnline(false);
       cancelPendingDeltaRetry();
       if (deltaSyncAbortRef.current) {
         deltaSyncAbortRef.current.abort();
@@ -1328,85 +1164,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cancelPendingDeltaRetry();
         return;
       }
-      if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession() || !navigator.onLine) return;
+      if (isCancelled || !navigator.onLine) return;
       if (currentUserRef.current?.mustChangePassword) return;
-      if (shouldThrottleViewRevalidation('window:focus', GLOBAL_AUTO_SYNC_INTERVAL_MS)) return;
+      if (shouldThrottleViewRevalidation('window:focus', 10_000)) return;
       if (ticketsRef.current.length > 0) {
         runDeltaSync().catch(() => {});
-        scheduleKpiRefreshRef.current?.();
       } else {
         loadCentralData().catch(() => {});
       }
     };
-
-    const domainCoordinator = new DebouncedDomainSyncCoordinator({
-      debounceMs: 380,
-      onFlush: async (domains) => {
-        if (isCancelled || !hasActiveAuthSession()) return;
-        const tasks: Promise<any>[] = [];
-
-        if (domains.has('operational_date')) {
-          tasks.push(loadCentralData().catch(() => {}));
-        } else if (domains.has('work_orders')) {
-          if (ticketsRef.current.length > 0) {
-            tasks.push(runDeltaSync().catch(() => {}));
-          } else {
-            tasks.push(refreshDatabaseData({ userInitiated: false }).catch(() => {}));
-          }
-        }
-
-        if (domains.has('kpi') || domains.has('work_orders') || domains.has('operational_date')) {
-          tasks.push(refreshKpiSummary({ silent: true }).catch(() => {}));
-        }
-
-        if (domains.has('users')) {
-          tasks.push(
-            supabaseDb.getUsers().then((res) => {
-              if (!isCancelled && res.success && Array.isArray(res.data)) {
-                setUsers(res.data);
-              }
-            }).catch(() => {})
-          );
-        }
-
-        if (domains.has('roles')) {
-          tasks.push(
-            getRolePermissionsFromServer()
-              .then((res) => {
-                if (isCancelled) return;
-                setDynamicRolePermissions(res.rolePermissions);
-                setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...res.rolePermissions } as Record<UserRole, string[]>);
-                setRolePermissionsVersion(res.version || 1);
-              })
-              .catch(() => {})
-          );
-        }
-
-        if (domains.has('master_data')) {
-          tasks.push(
-            supabaseDb.getContractors().then((res) => {
-              if (!isCancelled && res.success && Array.isArray(res.data)) {
-                setContractors(deduplicateContractors(res.data));
-              }
-            }).catch(() => {}),
-            supabaseDb.getCoverageAreas().then((res) => {
-              if (!isCancelled && res.success && Array.isArray(res.data)) {
-                setCoverageAreas(res.data);
-              }
-            }).catch(() => {})
-          );
-        }
-
-        await Promise.allSettled(tasks);
-      }
-    });
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener('focus', handleWindowFocusOrVisible);
     document.addEventListener('visibilitychange', handleWindowFocusOrVisible);
 
-    if (hasActiveAuthSession()) {
+    const headers = getAuthHeaders();
+    if (headers['Authorization']) {
       try {
         unsubWorkOrders = supabaseDb.subscribeToChanges({
           table: 'work_orders',
@@ -1446,25 +1220,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               scheduleKpiRefreshRef.current?.();
             } else if (rec && rec.id) {
-              const activeUser = currentUserRef.current;
-              const liveTodayWIB = getJakartaDateString(0);
-              if (
-                activeUser?.role === 'installer' &&
-                (rec.isDeleted || rec.isArchived || !isTicketVisibleToInstallerToday(rec, liveTodayWIB))
-              ) {
-                const prunedId = String(rec.id);
-                const prunedWo = String(rec.woNumber || '').trim().toUpperCase();
-                setTickets(prev => prev.filter(t => t.id !== prunedId));
-                setTicketMessages(prev =>
-                  prev.filter(
-                    m =>
-                      m.ticketId !== prunedId &&
-                      (!prunedWo || String(m.woNumber || '').trim().toUpperCase() !== prunedWo)
-                  )
-                );
-                scheduleKpiRefreshRef.current?.();
-                return;
-              }
               if (isTicketBeingEdited(rec.id)) {
                 if (!protectedEditNotifiedRef.current.has(rec.id)) {
                   protectedEditNotifiedRef.current.add(rec.id);
@@ -1489,6 +1244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               scheduleKpiRefreshRef.current?.();
 
               // Real-time Work Order assignment / approval / revision audio alerts via SSE
+              const activeUser = currentUserRef.current;
               const actorName = String(rec.updatedBy || '').trim().toLowerCase();
               const myName = String(activeUser?.name || '').trim().toLowerCase();
               if (activeUser?.id && !rec.isDeleted && !rec.isArchived && (!actorName || actorName !== myName)) {
@@ -1541,7 +1297,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
               // When a WO becomes newly accessible (e.g., reassignment to this Installer), fetch its messages immediately
               if (!wasPresent && !rec.isDeleted && !rec.isArchived) {
-                fetch(`/api/tickets/${encodeURIComponent(rec.id)}/messages`, { credentials: 'include', headers: getAuthHeaders() })
+                fetch(`/api/tickets/${encodeURIComponent(rec.id)}/messages`, { headers: getAuthHeaders() })
                   .then(r => (r.ok ? r.json() : null))
                   .then(data => {
                     if (!isCancelled && data?.success && Array.isArray(data.messages)) {
@@ -1570,7 +1326,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   .catch(() => {});
               }
             } else {
-              domainCoordinator.schedule(['work_orders', 'kpi']);
+              refreshDatabaseData().catch(() => {});
+              scheduleKpiRefreshRef.current?.();
             }
           },
           onError: () => {}
@@ -1715,7 +1472,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         });
 
-        authenticatedFetch('/api/livechat/presence')
+        fetch('/api/livechat/presence', { headers })
           .then(r => (r.ok ? r.json() : null))
           .then(data => {
             if (!isCancelled && data?.success && Array.isArray(data.users)) {
@@ -1732,7 +1489,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           table: 'users',
           onPayload: () => {
             if (isCancelled) return;
-            domainCoordinator.schedule('users');
+            supabaseDb.getUsers().then((res) => {
+              if (!isCancelled && res.success && Array.isArray(res.data)) {
+                setUsers(res.data);
+              }
+            }).catch(() => {});
           }
         });
 
@@ -1766,8 +1527,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const nextDate = val.isAuto || !val.operationalDate ? getJakartaDateString(0) : String(val.operationalDate);
             setTodayWIB(nextDate);
             setOperationalDateState(nextDate);
-            safeLocalStorageSet('morajaws_operational_date', nextDate);
-            domainCoordinator.schedule('kpi');
+            try {
+              localStorage.setItem('morajaws_operational_date', nextDate);
+            } catch {}
           } else if (evt.key === 'role_permissions' && val && typeof val === 'object') {
             setDynamicRolePermissions(val);
             setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...val });
@@ -1781,7 +1543,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           table: 'roles',
           onPayload: () => {
             if (isCancelled) return;
-            domainCoordinator.schedule('roles');
+            getRolePermissionsFromServer()
+              .then((res) => {
+                if (isCancelled) return;
+                setDynamicRolePermissions(res.rolePermissions);
+                setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...res.rolePermissions } as Record<UserRole, string[]>);
+                setRolePermissionsVersion(res.version || 1);
+              })
+              .catch(() => {});
           }
         });
 
@@ -1789,7 +1558,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           table: 'contractors',
           onPayload: () => {
             if (isCancelled) return;
-            domainCoordinator.schedule(['master_data', 'kpi']);
+            supabaseDb.getContractors().then((res) => {
+              if (!isCancelled && res.success && Array.isArray(res.data)) {
+                setContractors(deduplicateContractors(res.data));
+              }
+            }).catch(() => {});
           }
         });
 
@@ -1797,7 +1570,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           table: 'coverage_areas',
           onPayload: () => {
             if (isCancelled) return;
-            domainCoordinator.schedule(['master_data', 'kpi']);
+            supabaseDb.getCoverageAreas().then((res) => {
+              if (!isCancelled && res.success && Array.isArray(res.data)) {
+                setCoverageAreas(res.data);
+              }
+            }).catch(() => {});
           }
         });
 
@@ -1811,8 +1588,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               getJakartaDateString(0);
             setTodayWIB(nextWIB);
             setOperationalDateState(nextWIB);
-            safeLocalStorageSet('morajaws_operational_date', nextWIB);
-            domainCoordinator.schedule('operational_date');
+            try {
+              localStorage.setItem('morajaws_operational_date', nextWIB);
+            } catch {}
+            loadCentralData().catch(() => {});
           }
         });
 
@@ -1832,7 +1611,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 return prev;
               });
             }
-            domainCoordinator.schedule('kpi');
+            scheduleKpiRefreshRef.current?.();
           }
         });
       } catch (sseErr) {
@@ -1840,57 +1619,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    // Global Auto-Sync Coordinator (10-second base interval):
-    // - Keeps SSE as primary realtime push and runs lightweight incremental Delta Sync every 10s as periodic catch-up & fallback.
-    // - Applies bounded exponential backoff on failures so background polling never loops aggressively.
-    // - Pauses automatically when offline, hidden, or logged out, and cleans up on unmount/logout.
-    let deltaPollTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleNextDeltaPoll = () => {
-      if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession()) return;
-      if (deltaPollTimer) {
-        clearTimeout(deltaPollTimer);
-        deltaPollTimer = null;
-      }
-      const rtStatus = supabaseDb.getRealtimeStatus();
-      const baseMs = rtStatus.transport === 'delta_polling'
-        ? Math.max(5_000, rtStatus.recommendedPollMs || GLOBAL_AUTO_SYNC_INTERVAL_MS)
-        : GLOBAL_AUTO_SYNC_INTERVAL_MS;
-      const errStreak = syncRetryCountRef.current;
-      const delayMs = errStreak > 0
-        ? Math.min(120_000, baseMs * Math.pow(2, Math.min(errStreak - 1, 3))) + Math.floor(Math.random() * 1500)
-        : baseMs;
-
-      deltaPollTimer = setTimeout(async () => {
-        deltaPollTimer = null;
-        if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession()) return;
-        const canPoll =
-          (typeof navigator === 'undefined' || navigator.onLine) &&
-          (typeof document === 'undefined' || document.visibilityState === 'visible') &&
-          !currentUserRef.current?.mustChangePassword &&
-          !deltaSyncRetryTimerRef.current;
-
-        if (canPoll) {
-          try {
-            if (ticketsRef.current.length > 0) {
-              await runDeltaSync();
-            } else {
-              await loadCentralData();
-            }
-          } catch {}
+    // Safety Delta Sync fallback ONLY when SSE stream is not healthy/connected (avoids redundant polling when push SSE is active)
+    const pollInterval = setInterval(() => {
+      if (
+        !isCancelled &&
+        navigator.onLine &&
+        document.visibilityState === 'visible' &&
+        !currentUserRef.current?.mustChangePassword &&
+        supabaseDb.getRealtimeStatus().state !== 'connected'
+      ) {
+        if (ticketsRef.current.length > 0) {
+          runDeltaSync().catch(() => {});
+        } else {
+          loadCentralData().catch(() => {});
         }
-        scheduleNextDeltaPoll();
-      }, delayMs);
-    };
-    scheduleNextDeltaPoll();
+      }
+    }, 30000);
 
     return () => {
       isCancelled = true;
-      domainCoordinator.dispose();
       cancelPendingDeltaRetry();
-      if (deltaPollTimer) {
-        clearTimeout(deltaPollTimer);
-        deltaPollTimer = null;
-      }
       if (deltaSyncAbortRef.current) {
         deltaSyncAbortRef.current.abort();
         deltaSyncAbortRef.current = null;
@@ -1903,6 +1651,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('focus', handleWindowFocusOrVisible);
       document.removeEventListener('visibilitychange', handleWindowFocusOrVisible);
+      clearInterval(pollInterval);
       for (const tm of typingExpiryTimersRef.current.values()) {
         clearTimeout(tm);
       }
@@ -1921,141 +1670,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [isLoggedIn, currentUser?.id]);
 
-  const wasInstallerTrackingRef = useRef<boolean>(false);
-
-  // Automatic Installer Live GPS Authentication & Realtime Synchronization
+  // Automatic Installer Live GPS Tracking strictly bound to authenticated Installer session
   useEffect(() => {
     if (!isLoggedIn || !currentUser?.id || currentUser.role !== 'installer') {
-      setInstallerAutoGpsStage(null);
-      if (wasInstallerTrackingRef.current || (isLoggedIn && currentUser?.role && currentUser.role !== 'installer')) {
-        installerGpsTracker.stopTracking();
-      }
-      wasInstallerTrackingRef.current = false;
-      return;
-    }
-    wasInstallerTrackingRef.current = true;
-    if (currentUser.mustChangePassword) {
-      setInstallerAutoGpsStage(null);
+      installerGpsTracker.stopTracking();
       return;
     }
 
-    let cancelled = false;
-
-    const ensureAutomaticGpsVerified = async () => {
+    const startTrackingFromSession = () => {
       let sessionIdFromStorage: string | null = null;
-      let tokenFromStorage: string | null = null;
       try {
-        const rawSess = safeLocalStorageGet('morajaws_auth_session');
+        const rawSess = localStorage.getItem('morajaws_auth_session');
         if (rawSess) {
           const parsed = JSON.parse(rawSess);
           sessionIdFromStorage = parsed?.sessionId || null;
-          tokenFromStorage = parsed?.accessToken || parsed?.token || null;
         }
       } catch {}
 
-      if (installerGpsTracker.isVerifiedForSession(currentUser.id, sessionIdFromStorage)) {
-        if (!cancelled) setInstallerAutoGpsStage(null);
-        return;
-      }
-
-      if (!cancelled) {
-        setInstallerAutoGpsStage(INSTALLER_AUTO_GPS_STAGE_LABELS.checking_permission);
-      }
-      const gpsResult = await installerGpsTracker.performAutomaticInitialGpsSync({
-        userId: currentUser.id,
-        role: currentUser.role,
-        sessionId: sessionIdFromStorage,
-        accessToken: tokenFromStorage,
-        onStageChange: (_stageKey, label) => {
-          if (!cancelled) setInstallerAutoGpsStage(label);
-        }
-      });
-      if (cancelled) return;
-
-      if (!gpsResult.ok) {
-        setInstallerAutoGpsStage(null);
-        const errMsg =
-          gpsResult.errorMessage ||
-          'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.';
-        toast.error(errMsg, 'Akses Portal Installer Diblokir');
-        logout({
-          silentToast: true,
-          loginFlashError: {
-            message: errMsg,
-            actionHint: gpsResult.actionHint,
-            code: gpsResult.reason,
-            identifier: currentUser.username,
-            role: currentUser.role
-          }
-        });
-        return;
-      }
-
-      setInstallerAutoGpsStage(INSTALLER_AUTO_GPS_STAGE_LABELS.opening_portal);
-      invalidateWoCache();
-      await loadCentralData();
-      if (!cancelled) {
-        setInstallerAutoGpsStage(null);
-      }
+      installerGpsTracker
+        .startForAuthenticatedInstaller({
+          userId: currentUser.id,
+          role: currentUser.role,
+          sessionId: sessionIdFromStorage
+        })
+        .catch(() => {});
     };
 
-    void ensureAutomaticGpsVerified();
+    startTrackingFromSession();
 
-    const unsubRevokeWatch = installerGpsTracker.subscribe(snap => {
-      if (cancelled || !isLoggedInRef.current || currentUserRef.current?.role !== 'installer') return;
-      if (currentUserRef.current?.mustChangePassword) return;
-      if (
-        snap.stage === 'LOCATION_ERROR' &&
-        (snap.permissionState === 'denied' || snap.locationStatus === 'Permission Denied')
-      ) {
-        const failure = buildInstallerGpsFailure('PERMISSION_DENIED');
-        toast.error(failure.errorMessage!, 'Izin Lokasi Dicabut');
-        logout({
-          silentToast: true,
-          loginFlashError: {
-            message: failure.errorMessage!,
-            actionHint: failure.actionHint,
-            code: failure.reason,
-            identifier: currentUserRef.current?.username,
-            role: currentUserRef.current?.role
-          }
-        });
-      }
-    });
-
-    const handleAuthChanged = () => {
-      if (!isLoggedInRef.current) return;
-      void ensureAutomaticGpsVerified();
-    };
-
-    window.addEventListener('morajaws:auth-changed', handleAuthChanged);
+    window.addEventListener('morajaws:auth-changed', startTrackingFromSession);
     return () => {
-      cancelled = true;
-      unsubRevokeWatch();
-      window.removeEventListener('morajaws:auth-changed', handleAuthChanged);
+      window.removeEventListener('morajaws:auth-changed', startTrackingFromSession);
     };
-  }, [isLoggedIn, currentUser?.id, currentUser?.role, currentUser?.mustChangePassword]);
+  }, [isLoggedIn, currentUser?.id, currentUser?.role]);
 
   // Explicit Supabase PostgreSQL data refresh via Express proxy
-  const refreshDatabaseData = async (options?: { userInitiated?: boolean }) => {
-    const isUser = options?.userInitiated !== false;
+  const refreshDatabaseData = async () => {
     if (!navigator.onLine) {
       setSyncStatus('OFFLINE');
       setDatabaseStatus('offline');
-      if (isUser) {
-        toast.warning('Koneksi internet terputus. Menggunakan data offline lokal.', 'Mode Offline');
-      }
+      toast.warning('Koneksi internet terputus. Menggunakan data offline lokal.', 'Mode Offline');
       return;
     }
     setSyncStatus('SYNCING');
     setDatabaseStatus('connecting');
-    invalidateWoCache();
-    explicitDataReloadRef.current = isUser;
-    try {
-      await loadCentralData({ userInitiated: isUser });
-    } finally {
-      explicitDataReloadRef.current = false;
-    }
+    await loadCentralData();
   };
 
   const markTicketEditing = (ticketId: string | null | undefined, isEditing: boolean) => {
@@ -2076,19 +1735,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const liveWIB = data.operationalDateWIB || getJakartaDateString(0);
     setTodayWIB(liveWIB);
     setOperationalDateState(liveWIB);
-    safeLocalStorageSet('morajaws_operational_date', liveWIB);
+    try {
+      localStorage.setItem('morajaws_operational_date', liveWIB);
+    } catch {}
 
     if (data.currentUser && data.isAuthenticated) {
       setCurrentUser(prev => ({ ...prev, ...data.currentUser }));
       resolvedRole = data.currentUser.role || resolvedRole;
       resolvedUserId = data.currentUser.id || resolvedUserId;
       resolvedActive = data.currentUser.active !== false;
-    } else if (data.isAuthenticated === false && (options.headers['Authorization'] || isLoggedInRef.current || safeLocalStorageGet('morajaws_logged_in') === 'true')) {
+    } else if (data.isAuthenticated === false && options.headers['Authorization']) {
       setIsLoggedIn(false);
       setCurrentUser(UNAUTHENTICATED_USER);
-      safeLocalStorageSet('morajaws_logged_in', 'false');
-      safeLocalStorageRemove('morajaws_auth_session');
       try {
+        localStorage.setItem('morajaws_logged_in', 'false');
+        localStorage.removeItem('morajaws_auth_session');
         window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
       } catch (e) {}
     }
@@ -2101,27 +1762,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const passwordChangeRequired = Boolean(data.passwordChangeRequired || data.currentUser?.mustChangePassword);
 
     if (Array.isArray(data.tickets)) {
-      const liveTodayWIB = getJakartaDateString(0);
-      const hydratedTickets =
-        resolvedRole === 'installer'
-          ? data.tickets.filter((t: Ticket) => !t?.isDeleted && !t?.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB))
-          : data.tickets;
       if (options.isPhase2Full) {
-        setTickets(prev => {
-          const merged = mergeProgressiveHydration(prev, hydratedTickets);
-          return resolvedRole === 'installer'
-            ? merged.filter(t => !t?.isDeleted && !t?.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB))
-            : merged;
-        });
-        setWoCache('wo:full', hydratedTickets, data.serverTime);
+        setTickets(prev => mergeProgressiveHydration(prev, data.tickets));
+        setWoCache('wo:full', data.tickets, data.serverTime);
       } else {
-        setTickets(prev => {
-          const merged = prev.length > 0 ? mergeDeltaTickets(prev, hydratedTickets, []).tickets : hydratedTickets;
-          return resolvedRole === 'installer'
-            ? merged.filter(t => !t?.isDeleted && !t?.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB))
-            : merged;
-        });
-        setWoCache('wo:critical', hydratedTickets, data.serverTime);
+        setTickets(prev => (prev.length > 0 ? mergeDeltaTickets(prev, data.tickets, []).tickets : data.tickets));
+        setWoCache('wo:critical', data.tickets, data.serverTime);
       }
     }
 
@@ -2156,56 +1802,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCoverageAreas(data.coverageAreas);
     }
     if (Array.isArray(data.templates) && data.templates.length > 0) {
-      setTemplates(
-        data.templates
-          .filter((tpl: any) => tpl && typeof tpl === 'object')
-          .map((tpl: any) => {
-            const payload = tpl.payload && typeof tpl.payload === 'object' ? tpl.payload : {};
-            const resolvedBody =
-              typeof tpl.messageBody === 'string'
-                ? tpl.messageBody
-                : typeof tpl.body === 'string'
-                ? tpl.body
-                : typeof payload.messageBody === 'string'
-                ? payload.messageBody
-                : '';
-            return {
-              id: String(tpl.id || payload.id || ''),
-              name: typeof tpl.name === 'string' ? tpl.name : String(payload.name || ''),
-              description: typeof tpl.description === 'string' ? tpl.description : String(payload.description || ''),
-              category: typeof tpl.category === 'string' ? tpl.category : String(payload.category || ''),
-              messageBody: resolvedBody,
-              availableVariables: Array.isArray(tpl.availableVariables)
-                ? tpl.availableVariables
-                : Array.isArray(payload.availableVariables)
-                ? payload.availableVariables
-                : [],
-              isDefault: typeof tpl.isDefault === 'boolean' ? tpl.isDefault : Boolean(payload.isDefault),
-              active: tpl.active !== false,
-              editableByRole: Array.isArray(tpl.editableByRole)
-                ? tpl.editableByRole
-                : Array.isArray(payload.editableByRole)
-                ? payload.editableByRole
-                : ['super_admin', 'dispatch', 'leader'],
-              createdBy: tpl.createdBy || tpl.created_by || payload.createdBy || 'System',
-              updatedBy: tpl.updatedBy || tpl.updated_by || payload.updatedBy || 'System',
-              version: typeof tpl.version === 'number' ? tpl.version : typeof payload.version === 'number' ? payload.version : 1,
-              lastUpdated: tpl.lastUpdated || tpl.updated_at || payload.lastUpdated || new Date().toISOString()
-            } as WhatsAppTemplate;
-          })
-      );
+      setTemplates(data.templates);
     }
 
-    if (data.serverTime && shouldAdvanceWatermark(lastDeltaWatermarkRef.current, data.serverTime)) {
+    if (data.serverTime) {
       lastDeltaWatermarkRef.current = data.serverTime;
-    }
-
-    if (data.realtimeTransport || data.sseSupported === false) {
-      supabaseDb.setTransportHintFromServer(
-        data.realtimeTransport,
-        data.sseSupported,
-        Number(data.recommendedPollMs) || GLOBAL_AUTO_SYNC_INTERVAL_MS
-      );
     }
 
     setDatabaseStatus('connected');
@@ -2218,9 +1819,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { resolvedRole, resolvedUserId, resolvedActive, passwordChangeRequired };
   };
 
-  const runDeltaSync = async (options?: { force?: boolean; userInitiated?: boolean }): Promise<void> => {
-    if (!isLoggedInRef.current || !hasActiveAuthSession()) return;
-    getAuthHeaders();
+  const runDeltaSync = async (options?: { force?: boolean }): Promise<void> => {
+    const headers = getAuthHeaders();
+    if (!headers['Authorization']) return;
     if (currentUserRef.current?.mustChangePassword) return;
     if (!navigator.onLine) {
       cancelPendingDeltaRetry();
@@ -2229,133 +1830,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    if (options?.force) {
-      if (deltaSyncAbortRef.current) {
-        deltaSyncAbortRef.current.abort();
-        deltaSyncAbortRef.current = null;
-      }
-      clearInFlightFetch('sync:delta');
+    if (options?.force && deltaSyncAbortRef.current) {
+      deltaSyncAbortRef.current.abort();
+      deltaSyncAbortRef.current = null;
     }
 
     return dedupedFetch('sync:delta', async () => {
-      const seq = syncSeqGuardRef.current.next('sync:delta');
-      const sessionUserId = currentUserRef.current?.id;
       const controller = new AbortController();
       deltaSyncAbortRef.current = controller;
-      const isUser = Boolean(options?.userInitiated || explicitDataReloadRef.current);
-      const showSyncToast = shouldShowSyncLoadingToast({
-        initialSyncDone: initialSyncDoneRef.current,
-        userInitiated: isUser,
-        hasActiveSession: hasActiveAuthSession()
-      });
-      const deltaOpId = showSyncToast
-        ? startDataLoadingOperation({
-            operationId: 'op_load_delta_sync',
-            moduleName: 'Sinkronisasi Work Order',
-            sourceName: 'Supabase Realtime Delta',
-            stage: 'Menghubungkan ke database',
-            loadedCount: null,
-            totalCount: null,
-            onRetry: () => {
-              void runDeltaSync({ force: true, userInitiated: true });
-            }
-          })
-        : null;
       try {
         cancelPendingDeltaRetry();
         setSyncStatus('SYNCING');
-        if (deltaOpId) {
-          updateDataLoadingOperationProgress(deltaOpId, { stage: 'Mengambil data' });
-        }
-        // Subtract a 5s safety overlap window so serverless/DB clock skew never skips concurrent writes
-        const rawWatermark = lastDeltaWatermarkRef.current;
-        const parsedWatermarkMs = rawWatermark ? Date.parse(rawWatermark) : NaN;
-        const sinceIso = Number.isFinite(parsedWatermarkMs)
-          ? new Date(parsedWatermarkMs - 5_000).toISOString()
-          : new Date(Date.now() - 5 * 60 * 1000).toISOString();
-        const res = await authenticatedFetch(
-          `/api/sync/delta?since=${encodeURIComponent(sinceIso)}`,
-          { signal: controller.signal },
-          { timeoutMs: 18_000 }
-        );
-        const parsedDelta = await parseSafeApiResponse<any>(res, '/api/sync/delta');
-        if (
-          controller.signal.aborted ||
-          !isLoggedInRef.current ||
-          !hasActiveAuthSession() ||
-          currentUserRef.current?.id !== sessionUserId ||
-          !syncSeqGuardRef.current.isLatest('sync:delta', seq)
-        ) {
-          if (deltaOpId && (syncSeqGuardRef.current.isLatest('sync:delta', seq) || !isLoggedInRef.current)) {
-            removeBackgroundOperation(deltaOpId);
-          }
-          return;
-        }
+        const sinceIso = lastDeltaWatermarkRef.current || new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        const res = await fetch(`/api/sync/delta?since=${encodeURIComponent(sinceIso)}`, {
+          headers,
+          signal: controller.signal
+        });
         if (!res.ok) {
-          if (res.status === 401) {
-            if (deltaOpId) removeBackgroundOperation(deltaOpId);
-            return;
+          if (res.status === 403) {
+            const errData = await res.json().catch(() => ({}));
+            if (errData?.code === 'PASSWORD_CHANGE_REQUIRED') {
+              setCurrentUser(prev => ({ ...prev, mustChangePassword: true }));
+              return;
+            }
           }
-          if (res.status === 403 && parsedDelta.data?.code === 'PASSWORD_CHANGE_REQUIRED') {
-            setCurrentUser(prev => ({ ...prev, mustChangePassword: true }));
-            if (deltaOpId) removeBackgroundOperation(deltaOpId);
-            return;
-          }
-          throw new Error(parsedDelta.error || `Delta sync HTTP ${res.status}`);
+          throw new Error(`Delta sync HTTP ${res.status}`);
         }
-        const data = parsedDelta.data;
-        if (!data?.success) throw new Error(parsedDelta.error || data?.error || 'Delta sync gagal');
+        const data = await res.json();
+        if (!data?.success) throw new Error(data?.error || 'Delta sync gagal');
 
-        if (deltaOpId) {
-          updateDataLoadingOperationProgress(deltaOpId, {
-            stage: 'Memproses data',
-            loadedCount:
-              (Array.isArray(data.tickets) ? data.tickets.length : 0) +
-              (Array.isArray(data.ticketMessages) ? data.ticketMessages.length : 0),
-            totalCount: null
-          });
-        }
-
-        if (data.realtimeTransport || data.sseSupported === false) {
-          supabaseDb.setTransportHintFromServer(
-            data.realtimeTransport,
-            data.sseSupported,
-            Number(data.recommendedPollMs) || GLOBAL_AUTO_SYNC_INTERVAL_MS
-          );
-        }
-
-        const activeRole = currentUserRef.current?.role;
-        const liveTodayWIB = getJakartaDateString(0);
-        const rawUpdatedTickets: Ticket[] = Array.isArray(data.tickets) ? data.tickets : [];
-        const updatedTickets: Ticket[] =
-          activeRole === 'installer'
-            ? rawUpdatedTickets.filter(t => !t?.isDeleted && !t?.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB))
-            : rawUpdatedTickets;
+        const updatedTickets: Ticket[] = Array.isArray(data.tickets) ? data.tickets : [];
         const deletedIds: string[] = Array.isArray(data.deletedIds) ? data.deletedIds : [];
-        const scopedActiveIds: string[] | null = Array.isArray(data.scopedActiveIds) ? data.scopedActiveIds : null;
-        const scopedActiveIdSet = scopedActiveIds ? new Set(scopedActiveIds.map(String)) : null;
         const deltaMessages: TicketMessage[] = Array.isArray(data.ticketMessages) ? data.ticketMessages : [];
 
-        if (
-          updatedTickets.length > 0 ||
-          deletedIds.length > 0 ||
-          (scopedActiveIdSet !== null && activeRole === 'installer') ||
-          options?.force
-        ) {
-          let prunedTicketIds: string[] = [];
+        if (updatedTickets.length > 0 || deletedIds.length > 0 || options?.force) {
           setTickets(prev => {
             const merged = mergeDeltaTickets(prev, updatedTickets, deletedIds);
-            let nextList = merged.tickets;
-            if (activeRole === 'installer') {
-              const beforeIds = new Set(nextList.map(t => t.id));
-              nextList = nextList.filter(t => {
-                if (!t || t.isDeleted || t.isArchived) return false;
-                if (!isTicketVisibleToInstallerToday(t, liveTodayWIB)) return false;
-                if (scopedActiveIdSet && !scopedActiveIdSet.has(String(t.id))) return false;
-                return true;
-              });
-              prunedTicketIds = Array.from(beforeIds).filter(id => !nextList.some(t => t.id === id));
-            }
             if (merged.skippedEditedIds.length > 0) {
               merged.skippedEditedIds.forEach(sid => {
                 if (!protectedEditNotifiedRef.current.has(sid)) {
@@ -2367,31 +1877,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
               });
             }
-            setWoCache('wo:full', nextList, data.serverTime || lastDeltaWatermarkRef.current);
-            return nextList;
+            setWoCache('wo:full', merged.tickets, data.serverTime || lastDeltaWatermarkRef.current);
+            return merged.tickets;
           });
-          if (prunedTicketIds.length > 0) {
-            const prunedSet = new Set(prunedTicketIds);
-            setTicketMessages(prev => prev.filter(m => !prunedSet.has(m.ticketId)));
-          }
-          if (updatedTickets.length > 0 || deletedIds.length > 0 || prunedTicketIds.length > 0) {
+          if (updatedTickets.length > 0 || deletedIds.length > 0) {
             scheduleKpiRefreshRef.current?.();
-            updatedTickets.slice(0, 20).forEach(ut => {
-              supabaseDb.dispatchExternalRealtimeEvent({
-                table: 'work_orders',
-                eventType: 'UPDATE',
-                record: ut,
-                timestamp: data.serverTime
-              });
-            });
-            deletedIds.slice(0, 20).forEach(did => {
-              supabaseDb.dispatchExternalRealtimeEvent({
-                table: 'work_orders',
-                eventType: 'DELETE',
-                record: { id: did, isDeleted: true },
-                timestamp: data.serverTime
-              });
-            });
           }
         }
 
@@ -2424,110 +1914,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             );
           });
           triggerDeliveryReceiptsForMessages(deltaMessages);
-          deltaMessages.slice(-10).forEach(dm => {
-            supabaseDb.dispatchExternalRealtimeEvent({
-              table: 'ticket_messages',
-              eventType: 'INSERT',
-              record: dm,
-              timestamp: data.serverTime
-            });
-          });
         }
 
         if (data.rolePermissions && typeof data.rolePermissions === 'object') {
           setDynamicRolePermissions(data.rolePermissions);
           setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...data.rolePermissions });
           if (typeof data.rolePermissionsVersion === 'number') {
-            if (lastRolePermVersionRef.current !== null && lastRolePermVersionRef.current !== data.rolePermissionsVersion) {
-              supabaseDb.dispatchExternalRealtimeEvent({
-                table: 'roles',
-                eventType: 'UPDATE',
-                record: { version: data.rolePermissionsVersion },
-                timestamp: data.serverTime
-              });
-            }
-            lastRolePermVersionRef.current = data.rolePermissionsVersion;
             setRolePermissionsVersion(data.rolePermissionsVersion);
           }
-        }
-        if (
-          data.globalConfigVersion !== undefined &&
-          data.globalConfigVersion !== null &&
-          lastGlobalConfigVersionRef.current !== null &&
-          lastGlobalConfigVersionRef.current !== data.globalConfigVersion
-        ) {
-          supabaseDb.dispatchExternalRealtimeEvent({
-            table: 'app_settings',
-            eventType: 'UPDATE',
-            record: { version: data.globalConfigVersion },
-            timestamp: data.serverTime
-          });
-        }
-        if (data.globalConfigVersion !== undefined && data.globalConfigVersion !== null) {
-          lastGlobalConfigVersionRef.current = data.globalConfigVersion;
         }
         if (data.operationalDateWIB) {
           setTodayWIB(data.operationalDateWIB);
           setOperationalDateState(data.operationalDateWIB);
         }
-        if (
-          data.serverTime &&
-          shouldAdvanceWatermark(lastDeltaWatermarkRef.current, data.serverTime)
-        ) {
+        if (data.serverTime) {
           lastDeltaWatermarkRef.current = data.serverTime;
         }
-        if (deltaOpId) {
-          updateDataLoadingOperationProgress(deltaOpId, { stage: 'Menyinkronkan data' });
-        }
-        supabaseDb.setDeltaPollingSyncOutcome(true, { eventAt: data.serverTime });
         setDatabaseStatus('connected');
         setSyncStatus('SAVED');
         setLastSyncTime(new Date().toISOString());
         setSyncError(null);
         syncRetryCountRef.current = 0;
-        if (hasActiveAuthSession()) {
-          initialSyncDoneRef.current = true;
-        }
-        if (deltaOpId) {
-          completeDataLoadingOperation(deltaOpId, {
-            stage: 'Memperbarui tampilan',
-            loadedCount: updatedTickets.length + deltaMessages.length,
-            totalCount: null
-          });
-        }
       } catch (err: any) {
-        if (err?.name === 'AbortError') {
-          if (deltaOpId && (syncSeqGuardRef.current.isLatest('sync:delta', seq) || !isLoggedInRef.current)) {
-            removeBackgroundOperation(deltaOpId);
-          }
-          return;
-        }
-        if (hasActiveAuthSession()) {
-          initialSyncDoneRef.current = true;
-        }
+        if (err?.name === 'AbortError') return;
         syncRetryCountRef.current += 1;
-        const errMsg = err?.message || 'Gagal sinkronisasi delta';
-        if (deltaOpId) {
-          failDataLoadingOperation(deltaOpId, errMsg);
-        }
-        supabaseDb.setDeltaPollingSyncOutcome(false, { error: errMsg, attempt: syncRetryCountRef.current });
         setSyncStatus('ERROR');
-        setSyncError(errMsg);
+        setSyncError(err?.message || 'Gagal sinkronisasi delta');
 
         if (
           navigator.onLine &&
           document.visibilityState === 'visible' &&
-          hasActiveAuthSession() &&
-          !currentUserRef.current?.mustChangePassword
+          getAuthHeaders()['Authorization'] &&
+          !currentUserRef.current?.mustChangePassword &&
+          syncRetryCountRef.current <= 3
         ) {
-          const cappedExponent = Math.min(syncRetryCountRef.current - 1, 5);
-          const baseBackoff = Math.min(120_000, 4_000 * Math.pow(2, cappedExponent));
-          const jitter = Math.floor(Math.random() * 1500);
-          const retryDelayMs = baseBackoff + jitter;
+          const retryDelayMs = 3000 * Math.pow(2, syncRetryCountRef.current - 1);
           cancelPendingDeltaRetry();
           deltaSyncRetryTimerRef.current = setTimeout(() => {
             deltaSyncRetryTimerRef.current = null;
-            if (navigator.onLine && document.visibilityState === 'visible' && hasActiveAuthSession()) {
+            if (navigator.onLine && document.visibilityState === 'visible' && getAuthHeaders()['Authorization']) {
               void runDeltaSync();
             }
           }, retryDelayMs);
@@ -2540,11 +1965,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const revalidateWoView = async (
-    viewKey: string,
-    options?: { force?: boolean; userInitiated?: boolean }
-  ): Promise<void> => {
-    if (!hasActiveAuthSession()) return;
+  const revalidateWoView = async (viewKey: string, options?: { force?: boolean }): Promise<void> => {
+    const headers = getAuthHeaders();
+    if (!headers['Authorization']) return;
     if (currentUserRef.current?.mustChangePassword) return;
     if (!navigator.onLine) {
       setSyncStatus('OFFLINE');
@@ -2553,12 +1976,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!options?.force && shouldThrottleViewRevalidation(`view:${viewKey}`, 6_000)) {
       return;
     }
-    const isUser = Boolean(options?.userInitiated);
     if (ticketsRef.current.length === 0) {
-      await loadCentralData({ userInitiated: isUser });
+      await loadCentralData();
       return;
     }
-    await runDeltaSync({ force: options?.force, userInitiated: isUser });
+    await runDeltaSync({ force: options?.force });
   };
 
   const loadTicketDetailOnDemand = async (
@@ -2567,12 +1989,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const cleanId = String(ticketId || '').trim();
     if (!cleanId) return null;
     const headers = getAuthHeaders();
-    if (!hasActiveAuthSession() || !navigator.onLine) return null;
+    if (!headers['Authorization'] || !navigator.onLine) return null;
 
     return dedupedFetch(`wo:detail:${cleanId}`, async () => {
       try {
-        const res = await authenticatedFetch(
-          `/api/work-orders/${encodeURIComponent(cleanId)}?include=messages,activities`
+        const res = await fetch(
+          `/api/work-orders/${encodeURIComponent(cleanId)}?include=messages,activities`,
+          { headers }
         );
         if (!res.ok) return null;
         const data = await res.json();
@@ -2582,46 +2005,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const hydratedMessages: TicketMessage[] | undefined = Array.isArray(data.messages) ? data.messages : undefined;
         const hydratedActivities: any[] | undefined = Array.isArray(data.activities) ? data.activities : undefined;
 
-        if (hydratedTicket && hydratedTicket.id) {
-          const isEditing = isTicketBeingEdited(hydratedTicket.id);
+        if (hydratedTicket && hydratedTicket.id && !isTicketBeingEdited(hydratedTicket.id)) {
           setTickets(prev => {
             const idx = prev.findIndex(t => t.id === hydratedTicket.id);
             if (idx >= 0) {
               const copy = [...prev];
-              const curr = copy[idx];
-              if (!isEditing) {
-                copy[idx] = { ...curr, ...hydratedTicket };
-              } else {
-                // Even while the user has open draft fields in fullview, merge authoritative server photoSlots & timestamps
-                const currTr: Partial<TechnicalReport> = curr.technicalReport || {};
-                const hydTr: Partial<TechnicalReport> = hydratedTicket.technicalReport || {};
-                const mergedTechReport: TechnicalReport | undefined =
-                  curr.technicalReport || hydratedTicket.technicalReport
-                    ? ({
-                        ...currTr,
-                        ...hydTr,
-                        photoSlots: Array.isArray(hydTr.photoSlots)
-                          ? hydTr.photoSlots
-                          : currTr.photoSlots,
-                        photos: Array.isArray(hydTr.photos)
-                          ? hydTr.photos
-                          : currTr.photos
-                      } as TechnicalReport)
-                    : undefined;
-                copy[idx] = {
-                  ...curr,
-                  checkInAt: hydratedTicket.checkInAt || curr.checkInAt,
-                  checkOutAt: hydratedTicket.checkOutAt || curr.checkOutAt,
-                  houseLocation: hydratedTicket.houseLocation || curr.houseLocation,
-                  fatLocation: hydratedTicket.fatLocation || curr.fatLocation,
-                  photoEvidenceCount:
-                    typeof hydratedTicket.photoEvidenceCount === 'number'
-                      ? hydratedTicket.photoEvidenceCount
-                      : curr.photoEvidenceCount,
-                  technicalReport: mergedTechReport,
-                  _isCriticalPartial: false
-                } as unknown as Ticket;
-              }
+              copy[idx] = { ...copy[idx], ...hydratedTicket };
               return copy;
             }
             return [hydratedTicket, ...prev];
@@ -2651,7 +2040,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const loadCentralData = async (options?: { userInitiated?: boolean }) => {
+  const loadCentralData = async () => {
     return dedupedFetch('central:bootstrap', async () => {
       if (centralBootAbortRef.current) {
         centralBootAbortRef.current.abort();
@@ -2665,12 +2054,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const cachedFull = getWoCache<Ticket[]>('wo:full') || getWoCache<Ticket[]>('wo:critical');
       if (cachedFull && Array.isArray(cachedFull.data) && ticketsRef.current.length === 0) {
-        const liveTodayWIB = getJakartaDateString(0);
-        const prehydratedTickets =
-          currentUserRef.current?.role === 'installer'
-            ? cachedFull.data.filter(t => t && !t.isDeleted && !t.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB))
-            : cachedFull.data;
-        setTickets(prehydratedTickets);
+        setTickets(cachedFull.data);
       }
 
       const showBlockingSkeleton = ticketsRef.current.length === 0;
@@ -2681,40 +2065,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDataLoadError(null);
       setSyncStage('phase1_critical');
 
-      const isUser = Boolean(options?.userInitiated || explicitDataReloadRef.current);
-      const shouldTrackCentralLoading = shouldShowSyncLoadingToast({
-        initialSyncDone: initialSyncDoneRef.current,
-        userInitiated: isUser,
-        hasActiveSession: hasActiveAuthSession()
-      });
-      const centralOpId = shouldTrackCentralLoading
-        ? startDataLoadingOperation({
-            operationId: 'op_load_central_data',
-            moduleName: 'Work Orders & Master Data',
-            sourceName: 'Supabase PostgreSQL',
-            stage: 'Menghubungkan ke database',
-            loadedCount: null,
-            totalCount: null,
-            onRetry: () => {
-              void loadCentralData({ userInitiated: true });
-            }
-          })
-        : null;
-      let backendTotalTickets: number | null = null;
-      let centralOpFinalized = false;
-      let trackedCentralOpId: string | null = centralOpId;
-
-      const cleanupCentralOpIfOwned = () => {
-        if (
-          trackedCentralOpId &&
-          !centralOpFinalized &&
-          (centralBootAbortRef.current === bootController || centralBootAbortRef.current === null || !hasActiveAuthSession())
-        ) {
-          centralOpFinalized = true;
-          removeBackgroundOperation(trackedCentralOpId);
-        }
-      };
-
       try {
         const headers = getAuthHeaders();
         let resolvedRole: UserRole = currentUser.role;
@@ -2722,94 +2072,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let resolvedActive: boolean = currentUser.active;
         let passwordChangeRequired = false;
 
-        if (centralOpId) {
-          updateDataLoadingOperationProgress(centralOpId, { stage: 'Mengambil data' });
-        }
-
         // PHASE 1 — Critical Shell, RBAC, First-Paint Work Orders (light payload)
-        const critRes = await authenticatedFetch('/api/bootstrap?mode=critical', {
+        const critRes = await fetch('/api/bootstrap?mode=critical', {
+          headers,
           signal: bootController.signal
         });
-        if (bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
-          return;
-        }
+        if (bootController.signal.aborted) return;
         if (!critRes.ok) {
-          if (critRes.status === 401) {
-            cleanupCentralOpIfOwned();
-            setIsDataLoading(false);
-            setDatabaseLoading(false);
-            return;
-          }
-          if (hasActiveAuthSession()) {
-            initialSyncDoneRef.current = true;
-          }
           if (critRes.status === 503) {
             const errData = await critRes.json().catch(() => ({}));
             setDatabaseStatus('error');
             setSyncStatus('ERROR');
             setSyncError(errData.message || 'Database authoritative Supabase PostgreSQL tidak tersedia.');
-            if (centralOpId) {
-              centralOpFinalized = true;
-              failDataLoadingOperation(
-                centralOpId,
-                errData.message || 'Database authoritative Supabase PostgreSQL tidak tersedia.'
-              );
-            }
-          } else if (centralOpId) {
-            centralOpFinalized = true;
-            failDataLoadingOperation(centralOpId, `Gagal memuat data (HTTP ${critRes.status}).`);
           }
           setIsDataLoading(false);
           setDatabaseLoading(false);
           return;
         }
-        const refreshedHeaders = getAuthHeaders();
 
         const critData = await critRes.json();
-        if (bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
-          return;
-        }
+        if (bootController.signal.aborted) return;
         if (critData && critData.success) {
-          const phase1Meta = applyBootstrapHydration(critData, { isPhase2Full: false, headers: refreshedHeaders });
+          const phase1Meta = applyBootstrapHydration(critData, { isPhase2Full: false, headers });
           resolvedRole = phase1Meta.resolvedRole;
           resolvedUserId = phase1Meta.resolvedUserId;
           resolvedActive = phase1Meta.resolvedActive;
           passwordChangeRequired = phase1Meta.passwordChangeRequired;
-          if (centralOpId) {
-            updateDataLoadingOperationProgress(centralOpId, {
-              stage: 'Memproses data',
-              loadedCount: Array.isArray(critData.tickets) ? critData.tickets.length : null
-            });
-          }
         }
 
         // Release critical UI immediately after Phase 1
         setIsDataLoading(false);
         setDatabaseLoading(false);
 
-        if (!refreshedHeaders['Authorization'] && !critData?.isAuthenticated && !isLoggedInRef.current) {
-          cleanupCentralOpIfOwned();
+        if (!headers['Authorization']) {
           setAuditLogs([]);
           setIsDropdownCategoriesLoading(false);
           setSyncStage('complete');
           return;
         }
 
-        if (
-          passwordChangeRequired ||
-          (resolvedRole === 'installer' && !installerGpsTracker.isVerifiedForSession(resolvedUserId))
-        ) {
-          if (hasActiveAuthSession()) {
-            initialSyncDoneRef.current = true;
-          }
+        if (passwordChangeRequired) {
           setIsDropdownCategoriesLoading(false);
           setSyncStage('complete');
-          if (centralOpId) {
-            centralOpFinalized = true;
-            completeDataLoadingOperation(centralOpId, { stage: 'Memperbarui tampilan' });
-          }
           return;
         }
 
@@ -2821,107 +2125,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             window.setTimeout(resolve, 0);
           }
         });
-        if (bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
-          return;
-        }
+        if (bootController.signal.aborted) return;
 
-        // PHASE 2 — Paginated Progressive WO Hydration + Secondary Bootstrap + Global Configs (no limit=ALL, no localStorage)
+        // PHASE 2 — Secondary & Full Operational Hydration (non-blocking, parallel progressive WO + messages/templates + droplists)
         setSyncStage('phase2_secondary');
         setIsProgressiveHydrating(true);
 
-        const activeLoadOpId = centralOpId;
-        trackedCentralOpId = activeLoadOpId;
-
-        const fetchPaginatedFullChunks = async (): Promise<{
-          tickets: Ticket[];
-          serverTime?: string;
-          ok: boolean;
-          complete: boolean;
-        }> => {
-          const PAGE_SIZE = 250;
-          const MAX_HYDRATION_PAGES = 100; // Safe ceiling (25,000 WOs) so older WOs beyond 3,000 rows remain hydrated across refresh
-          const collected: Ticket[] = [];
-          let earliestServerTime: string | undefined;
-          let complete = true;
-
-          try {
-            const firstRes = await authenticatedFetch(`/api/work-orders/progressive?phase=full&page=1&limit=${PAGE_SIZE}`, {
-              signal: bootController.signal
-            });
-            if (firstRes.status === 401) {
-              return { tickets: [], ok: false, complete: false };
-            }
-            if (!firstRes.ok) return { tickets: [], ok: false, complete: false };
-            const firstJson = await firstRes.json().catch(() => null);
-            if (!firstJson?.success || !Array.isArray(firstJson.tickets)) {
-              return { tickets: [], ok: false, complete: false };
-            }
-            collected.push(...firstJson.tickets);
-            earliestServerTime = firstJson.serverTime;
-
-            if (typeof firstJson.total === 'number' && Number.isFinite(firstJson.total) && firstJson.total >= 0) {
-              backendTotalTickets = firstJson.total;
-            }
-            if (activeLoadOpId) {
-              updateDataLoadingOperationProgress(activeLoadOpId, {
-                stage: 'Mengambil data',
-                loadedCount: collected.length,
-                totalCount: backendTotalTickets
-              });
-            }
-
-            const rawTotalPages = Math.max(1, Number(firstJson.totalPages || 1));
-            if (rawTotalPages > MAX_HYDRATION_PAGES) {
-              complete = false;
-            }
-            const totalPages = Math.min(MAX_HYDRATION_PAGES, rawTotalPages);
-            // Non-destructively overlay Page 1 onto Phase 1 critical rows so older rows are never discarded mid-stream
-            setTickets(prev => mergeProgressiveHydration(prev, firstJson.tickets));
-
-            for (let page = 2; page <= totalPages; page++) {
-              if (bootController.signal.aborted) {
-                complete = false;
-                break;
-              }
-              const pageRes = await authenticatedFetch(
-                `/api/work-orders/progressive?phase=full&page=${page}&limit=${PAGE_SIZE}`,
-                { signal: bootController.signal }
-              );
-              if (!pageRes.ok) {
-                complete = false;
-                break;
-              }
-              const pageJson = await pageRes.json().catch(() => null);
-              if (!pageJson?.success || !Array.isArray(pageJson.tickets)) {
-                complete = false;
-                break;
-              }
-              if (pageJson.tickets.length === 0) {
-                if (page < totalPages) complete = false;
-                break;
-              }
-              collected.push(...pageJson.tickets);
-              setTickets(prev => mergeProgressiveHydration(prev, pageJson.tickets));
-              if (activeLoadOpId) {
-                updateDataLoadingOperationProgress(activeLoadOpId, {
-                  stage: 'Mengambil data',
-                  loadedCount: collected.length,
-                  totalCount: backendTotalTickets
-                });
-              }
-            }
-
-            return { tickets: collected, serverTime: earliestServerTime, ok: true, complete };
-          } catch {
-            return { tickets: collected, serverTime: earliestServerTime, ok: false, complete: false };
-          }
-        };
-
-        const phase2StartIso = new Date().toISOString();
         const [progressiveFullRes, secondaryBootRes, globalBoot] = await Promise.all([
-          fetchPaginatedFullChunks(),
-          authenticatedFetch('/api/bootstrap?mode=secondary', {
+          fetch('/api/work-orders/progressive?phase=full&limit=ALL', {
+            headers,
+            signal: bootController.signal
+          })
+            .then(r => (r.ok ? r.json() : null))
+            .catch(() => null),
+          fetch('/api/bootstrap?mode=secondary', {
+            headers,
             signal: bootController.signal
           })
             .then(r => (r.ok ? r.json() : null))
@@ -2929,57 +2147,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           bootstrapGlobalConfigs().catch(() => null)
         ]);
 
-        if (bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
-          return;
-        }
+        if (bootController.signal.aborted) return;
 
-        if (activeLoadOpId) {
-          updateDataLoadingOperationProgress(activeLoadOpId, {
-            stage: 'Menyinkronkan data',
-            loadedCount: progressiveFullRes.ok ? progressiveFullRes.tickets.length : null,
-            totalCount: backendTotalTickets
-          });
-        }
-
-        if (secondaryBootRes && secondaryBootRes.success) {
-          const p2Meta = applyBootstrapHydration(secondaryBootRes, { isPhase2Full: true, headers: refreshedHeaders });
-          resolvedRole = p2Meta.resolvedRole;
-          resolvedUserId = p2Meta.resolvedUserId;
-          resolvedActive = p2Meta.resolvedActive;
-        }
-
-        if (progressiveFullRes.ok) {
-          const liveTodayWIB = getJakartaDateString(0);
-          const authoritativeFull =
-            resolvedRole === 'installer'
-              ? progressiveFullRes.tickets.filter(
-                  (t: Ticket) => !t?.isDeleted && !t?.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB)
-                )
-              : progressiveFullRes.tickets.filter((t: Ticket) => !t?.isDeleted);
-
-          if (progressiveFullRes.complete) {
-            setTickets(prev => reconcileFullTicketSnapshot(prev, authoritativeFull));
-            setWoCache('wo:full', authoritativeFull, progressiveFullRes.serverTime);
-          } else if (authoritativeFull.length > 0) {
-            setTickets(prev => mergeProgressiveHydration(prev, authoritativeFull));
-            setWoCache('wo:full', authoritativeFull, progressiveFullRes.serverTime);
+        if (progressiveFullRes && progressiveFullRes.success && Array.isArray(progressiveFullRes.tickets)) {
+          setTickets(prev => mergeProgressiveHydration(prev, progressiveFullRes.tickets));
+          setWoCache('wo:full', progressiveFullRes.tickets, progressiveFullRes.serverTime);
+          if (progressiveFullRes.serverTime) {
+            lastDeltaWatermarkRef.current = progressiveFullRes.serverTime;
           }
         }
 
-        // Invalidate any older in-flight delta sync started before Phase 2 snapshot completed
-        syncSeqGuardRef.current.next('sync:delta');
-
-        // Advance watermark conservatively to earliest timestamp from Phase 2 start so concurrent updates are caught by next delta
-        const candidateWatermarks = [
-          phase2StartIso,
-          progressiveFullRes.serverTime,
-          secondaryBootRes?.serverTime
-        ]
-          .filter((w): w is string => Boolean(w) && Number.isFinite(Date.parse(w!)))
-          .sort((a, b) => Date.parse(a) - Date.parse(b));
-        if (candidateWatermarks.length > 0 && shouldAdvanceWatermark(lastDeltaWatermarkRef.current, candidateWatermarks[0])) {
-          lastDeltaWatermarkRef.current = candidateWatermarks[0];
+        if (secondaryBootRes && secondaryBootRes.success) {
+          const p2Meta = applyBootstrapHydration(secondaryBootRes, { isPhase2Full: true, headers });
+          resolvedRole = p2Meta.resolvedRole;
+          resolvedUserId = p2Meta.resolvedUserId;
+          resolvedActive = p2Meta.resolvedActive;
         }
 
         if (globalBoot) {
@@ -3037,7 +2219,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (globalBoot.operationalDate?.date) {
             setTodayWIB(globalBoot.operationalDate.date);
             setOperationalDateState(globalBoot.operationalDate.date);
-            safeLocalStorageSet('morajaws_operational_date', globalBoot.operationalDate.date);
+            try {
+              localStorage.setItem('morajaws_operational_date', globalBoot.operationalDate.date);
+            } catch {}
           }
         } else {
           const [hierData, chatCatsData, reportCatsData] = await Promise.all([
@@ -3045,50 +2229,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             loadChatCategoriesFromSupabase().catch(() => null),
             loadReportDropdownCategoriesFromSupabase().catch(() => null)
           ]);
-          if (bootController.signal.aborted) {
-            cleanupCentralOpIfOwned();
-            return;
-          }
+          if (bootController.signal.aborted) return;
           if (Array.isArray(hierData) && hierData.length > 0) setHierarchicalStatuses(hierData);
           if (Array.isArray(chatCatsData) && chatCatsData.length > 0) setChatCategories(chatCatsData);
           if (Array.isArray(reportCatsData) && reportCatsData.length > 0) setReportDropdownCategories(reportCatsData);
         }
 
-        // Safe legacy localStorage migration (backs up to IndexedDB & validates counts BEFORE deleting morajaws_tickets_v4)
-        if (progressiveFullRes.ok && navigator.onLine && resolvedUserId) {
-          try {
-            const migRes = await inspectAndMigrateLegacyTicketsStorage({
-              isAuthenticated: true,
-              isOnline: navigator.onLine,
-              userId: resolvedUserId,
-              userName: currentUserRef.current?.name,
-              userRole: resolvedRole,
-              serverTickets: progressiveFullRes.tickets.length > 0 ? progressiveFullRes.tickets : ticketsRef.current
-            });
-            if (migRes.removedLegacyKey && migRes.localCount > 0) {
-              console.info('[Migration] Legacy localStorage migrated:', migRes.message);
-            }
-          } catch (migErr) {
-            console.warn('[Migration] Legacy localStorage check deferred:', migErr);
-          }
-        } else if (navigator.onLine) {
-          cleanupRedundantV4Caches();
-        }
-
         setIsDropdownCategoriesLoading(false);
         setIsProgressiveHydrating(false);
-        if (hasActiveAuthSession()) {
-          initialSyncDoneRef.current = true;
-        }
 
         // PHASE 3 — Deferred Background Collections (Users Directory, Audit Logs) scheduled on browser idle
         setSyncStage('phase3_background');
         const runPhase3Background = () => {
           phase3IdleTimerRef.current = null;
-          if (bootController.signal.aborted || !hasActiveAuthSession()) {
-            cleanupCentralOpIfOwned();
-            return;
-          }
+          if (bootController.signal.aborted || !getAuthHeaders()['Authorization']) return;
           void (async () => {
             try {
               const canViewAudit = Boolean(
@@ -3109,7 +2263,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               if (canViewAudit) {
                 tasks.push(
                   fetch('/api/supabase/audit-logs?limit=100', {
-                    credentials: 'include',
                     headers: getAuthHeaders(),
                     signal: bootController.signal
                   })
@@ -3126,21 +2279,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } finally {
               if (!bootController.signal.aborted) {
                 setSyncStage('complete');
-                if (activeLoadOpId && !centralOpFinalized) {
-                  centralOpFinalized = true;
-                  if (progressiveFullRes.ok || secondaryBootRes?.success) {
-                    completeDataLoadingOperation(activeLoadOpId, {
-                      stage: 'Memperbarui tampilan',
-                      loadedCount: progressiveFullRes.ok ? progressiveFullRes.tickets.length : ticketsRef.current.length,
-                      totalCount: backendTotalTickets
-                    });
-                  } else {
-                    failDataLoadingOperation(
-                      activeLoadOpId,
-                      'Gagal memuat data. Silakan coba kembali.'
-                    );
-                  }
-                }
               }
             }
           })();
@@ -3154,20 +2292,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } catch (err: any) {
         if (err?.name === 'AbortError' || bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
           return;
-        }
-        if (hasActiveAuthSession()) {
-          initialSyncDoneRef.current = true;
         }
         console.warn('[CentralData] Sync error:', err);
         setDataLoadError(err?.message || 'Gagal memuat status sesi');
         setDatabaseStatus('error');
         setSyncStatus('ERROR');
-        if (centralOpId && !centralOpFinalized) {
-          centralOpFinalized = true;
-          failDataLoadingOperation(centralOpId, err?.message || 'Gagal memuat status sesi');
-        }
       } finally {
         if (centralBootAbortRef.current === bootController) {
           centralBootAbortRef.current = null;
@@ -3184,312 +2314,124 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     loadCentralData();
   }, []);
 
-  // Reconcile local Work Orders & KPI whenever a background permanent deletion finishes on ANY route
+  // Register two-way sync processor with OfflineSyncContext
   useEffect(() => {
-    const handlePermDeleteCompleted = (event: Event) => {
-      const detail = (event as CustomEvent)?.detail;
-      const op = detail?.operation;
-      if (!op || !Array.isArray(op.results)) return;
-      const removedWoIds = new Set<string>(
-        op.results
-          .filter(
-            (r: any) =>
-              r?.category === 'work_orders' &&
-              (r?.status === 'deleted' || r?.status === 'already_deleted') &&
-              r?.recordId
-          )
-          .map((r: any) => String(r.recordId))
-      );
-      if (removedWoIds.size > 0) {
-        setTickets(prev => {
-          const next = prev.filter(t => !removedWoIds.has(String(t.id)));
-          setWoCache('wo:full', next, new Date().toISOString());
-          return next;
-        });
-      }
-      refreshKpiSummary({ silent: true }).catch(() => {});
-    };
-    window.addEventListener('morajaws:perm-delete-completed', handlePermDeleteCompleted);
-    return () => {
-      window.removeEventListener('morajaws:perm-delete-completed', handlePermDeleteCompleted);
-    };
-  }, []);
-
-  // Automatically sign out to login screen when an unrecoverable TOKEN_EXPIRED / SESSION_REVOKED occurs
-  useEffect(() => {
-    const handleSessionExpired = (event: Event) => {
-      const detail = (event as CustomEvent)?.detail;
-      const wasActive =
-        isLoggedInRef.current || safeLocalStorageGet('morajaws_logged_in') === 'true';
-      installerGpsTracker.stopTracking();
-      cancelPendingDeltaRetry();
-      if (centralBootAbortRef.current) {
-        centralBootAbortRef.current.abort();
-        centralBootAbortRef.current = null;
-      }
-      if (deltaSyncAbortRef.current) {
-        deltaSyncAbortRef.current.abort();
-        deltaSyncAbortRef.current = null;
-      }
-      if (phase3IdleTimerRef.current !== null) {
-        clearTimeout(phase3IdleTimerRef.current);
-        phase3IdleTimerRef.current = null;
-      }
-      setIsChangePasswordModalOpen(false);
-      setIsLoggedIn(false);
-      setCurrentUser(UNAUTHENTICATED_USER);
-      setTicketMessages([]);
-      setTickets([]);
-      deliveredTriggeredRef.current.clear();
-      notifiedChatSoundIdsRef.current.clear();
-      notifiedWoEventKeysRef.current.clear();
-      invalidateWoCache();
-      safeLocalStorageSet('morajaws_logged_in', 'false');
-      safeLocalStorageRemove('morajaws_auth_session');
-      setIsDataLoading(false);
-      setDatabaseLoading(false);
-      setIsProgressiveHydrating(false);
-      removeBackgroundOperation('op_load_central_data');
-      removeBackgroundOperation('op_load_delta_sync');
-
-      if (wasActive) {
-        toast.warning(
-          detail?.message || 'Sesi login telah kedaluwarsa. Silakan login kembali.',
-          'Sesi Kedaluwarsa'
-        );
-      }
-      fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'include'
-      }).catch(() => {});
-    };
-
-    window.addEventListener('morajaws:session-expired', handleSessionExpired);
-    return () => {
-      window.removeEventListener('morajaws:session-expired', handleSessionExpired);
-    };
-  }, []);
-
-  // Register two-way authoritative backend sync processor with OfflineSyncContext
-  useEffect(() => {
-    registerAppSyncHandler(async (items, options) => {
+    registerAppSyncHandler(async (items) => {
       let successCount = 0;
       let failedCount = 0;
-      let serverUnreachable = false;
       const errors: string[] = [];
-      const outcomes: AppSyncItemOutcome[] = [];
-      const strategy = options?.conflictStrategy || 'server_wins';
 
       for (const item of items) {
         try {
-          const targetId = String(item.payload?.ticketId || item.entityId || '').trim();
-          if (!targetId) {
-            outcomes.push({ id: item.id, success: true });
-            successCount++;
-            continue;
-          }
-
-          // Authoritative server state check before mutating to prevent stale cache overwrites
-          if (item.action === 'STATUS_CHANGE' || item.action === 'REPORT' || item.action === 'UPDATE' || item.action === 'ASSIGN') {
-            const serverLookup = await supabaseDb.getWorkOrderById(targetId);
-            if (!serverLookup.success && serverLookup.error?.code === 'NETWORK_ERROR') {
-              serverUnreachable = true;
-              const errMsg = serverLookup.error.message || 'Server tidak terjangkau';
-              failedCount++;
-              errors.push(errMsg);
-              outcomes.push({ id: item.id, success: false, error: errMsg });
-              continue;
-            }
-            if (serverLookup.success && serverLookup.data) {
-              const conflict = evaluateServerConflictForOfflineMutation(
-                serverLookup.data,
-                item as any,
-                strategy
-              );
-              if (conflict.hasConflict) {
-                const reason = conflict.reason || 'Konflik data dengan pembaruan server terbaru oleh Dispatch/Leader.';
-                failedCount++;
-                errors.push(reason);
-                outcomes.push({
-                  id: item.id,
-                  success: false,
-                  conflict: true,
-                  conflictReason: reason,
-                  error: reason,
-                  permanent: true
-                });
-                continue;
-              }
-            }
-          }
-
           if (item.action === 'STATUS_CHANGE') {
-            const rawPayload = item.payload?.updates || item.payload || {};
-            const updates: Record<string, any> = {
-              ...(rawPayload.statusAgent ? { statusWOAgent: rawPayload.statusAgent } : {}),
-              ...(rawPayload.statusWOAgent ? { statusWOAgent: rawPayload.statusWOAgent } : {}),
-              ...(rawPayload.statusInstaller ? { statusWOInstaller: rawPayload.statusInstaller } : {}),
-              ...(rawPayload.statusWOInstaller ? { statusWOInstaller: rawPayload.statusWOInstaller } : {}),
-              ...(rawPayload.remarks !== undefined ? { remarksWOInstaller: rawPayload.remarks } : {}),
-              ...(rawPayload.remarksWOInstaller !== undefined ? { remarksWOInstaller: rawPayload.remarksWOInstaller } : {}),
-              ...(rawPayload.workStartedAt ? { workStartedAt: rawPayload.workStartedAt } : {}),
-              ...(rawPayload.workStartedBy ? { workStartedBy: rawPayload.workStartedBy } : {}),
-              ...(rawPayload.workStartedById ? { workStartedById: rawPayload.workStartedById } : {}),
-              ...(rawPayload.updatedAt ? { updatedAt: rawPayload.updatedAt } : {}),
-              ...(rawPayload.updatedBy ? { updatedBy: rawPayload.updatedBy } : {})
-            };
-            const res = await supabaseDb.updateWorkOrder(targetId, updates);
-            if (!res.success) {
-              const errMsg = res.error?.message || `Gagal sinkronisasi status WO ${targetId}`;
-              if (res.error?.code === 'NETWORK_ERROR') serverUnreachable = true;
-              failedCount++;
-              errors.push(errMsg);
-              outcomes.push({
-                id: item.id,
-                success: false,
-                error: errMsg,
-                permanent: Boolean(res.error?.httpStatus && res.error.httpStatus >= 400 && res.error.httpStatus < 500 && res.error.httpStatus !== 408 && res.error.httpStatus !== 429)
-              });
-              continue;
-            }
-            setTickets(prev =>
-              prev.map(t =>
-                t.id === targetId
-                  ? { ...t, ...(res.data || updates), _offlineSyncStatus: 'synced' }
-                  : t
-              )
-            );
+            const { ticketId, statusAgent, statusInstaller, remarks } = item.payload;
+            setTickets(prev => prev.map(t => {
+              if (t.id === ticketId) {
+                return {
+                  ...t,
+                  ...(statusAgent ? { statusWOAgent: statusAgent } : {}),
+                  ...(statusInstaller ? { statusWOInstaller: statusInstaller } : {}),
+                  ...(remarks !== undefined ? { remarksWOInstaller: remarks } : {}),
+                  _offlineSyncStatus: 'synced',
+                  updatedAt: new Date().toISOString()
+                };
+              }
+              return t;
+            }));
           } else if (item.action === 'REPORT') {
-            if (item.payload?.entry) {
-              const entry = item.payload.entry;
-              const idempotencyKey =
-                item.idempotencyKey ||
-                item.payload?.idempotencyKey ||
-                entry.idempotencyKey ||
-                ensureMutationIdempotencyKey({
-                  action: 'REPORT',
-                  entityId: targetId,
-                  actorId: item.user?.id,
-                  createdAt: item.createdAt
-                });
-              const resp = await fetch(`/api/tickets/${encodeURIComponent(targetId)}/progress-report`, {
-                method: 'POST',
-                credentials: 'include',
-                headers: getAuthHeaders(),
-                body: JSON.stringify({
-                  entry: { ...entry, idempotencyKey },
-                  status: entry.reportStatus || 'Completed',
-                  remarks: entry.remarksReport || '',
-                  reportStatusId: entry.reportStatusId,
-                  reportStatusLabel: entry.reportStatusLabel,
-                  reasonReportId: entry.reasonReportId,
-                  reasonReportLabel: entry.reasonReportLabel,
-                  idempotencyKey,
-                  technicalTelemetry: item.payload?.technicalTelemetry
-                })
-              });
-              const json = await resp.json().catch(() => null);
-              if (!resp.ok || !json?.success) {
-                const errMsg = json?.error || `Gagal sinkronisasi progress report WO ${targetId} (${resp.status})`;
-                failedCount++;
-                errors.push(errMsg);
-                outcomes.push({
-                  id: item.id,
-                  success: false,
-                  error: errMsg,
-                  permanent: resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429
-                });
-                continue;
+            const { ticketId, report } = item.payload;
+            setTickets(prev => prev.map(t => {
+              if (t.id === ticketId) {
+                return {
+                  ...t,
+                  technicalReport: report,
+                  _offlineSyncStatus: 'synced',
+                  updatedAt: new Date().toISOString()
+                };
               }
-              if (json.ticket) {
-                setTickets(prev => prev.map(t => (t.id === targetId ? { ...t, ...json.ticket, _offlineSyncStatus: 'synced' } : t)));
-              }
-            } else if (item.payload?.report) {
-              const res = await supabaseDb.updateWorkOrder(targetId, {
-                technicalReport: item.payload.report,
-                updatedAt: new Date().toISOString()
-              });
-              if (!res.success) {
-                const errMsg = res.error?.message || `Gagal sinkronisasi laporan teknis WO ${targetId}`;
-                if (res.error?.code === 'NETWORK_ERROR') serverUnreachable = true;
-                failedCount++;
-                errors.push(errMsg);
-                outcomes.push({ id: item.id, success: false, error: errMsg });
-                continue;
-              }
-              setTickets(prev =>
-                prev.map(t =>
-                  t.id === targetId
-                    ? { ...t, ...(res.data || { technicalReport: item.payload.report }), _offlineSyncStatus: 'synced' }
-                    : t
-                )
-              );
-            }
+              return t;
+            }));
           } else if (item.action === 'ASSIGN') {
-            const resp = await fetch('/api/tickets/assign', {
-              method: 'POST',
-              credentials: 'include',
-              headers: getAuthHeaders(),
-              body: JSON.stringify({
-                ticketId: targetId,
-                installerName: item.payload?.installerName,
-                installerId: item.payload?.installerId,
-                idempotencyKey: item.idempotencyKey
-              })
-            });
-            const json = await resp.json().catch(() => null);
-            if (!resp.ok || !json?.success) {
-              const errMsg = json?.error || `Gagal sinkronisasi assignment WO ${targetId}`;
-              failedCount++;
-              errors.push(errMsg);
-              outcomes.push({
-                id: item.id,
-                success: false,
-                error: errMsg,
-                permanent: resp.status >= 400 && resp.status < 500 && resp.status !== 408 && resp.status !== 429
-              });
-              continue;
-            }
+            const { ticketId, leaderName, installerName } = item.payload;
+            setTickets(prev => prev.map(t => {
+              if (t.id === ticketId) {
+                return {
+                  ...t,
+                  ...(leaderName !== undefined ? { leaderName } : {}),
+                  ...(installerName !== undefined ? { installerName } : {}),
+                  _offlineSyncStatus: 'synced',
+                  updatedAt: new Date().toISOString()
+                };
+              }
+              return t;
+            }));
           } else if (item.action === 'UPDATE') {
-            const updates = item.payload?.updates || {};
-            const res = await supabaseDb.updateWorkOrder(targetId, updates);
-            if (!res.success) {
-              const errMsg = res.error?.message || `Gagal sinkronisasi pembaruan WO ${targetId}`;
-              if (res.error?.code === 'NETWORK_ERROR') serverUnreachable = true;
-              failedCount++;
-              errors.push(errMsg);
-              outcomes.push({ id: item.id, success: false, error: errMsg });
-              continue;
-            }
-            setTickets(prev =>
-              prev.map(t =>
-                t.id === targetId
-                  ? { ...t, ...(res.data || updates), _offlineSyncStatus: 'synced' }
-                  : t
-              )
-            );
+            const { ticketId, updates } = item.payload;
+            setTickets(prev => prev.map(t => {
+              if (t.id === ticketId) {
+                return {
+                  ...t,
+                  ...updates,
+                  _offlineSyncStatus: 'synced',
+                  updatedAt: new Date().toISOString()
+                };
+              }
+              return t;
+            }));
           }
-
-          outcomes.push({ id: item.id, success: true });
+          await removeSyncQueueItem(item.id);
           successCount++;
         } catch (err: any) {
-          const errMsg = err?.message || 'Error processing item ' + item.id;
-          serverUnreachable = true;
           failedCount++;
-          errors.push(errMsg);
-          outcomes.push({ id: item.id, success: false, error: errMsg });
+          errors.push(err?.message || 'Error processing item ' + item.id);
         }
       }
-      return { successCount, failedCount, errors, outcomes, serverUnreachable };
+      return { successCount, failedCount, errors };
     });
   }, [registerAppSyncHandler]);
 
-  // Authoritative ticketMessages & operational configs live in Supabase; do not cache in localStorage
+  // Authoritative ticketMessages are persisted in backend/Supabase; purge stale browser storage cache
   useEffect(() => {
-    safeLocalStorageRemove(STORAGE_KEYS.MESSAGES);
+    try {
+      localStorage.removeItem(STORAGE_KEYS.MESSAGES);
+    } catch {}
   }, []);
 
-  const [googleSheetsConfig, setGoogleSheetsConfig] = useState<GoogleSheetsConfig>(() => DEFAULT_SHEETS_CONFIG);
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.TEMPLATES, JSON.stringify(templates));
+  }, [templates]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.WORKFLOWS, JSON.stringify(workflowRules));
+  }, [workflowRules]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.AUDIT, JSON.stringify(auditLogs));
+  }, [auditLogs]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.WA_LOGS, JSON.stringify(waLogs));
+  }, [waLogs]);
+
+  const [googleSheetsConfig, setGoogleSheetsConfig] = useState<GoogleSheetsConfig>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.SHEETS_CONFIG);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          ...DEFAULT_SHEETS_CONFIG,
+          ...parsed,
+          accountEmail: parsed.accountEmail || '',
+          accountName: parsed.accountName || ''
+        };
+      }
+    } catch (e) {}
+    return DEFAULT_SHEETS_CONFIG;
+  });
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.SHEETS_CONFIG, JSON.stringify(googleSheetsConfig));
+  }, [googleSheetsConfig]);
 
   const assertSuperAdminConfigWrite = (moduleLabel: string): string | null => {
     if (currentUser.role !== 'super_admin') {
@@ -3568,7 +2510,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...res.rolePermissions } as Record<UserRole, string[]>);
           setRolePermissionsVersion(res.version || 1);
         } else {
-          await loadCentralData({ userInitiated: true });
+          await loadCentralData();
         }
         toast.info(`Konfigurasi "${conflict.key}" diperbarui dari versi terbaru di database.`, 'Versi Terbaru Dimuat');
       } catch (err: any) {
@@ -3637,7 +2579,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatus('SYNCING');
       const res = await fetch('/api/sheets/config', {
         method: 'POST',
-        credentials: 'include',
         headers: getAuthHeaders(),
         body: JSON.stringify({
           ...updates,
@@ -3706,124 +2647,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [kpiError, setKpiError] = useState<string | null>(null);
   const [kpiContractorFilter, setKpiContractorFilter] = useState<string>('ALL');
   const [kpiAreaFilter, setKpiAreaFilter] = useState<string>('ALL');
-  const [activeKpiDrilldown, setActiveKpiDrilldown] = useState<WOKpiDrilldownFilter | null>(null);
-  const [activeImportBatchFilter, setActiveImportBatchFilter] = useState<ActiveImportBatchFilter | null>(null);
-  const [importBatchTickets, setImportBatchTickets] = useState<Ticket[]>([]);
-  const [isLoadingImportBatchTickets, setIsLoadingImportBatchTickets] = useState<boolean>(false);
-
-  const clearAllWoDrilldowns = React.useCallback(() => {
-    setActiveKpiDrilldown(null);
-    setActiveImportBatchFilter(null);
-    setImportBatchTickets([]);
-  }, []);
-
-  const loadTicketsForImportJob = React.useCallback(
-    async (
-      jobId: string,
-      meta?: Partial<ActiveImportBatchFilter>
-    ): Promise<{ success: boolean; tickets: Ticket[]; error?: string }> => {
-      const cleanJobId = String(jobId || '').trim();
-      if (!cleanJobId) {
-        return { success: false, tickets: [], error: 'Job ID import tidak valid.' };
-      }
-      setActiveKpiDrilldown(null);
-      setIsLoadingImportBatchTickets(true);
-      setActiveImportBatchFilter({
-        jobId: cleanJobId,
-        ...meta
-      });
-      try {
-        const res = await fetch(
-          `/api/imports/jobs/${encodeURIComponent(cleanJobId)}/work-orders?limit=3000`,
-          {
-            method: 'GET',
-            credentials: 'include',
-            headers: getAuthHeaders()
-          }
-        );
-        const json = await res.json().catch(() => null);
-        if (!res.ok || !json || json.success !== true || !Array.isArray(json.data?.tickets)) {
-          const msg = json?.error?.message || json?.error || `Gagal memuat WO hasil import (HTTP ${res.status}).`;
-          setImportBatchTickets([]);
-          return { success: false, tickets: [], error: msg };
-        }
-        const loaded: Ticket[] = json.data.tickets;
-        setImportBatchTickets(loaded);
-        if (json.data.job) {
-          setActiveImportBatchFilter(prev => ({
-            ...(prev || { jobId: cleanJobId }),
-            jobId: cleanJobId,
-            sourceFile: json.data.job.sourceFile || prev?.sourceFile,
-            templateType: json.data.job.templateType || prev?.templateType,
-            importedAt: json.data.job.completedAt || json.data.job.updatedAt || prev?.importedAt,
-            totalRows: json.data.job.totalRows ?? prev?.totalRows,
-            successfulRows: json.data.job.successfulRows ?? prev?.successfulRows,
-            updatedRows: json.data.job.updatedRows ?? prev?.updatedRows,
-            duplicateRows: json.data.job.duplicateRows ?? prev?.duplicateRows,
-            failedRows: json.data.job.failedRows ?? prev?.failedRows
-          }));
-        }
-        return { success: true, tickets: loaded };
-      } catch (err: any) {
-        setImportBatchTickets([]);
-        return {
-          success: false,
-          tickets: [],
-          error: err?.message || 'Gagal memuat WO hasil import dari server.'
-        };
-      } finally {
-        setIsLoadingImportBatchTickets(false);
-      }
-    },
-    []
-  );
+  const [activeKpiDrilldown, setActiveKpiDrilldown] = useState<{
+    filterKey: WOKpiFilterKey;
+    dateWIB?: string;
+    contractor?: string;
+    area?: string;
+  } | null>(null);
 
   const kpiRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const kpiAbortRef = useRef<AbortController | null>(null);
 
   const refreshKpiSummary = React.useCallback(
     async (opts?: { date?: string; contractor?: string; area?: string; silent?: boolean }) => {
-      if (!hasActiveAuthSession()) return;
-      const seq = syncSeqGuardRef.current.next('kpi');
-      if (kpiAbortRef.current) {
-        kpiAbortRef.current.abort();
-      }
-      const controller = new AbortController();
-      kpiAbortRef.current = controller;
-
+      const headers = getAuthHeaders();
+      if (!headers['Authorization']) return;
       if (!opts?.silent) {
         setIsKpiLoading(true);
       }
       setKpiError(null);
       try {
-        const res = await supabaseDb.fetchDashboardKpiSummary(
-          {
-            date: opts?.date || todayWIB,
-            contractor: opts?.contractor ?? kpiContractorFilter,
-            area: opts?.area ?? kpiAreaFilter
-          },
-          { signal: controller.signal }
-        );
-        if (res.aborted || !syncSeqGuardRef.current.isLatest('kpi', seq)) {
-          return;
-        }
+        const res = await supabaseDb.fetchDashboardKpiSummary({
+          date: opts?.date || todayWIB,
+          contractor: opts?.contractor ?? kpiContractorFilter,
+          area: opts?.area ?? kpiAreaFilter
+        });
         if (res.success && res.data) {
           setKpiSummary(res.data);
           setLastKpiUpdatedAt(new Date().toISOString());
         } else if (res.error) {
-          // Preserve last valid kpiSummary on error (never reset KPIs to 0)
           setKpiError(res.error.message || 'Gagal memuat ringkasan KPI');
         }
       } catch (err: any) {
-        if (err?.name === 'AbortError' || !syncSeqGuardRef.current.isLatest('kpi', seq)) {
-          return;
-        }
         setKpiError(err?.message || 'Gagal memuat ringkasan KPI');
       } finally {
-        if (kpiAbortRef.current === controller) {
-          kpiAbortRef.current = null;
-        }
-        if (!opts?.silent && syncSeqGuardRef.current.isLatest('kpi', seq)) {
+        if (!opts?.silent) {
           setIsKpiLoading(false);
         }
       }
@@ -3843,39 +2699,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isLoggedIn) {
       refreshKpiSummary().catch(() => {});
     }
-    return () => {
-      if (kpiRefreshTimerRef.current) {
-        clearTimeout(kpiRefreshTimerRef.current);
-      }
-      if (kpiAbortRef.current) {
-        kpiAbortRef.current.abort();
-      }
-    };
   }, [isLoggedIn, todayWIB, kpiContractorFilter, kpiAreaFilter, refreshKpiSummary]);
-
-  const globalSyncStatus = React.useMemo(
-    () =>
-      deriveGlobalSyncStatus({
-        isOnline: isBrowserOnline,
-        syncStatus,
-        isRefreshing: false,
-        isProgressiveHydrating,
-        realtimeConnectionState: realtimeStatusInfo.state,
-        realtimeStatusInfo,
-        lastSyncTime,
-        lastKpiUpdatedAt,
-        syncError
-      }),
-    [
-      isBrowserOnline,
-      syncStatus,
-      isProgressiveHydrating,
-      realtimeStatusInfo,
-      lastSyncTime,
-      lastKpiUpdatedAt,
-      syncError
-    ]
-  );
 
   const setOperationalDate = async (
     date: string,
@@ -3887,7 +2711,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatus('SYNCING');
       const res = await fetch('/api/system/operational-date', {
         method: 'POST',
-        credentials: 'include',
         headers: getAuthHeaders(),
         body: JSON.stringify({
           operationalDate: date,
@@ -3916,7 +2739,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const committedDate = json.operationalDate || date;
       setTodayWIB(committedDate);
       setOperationalDateState(committedDate);
-      safeLocalStorageSet('morajaws_operational_date', committedDate);
+      try {
+        localStorage.setItem('morajaws_operational_date', committedDate);
+      } catch (e) {}
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
       addAuditLog('Operational Date Updated', 'global_config', 'operational_date_config', `Tanggal operasional diatur ke ${committedDate} (v${json.version || 1})`);
@@ -3931,15 +2756,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Authoritative backend sync for today's active WOs (uses lightweight delta sync when cache exists)
-  const refreshActiveTickets = async (options?: { userInitiated?: boolean }) => {
+  const refreshActiveTickets = async () => {
     try {
-      if (!hasActiveAuthSession()) return;
-      const isUser = Boolean(options?.userInitiated);
+      const headers = getAuthHeaders();
+      if (!headers['Authorization']) return;
       if (ticketsRef.current.length > 0) {
-        await runDeltaSync({ force: true, userInitiated: isUser });
+        await runDeltaSync({ force: true });
         return;
       }
-      await loadCentralData({ userInitiated: isUser });
+      await loadCentralData();
     } catch {}
   };
 
@@ -3957,13 +2782,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (prev !== liveNowWIB) {
           rolledOver = true;
           setOperationalDateState(liveNowWIB);
-          safeLocalStorageSet('morajaws_operational_date', liveNowWIB);
-          if (currentUserRef.current?.role === 'installer') {
-            invalidateWoCache();
-            setTickets(prevTickets =>
-              prevTickets.filter(t => t && !t.isDeleted && !t.isArchived && isTicketVisibleToInstallerToday(t, liveNowWIB))
-            );
-          }
+          try {
+            localStorage.setItem('morajaws_operational_date', liveNowWIB);
+          } catch {}
           if (navigator.onLine) {
             lastVisibilityRefreshAtRef.current = Date.now();
             refreshActiveTickets().catch(() => {});
@@ -4014,26 +2835,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   // Authentication & Session (Phase 13E: Supabase Auth as Sole Production Mechanism)
-  const login = async (
-    username: string,
-    password: string,
-    options?: {
-      onStageChange?: (stageLabel: string) => void;
-      preCapturedPosition?: GeolocationPosition | null;
-      deferInstallerPortalEntry?: boolean;
-    }
-  ): Promise<{
-    success: boolean;
-    error?: string;
-    user?: User;
-    pendingInstallerConfirmation?: boolean;
-    pendingInstallerPayload?: PendingInstallerAuthPayload;
-    errorCode?: string;
-    diagnosticCode?: string;
-    requestId?: string;
-    technicalDetails?: string;
-    actionHint?: string;
-  }> => {
+  const login = async (username: string, password: string): Promise<{ success: boolean; error?: string; user?: User; errorCode?: string }> => {
     const cleanUser = username.trim();
     if (!cleanUser) {
       return { success: false, error: 'Nama pengguna atau email wajib diisi.', errorCode: 'INVALID_INPUT' };
@@ -4050,93 +2852,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
-    setLoginFlashError(null);
-    options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.verifying_account);
-
-    const preCoords = options?.preCapturedPosition?.coords;
-    const preGpsPayload =
-      preCoords &&
-      Number.isFinite(preCoords.latitude) &&
-      Number.isFinite(preCoords.longitude) &&
-      !(Math.abs(preCoords.latitude) < 0.000001 && Math.abs(preCoords.longitude) < 0.000001)
-        ? {
-            latitude: Number(preCoords.latitude.toFixed(7)),
-            longitude: Number(preCoords.longitude.toFixed(7)),
-            accuracy:
-              Number.isFinite(preCoords.accuracy) && preCoords.accuracy >= 0
-                ? Math.round(preCoords.accuracy)
-                : null,
-            speed:
-              typeof preCoords.speed === 'number' && Number.isFinite(preCoords.speed) && preCoords.speed >= 0
-                ? Number(preCoords.speed.toFixed(2))
-                : null,
-            heading:
-              typeof preCoords.heading === 'number' && Number.isFinite(preCoords.heading) && preCoords.heading >= 0
-                ? Number(preCoords.heading.toFixed(1))
-                : null,
-            timestamp: new Date(options?.preCapturedPosition?.timestamp || Date.now()).toISOString()
-          }
-        : undefined;
-
-    const combined = createCombinedSignal(undefined, DEFAULT_API_TIMEOUT_MS);
     try {
       // Primary Production Authentication Gateway: /api/auth/login (MoraJaws Custom Auth)
-      let serverRes: Response;
-      try {
-        serverRes = await fetch('/api/auth/login', {
-          method: 'POST',
-          credentials: 'include',
-          signal: combined.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifier: cleanUser,
-            password,
-            ...(preGpsPayload ? { gpsLocation: preGpsPayload } : {})
-          })
-        });
-      } finally {
-        combined.cleanup();
-      }
+      const serverRes = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: cleanUser,
+          password
+        })
+      });
 
-      const parsed = await parseSafeApiResponse<any>(serverRes, '/api/auth/login');
-      const data = parsed.data || {};
+      const data = await serverRes.json().catch(() => ({}));
 
-      if (!parsed.ok || !data.success) {
-        const errCode = parsed.code || data.code || (serverRes.status === 503 ? 'DATABASE_UNAVAILABLE' : 'MJ-AUTH-001');
-        const diagnosticCode = data.diagnosticCode || (parsed.isHtml ? parsed.code : undefined);
-        const requestId = parsed.requestId || data.requestId;
-        const backendErrorMsg = parsed.error || data.error;
+      if (!serverRes.ok || !data.success) {
+        const errCode = data.code || 'MJ-AUTH-001';
+        let errorMsg = data.error || 'Autentikasi gagal. Kredensial tidak cocok.';
 
-        let errorMsg = backendErrorMsg || 'Autentikasi gagal. Kredensial tidak cocok.';
-
-        if (errCode === 'DATABASE_UNAVAILABLE' || serverRes.status === 503 || parsed.isHtml) {
-          errorMsg = backendErrorMsg || 'Database authoritative Supabase PostgreSQL tidak dapat diakses saat login.';
+        if (errCode === 'DATABASE_UNAVAILABLE' || serverRes.status === 503) {
+          errorMsg = 'Database authoritative Supabase PostgreSQL tidak dapat diakses saat login.';
         } else if (serverRes.status === 404 || errCode === 'auth/user-not-found' || errCode === 'ACCOUNT_NOT_FOUND') {
           errorMsg = `Nama pengguna atau email "${cleanUser}" tidak ditemukan. Hubungi Superadmin untuk mendapatkan akses MoraJaws.`;
         } else if (serverRes.status === 403 || errCode === 'auth/user-disabled' || errCode === 'ACCOUNT_DISABLED' || errCode === 'ACCOUNT_DELETED') {
-          errorMsg = backendErrorMsg || 'Akun Anda telah dinonaktifkan oleh Administrator. Hubungi Super Admin.';
+          errorMsg = data.error || 'Akun Anda telah dinonaktifkan oleh Administrator. Hubungi Super Admin.';
         } else if (serverRes.status === 429 || errCode === 'auth/too-many-requests' || errCode === 'ACCOUNT_LOCKED') {
-          errorMsg = backendErrorMsg || 'Terlalu banyak percobaan login yang gagal. Akses akun ditangguhkan sementara demi keamanan.';
+          errorMsg = data.error || 'Terlalu banyak percobaan login yang gagal. Akses akun ditangguhkan sementara demi keamanan.';
         } else if (errCode === 'AUTH_INVALID_CREDENTIALS' || errCode === 'INVALID_CREDENTIALS' || errCode === 'auth/wrong-password') {
-          errorMsg = backendErrorMsg || 'Autentikasi gagal. Kredensial tidak cocok.';
+          errorMsg = data.error || 'Autentikasi gagal. Kredensial tidak cocok.';
         }
 
-        const diagParts = [
-          diagnosticCode || errCode,
-          data.diagnostic?.originalCode ? `PG:${data.diagnostic.originalCode}` : null,
-          data.diagnostic?.failedOperation ? `Op:${data.diagnostic.failedOperation}` : null,
-          requestId ? `Ref:${requestId}` : null
-        ].filter(Boolean);
-        const technicalDetails = diagParts.length > 0 ? `[${diagParts.join(' | ')}] ${errorMsg}` : errorMsg;
-
-        addAuditLog('Login Attempt Failed', 'auth', cleanUser, technicalDetails);
+        addAuditLog('Login Attempt Failed', 'auth', cleanUser, errorMsg);
         return {
           success: false,
           error: errorMsg,
-          errorCode: errCode,
-          diagnosticCode,
-          requestId,
-          technicalDetails
+          errorCode: errCode
         };
       }
 
@@ -4145,90 +2894,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...rawUser,
         lastLoginAt: new Date().toISOString()
       };
-
-      const accessToken = data.tokens?.accessToken || data.token;
-      const refreshToken = data.tokens?.refreshToken;
-      const expiresIn = data.tokens?.expiresIn;
-      const expiresAt = data.tokens?.expiresAt || (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
-      let resolvedSessionId = data.sessionId || null;
-
-      // Two-step Installer login flow: pause before GPS pairing and portal entry until user confirms
-      if (authedUser.role === 'installer' && !authedUser.mustChangePassword && options?.deferInstallerPortalEntry) {
-        return {
-          success: true,
-          user: authedUser,
-          pendingInstallerConfirmation: true,
-          pendingInstallerPayload: {
-            user: authedUser,
-            accessToken,
-            refreshToken,
-            expiresAt,
-            sessionId: resolvedSessionId || '',
-            sessionVersion: data.sessionVersion || (authedUser as any).sessionVersion || 1
-          }
-        };
-      }
-
-      // Mandatory Automatic Installer GPS & Monitoring Maps Synchronization Gate before granting Portal access
-      if (authedUser.role === 'installer' && !authedUser.mustChangePassword) {
-        const gpsResult = await installerGpsTracker.performAutomaticInitialGpsSync({
-          userId: authedUser.id,
-          role: authedUser.role,
-          sessionId: resolvedSessionId,
-          accessToken,
-          preCapturedPosition: options?.preCapturedPosition || null,
-          preSyncedLocation: data.trackingLocation || null,
-          onStageChange: (_stageKey, label) => {
-            options?.onStageChange?.(label);
-          }
-        });
-
-        if (!gpsResult.ok) {
-          installerGpsTracker.stopTracking();
-          try {
-            await fetch('/api/auth/logout', {
-              method: 'POST',
-              credentials: 'include',
-              headers: {
-                'Content-Type': 'application/json',
-                ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
-              }
-            });
-          } catch {}
-
-          const blockedMsg =
-            gpsResult.errorMessage ||
-            'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.';
-          const diagCode = gpsResult.reason || 'GPS_POSITION_UNAVAILABLE';
-          const diagParts = [
-            diagCode,
-            gpsResult.diagnostic?.originalCode ? `PG:${gpsResult.diagnostic.originalCode}` : null,
-            gpsResult.diagnostic?.failedOperation ? `Op:${gpsResult.diagnostic.failedOperation}` : null
-          ].filter(Boolean);
-          const technicalDetails =
-            diagParts.length > 0 ? `[${diagParts.join(' | ')}] ${blockedMsg}` : blockedMsg;
-
-          setLoginFlashError({
-            message: blockedMsg,
-            actionHint: gpsResult.actionHint,
-            code: diagCode,
-            identifier: authedUser.username || cleanUser,
-            role: authedUser.role
-          });
-          addAuditLog('Installer GPS Gate Blocked Login', 'auth', authedUser.id, technicalDetails);
-          return {
-            success: false,
-            error: blockedMsg,
-            errorCode: diagCode,
-            diagnosticCode: diagCode,
-            technicalDetails,
-            actionHint: gpsResult.actionHint
-          };
-        }
-
-        resolvedSessionId = gpsResult.sessionId || resolvedSessionId;
-        options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.opening_portal);
-      }
 
       setUsers(prev => {
         const exists = prev.find(u => u.id === authedUser.id);
@@ -4240,10 +2905,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser(authedUser);
       setIsLoggedIn(true);
 
-      safeLocalStorageSet('morajaws_logged_in', 'true');
-      safeLocalStorageSet(
-        'morajaws_auth_session',
-        JSON.stringify({
+      const accessToken = data.tokens?.accessToken || data.token;
+      const refreshToken = data.tokens?.refreshToken;
+      const expiresIn = data.tokens?.expiresIn;
+      const expiresAt = data.tokens?.expiresAt || (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
+
+      try {
+        localStorage.setItem('morajaws_logged_in', 'true');
+        localStorage.setItem('morajaws_auth_session', JSON.stringify({
           userId: authedUser.id,
           username: authedUser.username,
           role: authedUser.role,
@@ -4254,20 +2923,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           token: accessToken,
           accessToken,
           refreshToken,
-          sessionId: resolvedSessionId,
+          sessionId: data.sessionId,
           sessionVersion: data.sessionVersion || (authedUser as any).sessionVersion || 1,
           expiresAt
-        })
-      );
-      try {
+        }));
         window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
       } catch (e) {}
 
       addAuditLog('Login Success', 'auth', authedUser.id, `Pengguna ${authedUser.name} (${authedUser.role}) berhasil login ke sistem via MoraJaws Custom Auth`);
+      if (authedUser.role === 'installer' && data.sessionId) {
+        installerGpsTracker
+          .startForAuthenticatedInstaller({
+            userId: authedUser.id,
+            role: authedUser.role,
+            sessionId: data.sessionId
+          })
+          .catch(() => {});
+      }
 
       // Non-blocking progressive sync after login (unless user must change password first)
       if (!authedUser.mustChangePassword) {
-        initialSyncDoneRef.current = false;
         void loadCentralData();
       } else {
         setIsDataLoading(false);
@@ -4279,184 +2954,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, user: authedUser };
 
     } catch (err: any) {
-      combined.cleanup();
-      const effectiveErr = combined.didTimeout() ? createTimeoutError(DEFAULT_API_TIMEOUT_MS) : err;
-      const transport = formatApiTransportError(
-        effectiveErr,
-        'Terjadi gangguan saat memproses autentikasi.',
-        DEFAULT_API_TIMEOUT_MS
-      );
       console.error('[Auth] Login exception:', err);
       return {
         success: false,
-        error: transport.message,
-        errorCode: transport.code === 'TIMEOUT' || transport.code === 'NETWORK_ERROR' ? transport.code : 'AUTH_EXCEPTION',
-        technicalDetails: `[${transport.code}] ${transport.message}`
+        error: err?.message || 'Terjadi gangguan saat memproses autentikasi.',
+        errorCode: 'AUTH_EXCEPTION'
       };
     }
-  };
-
-  const syncPendingInstallerOperationalData = async (
-    payload: PendingInstallerAuthPayload,
-    options?: { syncWorkOrders?: boolean }
-  ): Promise<{ ok: boolean; error?: string; errorCode?: string }> => {
-    const authHeaders: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(payload.accessToken ? { Authorization: `Bearer ${payload.accessToken}` } : {})
-    };
-    const combined = createCombinedSignal(undefined, DEFAULT_API_TIMEOUT_MS);
-    try {
-      const critRes = await fetch('/api/bootstrap?mode=critical', {
-        method: 'GET',
-        credentials: 'include',
-        signal: combined.signal,
-        headers: authHeaders
-      });
-      const critParsed = await parseSafeApiResponse<any>(critRes, '/api/bootstrap?mode=critical');
-      if (!critParsed.ok || !critParsed.data?.success) {
-        return {
-          ok: false,
-          error: critParsed.error || critParsed.data?.error || 'Gagal menyinkronkan data operasional Installer.',
-          errorCode: critParsed.code || critParsed.data?.code || 'BOOTSTRAP_SYNC_FAILED'
-        };
-      }
-      applyBootstrapHydration(critParsed.data, { isPhase2Full: false, headers: authHeaders });
-
-      if (options?.syncWorkOrders) {
-        const woRes = await fetch('/api/work-orders/progressive?phase=full&page=1&limit=250', {
-          method: 'GET',
-          credentials: 'include',
-          signal: combined.signal,
-          headers: authHeaders
-        });
-        const woParsed = await parseSafeApiResponse<any>(woRes, '/api/work-orders/progressive');
-        if (!woParsed.ok || !woParsed.data?.success) {
-          return {
-            ok: false,
-            error: woParsed.error || woParsed.data?.error || 'Gagal menyinkronkan daftar Work Order Installer.',
-            errorCode: woParsed.code || woParsed.data?.code || 'WORK_ORDERS_SYNC_FAILED'
-          };
-        }
-        const liveTodayWIB = getJakartaDateString(0);
-        const rawTickets: Ticket[] = Array.isArray(woParsed.data.tickets) ? woParsed.data.tickets : [];
-        const scopedToday = rawTickets.filter(
-          t => t && !t.isDeleted && !t.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB)
-        );
-        setTickets(scopedToday);
-        setWoCache('wo:full', scopedToday, woParsed.data.serverTime);
-      }
-
-      return { ok: true };
-    } catch (err: any) {
-      const effectiveErr = combined.didTimeout() ? createTimeoutError(DEFAULT_API_TIMEOUT_MS) : err;
-      const transport = formatApiTransportError(
-        effectiveErr,
-        'Gagal menyinkronkan data Installer ke server.',
-        DEFAULT_API_TIMEOUT_MS
-      );
-      return {
-        ok: false,
-        error: transport.message,
-        errorCode: transport.code
-      };
-    } finally {
-      combined.cleanup();
-    }
-  };
-
-  const completePreAuthenticatedInstallerLogin = async (payload: PreAuthInstallerLoginPayload) => {
-    const authedUser: User = {
-      ...payload.user,
-      lastLoginAt: payload.user.lastLoginAt || new Date().toISOString()
-    };
-    if (authedUser.role !== 'installer') {
-      return { success: false, error: 'Sesi pra-verifikasi GPS hanya berlaku untuk akun Installer.' };
-    }
-    if (!authedUser.mustChangePassword && !installerGpsTracker.isVerifiedForSession(authedUser.id, payload.sessionId)) {
-      await installerGpsTracker.hydrateVerifiedLoginSessionSnapshot({
-        userId: authedUser.id,
-        sessionId: payload.sessionId,
-        accessToken: payload.accessToken,
-        latitude: payload.latitude,
-        longitude: payload.longitude,
-        accuracyMeters: payload.accuracyMeters ?? null,
-        lastLocationAt: payload.lastLocationAt || new Date().toISOString()
-      });
-    }
-
-    setLoginFlashError(null);
-    setUsers(prev => {
-      const exists = prev.find(u => u.id === authedUser.id);
-      if (exists) {
-        return prev.map(u => (u.id === authedUser.id ? { ...u, ...authedUser } : u));
-      }
-      return [...prev, authedUser];
-    });
-    setCurrentUser(authedUser);
-    setIsLoggedIn(true);
-
-    safeLocalStorageSet('morajaws_logged_in', 'true');
-    safeLocalStorageSet(
-      'morajaws_auth_session',
-      JSON.stringify({
-        userId: authedUser.id,
-        username: authedUser.username,
-        role: authedUser.role,
-        name: authedUser.name,
-        contractor: authedUser.contractor,
-        area: authedUser.area,
-        loginAt: authedUser.lastLoginAt,
-        token: payload.accessToken,
-        accessToken: payload.accessToken,
-        refreshToken: payload.refreshToken,
-        sessionId: payload.sessionId,
-        sessionVersion: payload.sessionVersion || (authedUser as any).sessionVersion || 1,
-        expiresAt: payload.expiresAt
-      })
-    );
-    try {
-      window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
-    } catch {}
-
-    addAuditLog(
-      'Login Success',
-      'auth',
-      authedUser.id,
-      `Pengguna ${authedUser.name} (${authedUser.role}) masuk portal dengan sesi GPS terverifikasi (${payload.sessionId})`
-    );
-
-    if (!authedUser.mustChangePassword) {
-      initialSyncDoneRef.current = false;
-      void loadCentralData();
-    } else {
-      setIsDataLoading(false);
-      setSyncStage('complete');
-    }
-    try {
-      window.dispatchEvent(new CustomEvent('morajaws:event-sound', { detail: { event: 'ready' } }));
-    } catch {}
-    return { success: true, user: authedUser };
   };
 
   const refreshAuthSession = async (): Promise<boolean> => {
-    return tryRefreshMoraJawsSession();
+    try {
+      const sessionStr = localStorage.getItem('morajaws_auth_session');
+      if (!sessionStr) return false;
+      const sess = JSON.parse(sessionStr);
+      if (!sess?.refreshToken) return false;
+
+      const res = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: sess.refreshToken })
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (data.success && data.tokens) {
+        const updatedSess = {
+          ...sess,
+          token: data.tokens.accessToken,
+          accessToken: data.tokens.accessToken,
+          refreshToken: data.tokens.refreshToken || sess.refreshToken,
+          expiresAt: data.tokens.expiresAt
+        };
+        localStorage.setItem('morajaws_auth_session', JSON.stringify(updatedSess));
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
   };
 
   // Authentication & Session: Pure MoraJaws Custom Authentication backed by Supabase PostgreSQL
 
-  const logout = (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => {
-    initialSyncDoneRef.current = false;
+  const logout = () => {
     addAuditLog('User Logout', 'auth', currentUser.id, `Pengguna ${currentUser.name} (${currentUser.role}) logout dari sistem`);
     installerGpsTracker.stopTracking();
-    setInstallerAutoGpsStage(null);
-    setLoginFlashError(options?.loginFlashError || null);
     cancelPendingDeltaRetry();
-    syncSeqGuardRef.current.reset();
-    clearInFlightFetch('sync:delta');
-    clearInFlightFetch('central:bootstrap');
-    lastDeltaWatermarkRef.current = '';
-    syncRetryCountRef.current = 0;
-    protectedEditNotifiedRef.current.clear();
     if (centralBootAbortRef.current) {
       centralBootAbortRef.current.abort();
       centralBootAbortRef.current = null;
@@ -4464,14 +3007,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (deltaSyncAbortRef.current) {
       deltaSyncAbortRef.current.abort();
       deltaSyncAbortRef.current = null;
-    }
-    if (kpiAbortRef.current) {
-      kpiAbortRef.current.abort();
-      kpiAbortRef.current = null;
-    }
-    if (kpiRefreshTimerRef.current) {
-      clearTimeout(kpiRefreshTimerRef.current);
-      kpiRefreshTimerRef.current = null;
     }
     if (phase3IdleTimerRef.current !== null) {
       clearTimeout(phase3IdleTimerRef.current);
@@ -4483,25 +3018,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(UNAUTHENTICATED_USER);
     setTicketMessages([]);
     setTickets([]);
-    setLastSyncTime(null);
-    setSyncError(null);
     deliveredTriggeredRef.current.clear();
     notifiedChatSoundIdsRef.current.clear();
     notifiedWoEventKeysRef.current.clear();
     invalidateWoCache();
-    safeLocalStorageSet('morajaws_logged_in', 'false');
-    safeLocalStorageRemove('morajaws_auth_session');
-    safeLocalStorageRemove(STORAGE_KEYS.MESSAGES);
-    removeBackgroundOperation('op_load_central_data');
-    removeBackgroundOperation('op_load_delta_sync');
     try {
+      localStorage.setItem('morajaws_logged_in', 'false');
+      localStorage.removeItem('morajaws_auth_session');
+      localStorage.removeItem(STORAGE_KEYS.MESSAGES);
       window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
     } catch (e) {}
 
     // Invoke MoraJaws Custom Auth logout on Express backend
     fetch('/api/auth/logout', {
       method: 'POST',
-      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         ...authHeaders
@@ -4511,9 +3041,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Reload public bootstrap after logout
     loadCentralData();
 
-    if (!options?.silentToast) {
-      toast.info('Anda telah berhasil logout dari sistem MoraJaws.', 'Logout');
-    }
+    toast.info('Anda telah berhasil logout dari sistem MoraJaws.', 'Logout');
   };
 
   const syncRotatedPasswordSessionState = (payload: {
@@ -4533,10 +3061,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(nextUser);
     currentUserRef.current = nextUser;
     try {
-      const raw = safeLocalStorageGet('morajaws_auth_session');
+      const raw = localStorage.getItem('morajaws_auth_session');
       const prevSess = raw ? JSON.parse(raw) : {};
       const nextToken = payload.accessToken || payload.token || prevSess.token;
-      safeLocalStorageSet(
+      localStorage.setItem(
         'morajaws_auth_session',
         JSON.stringify({
           ...prevSess,
@@ -4578,10 +3106,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncRotatedPasswordSessionState(payload);
     invalidateWoCache();
     toast.success('Kata sandi baru aktif. Memuat data operasional MoraJaws...', 'Keamanan Diperbarui');
-    if (payload.user?.role !== 'installer') {
-      initialSyncDoneRef.current = false;
-      await loadCentralData();
-    }
+    await loadCentralData();
   };
 
   const hasPermission = (permission: Permission) => checkPermission(currentUser.role, permission);
@@ -4600,15 +3125,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const ticketContractor = String(t.contactorName || t.contractorName || '').toLowerCase().trim();
       const ticketArea = String(t.area || '').toLowerCase().trim();
 
-      // 2. Leader / Korlap: Strictly limited to their contractor (ID or name) and area
+      // 2. Leader / Korlap: Strictly limited to their contractor and area
       if (currentUser.role === 'leader') {
-        return isTicketInLeaderScope(t, currentUser);
+        const leaderContractor = String(currentUser.contractor || '').toLowerCase().trim();
+        const leaderArea = String(currentUser.area || '').toLowerCase().trim();
+
+        if (!leaderContractor) return false;
+        const matchContractor = Boolean(
+          ticketContractor === leaderContractor ||
+          (ticketContractor && leaderContractor && (ticketContractor.includes(leaderContractor) || leaderContractor.includes(ticketContractor)))
+        );
+        const matchArea = !leaderArea || Boolean(
+          ticketArea === leaderArea ||
+          (ticketArea && leaderArea && (ticketArea.includes(leaderArea) || leaderArea.includes(ticketArea)))
+        );
+        return matchContractor && matchArea;
       }
 
-      // 3. Installer / Teknisi: STRICTLY LIMITED to tickets explicitly assigned to this technician AND today WIB (or active checked-in)!
+      // 3. Installer / Teknisi: STRICTLY LIMITED to tickets explicitly assigned to this technician!
       if (currentUser.role === 'installer') {
-        if (t.isArchived) return false;
-        if (!isTicketVisibleToInstallerToday(t, todayWIB)) return false;
         const myId = String(currentUser.id || '').trim();
         if (!myId) return false;
 
@@ -4671,7 +3206,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       return false;
     });
-  }, [tickets, currentUser, todayWIB]);
+  }, [tickets, currentUser]);
 
   // Active today's Work Orders (Strict Asia/Jakarta appointmentDate === todayWIB; never createdAt)
   const activeTodayTickets = React.useMemo(() => {
@@ -4681,16 +3216,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, [tickets, todayWIB]);
 
-  // Role-scoped AND active-today Work Orders (Auto-reset at 00:00 WIB for all staff roles; includes checked-in unfinished for Installer)
+  // Role-scoped AND active-today Work Orders (Auto-reset at 00:00 WIB for all staff roles)
   const scopedActiveTickets = React.useMemo(() => {
     return (scopedTickets || []).filter(t => {
       if (!t || t.isArchived || t.isDeleted) return false;
-      if (currentUser?.role === 'installer') {
-        return isTicketVisibleToInstallerToday(t, todayWIB);
-      }
       return getTicketAppointmentDate(t) === todayWIB;
     });
-  }, [scopedTickets, todayWIB, currentUser?.role]);
+  }, [scopedTickets, todayWIB]);
 
   // Centralized WO Classification Engine (TODAY | UPCOMING | OVERDUE | COMPLETED | EXCEPTION)
   const overdueTickets = React.useMemo(() => {
@@ -4736,19 +3268,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [scopedTickets, todayWIB]);
 
-  // Single Source of Truth: WO Assigned Aggregate Count for Ticket MyRepublic across Dashboard, Sidebar, and Bottom Nav
-  const ticketMyRepublicCount = React.useMemo(
-    () => countTicketMyRepublicWoAssigned(tickets, scopedTickets, currentUser?.role),
-    [tickets, scopedTickets, currentUser?.role]
-  );
-
   const refreshOverdueTickets = async () => {
     await refreshActiveTickets();
   };
 
 
 
-  const deleteUser = async (userId: string, reason: string, permanent: boolean = false): Promise<{ success: boolean; error?: string }> => {
+  const deleteUser = (userId: string, reason: string, permanent: boolean = false): { success: boolean; error?: string } => {
     if (currentUser.role !== 'super_admin') {
       const err = 'Akses Ditolak: Hanya Super Admin yang berwenang menghapus akun pengguna.';
       addAuditLog('Unauthorized User Deletion', 'auth', userId, `${currentUser.name} (${currentUser.role}) mencoba menghapus akun pengguna`);
@@ -4770,9 +3296,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const now = new Date().toISOString();
-    const prevUsersSnapshot = users;
     if (permanent) {
       setUsers(prev => prev.filter(u => u.id !== userId));
+      supabaseDb.deleteUser(userId, reason)
+        .then(res => {
+          if (res.success) {
+            toast.warning(`Akun ${target.name} (@${target.username}) telah dihapus dari Supabase PostgreSQL.`, 'Akun Dihapus');
+          } else {
+            toast.error('Gagal menghapus user di Supabase PostgreSQL: ' + (res.error?.message || 'Error'));
+          }
+        })
+        .catch(err => toast.error('Gagal menghapus user di Supabase PostgreSQL: ' + (err?.message || err)));
+      addAuditLog('User Permanently Deleted', 'auth', userId, `Super Admin ${currentUser.name} menghapus akun ${target.name} (@${target.username}). Alasan: ${reason}`);
     } else {
       const softDeleted = {
         ...target,
@@ -4783,104 +3318,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deletionReason: reason
       };
       setUsers(prev => prev.map(u => (u.id === userId ? softDeleted : u)));
+      supabaseDb.deleteUser(userId, reason)
+        .then(res => {
+          if (res.success) {
+            toast.warning(`Akun ${target.name} (@${target.username}) berhasil dinonaktifkan & ditandai terhapus di Supabase PostgreSQL.`, 'Akun Dihapus (Soft Delete)');
+          } else {
+            toast.error('Gagal memperbarui status user di Supabase PostgreSQL: ' + (res.error?.message || 'Error'));
+          }
+        })
+        .catch(err => toast.error('Gagal memperbarui status user di Supabase PostgreSQL: ' + (err?.message || err)));
+      addAuditLog('User Soft Deleted', 'auth', userId, `Super Admin ${currentUser.name} menonaktifkan & menandai terhapus (soft delete) akun ${target.name} (@${target.username}). Alasan: ${reason}`);
     }
 
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.deleteUser(userId, reason);
-      if (!res.success) {
-        const msg = res.error?.message || 'Gagal menghapus user di Supabase PostgreSQL.';
-        setUsers(prevUsersSnapshot);
-        setSyncStatus('ERROR');
-        toast.error(msg, 'Hapus User Gagal');
-        return { success: false, error: msg };
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      if (permanent) {
-        toast.warning(`Akun ${target.name} (@${target.username}) telah dihapus dari Supabase PostgreSQL.`, 'Akun Dihapus');
-        addAuditLog('User Permanently Deleted', 'auth', userId, `Super Admin ${currentUser.name} menghapus akun ${target.name} (@${target.username}). Alasan: ${reason}`);
-      } else {
-        toast.warning(`Akun ${target.name} (@${target.username}) berhasil dinonaktifkan & ditandai terhapus di Supabase PostgreSQL.`, 'Akun Dihapus (Soft Delete)');
-        addAuditLog('User Soft Deleted', 'auth', userId, `Super Admin ${currentUser.name} menonaktifkan & menandai terhapus (soft delete) akun ${target.name} (@${target.username}). Alasan: ${reason}`);
-      }
-      return { success: true };
-    } catch (err: any) {
-      const msg = err?.message || 'Gagal menghapus user di Supabase PostgreSQL.';
-      setUsers(prevUsersSnapshot);
-      setSyncStatus('ERROR');
-      toast.error(msg, 'Hapus User Gagal');
-      return { success: false, error: msg };
-    }
+    return { success: true };
   };
 
   const updateUser = async (userId: string, updates: Partial<User>): Promise<{ success: boolean; error?: string }> => {
-    const targetUser = users.find(u => u.id === userId);
-    if (!targetUser) {
-      return { success: false, error: 'Pengguna tidak ditemukan.' };
-    }
-
-    const norm = (val?: string | null) => String(val || '').trim().toLowerCase();
-    const isAreaInScope = (a?: string | null, b?: string | null) => {
-      const na = norm(a);
-      const nb = norm(b);
-      if (!na || !nb) return true;
-      return na === nb || na.includes(nb) || nb.includes(na);
-    };
-
     if (currentUser.role !== 'super_admin' && currentUser.id !== userId) {
       const isLeaderManagingOwnInstaller =
         currentUser.role === 'leader' &&
-        targetUser.role === 'installer' &&
-        isContractorScopeMatchClient(
-          currentUser.contractorId,
-          currentUser.contractor,
-          targetUser.contractorId,
-          targetUser.contractor
-        ) &&
-        isAreaInScope(targetUser.area, currentUser.area);
-
+        users.find(u => u.id === userId)?.role === 'installer' &&
+        users.find(u => u.id === userId)?.contractor === currentUser.contractor;
       if (!isLeaderManagingOwnInstaller) {
-        const err = 'Akses Ditolak: Anda hanya dapat mengubah data Installer dalam cakupan kontraktor dan area Anda.';
+        const err = 'Akses Ditolak: Anda tidak memiliki wewenang untuk mengubah data pengguna ini.';
         toast.error(err, 'Akses Ditolak');
         return { success: false, error: err };
       }
     }
 
-    if (currentUser.role === 'leader' && currentUser.id !== userId) {
-      if (updates.role !== undefined && updates.role !== 'installer') {
-        const err = 'Akses Ditolak: Leader tidak dapat mengubah role akun Installer.';
-        toast.error(err, 'Akses Ditolak');
-        return { success: false, error: err };
-      }
-      if (
-        (updates.contractor !== undefined && norm(updates.contractor) !== '') ||
-        (updates.contractorId !== undefined && norm(updates.contractorId) !== '')
-      ) {
-        if (
-          !isContractorScopeMatchClient(
-            currentUser.contractorId,
-            currentUser.contractor,
-            updates.contractorId,
-            updates.contractor
-          )
-        ) {
-          const err = 'Akses Ditolak: Leader tidak dapat memindahkan Installer ke kontraktor lain.';
-          toast.error(err, 'Cakupan Dibatasi');
-          return { success: false, error: err };
-        }
-      }
-      if (updates.area !== undefined && currentUser.area && norm(updates.area) && !isAreaInScope(updates.area, currentUser.area)) {
-        const err = `Akses Ditolak: Area "${updates.area}" berada di luar cakupan area Leader (${currentUser.area}).`;
-        toast.error(err, 'Cakupan Area Dibatasi');
-        return { success: false, error: err };
-      }
-    }
-
-    if (currentUser.role === 'super_admin' && targetUser.role !== 'installer' && updates.role === 'installer') {
-      const err = 'Akses Ditolak: Superadmin tidak dapat mengubah akun staff menjadi Installer. Pendaftaran Installer dilakukan oleh Leader.';
-      toast.error(err, 'Pemisahan Role');
-      return { success: false, error: err };
+    const targetUser = users.find(u => u.id === userId);
+    if (!targetUser) {
+      return { success: false, error: 'Pengguna tidak ditemukan.' };
     }
 
     // Name and Username uniqueness validation
@@ -5007,7 +3475,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return report;
   };
 
-  const deleteCustomerData = async (customerId: string, reason: string): Promise<{ success: boolean; error?: string }> => {
+  const deleteCustomerData = (customerId: string, reason: string): { success: boolean; error?: string } => {
     if (currentUser.role !== 'super_admin') {
       toast.error('Akses Ditolak: Hanya Super Admin yang berwenang menghapus data pelanggan.', 'Akses Ditolak');
       return { success: false, error: 'Akses Ditolak: Hanya Super Admin yang berwenang menghapus data pelanggan.' };
@@ -5018,13 +3486,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const now = new Date().toISOString();
-    const prevSnapshots = new Map<string, Ticket>();
     const affectedTickets: Ticket[] = [];
     // Strict RBAC: deleteCustomerData MUST NOT delete or soft-delete Work Orders!
     setTickets(prev => prev.map(t => {
       const isTarget = t.idCustomer === customerId || t.customerId === customerId;
       if (!isTarget) return t;
-      prevSnapshots.set(t.id, t);
       const updatedT: Ticket = {
         ...t,
         customerName: '[Data Pelanggan Dihapus]',
@@ -5038,31 +3504,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (affectedTickets.length > 0) {
       setSyncStatus('SYNCING');
-      try {
-        const results = await Promise.all(
-          affectedTickets.map(t => supabaseDb.updateWorkOrder(t.id, t).then(res => ({ id: t.id, res })))
-        );
-        const failedIds = new Set(results.filter(r => !r.res?.success).map(r => r.id));
-        if (failedIds.size > 0) {
-          setTickets(prev => prev.map(t => (failedIds.has(t.id) && prevSnapshots.get(t.id)) ? prevSnapshots.get(t.id)! : t));
+      Promise.all(affectedTickets.map(t => supabaseDb.updateWorkOrder(t.id, t)))
+        .then(() => {
+          setSyncStatus('SAVED');
+          setLastSyncTime(new Date().toISOString());
+        })
+        .catch(err => {
           setSyncStatus('ERROR');
-          const msg = `Gagal menganonimkan ${failedIds.size} tiket di Supabase PostgreSQL.`;
-          toast.error(msg, 'Penyimpanan Gagal');
-          return { success: false, error: msg };
-        }
-        setSyncStatus('SAVED');
-        setLastSyncTime(new Date().toISOString());
-        addAuditLog('Customer Data Anonymized', 'ticket', customerId, `Super Admin ${currentUser.name} menganonimkan data pelanggan ID ${customerId}. Alasan: ${reason}. Work Order tetap aktif.`);
-        toast.info(`Data identitas pelanggan ID ${customerId} pada ${affectedTickets.length} tiket berhasil diproses tanpa menghapus Work Order.`, 'Data Pelanggan Diproses');
-      } catch (err: any) {
-        setTickets(prev => prev.map(t => prevSnapshots.get(t.id) || t));
-        setSyncStatus('ERROR');
-        const msg = 'Gagal menganonimkan data pelanggan: ' + (err?.message || err);
-        toast.error(msg, 'Penyimpanan Gagal');
-        return { success: false, error: msg };
-      }
+          console.warn('[Supabase] Error anonymizing customer tickets:', err);
+        });
     }
 
+    addAuditLog('Customer Data Anonymized', 'ticket', customerId, `Super Admin ${currentUser.name} menganonimkan data pelanggan ID ${customerId}. Alasan: ${reason}. Work Order tetap aktif.`);
+    toast.info(`Data identitas pelanggan ID ${customerId} pada ${affectedTickets.length} tiket berhasil diproses tanpa menghapus Work Order.`, 'Data Pelanggan Diproses');
     return { success: true };
   };
 
@@ -5104,19 +3558,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUsers(prev => [...prev, newUser]);
     addAuditLog('Dispatch Account Registered', 'auth', newUser.id, `Super Admin registered Dispatch account: ${newUser.name} (@${newUser.username})`);
 
-    void supabaseDb
-      .createUser(newUser)
-      .then(res => {
-        if (!res.success) {
-          throw new Error(res.error?.message || 'Gagal menyimpan akun Dispatch ke Supabase.');
-        }
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error saving dispatch account:', e);
-        setUsers(prev => prev.filter(u => u.id !== newUser.id));
-        setSyncStatus('ERROR');
-        toast.error(e?.message || 'Gagal menyimpan akun Dispatch ke database.', 'Sinkronisasi Gagal');
-      });
+    supabaseDb.createUser(newUser).catch(e => console.warn('[Supabase] Error saving dispatch account:', e));
 
     toast.success(`Akun Dispatch ${newUser.name} berhasil didaftarkan! Terbitkan token reset sekali pakai di Manajemen User untuk aktivasi aman.`, 'Registrasi Sukses');
     return { success: true, user: newUser };
@@ -5168,20 +3610,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: new Date().toISOString()
       };
       setContractors(prev => [...prev, matchedContractor!]);
-      const createdContractorId = matchedContractor.id;
-      void supabaseDb
-        .createContractor(matchedContractor)
-        .then(res => {
-          if (!res.success) {
-            throw new Error(res.error?.message || 'Gagal menyimpan kontraktor baru ke Supabase.');
-          }
-        })
-        .catch(e => {
-          console.warn('[Supabase] Error saving contractor:', e);
-          setContractors(prev => prev.filter(c => c.id !== createdContractorId));
-          setSyncStatus('ERROR');
-          toast.error(e?.message || 'Gagal menyimpan kontraktor baru ke database.', 'Sinkronisasi Gagal');
-        });
+      supabaseDb.createContractor(matchedContractor).catch(e => console.warn('[Supabase] Error saving contractor:', e));
       addAuditLog(
         'Contractor Auto-Registered with Leader',
         'ui_config',
@@ -5191,25 +3620,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       // Ensure area is added to contractor coverage if not already there
       if (data.area && !matchedContractor.coverageAreas.some(a => a.toLowerCase() === data.area.toLowerCase())) {
-        const previousContractorObj = { ...matchedContractor };
         const updatedAreas = [...matchedContractor.coverageAreas, data.area];
         const updatedContractorObj = { ...matchedContractor, coverageAreas: updatedAreas, leaderName: matchedContractor.leaderName || cleanName };
         setContractors(prev =>
           prev.map(c => c.id === matchedContractor!.id ? updatedContractorObj : c)
         );
-        void supabaseDb
-          .updateContractor(matchedContractor.id, updatedContractorObj)
-          .then(res => {
-            if (!res.success) {
-              throw new Error(res.error?.message || 'Gagal memperbarui area cakupan kontraktor di Supabase.');
-            }
-          })
-          .catch(e => {
-            console.warn('[Supabase] Error updating contractor:', e);
-            setContractors(prev => prev.map(c => (c.id === previousContractorObj.id ? previousContractorObj : c)));
-            setSyncStatus('ERROR');
-            toast.error(e?.message || 'Gagal memperbarui area kontraktor ke database.', 'Sinkronisasi Gagal');
-          });
+        supabaseDb.updateContractor(matchedContractor.id, updatedContractorObj).catch(e => console.warn('[Supabase] Error updating contractor:', e));
       }
     }
 
@@ -5229,19 +3645,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setUsers(prev => [...prev, newUser]);
-    void supabaseDb
-      .createUser(newUser)
-      .then(res => {
-        if (!res.success) {
-          throw new Error(res.error?.message || 'Gagal menyimpan akun Leader ke Supabase.');
-        }
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error saving leader user:', e);
-        setUsers(prev => prev.filter(u => u.id !== newUser.id));
-        setSyncStatus('ERROR');
-        toast.error(e?.message || 'Gagal menyimpan akun Leader ke database.', 'Sinkronisasi Gagal');
-      });
+    supabaseDb.createUser(newUser).catch(e => console.warn('[Supabase] Error saving leader user:', e));
 
     // Update contractor's leader if empty
     setContractors(prev =>
@@ -5254,91 +3658,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true, user: newUser };
   };
 
-  const registerInstallerAccount = async (data: {
-    name: string;
-    username: string;
-    phone: string;
-    email?: string;
-    area?: string;
-  }): Promise<{ success: boolean; user?: User; error?: string }> => {
-    // Strict RBAC Separation: ONLY Leader may register new Installer accounts within their contractor & area scope
-    if (currentUser.role !== 'leader') {
-      const err =
-        currentUser.role === 'super_admin'
-          ? 'Akses Ditolak: Pendaftaran akun Installer baru dilakukan oleh Leader melalui modul Management Installer.'
-          : 'Akses Ditolak: Hanya Leader yang berwenang mendaftarkan akun Installer baru.';
-      addAuditLog(
-        'Unauthorized Installer Registration Blocked',
-        'auth',
-        'installer',
-        `Ditolak: ${currentUser.name} (${currentUser.role}) mencoba mendaftarkan akun Installer.`
-      );
-      toast.error(err, 'Akses Ditolak');
-      return { success: false, error: err };
+  const registerInstallerAccount = (data: { name: string; username: string; phone: string; email?: string }) => {
+    // Both Leader (for their contractor/area) and Super Admin can register installers
+    if (currentUser.role !== 'leader' && currentUser.role !== 'super_admin') {
+      toast.error('Hanya Leader / Korlap atau Super Admin yang berwenang mendaftarkan Installer.', 'Akses Ditolak');
+      return { success: false, error: 'Hanya Leader / Korlap atau Super Admin yang berwenang mendaftarkan Installer.' };
     }
 
     const cleanName = data.name.trim().replace(/\s+/g, ' ');
     const cleanUsername = data.username.trim().toLowerCase().replace(/\s+/g, '');
-    const cleanEmail = data.email?.trim().toLowerCase() || '';
-    const cleanPhone = data.phone.trim();
-    if (!cleanName || !cleanUsername || !cleanPhone) {
-      return { success: false, error: 'Nama lengkap, username login, dan nomor WhatsApp wajib diisi.' };
+    if (!cleanName || !cleanUsername) {
+      return { success: false, error: 'Nama lengkap dan username login wajib diisi.' };
     }
 
-    // Check uniqueness of name, username, and email across non-deleted users
+    // Check uniqueness of both name and username across all registered users
     const isNameTaken = users.some(u => !u.isDeleted && u.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanName.toLowerCase());
     const isUsernameTaken = users.some(u => !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername);
-    const isEmailTaken = Boolean(
-      cleanEmail && users.some(u => !u.isDeleted && (u.email || '').trim().toLowerCase() === cleanEmail)
-    );
 
-    if (isNameTaken || isUsernameTaken || isEmailTaken) {
-      const err = 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.';
+    if (isNameTaken || isUsernameTaken) {
+      const err = 'AKUN SUDAH TERDAFTAR – Nama atau username sudah digunakan.';
       toast.error(err, 'Registrasi Ditolak');
       return { success: false, error: err };
     }
 
     // Contractor and Area strictly locked to Leader's authorized scope
-    const contractorObj = contractors.find(c =>
-      isContractorScopeMatchClient(currentUser.contractorId, currentUser.contractor, c.id, c.name)
-    );
-    const contractorName = (currentUser.contractor || contractorObj?.name || '').trim();
-    const contractorId = currentUser.contractorId || contractorObj?.id;
-    const requestedArea = (data.area || '').trim();
-    const leaderArea = (currentUser.area || '').trim();
-
-    if (!contractorName) {
-      const err = 'Scope kontraktor Leader belum ditetapkan. Hubungi Superadmin sebelum mendaftarkan Installer.';
-      toast.error(err, 'Scope Tidak Lengkap');
-      return { success: false, error: err };
-    }
-
-    if (requestedArea && leaderArea) {
-      const rLow = requestedArea.toLowerCase();
-      const lLow = leaderArea.toLowerCase();
-      if (rLow !== lLow && !rLow.includes(lLow) && !lLow.includes(rLow)) {
-        const err = `Area "${requestedArea}" berada di luar cakupan area Leader (${leaderArea}).`;
-        toast.error(err, 'Scope Area Ditolak');
-        return { success: false, error: err };
-      }
-    }
-
-    const assignedArea = requestedArea || leaderArea || contractorObj?.coverageAreas[0] || '';
-    if (!assignedArea) {
-      const err = 'Area operasional Leader belum ditetapkan. Hubungi Superadmin sebelum mendaftarkan Installer.';
-      toast.error(err, 'Area Wajib Ditetapkan');
-      return { success: false, error: err };
-    }
+    const contractorName = currentUser.role === 'leader'
+      ? (currentUser.contractor || '')
+      : (contractors[0]?.name || '');
+    const contractorObj = contractors.find(c => c.name === contractorName);
+    const assignedArea = currentUser.role === 'leader'
+      ? (currentUser.area || contractorObj?.coverageAreas[0] || '')
+      : (contractorObj?.coverageAreas[0] || '');
 
     const newUser: User = {
       id: 'u-' + Date.now(),
       name: cleanName,
       username: cleanUsername,
-      email: cleanEmail || `${cleanUsername}@installer.morajaws.net`,
-      phone: cleanPhone,
+      email: data.email?.trim() || `${cleanUsername}@installer.morajaws.net`,
+      phone: data.phone.trim(),
       role: 'installer',
       contractor: contractorName,
-      contractorId,
+      contractorId: contractorObj?.id,
       area: assignedArea,
       active: true,
       mustChangePassword: true,
@@ -5346,27 +3706,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setUsers(prev => [...prev, newUser]);
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.createUser(newUser);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menyimpan akun Installer ke Supabase.');
-      }
-      const persistedUser = res.data ? { ...newUser, ...res.data } : newUser;
-      setUsers(prev => prev.map(u => (u.id === newUser.id ? persistedUser : u)));
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Installer Account Registered', 'auth', persistedUser.id, `Leader ${currentUser.name} registered Installer: ${persistedUser.name} under ${contractorName} (${assignedArea})`);
-      toast.success('BERHASIL – Akun Installer berhasil dibuat dan tersimpan ke Supabase PostgreSQL.', 'Registrasi Sukses');
-      return { success: true, user: persistedUser };
-    } catch (e: any) {
-      console.warn('[Supabase] Error saving installer user:', e);
-      setUsers(prev => prev.filter(u => u.id !== newUser.id));
-      setSyncStatus('ERROR');
-      const msg = e?.message || 'Gagal menyimpan akun Installer ke database.';
-      toast.error(msg, 'Sinkronisasi Gagal');
-      return { success: false, error: msg };
-    }
+    supabaseDb.createUser(newUser).catch(e => console.warn('[Supabase] Error saving installer user:', e));
+    addAuditLog('Installer Account Registered', 'auth', newUser.id, `${currentUser.name} registered Installer: ${newUser.name} under ${contractorName} (${assignedArea})`);
+
+    toast.success('BERHASIL – Akun Installer berhasil dibuat.', 'Registrasi Sukses');
+    return { success: true, user: newUser };
   };
 
   const toggleUserStatus = (userId: string): { success: boolean; error?: string } => {
@@ -5375,27 +3719,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: 'Akses Ditolak: Hanya Super Admin yang berwenang mengubah status aktif akun pengguna.' };
     }
     const targetUser = users.find(u => u.id === userId);
-    if (!targetUser) {
-      return { success: false, error: 'Akun pengguna tidak ditemukan.' };
+    if (targetUser) {
+      supabaseDb.updateUser(targetUser.id, { active: !targetUser.active }).catch(e => console.warn('[Supabase] Error toggling user status:', e));
     }
-    const previousActive = Boolean(targetUser.active);
-    const nextActive = !previousActive;
-    void supabaseDb
-      .updateUser(targetUser.id, { active: nextActive })
-      .then(res => {
-        if (!res.success) {
-          throw new Error(res.error?.message || 'Gagal mengubah status akun di Supabase.');
-        }
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error toggling user status:', e);
-        setUsers(prev => prev.map(u => (u.id === targetUser.id ? { ...u, active: previousActive } : u)));
-        setSyncStatus('ERROR');
-        toast.error(e?.message || 'Gagal memperbarui status akun di database.', 'Sinkronisasi Gagal');
-      });
     setUsers(prev =>
       prev.map(u => {
         if (u.id !== userId) return u;
+        const nextActive = !u.active;
         addAuditLog('User Status Changed', 'auth', u.id, `Status akun ${u.name} diubah menjadi ${nextActive ? 'Aktif' : 'Nonaktif'}`);
         toast.info(`Status akun ${u.name} diubah menjadi ${nextActive ? 'Aktif' : 'Nonaktif'}.`, 'Status Akun Diubah');
         return { ...u, active: nextActive };
@@ -5411,23 +3741,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: 'Akses Ditolak: Hanya Super Admin yang berwenang mereset kata sandi akun pengguna.' };
     }
     const targetUser = users.find(u => u.id === userId);
-    if (!targetUser) {
-      return { success: false, error: 'Akun pengguna tidak ditemukan.' };
+    if (targetUser) {
+      supabaseDb.resetUserPassword(targetUser.id).catch(e => console.warn('[Supabase] Error resetting user password:', e));
     }
-    const previousMustChange = Boolean(targetUser.mustChangePassword);
-    void supabaseDb
-      .resetUserPassword(targetUser.id)
-      .then(res => {
-        if (!res.success) {
-          throw new Error(res.error?.message || 'Gagal mereset kata sandi pengguna di Supabase.');
-        }
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error resetting user password:', e);
-        setUsers(prev => prev.map(u => (u.id === targetUser.id ? { ...u, mustChangePassword: previousMustChange } : u)));
-        setSyncStatus('ERROR');
-        toast.error(e?.message || 'Gagal mencabut sesi / reset sandi pengguna di database.', 'Sinkronisasi Gagal');
-      });
     setUsers(prev =>
       prev.map(u => {
         if (u.id !== userId) return u;
@@ -5710,18 +4026,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Technical Report Submission
-  const saveTechnicalReport = async (
+  const saveTechnicalReport = (
     ticketId: string,
     reportData: Omit<TechnicalReport, 'id' | 'ticketId' | 'submittedAt' | 'submittedBy'>
-  ): Promise<{ success: boolean; error?: string; code?: string }> => {
+  ) => {
     const ticket = getTicketById(ticketId);
     if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
 
-    // Installer MUST record live Camera + GPS Check-In before saving report
-    if (currentUser.role === 'installer' && !ticket.checkInAt) {
-      const msg = 'Anda wajib melakukan Check-In (Live Camera + GPS) terlebih dahulu sebelum menyimpan laporan.';
-      toast.error(msg, 'Check-In Diperlukan');
-      return { success: false, code: 'CHECK_IN_REQUIRED', error: msg };
+    // App Flow 5: Installer MUST record persisted PROGRESS LiveChat check-in (WO ID + User ID) before saving report
+    if (currentUser.role === 'installer') {
+      const targetWoUpper = String(ticket.woNumber || '').trim().toUpperCase();
+      const myUid = String(currentUser.id || '').trim();
+      const hasPersistedProgress = Boolean(
+        myUid &&
+          ticketMessages.some(m => {
+            if (!m || !m.id) return false;
+            const msgId = String(m.id).trim();
+            if (!msgId || msgId.startsWith('temp_') || msgId.startsWith('pending_') || msgId.startsWith('local_offline_')) {
+              return false;
+            }
+            if ((m as any)._offlineSyncStatus === 'pending' || (m as any).status === 'failed' || (m as any).status === 'pending') {
+              return false;
+            }
+            const woMatch =
+              m.ticketId === ticket.id ||
+              (targetWoUpper && String(m.woNumber || '').trim().toUpperCase() === targetWoUpper);
+            if (!woMatch) return false;
+            return String(m.senderId || '').trim() === myUid && isProgressCategory(m.category);
+          })
+      );
+      if (!ticket.checkInAt || !hasPersistedProgress) {
+        const msg = 'Anda wajib melakukan Check-in terlebih dahulu dengan mengirim pesan LiveChat ber-kategori PROGRESS sebelum menyimpan laporan.';
+        toast.error(msg, 'Check-in PROGRESS Diperlukan');
+        return { success: false, code: 'CHECK_IN_REQUIRED', error: msg };
+      }
     }
 
     const now = new Date().toISOString();
@@ -5767,31 +4105,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    const prevTicketSnapshot = ticket;
-    const nextInstallerStatus: TicketStatusWOInstaller = reportData.workResult === 'Tidak Berhasil'
-      ? 'Failed / Cancelled'
-      : reportData.workResult === 'Pekerjaan Tertunda'
-      ? 'Pending Technical'
-      : 'Completed';
+    setTickets(prev =>
+      prev.map(t => {
+        if (t.id !== ticketId) return t;
+        const nextInstallerStatus = reportData.workResult === 'Tidak Berhasil'
+          ? 'Failed / Cancelled'
+          : reportData.workResult === 'Pekerjaan Tertunda'
+          ? 'Pending Technical'
+          : 'Completed';
 
-    const updatedWithReport: Ticket = {
-      ...ticket,
-      technicalReport: report,
-      statusWOInstaller: nextInstallerStatus,
-      statusWOAgent: 'In Progress',
-      approvalStatus: 'BUTUH APPROVAL',
-      checkOutAt: checkOutAtVal,
-      workDurationMinutes: workDurationMinVal,
-      workDurationFormatted: workDurationStrVal,
-      workSessionStatus: workSessionStatusVal,
-      workSessions: updatedSessions,
-      _offlineSyncStatus: !isOnline ? 'pending' : 'synced',
-      _offlineLastModified: now,
-      updatedAt: now,
-      updatedBy: currentUser.name
-    };
-
-    setTickets(prev => prev.map(t => (t.id === ticketId ? updatedWithReport : t)));
+        return {
+          ...t,
+          technicalReport: report,
+          statusWOInstaller: nextInstallerStatus,
+          statusWOAgent: nextInstallerStatus === 'Completed' ? 'Resolved' : t.statusWOAgent,
+          checkOutAt: checkOutAtVal,
+          workDurationMinutes: workDurationMinVal,
+          workDurationFormatted: workDurationStrVal,
+          workSessionStatus: workSessionStatusVal,
+          workSessions: updatedSessions,
+          _offlineSyncStatus: !isOnline ? 'pending' : 'synced',
+          _offlineLastModified: now,
+          updatedAt: now,
+          updatedBy: currentUser.name
+        };
+      })
+    );
 
     const activity: TicketActivity = {
       id: 'act-' + Date.now(),
@@ -5814,38 +4153,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         action: 'REPORT',
         summary: `Laporan Teknis WO ${ticket.woNumber} (${report.workResult})`,
         payload: { ticketId, report },
-        baseUpdatedAt: ticket.updatedAt,
         user: { id: currentUser.id, name: currentUser.name, role: currentUser.role }
       }).catch(e => console.warn('Offline report enqueue error', e));
-      toast.warning(`Laporan teknis WO ${ticket.woNumber} tersimpan offline di antrean lokal.`, 'Laporan Offline');
-      return { success: true };
+      toast.warning(`Laporan teknis WO ${ticket.woNumber} tersimpan offline di IndexedDB lokal.`, 'Laporan Offline');
     }
 
-    // Persist report authoritatively to Supabase PostgreSQL (await confirmation before success feedback)
+    // Persist report to Supabase PostgreSQL
+    const updatedWithReport: Ticket = {
+      ...ticket,
+      technicalReport: report,
+      statusWOInstaller: reportData.workResult === 'Tidak Berhasil' ? 'Failed / Cancelled' : reportData.workResult === 'Pekerjaan Tertunda' ? 'Pending Technical' : 'Completed',
+      statusWOAgent: 'In Progress',
+      approvalStatus: 'BUTUH APPROVAL',
+      checkOutAt: checkOutAtVal,
+      workDurationMinutes: workDurationMinVal,
+      workDurationFormatted: workDurationStrVal,
+      workSessionStatus: workSessionStatusVal,
+      workSessions: updatedSessions,
+      _offlineSyncStatus: !isOnline ? 'pending' : 'synced',
+      _offlineLastModified: now,
+      updatedAt: now,
+      updatedBy: currentUser.name
+    };
+
     setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.updateWorkOrder(ticketId, updatedWithReport);
-      if (!res.success) {
-        const errMsg = res.error?.message || 'Error';
-        setTickets(prev => prev.map(t => (t.id === ticketId ? prevTicketSnapshot : t)));
+    supabaseDb.updateWorkOrder(ticketId, updatedWithReport)
+      .then((res) => {
+        if (!res.success) {
+          setSyncStatus('ERROR');
+          toast.error('Gagal menyimpan laporan teknis ke Supabase PostgreSQL: ' + (res.error?.message || 'Error'), 'Penyimpanan Gagal');
+          return;
+        }
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        toast.success(`Laporan teknis lapangan untuk WO ${ticket.woNumber} berhasil disimpan (BUTUH APPROVAL).`, 'Laporan Teknis Tersimpan');
+      })
+      .catch(err => {
         setSyncStatus('ERROR');
-        toast.error('Gagal menyimpan laporan teknis ke Supabase PostgreSQL: ' + errMsg, 'Penyimpanan Gagal');
-        return { success: false, error: errMsg };
-      }
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      toast.success(`Laporan teknis lapangan untuk WO ${ticket.woNumber} berhasil disimpan (BUTUH APPROVAL).`, 'Laporan Teknis Tersimpan');
-      return { success: true };
-    } catch (err: any) {
-      const errMsg = err?.message || String(err);
-      setTickets(prev => prev.map(t => (t.id === ticketId ? prevTicketSnapshot : t)));
-      setSyncStatus('ERROR');
-      toast.error('Gagal menyimpan laporan teknis ke Supabase PostgreSQL: ' + errMsg, 'Penyimpanan Gagal');
-      return { success: false, error: errMsg };
-    }
+        if (!isOnline) {
+          toast.warning(`Laporan teknis WO ${ticket.woNumber} tersimpan offline di IndexedDB lokal.`, 'Laporan Offline');
+        } else {
+          toast.error('Gagal menyimpan laporan teknis ke Supabase PostgreSQL: ' + (err?.message || err), 'Penyimpanan Gagal');
+        }
+      });
+
+    // Also persist report to backend API
+    fetch(`/api/tickets/${ticketId}/report`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ report })
+    }).catch(e => console.error('Error saving technical report to server:', e));
+
+    return { success: true };
   };
 
   const isInstallerMatch = (ticketInstaller: string | undefined, installerName: string): boolean => {
@@ -5945,8 +4304,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         entityId: ticketId,
         action: 'STATUS_CHANGE',
         summary: `Mulai Kerjakan WO ${ticket.woNumber}`,
-        payload: { ticketId, updates: workStartUpdates },
-        baseUpdatedAt: ticket.updatedAt,
+        payload: workStartUpdates,
         user: { id: currentUser.id, name: currentUser.name, role: currentUser.role }
       }).catch(e => console.warn('Offline startWork enqueue error', e));
       await saveTicketsOffline([updatedTicket]).catch(() => {});
@@ -5994,7 +4352,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reasonReportLabel?: string;
       rootcauseId?: string;
       rootcauseLabel?: string;
-      idempotencyKey?: string;
       technicalTelemetry?: {
         opticalPowerDbm?: string;
         fatRedamanDbm?: string;
@@ -6008,27 +4365,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         customerConsentConfirmed?: boolean;
       };
     }
-  ): Promise<{
-    success: boolean;
-    error?: string;
-    code?: string;
-    errorTitle?: string;
-    failureReason?: string;
-    report?: ProgressReportEntry;
-  }> => {
+  ): Promise<{ success: boolean; error?: string; code?: string; report?: ProgressReportEntry }> => {
     const ticket = getTicketById(ticketId);
     if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
 
-    if (progressReportInFlightRef.current.has(ticketId)) {
-      return {
-        success: false,
-        code: 'IN_FLIGHT',
-        error: 'Pengiriman laporan Check-Out sedang diproses. Mohon tunggu...'
-      };
-    }
-    progressReportInFlightRef.current.add(ticketId);
-
-    try {
     // 1. Strict Installer Assignment Verification & Check-in Requirement (App Flow 5)
     if (currentUser.role === 'installer') {
       const myId = currentUser.id || '';
@@ -6048,27 +4388,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
 
-      if (!ticket.checkInAt) {
-        const msg = 'Anda wajib melakukan Check-In (Live Camera + GPS) terlebih dahulu sebelum menyimpan laporan.';
-        toast.error(msg, 'Check-In Diperlukan');
+      const targetWoUpper = String(ticket.woNumber || '').trim().toUpperCase();
+      const hasPersistedProgress = Boolean(
+        myId &&
+          ticketMessages.some(m => {
+            if (!m || !m.id) return false;
+            const msgId = String(m.id).trim();
+            if (!msgId || msgId.startsWith('temp_') || msgId.startsWith('pending_') || msgId.startsWith('local_offline_')) {
+              return false;
+            }
+            if ((m as any)._offlineSyncStatus === 'pending' || (m as any).status === 'failed' || (m as any).status === 'pending') {
+              return false;
+            }
+            const woMatch =
+              m.ticketId === ticket.id ||
+              (targetWoUpper && String(m.woNumber || '').trim().toUpperCase() === targetWoUpper);
+            if (!woMatch) return false;
+            return String(m.senderId || '').trim() === myId && isProgressCategory(m.category);
+          })
+      );
+
+      if (!ticket.checkInAt || !hasPersistedProgress) {
+        const msg = 'Anda wajib melakukan Check-in terlebih dahulu dengan mengirim pesan LiveChat ber-kategori PROGRESS sebelum menyimpan laporan.';
+        toast.error(msg, 'Check-in PROGRESS Diperlukan');
         return {
           success: false,
           code: 'CHECK_IN_REQUIRED',
           error: msg
         };
       }
-      // Completed requires 3 mandatory slots; Unsuccess (Pending/Reschedule/Cancel) requires >= 4 valid slots incl. 3 mandatory
-      const candidateSlots = Array.isArray(data.technicalTelemetry?.photoSlots)
+      // Check-out requires >= 3 uploaded & storage-verified physical photo evidence slots
+      const candidateSlots = Array.isArray(data.technicalTelemetry?.photoSlots) && data.technicalTelemetry!.photoSlots!.length > 0
         ? data.technicalTelemetry!.photoSlots!
         : (Array.isArray(ticket.technicalReport?.photoSlots) ? ticket.technicalReport!.photoSlots! : []);
-      const evidenceReq = evaluateReportPhotoEvidenceRequirement(candidateSlots, data.reportStatus);
-      if (!evidenceReq.isReady) {
-        const msg = evidenceReq.errorMessage || buildPhotoEvidenceIncompleteErrorMessage(evidenceReq.evaluation);
+      const verifiedPhotoCount = candidateSlots.filter(slot => {
+        if (!slot || typeof slot.url !== 'string') return false;
+        const url = slot.url.trim();
+        if (!url || url.startsWith('data:')) return false;
+        const isPersistedUrl =
+          url.startsWith('/uploads/') ||
+          url.includes('/api/storage/public/') ||
+          url.startsWith('https://') ||
+          url.startsWith('http://');
+        if (!isPersistedUrl) return false;
+        return Boolean((slot.storagePath && slot.storagePath.trim()) || slot.uploadedAt);
+      }).length;
+      if (verifiedPhotoCount < 3) {
+        const msg = `Check-out membutuhkan minimal 3 foto bukti fisik yang berhasil diunggah ke server (terunggah ${verifiedPhotoCount}/3).`;
+        toast.error(msg, 'Bukti Foto Wajib Kurang');
         return {
           success: false,
           code: 'PHOTO_EVIDENCE_INCOMPLETE',
-          errorTitle: evidenceReq.errorTitle,
-          failureReason: evidenceReq.failureReason,
           error: msg
         };
       }
@@ -6277,26 +4647,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     if (!isOnline) {
-      const offlineIdempotencyKey = ensureMutationIdempotencyKey({
-        explicitKey: data.idempotencyKey,
-        action: 'REPORT',
-        entityId: ticketId,
-        actorId: currentUser.id,
-        createdAt: now
-      });
       enqueueChange({
         entity: 'technical_report',
         entityId: ticketId,
         action: 'REPORT',
         summary: `Progress Report WO ${ticket.woNumber} (${finalStatusName})`,
-        payload: {
-          ticketId,
-          entry: { ...entry, idempotencyKey: offlineIdempotencyKey },
-          idempotencyKey: offlineIdempotencyKey,
-          technicalTelemetry: data.technicalTelemetry
-        },
-        idempotencyKey: offlineIdempotencyKey,
-        baseUpdatedAt: ticket.updatedAt,
+        payload: { ticketId, entry },
         user: { id: currentUser.id, name: currentUser.name, role: currentUser.role }
       }).catch(e => console.warn('Offline progress report enqueue error', e));
     }
@@ -6305,11 +4661,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       if (isOnline) {
         setSyncStatus('SYNCING');
-        const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/progress-report`, {
+        const resp = await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/progress-report`, {
           method: 'POST',
           headers: getAuthHeaders(),
-          timeoutMs: HEAVY_API_TIMEOUT_MS,
-          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS }),
           body: JSON.stringify({
             entry,
             status: nextInstallerStatus,
@@ -6318,26 +4672,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             reportStatusLabel: finalStatusName,
             reasonReportId: finalReasonId,
             reasonReportLabel: finalReasonName,
-            idempotencyKey: data.idempotencyKey,
             technicalTelemetry: data.technicalTelemetry
           })
         });
-        const json = apiRes.data;
-        if (!apiRes.ok || !json || json.success !== true) {
+        const json = await resp.json().catch(() => null);
+        if (!resp.ok || !json || json.success !== true) {
           setTickets(prev => prev.map(t => (t.id === ticketId ? ticket : t)));
-          const errCode = apiRes.code || json?.code || `HTTP_${apiRes.status}`;
-          const errMsg = apiRes.error || json?.error || json?.message || 'Gagal menyimpan progress report ke server.';
+          const errCode = json?.code || `HTTP_${resp.status}`;
+          const errMsg = json?.error || json?.message || 'Gagal menyimpan progress report ke server.';
           setSyncStatus('ERROR');
-          if (errCode !== 'PHOTO_EVIDENCE_INCOMPLETE' && errCode !== 'CHECK_IN_REQUIRED') {
-            toast.error('Gagal menyimpan progress report ke Supabase PostgreSQL: ' + errMsg, 'Penyimpanan Gagal');
-          }
-          return {
-            success: false,
-            code: errCode,
-            errorTitle: json?.errorTitle,
-            failureReason: json?.failureReason,
-            error: errMsg
-          };
+          toast.error('Gagal menyimpan progress report ke Supabase PostgreSQL: ' + errMsg, 'Penyimpanan Gagal');
+          return { success: false, code: errCode, error: errMsg };
         }
         if (json.ticket && json.ticket.id) {
           setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...json.ticket } : t)));
@@ -6359,12 +4704,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setTickets(prev => prev.map(t => (t.id === ticketId ? ticket : t)));
       setSyncStatus('ERROR');
       console.error('Failed writing progress report to server:', err);
-      const formattedErr = formatApiTransportError(err, 'Gagal menyimpan ke Supabase PostgreSQL').message;
-      toast.error('Gagal menyimpan progress report ke Supabase PostgreSQL: ' + formattedErr, 'Penyimpanan Gagal');
-      return { success: false, error: formattedErr };
-    }
-    } finally {
-      progressReportInFlightRef.current.delete(ticketId);
+      toast.error('Gagal menyimpan progress report ke Supabase PostgreSQL: ' + (err?.message || err), 'Penyimpanan Gagal');
+      return { success: false, error: err?.message || 'Gagal menyimpan ke Supabase PostgreSQL' };
     }
   };
 
@@ -6407,21 +4748,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
-      const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence`, {
+      const resp = await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence`, {
         method: 'POST',
         headers: getAuthHeaders(),
-        timeoutMs: 27_000,
-        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 27_000 }),
         body: JSON.stringify({
           ...payload,
           woNumber: payload.woNumber || ticket.woNumber
         })
       });
-      const json = apiRes.data;
-      if (!apiRes.ok || !json || json.success !== true) {
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok || !json || json.success !== true) {
         return {
           success: false,
-          error: apiRes.error || json?.error || `Upload foto gagal (HTTP ${apiRes.status}).`
+          error: json?.error || `Upload foto gagal (HTTP ${resp.status}).`
         };
       }
 
@@ -6440,78 +4779,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: any) {
       return {
         success: false,
-        error: formatApiTransportError(err, 'Koneksi gagal saat mengunggah foto bukti.').message
-      };
-    }
-  };
-
-  const checkInWorkOrder = async (
-    ticketId: string,
-    payload: {
-      latitude: number;
-      longitude: number;
-      gpsAccuracyMeters?: number;
-      altitudeMeters?: number;
-      headingDeg?: number;
-      speedMps?: number;
-      locationSource?: string;
-      permissionStatus?: string;
-      clientCaptureId?: string;
-      photoSlotId?: string;
-      fieldNotes?: string;
-    }
-  ) => {
-    const ticket = getTicketById(ticketId);
-    if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
-    if (!isOnline) {
-      return {
-        success: false,
-        error: 'Check-In membutuhkan koneksi aktif agar koordinat & bukti kamera tercatat di server.'
-      };
-    }
-
-    try {
-      const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/check-in`, {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        timeoutMs: HEAVY_API_TIMEOUT_MS,
-        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS }),
-        body: JSON.stringify(payload)
-      });
-      const json = apiRes.data;
-      if (!apiRes.ok || !json || json.success !== true) {
-        return {
-          success: false,
-          code: apiRes.code || json?.code,
-          error: apiRes.error || json?.error || `Check-In gagal (HTTP ${apiRes.status}).`
-        };
-      }
-
-      if (json.ticket && json.ticket.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...json.ticket } : t)));
-      }
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-
-      if (!json.deduplicated) {
-        const checkInTs = json.ticket?.checkInAt || new Date().toISOString();
-        addAuditLog(
-          'Installer Check-in Recorded',
-          'ticket',
-          ticketId,
-          `Teknisi ${currentUser.name} check-in kamera & GPS pada WO ${ticket.woNumber} (${formatJakartaTimestamp(checkInTs)})`
-        );
-      }
-
-      return {
-        success: true,
-        deduplicated: Boolean(json.deduplicated),
-        ticket: json.ticket
-      };
-    } catch (err: any) {
-      return {
-        success: false,
-        error: formatApiTransportError(err, 'Koneksi gagal saat menyimpan Check-In ke server.').message
+        error: err?.message || 'Koneksi gagal saat mengunggah foto bukti.'
       };
     }
   };
@@ -6530,20 +4798,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     try {
-      const apiRes = await apiFetchJson<any>(
+      const resp = await fetch(
         `/api/tickets/${encodeURIComponent(ticketId)}/photo-evidence/${encodeURIComponent(slotKey)}`,
         {
           method: 'DELETE',
-          headers: getAuthHeaders(),
-          timeoutMs: DEFAULT_API_TIMEOUT_MS,
-          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
+          headers: getAuthHeaders()
         }
       );
-      const json = apiRes.data;
-      if (!apiRes.ok || !json || json.success !== true) {
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok || !json || json.success !== true) {
         return {
           success: false,
-          error: apiRes.error || json?.error || `Gagal menghapus foto bukti (HTTP ${apiRes.status}).`
+          error: json?.error || `Gagal menghapus foto bukti (HTTP ${resp.status}).`
         };
       }
       if (json.ticket && json.ticket.id) {
@@ -6558,214 +4824,137 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (err: any) {
       return {
         success: false,
-        error: formatApiTransportError(err, 'Koneksi gagal saat menghapus foto bukti.').message
+        error: err?.message || 'Koneksi gagal saat menghapus foto bukti.'
       };
     }
   };
 
-  const verifyTechnicalReport = async (
+  const submitKendalaReport = async (
     ticketId: string,
-    remarks: string
-  ): Promise<{ success: boolean; error?: string }> => {
-    if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
-      return { success: false, error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang memverifikasi laporan.' };
+    payload: {
+      reasonId?: string;
+      reasonLabel?: string;
+      description: string;
+      fileData: string;
+      fileName: string;
+      mimeType: string;
+      targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
+    }
+  ) => {
+    const ticket = getTicketById(ticketId);
+    if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
+    if (!isOnline) {
+      return {
+        success: false,
+        error: 'Perangkat offline. Pengiriman laporan kendala & foto bukti membutuhkan koneksi internet.'
+      };
     }
 
-    const remarksCheck = validateMandatoryRemarks(remarks);
-    if (!remarksCheck.valid) {
-      return { success: false, error: remarksCheck.error || 'Remarks wajib diisi.' };
-    }
+    try {
+      setSyncStatus('SYNCING');
+      const resp = await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/kendala-report`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload)
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok || !json || json.success !== true) {
+        setSyncStatus('ERROR');
+        const errMsg = json?.error || `Gagal mengirim laporan kendala (HTTP ${resp.status}).`;
+        toast.error(errMsg, 'Laporan Kendala Gagal');
+        return {
+          success: false,
+          error: errMsg
+        };
+      }
 
+      if (json.ticket && json.ticket.id) {
+        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...json.ticket } : t)));
+      }
+      if (json.liveChatMessage && json.liveChatMessage.id) {
+        setTicketMessages(prev => {
+          if (prev.some(m => m.id === json.liveChatMessage.id)) return prev;
+          return [...prev, json.liveChatMessage];
+        });
+      }
+      setSyncStatus('SAVED');
+      setLastSyncTime(new Date().toISOString());
+      scheduleKpiRefreshRef.current?.();
+      toast.success(
+        `Laporan kendala & foto bukti WO ${ticket.woNumber} berhasil dikirim ke Leader & Dispatch.`,
+        'Laporan Kendala Terkirim'
+      );
+      return {
+        success: true,
+        kendalaReport: json.kendalaReport,
+        ticket: json.ticket
+      };
+    } catch (err: any) {
+      setSyncStatus('ERROR');
+      const errMsg = err?.message || 'Koneksi gagal saat mengirim laporan kendala.';
+      toast.error(errMsg, 'Laporan Kendala Gagal');
+      return {
+        success: false,
+        error: errMsg
+      };
+    }
+  };
+
+  const verifyTechnicalReport = (ticketId: string) => {
+    if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') return;
     const target = tickets.find(t => t.id === ticketId);
-    if (!target || !target.technicalReport) {
-      return { success: false, error: 'Laporan teknis pada Work Order tidak ditemukan.' };
-    }
-
-    const now = new Date().toISOString();
-    const verifiedEntry = {
-      id: `ver_${target.id}_${Date.now()}`,
-      ticketId: target.id,
-      woNumber: target.woNumber,
-      actionType: 'VERIFIED' as const,
-      previousStatus: target.technicalReport.verifiedByDispatch ? 'TERVERIFIKASI' : 'BELUM VERIFIKASI',
-      newStatus: 'TERVERIFIKASI',
-      remarks: remarksCheck.trimmed,
-      actorUserId: currentUser.id,
-      actorUsername: currentUser.username,
-      actorName: currentUser.name,
-      actorRole: currentUser.role,
-      timestamp: now
-    };
+    if (!target || !target.technicalReport) return;
 
     const verifiedTicket: Ticket = {
       ...target,
       technicalReport: {
         ...target.technicalReport,
         verifiedByDispatch: true,
-        verifiedAt: now,
-        verifiedBy: currentUser.name,
-        verifiedById: currentUser.id,
-        verificationNotes: remarksCheck.trimmed
-      },
-      verificationNotes: remarksCheck.trimmed,
-      verificationHistory: [verifiedEntry, ...(Array.isArray(target.verificationHistory) ? target.verificationHistory : [])],
-      updatedAt: now,
-      updatedBy: currentUser.name
+        verifiedAt: new Date().toISOString(),
+        verifiedBy: currentUser.name
+      }
     };
 
-    setTickets(prev => prev.map(t => (t.id === ticketId ? verifiedTicket : t)));
+    setTickets(prev =>
+      prev.map(t => (t.id === ticketId ? verifiedTicket : t))
+    );
+    addAuditLog('Report Verified', 'ticket', ticketId, `Dispatch ${currentUser.name} verified technician work report`);
 
-    try {
-      setSyncStatus('SYNCING');
-      const res = await supabaseDb.verifyWorkOrderReport(verifiedTicket.id, remarksCheck.trimmed);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Verifikasi gagal');
-      }
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Report Verified', 'ticket', ticketId, `${currentUser.name} verified report WO ${target.woNumber}. Remarks: "${remarksCheck.trimmed}"`);
-      toast.success(`Laporan teknis WO ${target.woNumber} berhasil diverifikasi.`, 'Laporan Terverifikasi');
-      return { success: true };
-    } catch (err: any) {
-      setTickets(prev => prev.map(t => (t.id === ticketId ? target : t)));
-      setSyncStatus('ERROR');
-      const errMsg = err?.message || 'Gagal memverifikasi laporan di Supabase PostgreSQL.';
-      toast.error(errMsg, 'Verifikasi Gagal');
-      return { success: false, error: errMsg };
-    }
-  };
-
-  const bulkVerifyTechnicalReports = async (
-    ticketIds: string[],
-    remarks: string
-  ): Promise<{
-    success: boolean;
-    succeededCount: number;
-    failedCount: number;
-    succeededIds: string[];
-    failed: Array<{ ticketId: string; error: string }>;
-    error?: string;
-  }> => {
-    if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
-      return {
-        success: false,
-        succeededCount: 0,
-        failedCount: ticketIds.length,
-        succeededIds: [],
-        failed: ticketIds.map(ticketId => ({ ticketId, error: 'Akses Ditolak' })),
-        error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang melakukan bulk verifikasi.'
-      };
-    }
-
-    const remarksCheck = validateMandatoryRemarks(remarks);
-    if (!remarksCheck.valid) {
-      return {
-        success: false,
-        succeededCount: 0,
-        failedCount: ticketIds.length,
-        succeededIds: [],
-        failed: ticketIds.map(ticketId => ({ ticketId, error: remarksCheck.error || 'Remarks wajib diisi.' })),
-        error: remarksCheck.error || 'Remarks wajib diisi.'
-      };
-    }
-
-    if (!ticketIds || ticketIds.length === 0) {
-      return {
-        success: false,
-        succeededCount: 0,
-        failedCount: 0,
-        succeededIds: [],
-        failed: [],
-        error: 'Pilih minimal satu WO untuk diverifikasi.'
-      };
-    }
-
-    try {
-      setSyncStatus('SYNCING');
-      const res = await supabaseDb.bulkVerifyWorkOrderReports(ticketIds, remarksCheck.trimmed);
-      const updatedList = Array.isArray(res.data) ? res.data : [];
-      if (updatedList.length > 0) {
-        const updatedMap = new Map(updatedList.map(t => [t.id, t]));
-        setTickets(prev => prev.map(t => updatedMap.get(t.id) || t));
-      }
-      const succeededIds = updatedList.map(t => t.id);
-      const failed = Array.isArray(res.errors)
-        ? res.errors.map(e => ({ ticketId: e.ticketId, error: e.error }))
-        : [];
-      const succeededCount = res.succeededCount ?? succeededIds.length;
-      const failedCount = res.failedCount ?? failed.length;
-
-      if (!res.success && succeededCount === 0) {
-        setSyncStatus('ERROR');
-        const msg = res.error?.message || res.errors?.[0]?.error || 'Bulk verifikasi WO gagal.';
-        toast.error(msg, 'Bulk Verifikasi Gagal');
-        return { success: false, succeededCount: 0, failedCount, succeededIds: [], failed, error: msg };
-      }
-
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Bulk Report Verified', 'ticket', ticketIds.join(','), `${currentUser.name} verified ${succeededCount} WOs. Remarks: "${remarksCheck.trimmed}"`);
-      if (failedCount > 0) {
-        toast.warning(`${succeededCount} WO berhasil diverifikasi, ${failedCount} WO gagal diproses.`, 'Bulk Verifikasi Parsial');
-      } else {
-        toast.success(`${succeededCount} Work Order berhasil diverifikasi dengan Remarks.`, 'Bulk Verifikasi Selesai');
-      }
-      return { success: failedCount === 0, succeededCount, failedCount, succeededIds, failed };
-    } catch (err: any) {
-      setSyncStatus('ERROR');
-      const msg = err?.message || 'Gagal melakukan bulk verifikasi WO.';
-      toast.error(msg, 'Bulk Verifikasi Gagal');
-      return {
-        success: false,
-        succeededCount: 0,
-        failedCount: ticketIds.length,
-        succeededIds: [],
-        failed: ticketIds.map(ticketId => ({ ticketId, error: msg })),
-        error: msg
-      };
-    }
+    supabaseDb.updateWorkOrder(verifiedTicket.id, verifiedTicket)
+      .then((res) => {
+        if (!res.success) throw new Error(res.error?.message || 'Verifikasi gagal');
+        toast.success('Laporan teknis pekerjaan lapangan berhasil diverifikasi oleh Dispatch.', 'Laporan Terverifikasi');
+      })
+      .catch(err => {
+        toast.error('Gagal memverifikasi laporan di Supabase PostgreSQL: ' + (err?.message || err), 'Verifikasi Gagal');
+      });
   };
 
   const approveProgressReport = async (
     ticketId: string,
-    notes: string,
+    notes?: string,
     options?: {
       woAgentStatus?: DispatchApprovalWoAgentStatus;
       remarksAgent?: string;
-      remarksSource?: string;
-      referencedHistoryId?: string;
-      reusedExistingRemarks?: boolean;
-      ticketSnapshot?: Ticket;
     }
-  ): Promise<{ success: boolean; error?: string; code?: string; ticket?: Ticket }> => {
+  ): Promise<{ success: boolean; error?: string }> => {
     if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
-      return { success: false, code: 'REQUIRE_DISPATCH_ROLE', error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang menyetujui laporan.' };
+      return { success: false, error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang menyetujui laporan.' };
     }
 
-    const remarksCheck = validateMandatoryRemarks(notes);
-    if (!remarksCheck.valid) {
-      return { success: false, code: 'MANDATORY_REMARKS_REQUIRED', error: remarksCheck.error || 'Remarks wajib diisi sebelum approve WO.' };
-    }
-    const cleanRemarks = remarksCheck.trimmed;
-
-    const ticket = options?.ticketSnapshot || getTicketById(ticketId);
-    if (!ticket) return { success: false, code: 'NOT_FOUND', error: 'Tiket tidak ditemukan.' };
+    const ticket = getTicketById(ticketId);
+    if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
 
     // 1. Validasi: Dispatch Approval hanya dapat diproses jika WO benar-benar dalam status BUTUH APPROVAL
     if (ticket.approvalStatus === 'APPROVED') {
       return {
         success: false,
-        code: 'ALREADY_APPROVED',
         error: `WO ${ticket.woNumber} sudah diverifikasi (${ticket.dispatchApprovalStatus || 'APPROVED'}) dengan hasil Ticket Closed.`
       };
     }
     if (ticket.approvalStatus !== 'BUTUH APPROVAL') {
       return {
         success: false,
-        code: 'APPROVAL_STATE_INVALID',
         error: 'Validasi Gagal: Dispatch Approval hanya dapat diproses jika tiket berstatus BUTUH APPROVAL.'
       };
     }
@@ -6775,7 +4964,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!hasReport) {
       return {
         success: false,
-        code: 'REPORT_NOT_FOUND',
         error: 'Validasi Gagal: Laporan pengerjaan teknisi tidak ditemukan pada tiket ini.'
       };
     }
@@ -6786,7 +4974,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (explicitRaw !== undefined && String(explicitRaw).trim() !== '' && !finalWoAgentStatus) {
       return {
         success: false,
-        code: 'INVALID_WO_AGENT_STATUS',
         error: 'Status WO Agent wajib dipilih dari: Done, Pending, Reschedule, atau Cancel.'
       };
     }
@@ -6798,6 +4985,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const now = new Date().toISOString();
     const dispatchUid = currentUser.id || (currentUser as any).userId || '';
 
+    // Perbarui status approval pada progress report terakhir tanpa merusak histori
     const updatedReports = (ticket.progressReports || []).map((p, idx) =>
       idx === 0
         ? {
@@ -6809,63 +4997,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             approvedAt: now,
             approvedBy: currentUser.name,
             approvedById: dispatchUid,
-            approvalNotes: cleanRemarks
+            approvalNotes: notes || p.approvalNotes || ''
           }
         : p
     );
 
-    const prevApprovalHistory = Array.isArray(ticket.approvalHistory) ? [...ticket.approvalHistory] : [];
-    const approvalHistoryEntry = {
-      id: `app_${ticket.id}_${Date.now()}`,
-      timestamp: now,
-      approvedBy: currentUser.name,
-      approvedById: dispatchUid,
-      approvalStatus: 'APPROVED' as const,
-      dispatchApprovalStatus: dispatchApprovalLabel,
-      woAgentStatus: finalWoAgentStatus,
-      ticketResult: 'Closed',
-      approvalNotes: cleanRemarks,
-      remarksSource: options?.remarksSource,
-      reusedExistingRemarks: options?.reusedExistingRemarks,
-      ...(options?.referencedHistoryId ? { referencedHistoryId: options.referencedHistoryId } : {}),
-      reportStatusLabel: ticket.reportStatusLabel,
-      actionType: 'APPROVED' as const,
-      previousStatus: ticket.approvalStatus || 'BUTUH APPROVAL',
-      newStatus: 'APPROVED',
-      actorUserId: dispatchUid,
-      actorUsername: currentUser.username,
-      actorRole: currentUser.role
-    };
-
-    const fallbackUpdatedTicket: Ticket = {
+    // Update atomik: Dispatch Approval -> Status WO Agent final + Ticket Result Closed
+    const updatedTicket: Ticket = {
       ...ticket,
       approvalStatus: 'APPROVED',
       dispatchApprovalStatus: dispatchApprovalLabel,
       ticketResult: 'Closed',
-      approvalNotes: cleanRemarks,
+      approvalNotes: notes || '',
       approvedAt: now,
       approvedBy: currentUser.name,
       approvedById: dispatchUid,
-      approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
-      ...(options?.remarksAgent !== undefined && options.remarksAgent.trim()
-        ? { remarksAgent: options.remarksAgent.trim() }
-        : {}),
+      ...(options?.remarksAgent !== undefined ? { remarksAgent: options.remarksAgent } : {}),
       progressReports: updatedReports,
       technicalReport: ticket.technicalReport
         ? {
             ...ticket.technicalReport,
             verifiedByDispatch: true,
-            verifiedAt: ticket.technicalReport.verifiedAt || now,
-            verifiedBy: ticket.technicalReport.verifiedBy || currentUser.name,
-            verifiedById: ticket.technicalReport.verifiedById || dispatchUid,
-            verificationNotes: ticket.technicalReport.verificationNotes || cleanRemarks
+            verifiedAt: now,
+            verifiedBy: currentUser.name
           }
         : undefined,
       statusWOAgent: finalWoAgentStatus,
       closedAt: now,
       closedBy: currentUser.name,
       closedById: dispatchUid,
-      closeNotes: cleanRemarks,
+      closeNotes:
+        notes ||
+        `${dispatchApprovalLabel} — Status WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed (Diverifikasi Dispatch ${currentUser.name}).`,
       statusWOInstaller:
         finalWoAgentStatus === 'Done' &&
         (ticket.statusWOInstaller === 'Assigned' ||
@@ -6877,51 +5040,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedBy: currentUser.name
     };
 
-    // Persist ke Backend Transactional Approve Endpoint TERLEBIH DAHULU (tanpa mutasi status prematur)
+    setTickets(prev => prev.map(t => (t.id === ticketId ? updatedTicket : t)));
+
+    const activity: TicketActivity = {
+      id: 'act-' + Date.now(),
+      ticketId,
+      woNumber: ticket.woNumber,
+      action: `${dispatchApprovalLabel} (Ticket Closed)`,
+      description: `Dispatch ${currentUser.name} menyelesaikan verifikasi WO Agent -> ${finalWoAgentStatus} & Ticket Result -> Closed. Catatan: ${notes || '-'}`,
+      performedBy: currentUser.name,
+      userRole: currentUser.role,
+      timestamp: now
+    };
+    setTicketActivities(prev => [activity, ...prev]);
+
+    addAuditLog(
+      'Dispatch Approval & Ticket Closed',
+      'ticket',
+      ticketId,
+      `Dispatch ${currentUser.name} menetapkan ${dispatchApprovalLabel} untuk WO ${ticket.woNumber} (WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed)`
+    );
+
+    // Persist ke Backend Transactional Approve Endpoint
     try {
       setSyncStatus('SYNCING');
-      const res = await supabaseDb.approveWorkOrderReport(ticket.id, cleanRemarks, {
+      const res = await supabaseDb.approveWorkOrderReport(updatedTicket.id, notes, {
         woAgentStatus: finalWoAgentStatus,
-        ...(options?.remarksAgent !== undefined && options.remarksAgent.trim()
-          ? { remarksAgent: options.remarksAgent.trim() }
-          : {}),
-        remarksSource: options?.remarksSource,
-        referencedHistoryId: options?.referencedHistoryId,
-        reusedExistingRemarks: options?.reusedExistingRemarks
+        remarksAgent: options?.remarksAgent
       });
       if (!res.success) {
-        const errCode = res.error?.code;
-        const errMsg = res.error?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.';
-        if (errCode === 'ALREADY_APPROVED' || res.error?.httpStatus === 409) {
-          void refreshTicketById(ticketId);
-        }
-        setSyncStatus('ERROR');
-        return { success: false, code: errCode, error: errMsg };
+        throw new Error(res.error?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.');
       }
-
-      const confirmedTicket: Ticket =
-        res.data && res.data.id ? { ...ticket, ...res.data } : fallbackUpdatedTicket;
-      setTickets(prev => prev.map(t => (t.id === ticketId ? confirmedTicket : t)));
-
-      const activity: TicketActivity = {
-        id: 'act-' + Date.now(),
-        ticketId,
-        woNumber: ticket.woNumber,
-        action: `${dispatchApprovalLabel} (Ticket Closed)`,
-        description: `${currentUser.name} menyelesaikan verifikasi WO Agent -> ${finalWoAgentStatus} & Ticket Result -> Closed. Remarks: ${cleanRemarks}`,
-        performedBy: currentUser.name,
-        userRole: currentUser.role,
-        timestamp: confirmedTicket.approvedAt || now
-      };
-      setTicketActivities(prev => [activity, ...prev]);
-
-      addAuditLog(
-        'Dispatch Approval & Ticket Closed',
-        'ticket',
-        ticketId,
-        `Dispatch ${currentUser.name} menetapkan ${dispatchApprovalLabel} untuk WO ${ticket.woNumber} (WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed). Remarks: ${cleanRemarks}`
-      );
-
+      if (res.data && res.data.id) {
+        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
+      }
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
       scheduleKpiRefreshRef.current?.();
@@ -6929,117 +5081,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         `${dispatchApprovalLabel} tersimpan. Status WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed.`,
         'Verifikasi Dispatch Selesai'
       );
-      return { success: true, ticket: confirmedTicket };
     } catch (err: any) {
       console.error('[Supabase] Error saving approved report:', err);
+      // Rollback local state jika gagal
+      setTickets(prev => prev.map(t => (t.id === ticketId ? ticket : t)));
       setSyncStatus('ERROR');
-      return {
-        success: false,
-        code: err?.code,
-        error: err?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.'
-      };
-    }
-  };
-
-  const bulkApproveProgressReports = async (
-    ticketIds: string[],
-    remarks: string,
-    options?: {
-      woAgentStatus?: DispatchApprovalWoAgentStatus;
-      remarksAgent?: string;
-    }
-  ): Promise<{
-    success: boolean;
-    succeededCount: number;
-    failedCount: number;
-    succeededIds: string[];
-    failed: Array<{ ticketId: string; error: string }>;
-    error?: string;
-  }> => {
-    if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
-      return {
-        success: false,
-        succeededCount: 0,
-        failedCount: ticketIds.length,
-        succeededIds: [],
-        failed: ticketIds.map(ticketId => ({ ticketId, error: 'Akses Ditolak' })),
-        error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang melakukan bulk approval.'
-      };
+      return { success: false, error: err?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.' };
     }
 
-    const remarksCheck = validateMandatoryRemarks(remarks);
-    if (!remarksCheck.valid) {
-      return {
-        success: false,
-        succeededCount: 0,
-        failedCount: ticketIds.length,
-        succeededIds: [],
-        failed: ticketIds.map(ticketId => ({ ticketId, error: remarksCheck.error || 'Remarks wajib diisi.' })),
-        error: remarksCheck.error || 'Remarks wajib diisi.'
-      };
-    }
-
-    if (!ticketIds || ticketIds.length === 0) {
-      return {
-        success: false,
-        succeededCount: 0,
-        failedCount: 0,
-        succeededIds: [],
-        failed: [],
-        error: 'Pilih minimal satu WO untuk disetujui.'
-      };
-    }
-
-    try {
-      setSyncStatus('SYNCING');
-      const res = await supabaseDb.bulkApproveWorkOrderReports(ticketIds, remarksCheck.trimmed, {
-        woAgentStatus: options?.woAgentStatus,
-        ...(options?.remarksAgent !== undefined && options.remarksAgent.trim()
-          ? { remarksAgent: options.remarksAgent.trim() }
-          : {})
-      });
-      const updatedList = Array.isArray(res.data) ? res.data : [];
-      if (updatedList.length > 0) {
-        const updatedMap = new Map(updatedList.map(t => [t.id, t]));
-        setTickets(prev => prev.map(t => updatedMap.get(t.id) || t));
-      }
-      const succeededIds = updatedList.map(t => t.id);
-      const failed = Array.isArray(res.errors)
-        ? res.errors.map(e => ({ ticketId: e.ticketId, error: e.error }))
-        : [];
-      const succeededCount = res.succeededCount ?? succeededIds.length;
-      const failedCount = res.failedCount ?? failed.length;
-
-      if (!res.success && succeededCount === 0) {
-        setSyncStatus('ERROR');
-        const msg = res.error?.message || res.errors?.[0]?.error || 'Bulk approval WO gagal.';
-        toast.error(msg, 'Bulk Approval Gagal');
-        return { success: false, succeededCount: 0, failedCount, succeededIds: [], failed, error: msg };
-      }
-
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog('Bulk Dispatch Approval', 'ticket', ticketIds.join(','), `${currentUser.name} approved ${succeededCount} WOs. Remarks: "${remarksCheck.trimmed}"`);
-      if (failedCount > 0) {
-        toast.warning(`${succeededCount} WO berhasil di-approve, ${failedCount} WO gagal diproses.`, 'Bulk Approval Parsial');
-      } else {
-        toast.success(`${succeededCount} Work Order berhasil di-approve dengan Remarks.`, 'Bulk Approval Selesai');
-      }
-      return { success: failedCount === 0, succeededCount, failedCount, succeededIds, failed };
-    } catch (err: any) {
-      setSyncStatus('ERROR');
-      const msg = err?.message || 'Gagal melakukan bulk approval WO.';
-      toast.error(msg, 'Bulk Approval Gagal');
-      return {
-        success: false,
-        succeededCount: 0,
-        failedCount: ticketIds.length,
-        succeededIds: [],
-        failed: ticketIds.map(ticketId => ({ ticketId, error: msg })),
-        error: msg
-      };
-    }
+    return { success: true };
   };
 
   const rejectProgressReport = async (
@@ -7050,11 +5100,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang menolak laporan.' };
     }
 
-    const remarksCheck = validateMandatoryRemarks(reason);
-    if (!remarksCheck.valid) {
-      return { success: false, error: remarksCheck.error || 'Remarks wajib diisi sebelum meminta revisi laporan.' };
+    if (!reason || reason.trim().length < 3) {
+      return { success: false, error: 'Alasan penolakan / revisi laporan wajib diisi minimal 3 karakter.' };
     }
-    const cleanReason = remarksCheck.trimmed;
 
     const ticket = getTicketById(ticketId);
     if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
@@ -7062,14 +5110,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const now = new Date().toISOString();
     const updatedReports = (ticket.progressReports || []).map((p, idx) =>
       idx === 0
-        ? { ...p, approvalStatus: 'REJECTED' as WOApprovalStatus, rejectionReason: cleanReason, revisionReason: cleanReason, rejectedAt: now, rejectedBy: currentUser.name, rejectedById: currentUser.id }
+        ? { ...p, approvalStatus: 'REJECTED' as WOApprovalStatus, rejectionReason: reason.trim(), revisionReason: reason.trim(), rejectedAt: now, rejectedBy: currentUser.name, rejectedById: currentUser.id }
         : p
     );
 
     const updatedTicket: Ticket = {
       ...ticket,
       approvalStatus: 'REJECTED',
-      rejectionReason: cleanReason,
+      rejectionReason: reason.trim(),
       rejectedAt: now,
       rejectedBy: currentUser.name,
       rejectedById: currentUser.id,
@@ -7086,7 +5134,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ticketId,
       woNumber: ticket.woNumber,
       action: 'Laporan Ditolak / Perlu Revisi',
-      description: `Dispatch ${currentUser.name} meminta revisi laporan: "${cleanReason}"`,
+      description: `Dispatch ${currentUser.name} meminta revisi laporan: "${reason.trim()}"`,
       performedBy: currentUser.name,
       userRole: currentUser.role,
       timestamp: now
@@ -7097,12 +5145,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'Report Rejected',
       'ticket',
       ticketId,
-      `Dispatch ${currentUser.name} menolak laporan WO ${ticket.woNumber}: "${cleanReason}"`
+      `Dispatch ${currentUser.name} menolak laporan WO ${ticket.woNumber}: "${reason.trim()}"`
     );
 
     try {
       setSyncStatus('SYNCING');
-      const res = await supabaseDb.requestWorkOrderRevision(updatedTicket.id, cleanReason);
+      const res = await supabaseDb.requestWorkOrderRevision(updatedTicket.id, reason.trim());
       if (!res.success) throw new Error(res.error?.message || 'Gagal menyimpan status penolakan');
       if (res.data && res.data.id) {
         setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
@@ -7119,45 +5167,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     return { success: true };
-  };
-
-  const submitKendalaReport = async (
-    ticketId: string,
-    payload: {
-      reasonId?: string;
-      reasonLabel: string;
-      description: string;
-      fileData: string;
-      fileName: string;
-      mimeType: string;
-      targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
-    }
-  ): Promise<{ success: boolean; error?: string; ticket?: Ticket }> => {
-    try {
-      setSyncStatus('SYNCING');
-      const res = await supabaseDb.submitKendalaReport(ticketId, payload);
-      if (!res.success) {
-        setSyncStatus('ERROR');
-        const msg = res.error?.message || 'Gagal mengirim laporan kendala ke server.';
-        return { success: false, error: msg };
-      }
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
-      }
-      if (res.messageEntry && res.messageEntry.id) {
-        setTicketMessages(prev =>
-          prev.some(m => m.id === res.messageEntry.id) ? prev : [...prev, res.messageEntry]
-        );
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      toast.warning(`Laporan kendala (${payload.reasonLabel}) telah dikirim.`, 'Kendala Dilaporkan');
-      return { success: true, ticket: res.data || undefined };
-    } catch (err: any) {
-      setSyncStatus('ERROR');
-      return { success: false, error: err?.message || 'Gagal mengirim laporan kendala.' };
-    }
   };
 
   // -------------------------------------------------------------
@@ -7326,92 +5335,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return updateReportDropdownCategory(id, { isActive: !existing.isActive });
   };
 
-  const reopenInFlightRef = useRef<Set<string>>(new Set());
-
-  const reopenTicket = async (
-    ticketId: string,
-    reason: string
-  ): Promise<{ success: boolean; ticket?: Ticket; error?: string; message?: string }> => {
+  const reopenTicket = (ticketId: string, reason: string) => {
     if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
-      const msg = 'Hanya Dispatch atau Super Admin yang dapat membuka kembali ticket.';
-      toast.error(msg, 'Akses Ditolak');
-      return { success: false, error: msg };
+      toast.error('Hanya Dispatch atau Super Admin yang dapat membuka kembali tiket.', 'Akses Ditolak');
+      return { success: false, error: 'Hanya Dispatch atau Super Admin yang dapat membuka kembali tiket.' };
     }
-
-    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
-    if (!trimmedReason || trimmedReason.length < 10) {
-      const msg = 'Alasan pembukaan kembali ticket (Reason for Re-open) wajib diisi minimal 10 karakter.';
-      toast.error(msg, 'Validasi Re-open');
-      return { success: false, error: msg };
-    }
-
     const ticket = getTicketById(ticketId);
     if (!ticket) {
-      const msg = 'Tiket tidak ditemukan.';
-      toast.error(msg, 'Error');
-      return { success: false, error: msg };
+      toast.error('Tiket tidak ditemukan.', 'Error');
+      return { success: false, error: 'Tiket tidak ditemukan.' };
     }
 
-    if (reopenInFlightRef.current.has(ticket.id)) {
-      return {
-        success: false,
-        error: 'Proses Re-open untuk ticket ini sedang berjalan. Mohon tunggu hingga selesai.'
-      };
-    }
+    const now = new Date().toISOString();
+    const reopenedTicket: Ticket = {
+      ...ticket,
+      statusWOAgent: 'In Progress',
+      ticketResult: 'Open',
+      dispatchApprovalStatus: undefined,
+      approvalStatus: (ticket.progressReports && ticket.progressReports.length > 0) ? 'BUTUH APPROVAL' : 'NONE',
+      reopenReason: reason,
+      closedAt: undefined,
+      closedBy: undefined,
+      closedById: undefined,
+      closeNotes: undefined,
+      updatedAt: now,
+      updatedBy: currentUser.name
+    };
 
-    reopenInFlightRef.current.add(ticket.id);
-    try {
-      setSyncStatus('SYNCING');
-      const res = await supabaseDb.reopenWorkOrderTicket(ticket.id, trimmedReason);
-      if (!res.success || !res.data) {
-        const errMsg = res.error?.message || 'Gagal membuka kembali ticket di server.';
+    setTickets(prev =>
+      prev.map(t => (t.id === ticketId ? reopenedTicket : t))
+    );
+
+    addAuditLog('Ticket Reopened', 'ticket', ticketId, `Reopened WO ${ticket.woNumber}. Alasan: ${reason}`);
+
+    setSyncStatus('SYNCING');
+    supabaseDb.updateWorkOrder(reopenedTicket.id, reopenedTicket)
+      .then((res) => {
+        if (!res.success) throw new Error(res.error?.message || 'Gagal membuka tiket');
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        scheduleKpiRefreshRef.current?.();
+        toast.info(`Tiket WO ${ticket.woNumber} berhasil dibuka kembali (Reopened).`, 'Tiket Dibuka Kembali');
+      })
+      .catch(err => {
         setSyncStatus('ERROR');
-        toast.error(errMsg, 'Re-open Gagal');
-        return { success: false, error: errMsg };
-      }
+        toast.error('Gagal membuka tiket di Supabase PostgreSQL: ' + (err?.message || err), 'Gagal');
+      });
 
-      const confirmedTicket = res.data;
-      setTickets(prev => prev.map(t => (t.id === ticket.id ? { ...t, ...confirmedTicket } : t)));
-
-      const activity: TicketActivity = {
-        id: 'act-reopen-' + Date.now(),
-        ticketId: ticket.id,
-        woNumber: ticket.woNumber,
-        action: 'Ticket Re-opened',
-        description: `${currentUser.name} membuka kembali ticket dari status ${ticket.dispatchApprovalStatus || ticket.approvalStatus || 'APPROVED'}. Alasan: "${trimmedReason}"`,
-        performedBy: currentUser.name,
-        userRole: currentUser.role,
-        timestamp: confirmedTicket.reopenedAt || new Date().toISOString()
-      };
-      setTicketActivities(prev => [activity, ...prev]);
-
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog(
-        'Ticket Reopened',
-        'ticket',
-        ticket.id,
-        `Reopened WO ${ticket.woNumber} oleh ${currentUser.name}. Alasan: ${trimmedReason}`
-      );
-      toast.success(
-        res.message || `Ticket WO ${ticket.woNumber} berhasil dibuka kembali (Re-opened).`,
-        'Ticket Re-opened'
-      );
-
-      return {
-        success: true,
-        ticket: confirmedTicket,
-        message: res.message
-      };
-    } catch (err: any) {
-      const errMsg = err?.message || 'Terjadi kesalahan saat memproses Re-open Ticket.';
-      setSyncStatus('ERROR');
-      toast.error(errMsg, 'Re-open Gagal');
-      return { success: false, error: errMsg };
-    } finally {
-      reopenInFlightRef.current.delete(ticket.id);
-    }
+    return { success: true };
   };
 
   // Live Chat (App Flow 4 & 5: Confirmed backend persistence, strict category PROGRESS check-in, persisted readBy)
@@ -7474,6 +5445,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       effectiveCategory = category.trim().toUpperCase();
     }
 
+    const isStrictProgressCategory = Boolean(effectiveCategory && isProgressCategory(effectiveCategory));
+    const hadCheckInBefore = Boolean(ticket.checkInAt);
+
     // Prepare idempotent optimistic message
     const clientMsgId =
       options?.clientMessageId ||
@@ -7517,11 +5491,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     try {
-      const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(ticketId)}/messages`, {
+      const res = await fetch(`/api/tickets/${encodeURIComponent(ticketId)}/messages`, {
         method: 'POST',
         headers: getAuthHeaders(),
-        timeoutMs: DEFAULT_API_TIMEOUT_MS,
-        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS }),
         body: JSON.stringify({
           text: text.trim(),
           attachments,
@@ -7529,9 +5501,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...(effectiveCategory ? { category: effectiveCategory } : {})
         })
       });
-      const json = apiRes.data;
-      if (!apiRes.ok || !json?.success || !json?.message) {
-        const errMsg = apiRes.error || json?.error || `Gagal mengirim pesan LiveChat (${apiRes.status})`;
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success || !json.message) {
+        const errMsg = json?.error || `Gagal mengirim pesan LiveChat (${res.status})`;
         setTicketMessages(prev =>
           prev.map(m =>
             m.id === optimisticId || m.clientMessageId === clientMsgId
@@ -7590,13 +5562,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
 
+      // Only notify Check-in AFTER confirmed save of strict PROGRESS category message
+      if (!json.deduplicated && currentUser.role === 'installer' && isStrictProgressCategory && (json.checkInTriggered || json.checkedIn || !hadCheckInBefore)) {
+        const checkInTs = json.ticket?.checkInAt || savedMessage.timestamp || new Date().toISOString();
+        addAuditLog(
+          'Installer Check-in Recorded',
+          'ticket',
+          ticketId,
+          `Teknisi ${currentUser.name} check-in otomatis pada WO ${ticket.woNumber} via pesan LiveChat kategori PROGRESS (${formatJakartaTimestamp(checkInTs)})`
+        );
+        toast.info(
+          `Check-in berhasil tercatat pada ${formatJakartaTimestamp(checkInTs)}. Durasi kerja mulai dihitung.`,
+          'Check-in Otomatis (PROGRESS)'
+        );
+      }
+
+      if (isStrictProgressCategory) {
+        scheduleKpiRefreshRef.current?.();
+      }
+
       if (attachments.length > 0 && !json.deduplicated) {
         addAuditLog('Chat Attachment Uploaded', 'ticket', ticketId, `${currentUser.name} uploaded ${attachments.length} photo(s) in ticket chat`);
       }
 
-      return { success: true, message: savedMessage, hasProgressTrigger: false };
+      return { success: true, message: savedMessage, hasProgressTrigger: Boolean(json.hasProgressTrigger) };
     } catch (err: any) {
-      const errMsg = formatApiTransportError(err, 'Koneksi gagal saat mengirim pesan LiveChat.').message;
+      const errMsg = err?.message || 'Koneksi gagal saat mengirim pesan LiveChat.';
       setTicketMessages(prev =>
         prev.map(m =>
           m.id === optimisticId || m.clientMessageId === clientMsgId
@@ -7627,23 +5618,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const sendTypingIndicator = React.useCallback(async (ticketId: string, isTyping: boolean) => {
     if (!ticketId || currentUserRef.current?.role === 'leader') return;
-    if (!hasActiveAuthSession()) return;
     const headers = getAuthHeaders();
+    if (!headers['Authorization']) return;
     const ticket = ticketsRef.current.find(t => t.id === ticketId || t.woNumber === ticketId);
     try {
-      await authenticatedFetch(
-        '/api/livechat/typing',
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            ticketId: ticket?.id || ticketId,
-            woNumber: ticket?.woNumber,
-            isTyping
-          })
-        },
-        { timeoutMs: 8_000 }
-      );
+      await fetch('/api/livechat/typing', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ticketId: ticket?.id || ticketId,
+          woNumber: ticket?.woNumber,
+          isTyping
+        })
+      });
     } catch {}
   }, []);
 
@@ -7688,10 +5675,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const uploadChatAttachment = React.useCallback(
     async (ticketId: string, file: File): Promise<{ success: boolean; attachment?: ChatAttachment; error?: string }> => {
-      if (!hasActiveAuthSession()) {
+      const headers = getAuthHeaders();
+      if (!headers['Authorization']) {
         return { success: false, error: 'Sesi login tidak valid.' };
       }
-      const headers = getAuthHeaders();
       if (!file) {
         return { success: false, error: 'File tidak ditemukan.' };
       }
@@ -7712,11 +5699,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         reader.readAsDataURL(file);
       });
 
-      const apiRes = await apiFetchJson<any>('/api/storage/adapter/upload', {
+      const res = await fetch('/api/storage/adapter/upload', {
         method: 'POST',
         headers,
-        timeoutMs: 27_000,
-        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 27_000 }),
         body: JSON.stringify({
           fileName: file.name,
           fileData: dataUrl,
@@ -7725,9 +5710,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           relatedWoNumber
         })
       });
-      const json = apiRes.data;
-      if (!apiRes.ok || !json?.success || !json?.metadata) {
-        return { success: false, error: apiRes.error || json?.error || `Upload gambar gagal (${apiRes.status})` };
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success || !json.metadata) {
+        return { success: false, error: json?.error || `Upload gambar gagal (${res.status})` };
       }
 
       const storagePath = json.metadata.filePath;
@@ -7773,20 +5758,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (ticketId: string): Promise<{ messages: TicketMessage[]; hasProgressTrigger: boolean }> => {
       const cleanId = String(ticketId || '').trim();
       if (!cleanId) return { messages: [], hasProgressTrigger: false };
-      if (!hasActiveAuthSession()) return { messages: [], hasProgressTrigger: false };
       const headers = getAuthHeaders();
+      if (!headers['Authorization']) return { messages: [], hasProgressTrigger: false };
 
       try {
-        const apiRes = await apiFetchJson<any>(`/api/tickets/${encodeURIComponent(cleanId)}/messages`, {
+        const res = await fetch(`/api/tickets/${encodeURIComponent(cleanId)}/messages`, {
           headers,
-          cache: 'no-store',
-          timeoutMs: 15_000,
-          idempotent: true,
-          maxRetries: 1,
-          fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 15_000 })
+          cache: 'no-store'
         });
-        const data = apiRes.data;
-        if (!apiRes.ok || !data?.success || !Array.isArray(data.messages)) {
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success || !Array.isArray(data.messages)) {
           return { messages: [], hasProgressTrigger: false };
         }
 
@@ -7924,29 +5905,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return tickets.find(t => t.id === id);
   };
 
-  const refreshTicketById = async (ticketId: string): Promise<Ticket | null> => {
-    const cleanId = String(ticketId || '').trim();
-    if (!cleanId) return null;
-    try {
-      const res = await supabaseDb.getWorkOrderById(cleanId);
-      if (!res.success || !res.data || !res.data.id) {
-        return null;
-      }
-      const freshTicket = res.data;
-      setTickets(prev => {
-        const exists = prev.some(t => t.id === freshTicket.id);
-        return exists
-          ? prev.map(t => (t.id === freshTicket.id ? { ...t, ...freshTicket } : t))
-          : [freshTicket, ...prev];
-      });
-      return freshTicket;
-    } catch (err) {
-      console.error('[Supabase] Error refreshing single ticket:', err);
-      return null;
-    }
-  };
-
-  const createTicket = async (data: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>): Promise<Ticket> => {
+  const createTicket = (data: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>): Ticket => {
     const rawWo = data.woNumber || (data as any).workOrderNumber || '';
     const normWo = normalizeWoNumber(rawWo);
 
@@ -7985,51 +5944,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setTickets(prev => deduplicateTicketsInMemory([processed, ...prev]));
     setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.createWorkOrder(processed);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menyimpan tiket baru');
-      }
-      const authoritative = res.data && res.data.id ? { ...processed, ...res.data } : processed;
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === processed.id ? authoritative : t)));
-      }
-      if (logs.length > 0) {
-        setTicketActivities(prev => [...logs, ...prev]);
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog('Ticket Created', 'ticket', processed.id, `Created Work Order ${processed.woNumber} for ${processed.customerName}`);
-      return authoritative;
-    } catch (e: any) {
-      console.warn('[Supabase] Error saving created ticket:', e);
-      setTickets(prev => prev.filter(t => t.id !== processed.id));
-      setSyncStatus('ERROR');
-      const msg = e?.message || String(e || 'Gagal menyimpan Work Order baru ke database.');
-      toast.error('Gagal menyimpan Work Order baru ke database: ' + msg, 'Penyimpanan Gagal');
-      throw new Error(msg);
+    supabaseDb.createWorkOrder(processed)
+      .then((res) => {
+        if (!res.success) throw new Error(res.error?.message || 'Gagal menyimpan tiket baru');
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error saving created ticket:', e);
+        setSyncStatus('ERROR');
+      });
+
+    if (logs.length > 0) {
+      setTicketActivities(prev => [...logs, ...prev]);
     }
+
+    addAuditLog('Ticket Created', 'ticket', processed.id, `Created Work Order ${processed.woNumber} for ${processed.customerName}`);
+    return processed;
   };
 
-  const updateTicket = (
-    id: string,
-    updates: Partial<Ticket>,
-    reason?: string
-  ): { success: boolean; error?: string; promise?: Promise<{ success: boolean; error?: string }> } => {
+  const updateTicket = (id: string, updates: Partial<Ticket>, reason?: string): { success: boolean; error?: string } => {
     const existing = getTicketById(id);
     if (!existing) return { success: false, error: 'Tiket tidak ditemukan.' };
-    if (existing.isDeleted) {
-      return { success: false, error: 'Work Order ini sudah dihapus (soft delete) dan tidak dapat diubah sebelum dipulihkan oleh Superadmin.' };
-    }
 
     // Installer can only update technicalReport and remarks on assigned WO
     if (currentUser.role === 'installer') {
-      const myId = String(currentUser.id || '').trim();
       const assignedName = (existing.installerName || '').toLowerCase().trim();
       const currentName = (currentUser.name || '').toLowerCase().trim();
-      const assignedById = Boolean(myId && (existing.installerId === myId || existing.assignedTo === myId || existing.assignedToUid === myId));
-      if (!assignedById && assignedName !== currentName) {
+      if (assignedName !== currentName) {
         return { success: false, error: 'Akses Ditolak: Anda hanya berwenang memperbarui tiket yang ditugaskan kepada akun Anda.' };
       }
       const coreFields: (keyof Ticket)[] = ['woNumber', 'idCustomer', 'customerName', 'customerPhone', 'slotTime', 'contactorName', 'leaderName', 'installerName', 'area'];
@@ -8061,1096 +6003,634 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    const nextInstallerStatus = updates.installerName
-      ? (existing.checkInAt ? existing.statusWOInstaller : 'Assigned')
-      : existing.statusWOInstaller;
-    const mergedTicket: Ticket = {
-      ...existing,
-      ...updates,
-      statusWOInstaller: nextInstallerStatus,
-      updatedAt: new Date().toISOString(),
-      updatedBy: currentUser.name
-    };
+    let mergedTicket: Ticket | undefined;
+    setTickets(prev =>
+      prev.map(t => {
+        if (t.id !== id) return t;
+        const nextInstallerStatus = updates.installerName
+          ? (t.checkInAt ? t.statusWOInstaller : 'Assigned')
+          : t.statusWOInstaller;
+        const merged: Ticket = {
+          ...t,
+          ...updates,
+          statusWOInstaller: nextInstallerStatus,
+          updatedAt: new Date().toISOString(),
+          updatedBy: currentUser.name
+        };
 
-    if (updates.slotTime && updates.slotTime !== existing.slotTime) {
-      executeWorkflowsOnTicket(mergedTicket, 'slot_time_changed', workflowRules, templates, currentUser.name, currentUser.role);
-    }
-
-    if (updates.installerName && updates.installerName !== existing.installerName) {
-      const res = executeWorkflowsOnTicket(mergedTicket, 'installer_assigned', workflowRules, templates, currentUser.name, currentUser.role);
-      if (res.logs.length > 0) {
-        setTicketActivities(act => [...res.logs, ...act]);
-      }
-    }
-
-    setTickets(prev => prev.map(t => (t.id === id ? mergedTicket : t)));
-
-    setSyncStatus('SYNCING');
-    const persistPromise: Promise<{ success: boolean; error?: string }> = supabaseDb
-      .updateWorkOrder(mergedTicket.id, updates)
-      .then((res): { success: boolean; error?: string } => {
-        if (!res.success) throw new Error(res.error?.message || 'Gagal memperbarui tiket');
-        if (res.data && res.data.id) {
-          setTickets(prev => prev.map(t => (t.id === id ? { ...t, ...res.data } : t)));
+        if (updates.slotTime && updates.slotTime !== t.slotTime) {
+          executeWorkflowsOnTicket(merged, 'slot_time_changed', workflowRules, templates, currentUser.name, currentUser.role);
         }
-        setSyncStatus('SAVED');
-        setLastSyncTime(new Date().toISOString());
-        addAuditLog('Ticket Updated', 'ticket', id, `Updated fields on ticket: ${reason || Object.keys(updates).join(', ')}`);
-        return { success: true };
-      })
-      .catch(e => {
-        console.warn('[Supabase] Error updating ticket:', e);
-        setTickets(prev => prev.map(t => (t.id === id ? existing : t)));
-        setSyncStatus('ERROR');
-        const msg = e?.message || String(e || 'Pembaruan gagal');
-        toast.error('Gagal memperbarui Work Order di Supabase PostgreSQL: ' + msg, 'Pembaruan Gagal');
-        return { success: false, error: msg };
-      });
 
-    return { success: true, promise: persistPromise };
-  };
-
-  const rescheduleOverdueAppointment = async (
-    ticketId: string,
-    newAppointmentDate: string,
-    reason?: string,
-    idempotencyKey?: string
-  ): Promise<{
-    success: boolean;
-    ticket?: Ticket;
-    newTicket?: Ticket;
-    oldTicket?: Ticket;
-    oldAppointmentDate?: string | null;
-    newAppointmentDate?: string;
-    error?: string;
-  }> => {
-    const cleanId = String(ticketId || '').trim();
-    const cleanDate = String(newAppointmentDate || '').trim();
-    if (!cleanId) {
-      return { success: false, error: 'ID Work Order tidak valid.' };
-    }
-    if (!cleanDate) {
-      return { success: false, error: 'Tanggal Schedule Appointment baru wajib dipilih.' };
-    }
-    if (currentUser.role === 'installer') {
-      const msg = 'Akses Ditolak: Teknisi tidak diizinkan mengubah Schedule Appointment Date.';
-      toast.error(msg, 'Akses Ditolak');
-      return { success: false, error: msg };
-    }
-    const existing = getTicketById(cleanId);
-    if (currentUser.role === 'leader') {
-      const canLeaderReschedule = hasPermission('edit_wo_data') || hasPermission('manage_leader_schedule');
-      if (!canLeaderReschedule) {
-        const msg = 'Akses Ditolak: Role Leader tidak memiliki izin mengubah jadwal pada konfigurasi RBAC aktif.';
-        toast.error(msg, 'Izin Diperlukan');
-        return { success: false, error: msg };
-      }
-      if (existing && !isTicketInLeaderScope(existing, currentUser)) {
-        const msg = 'Akses Ditolak: Work Order berada di luar cakupan Contractor dan Area Anda.';
-        toast.error(msg, 'Di Luar Cakupan');
-        return { success: false, error: msg };
-      }
-    } else if (currentUser.role === 'dispatch') {
-      const canDispatchReschedule = hasPermission('edit_wo_data') || hasPermission('manage_leader_schedule');
-      if (!canDispatchReschedule) {
-        const msg = 'Akses Ditolak: Role Dispatch tidak memiliki izin perubahan jadwal pada konfigurasi RBAC aktif.';
-        toast.error(msg, 'Izin Diperlukan');
-        return { success: false, error: msg };
-      }
-    }
-
-    setSyncStatus('SYNCING');
-    try {
-      const effectiveIdemKey = idempotencyKey?.trim() || `rs_${cleanId}_${cleanDate}_${Date.now().toString(36)}`;
-      const res = await supabaseDb.rescheduleWorkOrderAppointment(cleanId, {
-        appointmentDate: cleanDate,
-        reason: reason?.trim() || '',
-        idempotencyKey: effectiveIdemKey
-      });
-      if (!res.success || (!res.newTicket && !res.data)) {
-        const errMsg = res.error?.message || 'Gagal memproses reschedule Overdue Work Order.';
-        setSyncStatus('ERROR');
-        toast.error(errMsg, 'Gagal Reschedule WO');
-        return { success: false, error: errMsg };
-      }
-
-      const newTicket = (res.newTicket || res.data)!;
-      const oldTicket = res.oldTicket;
-      setTickets(prev => {
-        let next = [...prev];
-        if (oldTicket) {
-          const oldIdx = next.findIndex(t => t.id === oldTicket.id);
-          if (oldIdx >= 0) {
-            next[oldIdx] = { ...next[oldIdx], ...oldTicket };
+        if (updates.installerName && updates.installerName !== t.installerName) {
+          const res = executeWorkflowsOnTicket(merged, 'installer_assigned', workflowRules, templates, currentUser.name, currentUser.role);
+          if (res.logs.length > 0) {
+            setTicketActivities(act => [...res.logs, ...act]);
           }
         }
-        const newIdx = next.findIndex(t => t.id === newTicket.id);
-        if (newIdx >= 0) {
-          next[newIdx] = { ...next[newIdx], ...newTicket };
-        } else {
-          next = [newTicket, ...next];
-        }
-        return next;
-      });
-      invalidateWoCache();
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
 
-      const effectiveNewDate = res.newAppointmentDate || newTicket.appointmentDate || cleanDate;
-      const effectiveOldDate = res.oldAppointmentDate ?? existing?.appointmentDate ?? null;
-      const oldWoLabel = oldTicket?.woNumber || existing?.woNumber || cleanId;
+        mergedTicket = merged;
+        return merged;
+      })
+    );
 
-      addAuditLog(
-        'Overdue WO Rescheduled',
-        'ticket',
-        oldWoLabel,
-        `WO Overdue ${oldWoLabel} (${effectiveOldDate || '(kosong)'}) di-reschedule → WO baru ${newTicket.woNumber} (${effectiveNewDate}, Tanpa Installer)${reason?.trim() ? ` | Alasan: ${reason.trim()}` : ''}`
-      );
-
-      toast.success(
-        `WO baru ${newTicket.woNumber} dibuat untuk ${effectiveNewDate} tanpa Installer. WO lama ${oldWoLabel} disimpan sebagai histori.`,
-        'WO Baru Hasil Reschedule Dibuat'
-      );
-
-      refreshKpiSummary().catch(() => {});
-      void refreshActiveTickets().catch(() => {});
-      return {
-        success: true,
-        ticket: newTicket,
-        newTicket,
-        oldTicket,
-        oldAppointmentDate: effectiveOldDate,
-        newAppointmentDate: effectiveNewDate
-      };
-    } catch (err: any) {
-      const errMsg = err?.message || 'Gagal memproses reschedule Overdue Work Order.';
-      setSyncStatus('ERROR');
-      toast.error(errMsg, 'Gagal Reschedule WO');
-      return { success: false, error: errMsg };
+    if (mergedTicket) {
+      setSyncStatus('SYNCING');
+      supabaseDb.updateWorkOrder(mergedTicket.id, mergedTicket)
+        .then((res) => {
+          if (!res.success) throw new Error(res.error?.message || 'Gagal memperbarui tiket');
+          setSyncStatus('SAVED');
+          setLastSyncTime(new Date().toISOString());
+        })
+        .catch(e => {
+          console.warn('[Supabase] Error updating ticket:', e);
+          setSyncStatus('ERROR');
+        });
     }
+
+    addAuditLog('Ticket Updated', 'ticket', id, `Updated fields on ticket: ${reason || Object.keys(updates).join(', ')}`);
+    return { success: true };
   };
 
-  const assignTicketPersonnel = async (
-    ticketId: string,
-    _leaderName?: string,
-    installerName?: string,
-    installerId?: string,
-    slotTime?: string
-  ): Promise<AssignmentActionResult> => {
+  const assignTicketPersonnel = (ticketId: string, _leaderName?: string, installerName?: string) => {
     // App Flow 2: Strictly ONLY Leader can assign WO to technician
     if (currentUser.role !== 'leader') {
-      const errMsg = 'Akses Ditolak: Hanya Leader yang berwenang melakukan assignment teknisi.';
       addAuditLog(
         'Unauthorized Technician Assignment Blocked',
         'ticket',
         ticketId,
         `Penugasan teknisi ditolak: Hanya Leader yang berwenang menugaskan WO ke teknisi. Operator: ${currentUser.name} (${currentUser.role})`
       );
-      toast.error(errMsg, 'Otoritas Dibatasi');
-      return { success: false, count: 0, error: errMsg };
-    }
-
-    if (typeof ticketId !== 'string' || !ticketId.trim()) {
-      const errMsg = 'ID Work Order tidak valid.';
-      toast.error(errMsg, 'Validasi Gagal');
-      return { success: false, count: 0, error: errMsg };
+      toast.error('Akses Ditolak: Hanya Leader yang berwenang melakukan assignment teknisi.', 'Otoritas Dibatasi');
+      return;
     }
 
     const targetTicket = getTicketById(ticketId);
-    if (!targetTicket) {
-      const errMsg = `Work Order (${ticketId}) tidak ditemukan di state lokal.`;
-      toast.error(errMsg, 'Penugasan Gagal');
-      return { success: false, count: 0, error: errMsg };
+    if (!targetTicket) return;
+
+    // Verify Contractor & Area scope of Leader
+    const norm = (v?: string) => String(v || '').toLowerCase().trim();
+    const leaderContr = norm(currentUser.contractor);
+    const woContr = norm(targetTicket.contactorName || targetTicket.contractorName);
+    if (leaderContr && woContr && !woContr.includes(leaderContr) && !leaderContr.includes(woContr)) {
+      toast.error(`Akses Ditolak: WO ${targetTicket.woNumber} berada di luar cakupan Contractor Anda (${currentUser.contractor}).`, 'Di Luar Cakupan');
+      return;
+    }
+    const leaderArea = norm(currentUser.area);
+    const woArea = norm(targetTicket.area);
+    if (leaderArea && woArea && !woArea.includes(leaderArea) && !leaderArea.includes(woArea)) {
+      toast.error(`Akses Ditolak: WO ${targetTicket.woNumber} berada di luar wilayah Anda (${currentUser.area}).`, 'Di Luar Wilayah');
+      return;
     }
 
-    if (typeof targetTicket.woNumber !== 'string' || !targetTicket.woNumber.trim()) {
-      const errMsg = `Work Order (${targetTicket.id}) tidak memiliki Nomor WO yang valid.`;
-      toast.error(errMsg, 'Validasi Gagal');
-      return { success: false, count: 0, error: errMsg };
-    }
-
-    const unassignedCheck = isTicketUnassignedForInitialAssign(targetTicket);
-    if (!unassignedCheck.unassigned) {
-      const errMsg = unassignedCheck.reason || `Work Order ${targetTicket.woNumber} tidak berstatus Unassigned.`;
-      toast.error(errMsg, 'Penugasan Ditolak');
-      return { success: false, count: 0, error: errMsg };
-    }
-
-    // Verify Contractor (ID or free-text name) & Area scope of Leader
-    if (!isTicketInLeaderScope(targetTicket, currentUser)) {
-      const errMsg = `Akses Ditolak: WO ${targetTicket.woNumber} berada di luar cakupan Contractor/Area Anda (${currentUser.contractor || currentUser.contractorId || '-'}).`;
-      toast.error(errMsg, 'Di Luar Cakupan');
-      return { success: false, count: 0, error: errMsg };
-    }
-
-    // Validate active installer ID & account in Leader scope
-    const cleanInstName = typeof installerName === 'string' ? installerName.trim() : '';
-    const cleanInstId = typeof installerId === 'string' ? installerId.trim() : '';
-    if (!cleanInstName && !cleanInstId) {
-      const errMsg = 'Nama atau ID teknisi tujuan wajib dipilih.';
-      toast.error(errMsg, 'Validasi Gagal');
-      return { success: false, count: 0, error: errMsg };
-    }
-
-    const matchedInstaller = resolveTargetInstallerClient(
-      users,
-      cleanInstName,
-      currentUser.contractorId,
-      currentUser.contractor,
-      cleanInstId || undefined
+    // Validate active installer in Leader scope
+    const cleanInstName = (installerName || '').trim();
+    const matchedInstaller = users.find(
+      u => u.role === 'installer' && norm(u.name) === norm(cleanInstName)
     );
-    if (!matchedInstaller) {
-      const errMsg = `Akun teknisi "${cleanInstName || cleanInstId}" tidak ditemukan di direktori Installer aktif.`;
-      toast.error(errMsg, 'Teknisi Tidak Valid');
-      return { success: false, count: 0, error: errMsg };
+    if (cleanInstName && matchedInstaller && !matchedInstaller.active) {
+      toast.error(`Teknisi ${matchedInstaller.name} sedang tidak aktif di sistem.`, 'Teknisi Nonaktif');
+      return;
     }
-    if (!matchedInstaller.id || /^inst-\d{10,}$/.test(String(matchedInstaller.id).trim())) {
-      const errMsg = `Akun teknisi "${matchedInstaller.name}" tidak memiliki ID akun Supabase yang valid.`;
-      toast.error(errMsg, 'Teknisi Tidak Valid');
-      return { success: false, count: 0, error: errMsg };
+    if (cleanInstName && matchedInstaller && leaderContr && matchedInstaller.contractor) {
+      const instContr = norm(matchedInstaller.contractor);
+      if (!instContr.includes(leaderContr) && !leaderContr.includes(instContr)) {
+        toast.error(`Teknisi ${matchedInstaller.name} berasal dari vendor lain (${matchedInstaller.contractor}).`, 'Di Luar Cakupan');
+        return;
+      }
     }
-    if (matchedInstaller.active === false || matchedInstaller.isDeleted || matchedInstaller.isArchived) {
-      const errMsg = `Teknisi ${matchedInstaller.name} sedang tidak aktif atau dihapus dari sistem.`;
-      toast.error(errMsg, 'Teknisi Nonaktif');
-      return { success: false, count: 0, error: errMsg };
-    }
+
+    // Guard: skip redundant request/notification if already assigned to the exact same installer
     if (
-      (currentUser.contractorId || currentUser.contractor) &&
-      !isContractorScopeMatchClient(
-        currentUser.contractorId,
-        currentUser.contractor,
-        matchedInstaller.contractorId,
-        matchedInstaller.contractor
-      )
+      cleanInstName &&
+      norm(targetTicket.installerName) === norm(cleanInstName) &&
+      (!matchedInstaller?.id || !targetTicket.installerId || targetTicket.installerId === matchedInstaller.id)
     ) {
-      const errMsg = `Teknisi ${matchedInstaller.name} berasal dari vendor lain (${matchedInstaller.contractor || matchedInstaller.contractorId || '-'}).`;
-      toast.error(errMsg, 'Di Luar Cakupan');
-      return { success: false, count: 0, error: errMsg };
+      return;
     }
 
-    const resolvedInstName = matchedInstaller.name;
-    const resolvedInstId = matchedInstaller.id;
-    const cleanSlotTime = typeof slotTime === 'string' && slotTime.trim() ? slotTime.trim() : undefined;
+    let updatedTicketItem: Ticket | undefined;
 
-    if (inFlightAssignmentKeysRef.current.has(ticketId)) {
-      const errMsg = `Penugasan untuk WO ${targetTicket.woNumber} sedang diproses. Mohon tunggu hingga selesai.`;
-      toast.info(errMsg, 'Sedang Diproses');
-      return { success: false, count: 0, error: errMsg };
-    }
+    setTickets(prev =>
+      prev.map(t => {
+        if (t.id !== ticketId) return t;
+        let updated: Ticket = {
+          ...t,
+          installerName: cleanInstName || undefined,
+          installerId: matchedInstaller?.id || t.installerId,
+          installerContact: matchedInstaller?.phone || t.installerContact,
+          leaderName: t.leaderName || currentUser.name,
+          leaderId: t.leaderId || currentUser.id,
+          statusWOInstaller: cleanInstName ? (t.checkInAt ? t.statusWOInstaller : 'Assigned') : 'Unassigned',
+          updatedAt: new Date().toISOString(),
+          updatedBy: currentUser.name
+        };
 
-    inFlightAssignmentKeysRef.current.add(ticketId);
-    setSyncStatus('SYNCING');
-    const idempotencyKey = `assign_${ticketId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        if (cleanInstName) {
+          const res = executeWorkflowsOnTicket(updated, 'installer_assigned', workflowRules, templates, currentUser.name, currentUser.role);
+          updated = res.ticket;
+          if (res.logs.length > 0) {
+            setTicketActivities(act => [...res.logs, ...act]);
+          }
+        }
 
-    try {
-      const apiRes = await apiFetchJson<any>('/api/tickets/assign', {
+        updatedTicketItem = updated;
+        return updated;
+      })
+    );
+
+    if (updatedTicketItem) {
+      setSyncStatus('SYNCING');
+      fetch('/api/tickets/assign', {
         method: 'POST',
         headers: getAuthHeaders(),
-        timeoutMs: HEAVY_API_TIMEOUT_MS,
-        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS }),
         body: JSON.stringify({
-          ticketId: targetTicket.id,
-          woNumber: targetTicket.woNumber,
-          installerName: resolvedInstName,
-          installerId: resolvedInstId,
-          installerContact: matchedInstaller.phone,
-          requireUnassigned: true,
-          idempotencyKey,
-          ...(cleanSlotTime ? { slotTime: cleanSlotTime } : {})
+          ticketId: updatedTicketItem.id,
+          installerName: cleanInstName,
+          installerId: matchedInstaller?.id,
+          installerContact: matchedInstaller?.phone
         })
-      });
-      const json = apiRes.data || {};
-      if (!apiRes.ok || !json.success) {
-        const detailedErr = apiRes.isHtmlError || apiRes.timedOut || apiRes.status === 0
-          ? (apiRes.error || 'Gagal menghubungi server penugasan.')
-          : formatAssignmentFailureMessage({
-              failed: json?.failed,
-              topLevelError: json?.error || apiRes.error,
-              topLevelMessage: json?.message,
-              topLevelCode: json?.code || apiRes.code,
-              requestId: json?.requestId,
-              totalCount: 1,
-              httpStatus: apiRes.status
-            });
-        setSyncStatus('ERROR');
-        toast.error(detailedErr, 'Penugasan Gagal');
-        return {
-          success: false,
-          count: 0,
-          failedCount: 1,
-          error: detailedErr,
-          requestId: json?.requestId,
-          failed: json?.failed
-        };
-      }
-
-      const authoritativeWo: Ticket | undefined =
-        json.ticket ||
-        (Array.isArray(json.workOrders) ? json.workOrders.find((w: any) => w?.id === ticketId) : undefined);
-
-      if (!authoritativeWo || !authoritativeWo.id) {
-        const errMsg = 'Server tidak mengembalikan konfirmasi data Work Order yang tersimpan.';
-        setSyncStatus('ERROR');
-        toast.error(errMsg, 'Penugasan Gagal');
-        return { success: false, count: 0, failedCount: 1, error: errMsg, requestId: json?.requestId };
-      }
-
-      let committedWo: Ticket = {
-        ...targetTicket,
-        ...authoritativeWo
-      };
-      try {
-        const wfRes = executeWorkflowsOnTicket(
-          committedWo,
-          'installer_assigned',
-          workflowRules,
-          templates,
-          currentUser.name,
-          currentUser.role
-        );
-        if (wfRes.logs.length > 0) {
-          setTicketActivities(act => [...wfRes.logs, ...act]);
-        }
-        committedWo = {
-          ...wfRes.ticket,
-          ...authoritativeWo
-        };
-      } catch (wfErr) {
-        console.warn('[WO_ASSIGN] Post-commit workflow execution warning:', wfErr);
-      }
-
-      setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...committedWo } : t)));
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog(
-        'Personnel Assigned',
-        'ticket',
-        ticketId,
-        `Leader ${currentUser.name} assigned Installer: ${committedWo.installerName || resolvedInstName} (${resolvedInstId})`
-      );
-      toast.success(
-        `Teknisi ${committedWo.installerName || resolvedInstName} berhasil ditugaskan ke WO ${targetTicket.woNumber}!`,
-        'Penugasan Berhasil'
-      );
-      return {
-        success: true,
-        count: 1,
-        requestId: json?.requestId,
-        workOrders: [committedWo]
-      };
-    } catch (err: any) {
-      setSyncStatus('ERROR');
-      const errMsg = formatApiTransportError(err, 'Gagal menghubungi server penugasan.').message;
-      toast.error(errMsg, 'Penugasan Gagal');
-      return { success: false, count: 0, failedCount: 1, error: errMsg };
-    } finally {
-      inFlightAssignmentKeysRef.current.delete(ticketId);
+      })
+        .then(async res => {
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok || !json.success) {
+            throw new Error(json?.error || `Penugasan gagal (${res.status})`);
+          }
+          setSyncStatus('SAVED');
+          setLastSyncTime(new Date().toISOString());
+          if (cleanInstName) {
+            toast.success(`Teknisi ${cleanInstName} berhasil ditugaskan ke WO ${targetTicket.woNumber}!`, 'Penugasan Berhasil');
+          }
+        })
+        .catch(err => {
+          setSyncStatus('ERROR');
+          toast.error('Gagal menyimpan penugasan ke server: ' + (err?.message || err), 'Penugasan Gagal');
+        });
     }
+
+    addAuditLog('Personnel Assigned', 'ticket', ticketId, `Leader ${currentUser.name} assigned Installer: ${cleanInstName || '-'}`);
   };
 
-  const bulkAssignPersonnel = async (
+  const bulkAssignPersonnel = (
     ticketIds: string[],
     _leaderName?: string,
     installerName?: string,
     slotTime?: string,
-    remarks?: string,
-    installerId?: string
-  ): Promise<AssignmentActionResult> => {
+    remarks?: string
+  ): { success: boolean; count: number } => {
     // App Flow 2: Strictly ONLY Leader can assign WO to technician
     if (currentUser.role !== 'leader') {
-      const errMsg = 'Akses Ditolak: Hanya Leader yang berwenang menugaskan WO ke teknisi.';
       addAuditLog(
         'Unauthorized Bulk Technician Assignment Blocked',
         'ticket',
         'bulk',
         `Penugasan massal teknisi ditolak: Hanya Leader yang berwenang menugaskan WO ke teknisi. Operator: ${currentUser.name} (${currentUser.role})`
       );
-      toast.error(errMsg, 'Otoritas Dibatasi');
-      return { success: false, count: 0, error: errMsg };
+      toast.error('Akses Ditolak: Hanya Leader yang berwenang menugaskan WO ke teknisi.', 'Otoritas Dibatasi');
+      return { success: false, count: 0 };
     }
 
-    const rawTicketIds = Array.isArray(ticketIds) ? ticketIds : [];
-    if (rawTicketIds.some(id => id !== null && id !== undefined && typeof id !== 'string')) {
-      const errMsg = 'Format ID Work Order yang dipilih tidak valid.';
-      toast.error(errMsg, 'Validasi Gagal');
-      return { success: false, count: 0, error: errMsg };
-    }
-    const cleanIds = Array.from(
-      new Set(rawTicketIds.filter((id): id is string => typeof id === 'string').map(id => id.trim()).filter(Boolean))
-    );
-    if (cleanIds.length === 0) {
-      const errMsg = 'Pilih minimal 1 Work Order yang akan ditugaskan.';
-      toast.warning(errMsg, 'Pilih Work Order');
-      return { success: false, count: 0, error: errMsg };
+    const norm = (v?: string) => String(v || '').toLowerCase().trim();
+    const cleanInstName = (installerName || '').trim();
+    const matchedInstaller = cleanInstName
+      ? users.find(u => u.role === 'installer' && norm(u.name) === norm(cleanInstName))
+      : undefined;
+
+    if (cleanInstName && matchedInstaller && !matchedInstaller.active) {
+      toast.error(`Teknisi ${matchedInstaller.name} sedang tidak aktif di sistem.`, 'Teknisi Nonaktif');
+      return { success: false, count: 0 };
     }
 
-    const cleanInstName = typeof installerName === 'string' ? installerName.trim() : '';
-    const cleanInstId = typeof installerId === 'string' ? installerId.trim() : '';
-    if (!cleanInstName && !cleanInstId) {
-      const errMsg = 'Teknisi tujuan penugasan wajib dipilih.';
-      toast.warning(errMsg, 'Validasi Gagal');
-      return { success: false, count: 0, error: errMsg };
-    }
+    const leaderContr = norm(currentUser.contractor);
+    const leaderArea = norm(currentUser.area);
 
-    const matchedInstaller = resolveTargetInstallerClient(
-      users,
-      cleanInstName,
-      currentUser.contractorId,
-      currentUser.contractor,
-      cleanInstId || undefined
-    );
-    if (!matchedInstaller) {
-      const errMsg = `Akun teknisi "${cleanInstName || cleanInstId}" tidak ditemukan di direktori Installer aktif.`;
-      toast.error(errMsg, 'Teknisi Tidak Valid');
-      return { success: false, count: 0, error: errMsg };
-    }
-    if (!matchedInstaller.id || /^inst-\d{10,}$/.test(String(matchedInstaller.id).trim())) {
-      const errMsg = `Akun teknisi "${matchedInstaller.name}" tidak memiliki ID akun Supabase yang valid.`;
-      toast.error(errMsg, 'Teknisi Tidak Valid');
-      return { success: false, count: 0, error: errMsg };
-    }
-    if (matchedInstaller.active === false || matchedInstaller.isDeleted || matchedInstaller.isArchived) {
-      const errMsg = `Teknisi ${matchedInstaller.name} sedang tidak aktif atau dihapus dari sistem.`;
-      toast.error(errMsg, 'Teknisi Nonaktif');
-      return { success: false, count: 0, error: errMsg };
-    }
-    if (
-      (currentUser.contractorId || currentUser.contractor) &&
-      !isContractorScopeMatchClient(
-        currentUser.contractorId,
-        currentUser.contractor,
-        matchedInstaller.contractorId,
-        matchedInstaller.contractor
-      )
-    ) {
-      const errMsg = `Teknisi ${matchedInstaller.name} berasal dari vendor lain (${matchedInstaller.contractor || matchedInstaller.contractorId || '-'}).`;
-      toast.error(errMsg, 'Di Luar Cakupan');
-      return { success: false, count: 0, error: errMsg };
-    }
+    const targetSet = new Set(ticketIds);
+    const now = new Date().toISOString();
+    const updatedTicketsList: Ticket[] = [];
 
-    const currentTicketsMap = new Map<string, Ticket>(
-      (ticketsRef.current || []).map(t => [t.id, t])
-    );
-    const targetTickets: Ticket[] = [];
-    for (const id of cleanIds) {
-      const t = currentTicketsMap.get(id);
-      if (!t) {
-        const errMsg = `Work Order (${id}) tidak ditemukan di daftar aktif. Silakan muat ulang data.`;
-        toast.error(errMsg, 'WO Tidak Ditemukan');
-        return { success: false, count: 0, error: errMsg };
-      }
-      if (typeof t.woNumber !== 'string' || !t.woNumber.trim()) {
-        const errMsg = `Work Order (${t.id}) tidak memiliki Nomor WO yang valid.`;
-        toast.error(errMsg, 'Validasi Gagal');
-        return { success: false, count: 0, error: errMsg };
-      }
-      if (!isTicketInLeaderScope(t, currentUser)) {
-        const errMsg = `Akses Ditolak: WO ${t.woNumber} berada di luar cakupan Contractor/Area Anda.`;
-        toast.error(errMsg, 'Di Luar Cakupan');
-        return { success: false, count: 0, error: errMsg };
-      }
-      const unassignedCheck = isTicketUnassignedForInitialAssign(t);
-      if (!unassignedCheck.unassigned) {
-        const errMsg = unassignedCheck.reason || `WO ${t.woNumber} tidak berstatus Unassigned.`;
-        toast.error(errMsg, 'Penugasan Ditolak');
-        return { success: false, count: 0, error: errMsg };
-      }
-      targetTickets.push(t);
-    }
+    setTickets(prev =>
+      prev.map(t => {
+        if (!targetSet.has(t.id)) return t;
+        const woContr = norm(t.contactorName || t.contractorName);
+        const woArea = norm(t.area);
+        if (leaderContr && woContr && !woContr.includes(leaderContr) && !leaderContr.includes(woContr)) return t;
+        if (leaderArea && woArea && !woArea.includes(leaderArea) && !leaderArea.includes(woArea)) return t;
 
-    const lockedId = targetTickets.find(t => inFlightAssignmentKeysRef.current.has(t.id));
-    if (lockedId) {
-      const errMsg = `Penugasan untuk WO ${lockedId.woNumber || lockedId.id} masih sedang diproses. Mohon tunggu sebentar.`;
-      toast.info(errMsg, 'Sedang Diproses');
-      return { success: false, count: 0, error: errMsg };
-    }
-
-    const resolvedInstName = typeof matchedInstaller.name === 'string' && matchedInstaller.name.trim()
-      ? matchedInstaller.name.trim()
-      : cleanInstName;
-    const resolvedInstId = typeof matchedInstaller.id === 'string' ? matchedInstaller.id.trim() : '';
-    if (!resolvedInstId || !resolvedInstName) {
-      const errMsg = 'Data akun teknisi tidak valid (ID atau nama teknisi kosong).';
-      toast.error(errMsg, 'Teknisi Tidak Valid');
-      return { success: false, count: 0, error: errMsg };
-    }
-    const cleanSlotTime = typeof slotTime === 'string' && slotTime.trim() ? slotTime.trim() : undefined;
-    const cleanRemarks = typeof remarks === 'string' && remarks.trim() ? remarks.trim() : undefined;
-    const cleanInstContact = typeof matchedInstaller.phone === 'string' && matchedInstaller.phone.trim() ? matchedInstaller.phone.trim() : undefined;
-
-    targetTickets.forEach(t => inFlightAssignmentKeysRef.current.add(t.id));
-    setSyncStatus('SYNCING');
-    const idempotencyKey = `bulk_assign_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-
-    try {
-      const apiRes = await apiFetchJson<any>('/api/tickets/assign', {
-        method: 'POST',
-        headers: getAuthHeaders(),
-        timeoutMs: 28_000,
-        fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: 28_000 }),
-        body: JSON.stringify({
-          ticketIds: targetTickets.map(t => t.id),
-          installerName: resolvedInstName,
-          installerId: resolvedInstId,
-          ...(cleanInstContact ? { installerContact: cleanInstContact } : {}),
-          ...(cleanSlotTime ? { slotTime: cleanSlotTime } : {}),
-          ...(cleanRemarks ? { remarks: cleanRemarks } : {}),
-          requireUnassigned: true,
-          idempotencyKey
-        })
-      });
-      const json = apiRes.data || {};
-      const returnedWorkOrders: Ticket[] = Array.isArray(json.workOrders)
-        ? json.workOrders
-        : json.ticket
-        ? [json.ticket]
-        : [];
-      const returnedById = new Map<string, Ticket>(
-        returnedWorkOrders.filter(w => w?.id).map(w => [w.id, w])
-      );
-
-      if (!apiRes.ok || !json.success) {
-        const failedEntries = Array.isArray(json.failed) ? json.failed : [];
-        const failedIds = new Set<string>(
-          failedEntries.length > 0
-            ? failedEntries.map((f: any) => String(f.id || '')).filter(Boolean)
-            : targetTickets
-                .filter(t => !returnedById.has(t.id))
-                .map(t => t.id)
-        );
-        if (failedIds.size === 0) {
-          targetTickets.forEach(t => failedIds.add(t.id));
-        }
-
-        // Only update rows confirmed persisted by Supabase; keep failed rows strictly unchanged (Unassigned)
-        if (returnedById.size > 0) {
-          setTickets(prev =>
-            prev.map(t => (returnedById.has(t.id) ? { ...t, ...returnedById.get(t.id)! } : t))
-          );
-          scheduleKpiRefreshRef.current?.();
-        }
-        setSyncStatus('ERROR');
-
-        const okCount = returnedById.size;
-        const detailedError = apiRes.isHtmlError || apiRes.timedOut || apiRes.status === 0
-          ? (apiRes.error || 'Koneksi timeout saat memproses penugasan massal.')
-          : formatAssignmentFailureMessage({
-              failed: failedEntries,
-              topLevelError: json?.error || apiRes.error,
-              topLevelMessage: json?.message,
-              topLevelCode: json?.code || apiRes.code,
-              requestId: json?.requestId,
-              totalCount: targetTickets.length,
-              successCount: okCount,
-              httpStatus: apiRes.status
-            });
-        if (okCount > 0) {
-          toast.warning(detailedError, 'Penugasan Sebagian Selesai');
-        } else {
-          toast.error(detailedError, 'Penugasan Massal Gagal');
-        }
-        return {
-          success: false,
-          count: okCount,
-          failedCount: failedIds.size,
-          error: detailedError,
-          requestId: json?.requestId,
-          workOrders: returnedWorkOrders,
-          failed: failedEntries
+        let updated: Ticket = {
+          ...t,
+          installerName: cleanInstName !== '' ? cleanInstName : t.installerName,
+          installerId: matchedInstaller?.id || t.installerId,
+          installerContact: matchedInstaller?.phone || t.installerContact,
+          slotTime: slotTime !== undefined && slotTime !== '' ? slotTime : t.slotTime,
+          statusWOInstaller: cleanInstName ? (t.checkInAt ? t.statusWOInstaller : 'Assigned') : t.statusWOInstaller,
+          remarksWOInstaller: remarks ? (t.remarksWOInstaller ? `${t.remarksWOInstaller}; ${remarks}` : remarks) : t.remarksWOInstaller,
+          updatedAt: now,
+          updatedBy: currentUser.name
         };
-      }
 
-      if (returnedById.size === 0) {
-        const errMsg = 'Server tidak mengembalikan konfirmasi data Work Order yang tersimpan.';
-        setSyncStatus('ERROR');
-        toast.error(errMsg, 'Penugasan Massal Gagal');
-        return {
-          success: false,
-          count: 0,
-          failedCount: targetTickets.length,
-          error: errMsg,
-          requestId: json?.requestId
-        };
-      }
-
-      const workflowLogs: TicketActivity[] = [];
-      const committedById = new Map<string, Ticket>();
-      for (const wo of returnedWorkOrders) {
-        const prevItem = currentTicketsMap.get(wo.id);
-        const baseMerged = { ...(prevItem || {}), ...wo } as Ticket;
-        try {
-          const wfRes = executeWorkflowsOnTicket(
-            baseMerged,
-            'installer_assigned',
-            workflowRules,
-            templates,
-            currentUser.name,
-            currentUser.role
-          );
-          if (wfRes.logs.length > 0) workflowLogs.push(...wfRes.logs);
-          committedById.set(wo.id, { ...wfRes.ticket, ...wo });
-        } catch (wfErr) {
-          console.warn(`[WO_BULK_ASSIGN] Post-commit workflow execution warning for ${wo.id}:`, wfErr);
-          committedById.set(wo.id, baseMerged);
-        }
-      }
-
-      if (workflowLogs.length > 0) {
-        setTicketActivities(act => [...workflowLogs, ...act]);
-      }
-      setTickets(prev => prev.map(t => (committedById.has(t.id) ? { ...t, ...committedById.get(t.id)! } : t)));
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog(
-        'Bulk Personnel Assigned',
-        'ticket',
-        `${committedById.size} tickets`,
-        `Bulk assigned ${committedById.size} tickets by Leader ${currentUser.name}. Installer: ${resolvedInstName} (${resolvedInstId}), Slot: ${slotTime || 'Original'}`
-      );
-      toast.success(
-        `Berhasil menyimpan penugasan ${committedById.size} Work Order ke teknisi ${resolvedInstName}.`,
-        'Penugasan Berhasil'
-      );
-      return {
-        success: true,
-        count: committedById.size,
-        failedCount: 0,
-        requestId: json?.requestId,
-        workOrders: Array.from(committedById.values())
-      };
-    } catch (err: any) {
-      setSyncStatus('ERROR');
-      const errMsg =
-        err?.name === 'AbortError'
-          ? 'Permintaan penugasan massal timeout (melebihi 30 detik). Silakan cek daftar WO dan ulangi.'
-          : err?.message || 'Gagal menghubungi server penugasan.';
-      toast.error('Gagal menyimpan penugasan ke server: ' + errMsg, 'Penugasan Massal Gagal');
-      return {
-        success: false,
-        count: 0,
-        failedCount: targetTickets.length,
-        error: errMsg
-      };
-    } finally {
-      targetTickets.forEach(t => inFlightAssignmentKeysRef.current.delete(t.id));
-    }
-  };
-
-  const reassignTicketPersonnel = async (
-    ticketId: string,
-    newInstallerName: string,
-    reason: string,
-    newInstallerId?: string
-  ): Promise<ReassignActionResult> => {
-    const ticket = getTicketById(ticketId);
-
-    if (inFlightAssignmentKeysRef.current.has(ticketId)) {
-      const errMsg = `Pengalihan untuk WO ${ticket?.woNumber || ticketId} sedang diproses. Mohon tunggu hingga selesai.`;
-      toast.info(errMsg, 'Sedang Diproses');
-      return { success: false, code: 'IN_FLIGHT', error: errMsg };
-    }
-
-    inFlightAssignmentKeysRef.current.add(ticketId);
-    setSyncStatus('SYNCING');
-
-    try {
-      const result = await executeReassignWorkOrderRequest({
-        ticket,
-        users,
-        leader: currentUser,
-        newInstallerName,
-        newInstallerId,
-        reason,
-        headers: getAuthHeaders(),
-        timeoutMs: 25_000
-      });
-
-      if (!result.success || !result.workOrder) {
-        setSyncStatus('ERROR');
-        const errTitle =
-          result.code === 'REQUIRE_LEADER_ROLE' || result.code === 'SCOPE_MISMATCH' || result.httpStatus === 403
-            ? 'Akses Ditolak'
-            : result.code === 'SAME_INSTALLER'
-            ? 'Teknisi Tidak Berubah'
-            : 'Reassign Gagal';
-        if (result.code === 'SAME_INSTALLER') {
-          toast.warning(result.error || 'Teknisi tidak berubah.', errTitle);
-        } else {
-          toast.error(result.error || 'Gagal melakukan reassign WO.', errTitle);
-        }
-        return {
-          success: false,
-          error: result.error || 'Gagal melakukan reassign WO.',
-          code: result.code,
-          httpStatus: result.httpStatus,
-          requestId: result.requestId
-        };
-      }
-
-      const authoritativeWo = result.workOrder;
-      const mergedWo: Ticket = {
-        ...(ticket || authoritativeWo),
-        ...authoritativeWo,
-        assignmentHistory:
-          Array.isArray(authoritativeWo.assignmentHistory) && authoritativeWo.assignmentHistory.length > 0
-            ? authoritativeWo.assignmentHistory
-            : result.historyEntry
-            ? [...(ticket?.assignmentHistory || []), result.historyEntry]
-            : ticket?.assignmentHistory
-      };
-
-      setTickets(prev =>
-        prev.map(t =>
-          t.id === ticketId || (authoritativeWo.id && t.id === authoritativeWo.id) ? mergedWo : t
-        )
-      );
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-
-      const resolvedNewName = mergedWo.installerName || newInstallerName;
-      addAuditLog(
-        'WO Reassigned',
-        'ticket',
-        mergedWo.woNumber || ticket?.woNumber || ticketId,
-        `WO ${mergedWo.woNumber || ticket?.woNumber || ticketId} dialihkan dari ${ticket?.installerName || 'Unassigned'} ke ${resolvedNewName} oleh ${currentUser.name}. Alasan: ${reason.trim()}`
-      );
-      toast.success(
-        `WO ${mergedWo.woNumber || ticket?.woNumber || ticketId} berhasil dialihkan ke ${resolvedNewName}!`,
-        'Reassign Berhasil'
-      );
-
-      return {
-        ...result,
-        success: true,
-        workOrder: mergedWo
-      };
-    } catch (err: any) {
-      setSyncStatus('ERROR');
-      const errMsg = err?.message || 'Gagal menghubungi server reassign.';
-      toast.error(errMsg, 'Reassign Gagal');
-      return { success: false, code: 'UNEXPECTED_ERROR', error: errMsg };
-    } finally {
-      inFlightAssignmentKeysRef.current.delete(ticketId);
-    }
-  };
-
-  const updateTicketStatus = async (
-    ticketId: string,
-    statusAgent?: any,
-    statusInstaller?: any,
-    remarks?: string
-  ): Promise<{ success: boolean; error?: string }> => {
-    const target = getTicketById(ticketId);
-    if (!target) {
-      return { success: false, error: 'Tiket tidak ditemukan.' };
-    }
-
-    const updatedTicketItem: Ticket = {
-      ...target,
-      ...(statusAgent ? { statusWOAgent: statusAgent } : {}),
-      ...(statusInstaller ? { statusWOInstaller: statusInstaller } : {}),
-      ...(remarks ? { remarksWOInstaller: remarks } : {}),
-      updatedAt: new Date().toISOString(),
-      updatedBy: currentUser.name
-    };
-
-    if (statusInstaller === 'Completed') {
-      executeWorkflowsOnTicket(updatedTicketItem, 'ticket_completed', workflowRules, templates, currentUser.name, currentUser.role);
-    }
-
-    setTickets(prev => prev.map(t => (t.id === ticketId ? updatedTicketItem : t)));
-
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.updateWorkOrder(updatedTicketItem.id, updatedTicketItem);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal memperbarui status');
-      }
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog('Status Changed', 'ticket', ticketId, `Agent: ${statusAgent || '-'}, Installer: ${statusInstaller || '-'}`);
-      toast.info(`Status WO ${target?.woNumber || ticketId} diperbarui (${statusInstaller || statusAgent || 'Updated'}).`, 'Status Berubah');
-      return { success: true };
-    } catch (err: any) {
-      setTickets(prev => prev.map(t => (t.id === ticketId ? target : t)));
-      setSyncStatus('ERROR');
-      const msg = err?.message || 'Gagal memperbarui status tiket di Supabase PostgreSQL.';
-      toast.error('Gagal memperbarui status tiket di Supabase PostgreSQL: ' + msg, 'Gagal');
-      return { success: false, error: msg };
-    }
-  };
-
-  const archiveTicket = async (ticketId: string): Promise<{ success: boolean; error?: string }> => {
-    const target = getTicketById(ticketId);
-    if (!target) {
-      return { success: false, error: 'Tiket tidak ditemukan.' };
-    }
-    if (target.isDeleted) {
-      const err = 'Work Order yang sudah dihapus (soft delete) tidak dapat diarsipkan.';
-      toast.error(err, 'Gagal');
-      return { success: false, error: err };
-    }
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.archiveWorkOrder(ticketId, currentUser.name);
-      if (!res.success) {
-        const msg = res.error?.message || 'Gagal mengarsipkan tiket';
-        setSyncStatus('ERROR');
-        toast.error(msg, 'Gagal');
-        return { success: false, error: msg };
-      }
-      const archived: Ticket = {
-        ...target,
-        ...(res.data || {}),
-        isArchived: true,
-        archivedAt: res.data?.archivedAt || new Date().toISOString(),
-        archivedBy: res.data?.archivedBy || currentUser.name
-      };
-      setTickets(prev => prev.map(t => (t.id === ticketId ? archived : t)));
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog('Ticket Archived', 'ticket', ticketId, `Ticket moved to archive by ${currentUser.name}`);
-      toast.info(`WO ${target?.woNumber || ticketId} dipindahkan ke arsip database.`, 'Tiket Diarsipkan');
-      return { success: true };
-    } catch (err: any) {
-      const msg = err?.message || 'Gagal mengarsipkan tiket';
-      setSyncStatus('ERROR');
-      toast.error(msg, 'Gagal');
-      return { success: false, error: msg };
-    }
-  };
-
-  const restoreTicket = async (ticketId: string): Promise<{ success: boolean; data?: Ticket; error?: string }> => {
-    const existing = getTicketById(ticketId);
-    // Restoring soft-deleted WOs or archived WOs requires authenticated backend confirmation;
-    // soft-deleted WOs are strictly restricted to Superadmin.
-    if (existing?.isDeleted && currentUser.role !== 'super_admin') {
-      const err = 'Akses Ditolak: Hanya akun Superadmin yang berwenang memulihkan Work Order yang telah dihapus.';
-      toast.error(err, 'Akses Ditolak');
-      return { success: false, error: err };
-    }
-
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.restoreWorkOrder(ticketId, currentUser.name);
-      if (!res.success) {
-        const msg = res.error?.message || 'Gagal memulihkan tiket';
-        setSyncStatus('ERROR');
-        toast.error(msg, 'Pemulihan Gagal');
-        return { success: false, error: msg };
-      }
-
-      const authoritative: Ticket | undefined = res.data || (existing
-        ? {
-            ...existing,
-            isArchived: false,
-            isDeleted: false,
-            archivedAt: undefined,
-            archivedBy: undefined,
-            deletedAt: undefined,
-            deletedBy: undefined,
-            deletionReason: undefined,
-            updatedAt: new Date().toISOString()
+        if (cleanInstName) {
+          const res = executeWorkflowsOnTicket(updated, 'installer_assigned', workflowRules, templates, currentUser.name, currentUser.role);
+          updated = res.ticket;
+          if (res.logs.length > 0) {
+            setTicketActivities(act => [...res.logs, ...act]);
           }
-        : undefined);
+        }
 
-      if (authoritative) {
-        setTickets(prev => {
-          const updatedList = prev.some(t => t.id === authoritative.id)
-            ? prev.map(t => (t.id === authoritative.id ? { ...t, ...authoritative, isDeleted: false, isArchived: false } : t))
-            : [authoritative, ...prev];
-          const deduped = deduplicateTicketsInMemory(updatedList);
-          setWoCache('wo:full', deduped, new Date().toISOString());
-          return deduped;
-        });
-      }
+        updatedTicketsList.push(updated);
+        return updated;
+      })
+    );
 
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      const woLabel = authoritative?.woNumber || existing?.woNumber || ticketId;
-      addAuditLog('Ticket Restored', 'ticket', ticketId, `WO ${woLabel} dipulihkan oleh ${currentUser.name}`);
-      toast.success(`WO ${woLabel} berhasil dipulihkan dan kembali aktif di operasional.`, 'WO Dipulihkan');
-      return { success: true, data: authoritative };
-    } catch (err: any) {
-      const msg = err?.message || 'Gagal memulihkan tiket dari database.';
-      setSyncStatus('ERROR');
-      toast.error(msg, 'Pemulihan Gagal');
-      return { success: false, error: msg };
+    if (updatedTicketsList.length === 0) {
+      toast.warning('Tidak ada tiket dalam cakupan Contractor & Area Anda untuk ditugaskan.', 'Di Luar Cakupan');
+      return { success: false, count: 0 };
     }
+
+    setSyncStatus('SYNCING');
+    Promise.all(
+      updatedTicketsList.map(t =>
+        fetch('/api/tickets/assign', {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({
+            ticketId: t.id,
+            installerName: t.installerName,
+            installerId: t.installerId,
+            installerContact: t.installerContact,
+            slotTime: t.slotTime,
+            remarksWOInstaller: t.remarksWOInstaller
+          })
+        }).then(r => r.json())
+      )
+    )
+      .then(() => {
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        scheduleKpiRefreshRef.current?.();
+        toast.success(`Berhasil memperbarui penugasan untuk ${updatedTicketsList.length} tiket.`, 'Penugasan Massal Sukses');
+      })
+      .catch(err => {
+        setSyncStatus('ERROR');
+        toast.error('Gagal menyimpan penugasan massal ke server: ' + (err?.message || err), 'Gagal');
+      });
+
+    addAuditLog(
+      'Bulk Personnel Assigned',
+      'ticket',
+      `${updatedTicketsList.length} tickets`,
+      `Bulk assigned ${updatedTicketsList.length} tickets by Leader ${currentUser.name}. Installer: ${cleanInstName || '-'}, Slot: ${slotTime || 'Original'}`
+    );
+
+    return { success: true, count: updatedTicketsList.length };
   };
 
-  const deleteTicket = async (
-    ticketId: string,
-    reason: string,
-    _permanent: boolean = false,
-    options?: { silentToast?: boolean }
-  ): Promise<{ success: boolean; error?: string }> => {
-    // STRICT SECURITY POLICY: Only Superadmin can soft-delete WO. Physical DELETE is strictly forbidden.
-    if (currentUser.role !== 'super_admin') {
-      const err = 'Akses Ditolak: Hanya akun Superadmin yang memiliki wewenang menghapus data Work Order.';
-      addAuditLog('Unauthorized Deletion Attempt', 'ticket', ticketId, `${currentUser.name} (${currentUser.role}) mencoba menghapus WO tanpa izin Superadmin`);
-      if (!options?.silentToast) toast.error(err, 'Akses Ditolak');
+  const reassignTicketPersonnel = (ticketId: string, newInstallerName: string, reason: string): { success: boolean; error?: string; historyEntry?: WOAssignmentHistory } => {
+    // 1. App Flow 2 RBAC check: Strictly Leader ONLY
+    if (currentUser.role !== 'leader') {
+      const err = 'Akses Ditolak: Hanya akun dengan role Leader yang berwenang melakukan Reassign WO.';
+      toast.error(err, 'Akses Ditolak');
       return { success: false, error: err };
     }
 
     const ticket = getTicketById(ticketId);
     if (!ticket) {
-      const err = 'Tiket tidak ditemukan.';
-      if (!options?.silentToast) toast.error(err, 'Error');
+      const err = 'Tiket Work Order tidak ditemukan.';
+      toast.error(err, 'Error');
       return { success: false, error: err };
     }
 
-    if (ticket.isDeleted) {
-      const err = `WO ${ticket.woNumber} sudah berstatus terhapus (soft delete).`;
-      if (!options?.silentToast) toast.info(err, 'Sudah Terhapus');
+    if (
+      ticket.installerName &&
+      ticket.installerName.trim().toLowerCase() === newInstallerName.trim().toLowerCase()
+    ) {
+      const msg = `WO ${ticket.woNumber} sudah ditugaskan kepada ${ticket.installerName}. Pilih teknisi lain untuk melakukan reassign.`;
+      toast.warning(msg, 'Teknisi Tidak Berubah');
+      return { success: false, error: msg };
+    }
+
+    const foundInstaller = users.find(u => u.name.toLowerCase().trim() === newInstallerName.toLowerCase().trim() && u.role === 'installer');
+    const targetInstaller = foundInstaller || {
+      id: 'inst-' + Date.now(),
+      name: newInstallerName,
+      active: true,
+      contractor: currentUser.contractor,
+      area: currentUser.area
+    };
+
+    // Call central reassignWOTechnician service engine
+    const reassignRes = reassignWOTechnician(
+      ticket,
+      targetInstaller,
+      {
+        id: currentUser.id,
+        name: currentUser.name,
+        role: currentUser.role,
+        contractor: currentUser.contractor,
+        area: currentUser.area
+      },
+      reason
+    );
+
+    if (!reassignRes.success || !reassignRes.ticket) {
+      toast.error(reassignRes.error || 'Gagal melakukan reassign WO.', 'Reassign Gagal');
+      return { success: false, error: reassignRes.error };
+    }
+
+    // Update tickets state
+    setTickets(prev => prev.map(t => t.id === ticketId ? reassignRes.ticket! : t));
+
+    // Persist via authoritative backend reassign endpoint
+    setSyncStatus('SYNCING');
+    fetch('/api/tickets/reassign', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({
+        ticketId,
+        woNumber: ticket.woNumber,
+        newInstallerName,
+        newInstallerId: foundInstaller?.id,
+        reason
+      })
+    })
+      .then(async (res) => {
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.success) {
+          throw new Error(json?.error || `Reassign gagal (${res.status})`);
+        }
+        if (json.ticket) {
+          setTickets(prev => prev.map(t => t.id === ticketId ? { ...t, ...json.ticket } : t));
+        }
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        scheduleKpiRefreshRef.current?.();
+        toast.success(`WO ${ticket.woNumber} berhasil dialihkan ke ${newInstallerName}!`, 'Reassign Berhasil');
+      })
+      .catch(err => {
+        setSyncStatus('ERROR');
+        setTickets(prev => prev.map(t => t.id === ticketId ? ticket : t));
+        toast.error('Gagal menyimpan reassign ke server: ' + (err?.message || err), 'Reassign Gagal');
+      });
+
+    // Audit log
+    addAuditLog(
+      'WO Reassigned',
+      'ticket',
+      ticket.woNumber,
+      `WO ${ticket.woNumber} dialihkan dari ${ticket.installerName || 'Unassigned'} ke ${newInstallerName} oleh ${currentUser.name}. Alasan: ${reason}`
+    );
+
+    return { success: true, historyEntry: reassignRes.historyEntry };
+  };
+
+  const updateTicketStatus = (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => {
+    const target = getTicketById(ticketId);
+    let updatedTicketItem: Ticket | undefined;
+
+    setTickets(prev =>
+      prev.map(t => {
+        if (t.id !== ticketId) return t;
+        const updated: Ticket = {
+          ...t,
+          ...(statusAgent ? { statusWOAgent: statusAgent } : {}),
+          ...(statusInstaller ? { statusWOInstaller: statusInstaller } : {}),
+          ...(remarks ? { remarksWOInstaller: remarks } : {}),
+          updatedAt: new Date().toISOString(),
+          updatedBy: currentUser.name
+        };
+
+        if (statusInstaller === 'Completed') {
+          executeWorkflowsOnTicket(updated, 'ticket_completed', workflowRules, templates, currentUser.name, currentUser.role);
+        }
+
+        updatedTicketItem = updated;
+        return updated;
+      })
+    );
+
+    if (updatedTicketItem) {
+      setSyncStatus('SYNCING');
+      supabaseDb.updateWorkOrder(updatedTicketItem.id, updatedTicketItem)
+        .then((res) => {
+          if (!res.success) throw new Error(res.error?.message || 'Gagal memperbarui status');
+          setSyncStatus('SAVED');
+          setLastSyncTime(new Date().toISOString());
+          scheduleKpiRefreshRef.current?.();
+          toast.info(`Status WO ${target?.woNumber || ticketId} diperbarui (${statusInstaller || statusAgent || 'Updated'}).`, 'Status Berubah');
+        })
+        .catch(err => {
+          setSyncStatus('ERROR');
+          toast.error('Gagal memperbarui status tiket di Supabase PostgreSQL: ' + (err?.message || err), 'Gagal');
+        });
+    }
+
+    addAuditLog('Status Changed', 'ticket', ticketId, `Agent: ${statusAgent || '-'}, Installer: ${statusInstaller || '-'}`);
+  };
+
+  const archiveTicket = (ticketId: string) => {
+    const target = getTicketById(ticketId);
+    if (!target) return;
+    const archived: Ticket = {
+      ...target,
+      isArchived: true,
+      archivedAt: new Date().toISOString(),
+      archivedBy: currentUser.name
+    };
+    setTickets(prev =>
+      prev.map(t => (t.id === ticketId ? archived : t))
+    );
+    setSyncStatus('SYNCING');
+    supabaseDb.archiveWorkOrder(ticketId, currentUser.name)
+      .then((res) => {
+        if (!res.success) throw new Error(res.error?.message || 'Gagal mengarsipkan tiket');
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        toast.info(`WO ${target?.woNumber || ticketId} dipindahkan ke arsip Supabase PostgreSQL.`, 'Tiket Diarsipkan');
+      })
+      .catch(err => {
+        setSyncStatus('ERROR');
+        toast.error('Gagal mengarsipkan tiket di Supabase PostgreSQL: ' + (err?.message || err), 'Gagal');
+      });
+    addAuditLog('Ticket Archived', 'ticket', ticketId, `Ticket moved to archive by ${currentUser.name}`);
+  };
+
+  const restoreTicket = (ticketId: string) => {
+    const target = getTicketById(ticketId);
+    if (!target) return;
+    const restored: Ticket = {
+      ...target,
+      isArchived: false,
+      isDeleted: false,
+      archivedAt: undefined,
+      archivedBy: undefined,
+      deletedAt: undefined,
+      deletedBy: undefined,
+      deletionReason: undefined
+    };
+    setTickets(prev =>
+      prev.map(t => (t.id === ticketId ? restored : t))
+    );
+    setSyncStatus('SYNCING');
+    supabaseDb.restoreWorkOrder(ticketId, currentUser.name)
+      .then((res) => {
+        if (!res.success) throw new Error(res.error?.message || 'Gagal memulihkan tiket');
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        toast.success(`WO ${target?.woNumber || ticketId} berhasil dipulihkan dari arsip Supabase PostgreSQL.`, 'Tiket Dipulihkan');
+      })
+      .catch(err => {
+        setSyncStatus('ERROR');
+        toast.error('Gagal memulihkan tiket di Supabase PostgreSQL: ' + (err?.message || err), 'Gagal');
+      });
+    addAuditLog('Ticket Restored', 'ticket', ticketId, `Ticket restored from archive/deletion by ${currentUser.name}`);
+  };
+
+  const deleteTicket = (ticketId: string, reason: string, permanent: boolean = false): { success: boolean; error?: string } => {
+    // STRICT SECURITY POLICY: Only Superadmin can delete WO
+    if (currentUser.role !== 'super_admin') {
+      const err = 'Akses Ditolak: Hanya akun Superadmin yang memiliki wewenang menghapus data Work Order.';
+      addAuditLog('Unauthorized Deletion Attempt', 'ticket', ticketId, `${currentUser.name} (${currentUser.role}) mencoba menghapus WO tanpa izin Superadmin`);
+      toast.error(err, 'Akses Ditolak');
       return { success: false, error: err };
+    }
+
+    const ticket = getTicketById(ticketId);
+    if (!ticket) {
+      toast.error('Tiket tidak ditemukan.', 'Error');
+      return { success: false, error: 'Tiket tidak ditemukan.' };
     }
 
     if (!reason || reason.trim().length < 5) {
-      const err = 'Alasan penghapusan wajib diisi minimal 5 karakter.';
-      if (!options?.silentToast) toast.error(err, 'Validasi Gagal');
-      return { success: false, error: err };
+      toast.error('Alasan penghapusan wajib diisi minimal 5 karakter.', 'Validasi Gagal');
+      return { success: false, error: 'Alasan penghapusan wajib diisi minimal 5 karakter.' };
+    }
+
+    const now = new Date().toISOString();
+    if (permanent) {
+      setTickets(prev => prev.filter(t => t.id !== ticketId));
+      addAuditLog('Ticket Permanently Deleted', 'ticket', ticketId, `Superadmin ${currentUser.name} menandai hapus permanen WO ${ticket.woNumber}. Alasan: ${reason}`);
+    } else {
+      // Soft Delete
+      setTickets(prev =>
+        prev.map(t => {
+          if (t.id !== ticketId) return t;
+          return {
+            ...t,
+            isDeleted: true,
+            deletedAt: now,
+            deletedBy: currentUser.name,
+            deletionReason: reason,
+            updatedAt: now,
+            updatedBy: currentUser.name
+          };
+        })
+      );
+      addAuditLog('Ticket Soft Deleted', 'ticket', ticketId, `Superadmin ${currentUser.name} menghapus (soft delete) WO ${ticket.woNumber}. Alasan: ${reason}`);
     }
 
     setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.deleteWorkOrder(ticketId, reason.trim(), currentUser.name);
-      if (!res.success) {
-        const msg = res.error?.message || 'Gagal menghapus Work Order di database';
+    supabaseDb.deleteWorkOrder(ticketId, reason, currentUser.name)
+      .then((res) => {
+        if (!res.success) throw new Error(res.error?.message || 'Gagal menghapus tiket');
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        if (permanent) {
+          toast.warning(`WO ${ticket.woNumber} telah dihapus dari daftar aktif Supabase PostgreSQL.`, 'WO Dihapus');
+        } else {
+          toast.warning(`WO ${ticket.woNumber} berhasil dihapus (soft delete).`, 'WO Dihapus');
+        }
+      })
+      .catch(err => {
         setSyncStatus('ERROR');
-        if (!options?.silentToast) toast.error(msg, 'Hapus WO Gagal');
-        return { success: false, error: msg };
-      }
-
-      // Only after backend/database confirms soft delete: remove from active client WO list
-      setTickets(prev => {
-        const remaining = prev.filter(t => t.id !== ticketId);
-        setWoCache('wo:full', remaining, new Date().toISOString());
-        return remaining;
+        toast.error('Gagal menghapus tiket di Supabase PostgreSQL: ' + (err?.message || err), 'Gagal');
       });
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog(
-        'Ticket Soft Deleted',
-        'ticket',
-        ticketId,
-        `Superadmin ${currentUser.name} menghapus (soft delete) WO ${ticket.woNumber}. Alasan: ${reason.trim()}`
-      );
-      if (!options?.silentToast) {
-        toast.success(`WO ${ticket.woNumber} berhasil dihapus (soft delete). Histori & chat tetap tersimpan.`, 'WO Dihapus');
-      }
-      return { success: true };
-    } catch (err: any) {
-      const msg = err?.message || 'Gagal menghubungi server saat menghapus Work Order.';
-      setSyncStatus('ERROR');
-      if (!options?.silentToast) toast.error(msg, 'Hapus WO Gagal');
-      return { success: false, error: msg };
-    }
+
+    return { success: true };
   };
 
-  const bulkImportTickets = async (
+  const bulkImportTickets = (
     imported: Partial<Ticket>[],
     options?: { duplicatePolicy?: 'skip' | 'update_allowed' | 'review' }
   ) => {
     // ONLY Super Admin can import WO
     if (currentUser.role !== 'super_admin') {
       addAuditLog('Unauthorized Import Blocked', 'import_batch', 'import-denied', `Akses import ditolak untuk peran ${currentUser.role}`);
-      const errMsg = 'Akses Ditolak: Hanya Super Admin yang berwenang melakukan import Work Order.';
-      toast.error(errMsg, 'Akses Ditolak');
-      return {
-        success: false,
-        importedCount: 0,
-        updatedCount: 0,
-        duplicatesIgnored: 0,
-        invalidCount: 0,
-        failedCount: 0,
-        importedWoNumbers: [],
-        failedWoNumbers: [],
-        rejectedDuplicates: [],
-        distributedCount: 0,
-        undistributedCount: 0,
-        error: errMsg
-      };
-    }
-
-    if (!Array.isArray(imported) || imported.length === 0) {
-      return {
-        success: false,
-        importedCount: 0,
-        updatedCount: 0,
-        duplicatesIgnored: 0,
-        invalidCount: 0,
-        failedCount: 0,
-        importedWoNumbers: [],
-        failedWoNumbers: [],
-        rejectedDuplicates: [],
-        distributedCount: 0,
-        undistributedCount: 0,
-        error: 'Tidak ada data Work Order untuk diimpor.'
-      };
+      toast.error('Akses Ditolak: Hanya Super Admin yang berwenang melakukan import Work Order.', 'Akses Ditolak');
+      return { importedCount: 0, updatedCount: 0, duplicatesIgnored: 0, distributedCount: 0, undistributedCount: 0 };
     }
 
     const policy = options?.duplicatePolicy || 'skip';
+    let importedCount = 0;
+    let updatedCount = 0;
     let duplicatesIgnored = 0;
-    let invalidCount = 0;
     let distributedCount = 0;
     let undistributedCount = 0;
-    const normWoKey = (v: unknown) => String(v ?? '').trim().toUpperCase().replace(/\s+/g, '');
-    const existingByWo = new Map<string, Ticket>();
-    const activeByCustomer = new Map<string, Ticket[]>();
-    tickets.forEach(t => {
-      if (!t || t.isDeleted) return;
-      const k = normWoKey(t.woNumber || t.workOrderNumber);
-      if (k) existingByWo.set(k, t);
-      if (!t.isArchived) {
-        const cid = canonicalCustomerKey(t.idCustomer ?? t.customerId);
-        if (cid) {
-          if (!activeByCustomer.has(cid)) activeByCustomer.set(cid, []);
-          activeByCustomer.get(cid)!.push(t);
-        }
-      }
-    });
-
-    const sanitizedImported = imported.map(item =>
-      item && typeof item === 'object'
-        ? (extractWhitelistPayloadFromObject(item, { preserveInternalDistributionFields: true }) as Partial<Ticket>)
-        : item
-    );
+    const existingWos = new Set(tickets.map(t => t.woNumber.toUpperCase().trim()));
 
     // Automatic Contractor & Coverage Area Registration from Import Results
     const { newContractors, updatedContractors, newCoverageAreas: extractedNewAreas } = extractContractorsFromTickets(
-      sanitizedImported,
+      imported,
       contractors,
       coverageAreas
     );
 
     let activeContractors = [...contractors];
-    updatedContractors.forEach(up => {
-      const idx = activeContractors.findIndex(c => c.id === up.id);
-      if (idx >= 0) activeContractors[idx] = up;
-    });
-    newContractors.forEach(nc => {
-      if (!activeContractors.some(c => c.id === nc.id || c.name.toLowerCase().trim() === nc.name.toLowerCase().trim())) {
-        activeContractors.push(nc);
+    if (newContractors.length > 0 || updatedContractors.length > 0) {
+      setContractors(prev => {
+        let updated = [...prev];
+        updatedContractors.forEach(up => {
+          const idx = updated.findIndex(c => c.id === up.id);
+          if (idx >= 0) updated[idx] = up;
+        });
+        newContractors.forEach(nc => {
+          if (!updated.some(c => c.id === nc.id || c.name.toLowerCase().trim() === nc.name.toLowerCase().trim())) {
+            updated.push(nc);
+          }
+        });
+        return updated;
+      });
+
+      updatedContractors.forEach(up => {
+        const idx = activeContractors.findIndex(c => c.id === up.id);
+        if (idx >= 0) activeContractors[idx] = up;
+      });
+      newContractors.forEach(nc => {
+        if (!activeContractors.some(c => c.id === nc.id || c.name.toLowerCase().trim() === nc.name.toLowerCase().trim())) {
+          activeContractors.push(nc);
+        }
+      });
+      if (newContractors.length > 0) {
+        addAuditLog(
+          'Contractors Auto-Registered',
+          'ui_config',
+          'import_contractors',
+          `${newContractors.length} Kategori Kontraktor baru terdaftar otomatis dari hasil import/text converter: ${newContractors.map(c => `${c.name} [${c.code}]`).join(', ')}`
+        );
       }
-    });
+    }
 
     let activeCoverageAreas = [...coverageAreas];
-    extractedNewAreas.forEach(na => {
-      if (!activeCoverageAreas.some(a => a.name.toLowerCase().trim() === na.name.toLowerCase().trim())) {
-        activeCoverageAreas.push(na);
-      }
-    });
+    if (extractedNewAreas.length > 0) {
+      setCoverageAreas(prev => {
+        const merged = [...prev];
+        extractedNewAreas.forEach(na => {
+          if (!merged.some(a => a.name.toLowerCase().trim() === na.name.toLowerCase().trim())) {
+            merged.push(na);
+          }
+        });
+        return merged;
+      });
+      extractedNewAreas.forEach(na => {
+        if (!activeCoverageAreas.some(a => a.name.toLowerCase().trim() === na.name.toLowerCase().trim())) {
+          activeCoverageAreas.push(na);
+        }
+      });
+      addAuditLog(
+        'Coverage Areas Auto-Registered',
+        'ui_config',
+        'import_areas',
+        `${extractedNewAreas.length} Cakupan Area baru terdaftar dari hasil import: ${extractedNewAreas.map(a => a.name).join(', ')}`
+      );
+    }
 
     const newItems: Ticket[] = [];
     const updatedTicketsMap = new Map<string, Partial<Ticket>>();
@@ -9160,41 +6640,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const rejectedDuplicates: string[] = [];
     const batchAcceptedWos = new Set<string>();
 
-    const queueCustomerMergeForActive = (custKey: string, sourceRow: Partial<Ticket>, excludeWoKey?: string) => {
-      if (!custKey) return;
-      const matches = activeByCustomer.get(custKey) || [];
-      for (const activeExisting of matches) {
-        const existingKey = normWoKey(activeExisting.woNumber || activeExisting.workOrderNumber);
-        if (!existingKey || (excludeWoKey && existingKey === excludeWoKey)) continue;
-        const mergeRes = computeNonDestructiveCustomerMerge(activeExisting, sourceRow);
-        if (mergeRes.fieldsFilled.length > 0) {
-          const prevPatch = updatedTicketsMap.get(existingKey) || {};
-          updatedTicketsMap.set(existingKey, {
-            ...prevPatch,
-            ...(mergeRes.camelPatch as Partial<Ticket>),
-            updatedAt: importTimestamp,
-            updatedBy: currentUser.name
-          });
-        }
-      }
-    };
-
-    sanitizedImported.forEach(item => {
-      if (!item || typeof item !== 'object') {
-        invalidCount++;
-        return;
-      }
-      const rawWoVal = item.woNumber ?? item.workOrderNumber ?? '';
-      if (typeof rawWoVal !== 'string' && typeof rawWoVal !== 'number') {
-        invalidCount++;
-        return;
-      }
-      const woNum = String(rawWoVal).trim();
-      const upperWo = normWoKey(woNum);
+    imported.forEach(item => {
+      const woNum = (item.woNumber || item.workOrderNumber || '').trim();
+      const upperWo = woNum.toUpperCase();
 
       // Check for empty or invalid WO
-      if (!upperWo || upperWo.length < 3) {
-        invalidCount++;
+      if (!woNum) {
+        duplicatesIgnored++;
         return;
       }
 
@@ -9207,31 +6659,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      const rawCustIdPre = String(item.idCustomer ?? item.customerId ?? '').trim();
-      const custDigitsPre = rawCustIdPre.replace(/\D/g, '');
-      const validCustIdPre = custDigitsPre.length === 7 ? custDigitsPre : (rawCustIdPre || '');
-      const custKey = canonicalCustomerKey(validCustIdPre);
-
-      // Check duplicate against existing loaded tickets (backend also enforces authoritative DB duplicate check)
-      if (existingByWo.has(upperWo)) {
-        queueCustomerMergeForActive(custKey, item, upperWo);
+      // Check duplicate against existing database
+      if (existingWos.has(upperWo)) {
         if (policy === 'update_allowed') {
-          const existing = existingByWo.get(upperWo)!;
-          if (!existing.isArchived) {
-            const mergeRes = computeNonDestructiveCustomerMerge(existing, item);
-            if (mergeRes.fieldsFilled.length > 0) {
-              const prevPatch = updatedTicketsMap.get(upperWo) || {};
-              updatedTicketsMap.set(upperWo, {
-                ...prevPatch,
-                ...(mergeRes.camelPatch as Partial<Ticket>),
-                updatedAt: importTimestamp,
-                updatedBy: currentUser.name
-              });
-            }
-          }
+          // Update allowed fields on existing ticket without overwriting existing technician or technical reports
+          const updates: Partial<Ticket> = {};
+          if (item.appointmentDate) updates.appointmentDate = item.appointmentDate;
+          if (item.slotTime) updates.slotTime = item.slotTime;
+          if (item.remarksAgent) updates.remarksAgent = item.remarksAgent;
+          if (item.ticketCategory) updates.ticketCategory = item.ticketCategory;
+          if (item.customerPhone) updates.customerPhone = item.customerPhone;
+          updates.updatedAt = importTimestamp;
+          updates.updatedBy = currentUser.name;
+
+          updatedTicketsMap.set(upperWo, updates);
+          updatedCount++;
           batchAcceptedWos.add(upperWo);
           return;
         } else {
+          // Skip / Reject policy
           duplicatesIgnored++;
           if (!rejectedDuplicates.includes(woNum)) {
             rejectedDuplicates.push(woNum);
@@ -9241,7 +6687,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       batchAcceptedWos.add(upperWo);
-      queueCustomerMergeForActive(custKey, item);
 
       // Run central WODistributionEngine with dynamically recognized contractors & Contractor+Area Leader matching
       const { ticket: distributed, status: distStatus, reason: distReason } = runWODistributionEngine(
@@ -9258,29 +6703,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       // Customer ID validation (exact 7 digits)
-      const rawCustId = String(distributed.idCustomer ?? distributed.customerId ?? '').trim();
+      const rawCustId = (distributed.idCustomer || distributed.customerId || '').trim();
       const custDigits = rawCustId.replace(/\D/g, '');
       const validCustId = custDigits.length === 7 ? custDigits : (rawCustId || '');
 
       const ticket: Ticket = {
-        id: getDeterministicTicketId(upperWo),
-        woNumber: upperWo,
-        workOrderNumber: upperWo,
+        id: getDeterministicTicketId(woNum),
+        woNumber: woNum,
+        workOrderNumber: woNum,
         idCustomer: validCustId,
         customerId: validCustId,
+        ticketNumber: distributed.ticketNumber,
         ticketDate: distributed.ticketDate,
-        date: distributed.date || distributed.appointmentDate || importDateStr,
-        dateUpload: new Date().toISOString().replace('T', ' ').substring(0, 16),
+        date: distributed.date || importDateStr,
+        dateUpload: distributed.dateUpload || new Date().toISOString().replace('T', ' ').substring(0, 16),
         fileName: distributed.fileName || 'Imported_Data.xlsx',
-        agentId: currentUser.username,
-        customerName: distributed.customerName || distributed.endUserName || '',
-        endUserName: distributed.customerName || distributed.endUserName || '',
+        agentId: distributed.agentId || currentUser.username,
+        customerName: distributed.customerName || distributed.endUserName || '-',
+        endUserName: distributed.customerName || distributed.endUserName || '-',
         customerPhone: distributed.customerPhone || '',
         customerContact1: distributed.customerPhone || '',
         customerPhoneNormalized: distributed.customerPhoneNormalized,
         customerContact2: distributed.customerContact2,
         customerContact3: distributed.customerContact3,
         appointmentDate: distributed.appointmentDate || '',
+        appointmentType: distributed.appointmentType,
+        dateAssignAgent: distributed.dateAssignAgent,
+        dateAssignTechnician: distributed.dateAssignTechnician,
         streetName: distributed.streetName || '',
         streetAlternatif: distributed.streetAlternatif || '',
         clusterName: distributed.clusterName || '',
@@ -9289,8 +6738,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fatCode: distributed.fatCode,
         oltCode: distributed.oltCode,
         installationType: distributed.installationType,
+        serviceType: distributed.serviceType,
         homepassType: distributed.homepassType,
         homepassDetailId: distributed.homepassDetailId,
+        plan: distributed.plan,
+        serviceAgingMaintenance: distributed.serviceAgingMaintenance,
+        vendorName: distributed.vendorName,
+        router: distributed.router,
+        stb1Sn: distributed.stb1Sn,
+        stb1Mac: distributed.stb1Mac,
+        stb2Sn: distributed.stb2Sn,
+        stb2Mac: distributed.stb2Mac,
+        stb3Sn: distributed.stb3Sn,
+        stb3Mac: distributed.stb3Mac,
+        ontSerialNumber: distributed.ontSerialNumber,
+        ontMacAddress: distributed.ontMacAddress,
+        rgSerialNumber: distributed.rgSerialNumber,
+        rgMacAddress: distributed.rgMacAddress,
         slotTime: distributed.slotTime || '',
         ticketCategory: distributed.ticketCategory || distributed.initialTicketCategory || 'New Installation FTTH',
         initialTicketCategory: distributed.ticketCategory || distributed.initialTicketCategory || 'New Installation FTTH',
@@ -9302,11 +6766,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         leaderContact: distributed.leaderContact,
         corlapName: distributed.corlapName || distributed.leaderName,
         corlapContact: distributed.corlapContact,
+        installerName: distributed.installerName,
+        installerContact: distributed.installerContact,
+        installerContact2: distributed.installerContact2,
         distributionStatus: distStatus,
         distributionNotes: distReason,
         statusWOAgent: distributed.statusWOAgent || 'Pending',
-        statusWOInstaller: 'Unassigned',
-        statusWhatsApp: 'not_prepared',
+        statusWOInstaller: distributed.statusWOInstaller || (distributed.installerName ? 'Assigned' : 'Unassigned'),
+        statusWhatsApp: distributed.statusWhatsApp || 'not_prepared',
+        remarksWOInstaller: distributed.remarksWOInstaller,
+        remarksAgent: distributed.remarksAgent,
         isArchived: false,
         importedAt: importTimestamp,
         importDate: importDateStr,
@@ -9314,445 +6783,89 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         createdAt: importTimestamp,
         updatedAt: importTimestamp,
         updatedBy: currentUser.name,
-        unmappedHeaders: [],
-        additionalFields: {}
+        unmappedHeaders: distributed.unmappedHeaders || [],
+        additionalFields: distributed.additionalFields || {}
       };
 
       const res = executeWorkflowsOnTicket(ticket, 'ticket_imported', workflowRules, templates, currentUser.name, currentUser.role);
       newItems.push(res.ticket);
+      existingWos.add(upperWo);
+      importedCount++;
     });
 
+    // Apply updates and additions to database
+    setTickets(prev => {
+      let result = prev;
+      if (updatedTicketsMap.size > 0) {
+        result = result.map(t => {
+          const upper = (t.woNumber || '').toUpperCase().trim();
+          if (updatedTicketsMap.has(upper)) {
+            return { ...t, ...updatedTicketsMap.get(upper)! };
+          }
+          return t;
+        });
+      }
+      return deduplicateTicketsInMemory([...newItems, ...result]);
+    });
+
+    // Persist imported and updated tickets to Supabase PostgreSQL (Confirmed Write)
     const updatedItemsToSave: Ticket[] = [];
     if (updatedTicketsMap.size > 0) {
       updatedTicketsMap.forEach((updates, upperWo) => {
-        const found = existingByWo.get(upperWo);
+        const found = tickets.find(t => (t.woNumber || '').toUpperCase().trim() === upperWo);
         if (found) {
           updatedItemsToSave.push({ ...found, ...updates });
         }
       });
     }
 
-    if (newItems.length === 0 && updatedItemsToSave.length === 0) {
-      if (duplicatesIgnored > 0) {
-        addAuditLog(
-          'Duplicate WOs Rejected on Import',
-          'import_batch',
-          batchId,
-          `Ditolak ${duplicatesIgnored} nomor WO karena nomor WO sudah terdaftar di sistem: ${rejectedDuplicates.slice(0, 10).join(', ')}${rejectedDuplicates.length > 10 ? ` (+${rejectedDuplicates.length - 10} lainnya)` : ''}`
-        );
-        toast.warning(`Semua (${duplicatesIgnored}) nomor WO diabaikan karena sudah terdaftar dalam sistem.`, 'Nomor WO Duplikat');
-      } else if (invalidCount > 0) {
-        toast.error(`Semua (${invalidCount}) baris import tidak valid.`, 'Validasi Import Gagal');
+    if (newItems.length > 0 || updatedItemsToSave.length > 0) {
+      setSyncStatus('SYNCING');
+      const ops: Promise<any>[] = [];
+      if (newItems.length > 0) {
+        ops.push(supabaseDb.batchCreateWorkOrders(newItems, batchId));
       }
-      return {
-        success: invalidCount === 0,
-        importedCount: 0,
-        updatedCount: 0,
-        duplicatesIgnored,
-        invalidCount,
-        failedCount: 0,
-        importedWoNumbers: [],
-        failedWoNumbers: [],
-        rejectedDuplicates,
-        distributedCount,
-        undistributedCount,
-        error: invalidCount > 0 ? `${invalidCount} baris tidak valid.` : undefined
-      };
-    }
-
-    // Confirmed Database Persistence (NEVER assume success before DB confirms)
-    setSyncStatus('SYNCING');
-    let confirmedImportedCount = 0;
-    let confirmedUpdatedCount = 0;
-    let backendDuplicates = 0;
-    let backendInvalid = 0;
-    let failedCount = 0;
-    const confirmedImportedWoSet = new Set<string>();
-    const confirmedUpdatedItems: Ticket[] = [];
-    const failedWoNumbers: string[] = [];
-    const failedErrors: string[] = [];
-
-    if (newItems.length > 0) {
-      const batchRes = await supabaseDb.batchCreateWorkOrders(newItems, batchId);
-      const batchData = batchRes.data;
-      if (batchData && typeof batchData === 'object') {
-        confirmedImportedCount = Number(batchData.imported || 0);
-        backendDuplicates = Number(batchData.skippedDuplicates || 0);
-        backendInvalid = Number(batchData.invalidCount || 0);
-        failedCount += Number(batchData.failedCount || 0);
-
-        const serverImpWos: string[] = Array.isArray(batchData.importedWoNumbers) ? batchData.importedWoNumbers : [];
-        serverImpWos.forEach(w => {
-          const k = normWoKey(w);
-          if (k) confirmedImportedWoSet.add(k);
-        });
-        if (Array.isArray(batchData.duplicateExistingWoNumbers)) {
-          batchData.duplicateExistingWoNumbers.forEach((w: string) => {
-            if (!rejectedDuplicates.includes(w)) rejectedDuplicates.push(w);
-          });
-        }
-        if (Array.isArray(batchData.duplicateInFileWoNumbers)) {
-          batchData.duplicateInFileWoNumbers.forEach((w: string) => {
-            if (!rejectedDuplicates.includes(w)) rejectedDuplicates.push(w);
-          });
-        }
-        if (Array.isArray(batchData.failedWoNumbers)) {
-          failedWoNumbers.push(...batchData.failedWoNumbers);
-        }
-        if (Array.isArray(batchData.failedErrors)) {
-          failedErrors.push(...batchData.failedErrors);
-        }
+      if (updatedItemsToSave.length > 0) {
+        ops.push(...updatedItemsToSave.map(item => supabaseDb.updateWorkOrder(item.id, item)));
       }
-      if (!batchRes.success) {
-        const msg = batchRes.error?.message || 'Sebagian atau seluruh data gagal disimpan ke Supabase.';
-        if (!failedErrors.includes(msg)) failedErrors.push(msg);
-        if (!batchData) {
-          failedCount += newItems.length;
-          newItems.forEach(item => failedWoNumbers.push(item.woNumber));
-        }
-      }
-    }
 
-    if (updatedItemsToSave.length > 0) {
-      const updateResults = await runBoundedConcurrency(
-        updatedItemsToSave,
-        5,
-        async (item) => {
-          const res = await supabaseDb.updateWorkOrder(item.id, item);
-          return { item, res };
-        }
-      );
-      for (const { item, res } of updateResults) {
-        if (res && res.success) {
-          confirmedUpdatedCount++;
-          confirmedUpdatedItems.push(res.data || item);
-        } else {
-          failedCount++;
-          failedWoNumbers.push(item.woNumber);
-          failedErrors.push(res?.error?.message || `Gagal memperbarui WO ${item.woNumber}`);
-        }
-      }
-    }
-
-    const totalDuplicatesIgnored = duplicatesIgnored + backendDuplicates;
-    const totalInvalidCount = invalidCount + backendInvalid;
-    const confirmedNewItems = newItems.filter(item => confirmedImportedWoSet.has(normWoKey(item.woNumber)));
-
-    // Commit ONLY confirmed database writes into React state (never wipe partial successes, never alter old WOs on failure)
-    if (confirmedNewItems.length > 0 || confirmedUpdatedItems.length > 0) {
-      if (newContractors.length > 0 || updatedContractors.length > 0) {
-        setContractors(prev => {
-          let updated = [...prev];
-          updatedContractors.forEach(up => {
-            const idx = updated.findIndex(c => c.id === up.id);
-            if (idx >= 0) updated[idx] = up;
-          });
-          newContractors.forEach(nc => {
-            if (!updated.some(c => c.id === nc.id || c.name.toLowerCase().trim() === nc.name.toLowerCase().trim())) {
-              updated.push(nc);
-            }
-          });
-          return updated;
-        });
-        if (newContractors.length > 0) {
-          addAuditLog(
-            'Contractors Auto-Registered',
-            'ui_config',
-            'import_contractors',
-            `${newContractors.length} Kategori Kontraktor baru terdaftar otomatis dari hasil import/text converter: ${newContractors.map(c => `${c.name} [${c.code}]`).join(', ')}`
+      Promise.all(ops)
+        .then(() => {
+          setSyncStatus('SAVED');
+          setLastSyncTime(new Date().toISOString());
+          const savedTotal = newItems.length + updatedItemsToSave.length;
+          toast.success(
+            `Berhasil menyimpan ${savedTotal} tiket ke Supabase PostgreSQL${updatedCount > 0 ? ` (${newItems.length} baru, ${updatedCount} diperbarui)` : ''}.${duplicatesIgnored > 0 ? ` (${duplicatesIgnored} nomor WO duplikat ditolak)` : ''}`,
+            'Import Selesai'
           );
-        }
-      }
-      if (extractedNewAreas.length > 0) {
-        setCoverageAreas(prev => {
-          const merged = [...prev];
-          extractedNewAreas.forEach(na => {
-            if (!merged.some(a => a.name.toLowerCase().trim() === na.name.toLowerCase().trim())) {
-              merged.push(na);
-            }
-          });
-          return merged;
+        })
+        .catch(err => {
+          setSyncStatus('ERROR');
+          toast.error('Gagal menyimpan import tiket ke Supabase PostgreSQL: ' + (err?.message || err), 'Import Gagal');
         });
-        addAuditLog(
-          'Coverage Areas Auto-Registered',
-          'ui_config',
-          'import_areas',
-          `${extractedNewAreas.length} Cakupan Area baru terdaftar dari hasil import: ${extractedNewAreas.map(a => a.name).join(', ')}`
-        );
-      }
-
-      const confirmedUpdateById = new Map(confirmedUpdatedItems.map(u => [u.id, u]));
-      setTickets(prev => {
-        const updatedPrev = confirmedUpdateById.size > 0
-          ? prev.map(t => confirmedUpdateById.get(t.id) || t)
-          : prev;
-        return deduplicateTicketsInMemory([...confirmedNewItems, ...updatedPrev]);
-      });
-
-      // Authoritative DB reconciliation after confirmed persistence
-      await runDeltaSync({ force: true }).catch(() => {});
-      scheduleKpiRefreshRef.current?.();
+    } else if (duplicatesIgnored > 0) {
+      toast.error(`Semua (${duplicatesIgnored}) nomor WO ditolak karena nomor WO sudah terdaftar dalam sistem.`, 'Nomor WO Duplikat Ditolak');
     }
 
-    const totalSaved = confirmedImportedCount + confirmedUpdatedCount;
-    const isFullSuccess = failedCount === 0 && failedErrors.length === 0 && totalInvalidCount === 0;
-    const isPartialSuccess = totalSaved > 0 && !isFullSuccess;
-    const primaryError = failedErrors[0] || (totalInvalidCount > 0 ? `${totalInvalidCount} baris gagal validasi di server.` : undefined);
+    addAuditLog('Bulk Import Completed', 'import_batch', batchId, `Imported ${importedCount} tiket baru, diperbarui ${updatedCount} tiket. Ditolak ${duplicatesIgnored} nomor WO duplikat.`);
 
-    if (isFullSuccess && totalSaved > 0) {
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog(
-        'Bulk Import Completed',
-        'import_batch',
-        batchId,
-        `Imported ${confirmedImportedCount} tiket baru, diperbarui ${confirmedUpdatedCount} tiket. Ditolak ${totalDuplicatesIgnored} nomor WO duplikat.`
-      );
-      toast.success(
-        `Berhasil menyimpan ${totalSaved} tiket ke Supabase PostgreSQL${confirmedUpdatedCount > 0 ? ` (${confirmedImportedCount} baru, ${confirmedUpdatedCount} diperbarui)` : ''}.${totalDuplicatesIgnored > 0 ? ` (${totalDuplicatesIgnored} nomor WO duplikat ditolak)` : ''}`,
-        'Import Selesai'
-      );
-    } else if (isPartialSuccess) {
-      setSyncStatus('ERROR');
-      addAuditLog(
-        'Bulk Import Partial Success',
-        'import_batch',
-        batchId,
-        `Import parsial: ${confirmedImportedCount} tersimpan, ${confirmedUpdatedCount} diperbarui, ${failedCount} gagal (${primaryError || 'kesalahan sebagian chunk'}).`
-      );
-      toast.warning(
-        `Import parsial: ${totalSaved} WO berhasil tersimpan ke database, ${failedCount} WO gagal disimpan (${primaryError || 'coba ulang baris gagal'}).`,
-        'Import Parsial'
-      );
-    } else if (totalSaved === 0 && totalDuplicatesIgnored > 0 && failedCount === 0 && totalInvalidCount === 0) {
-      setSyncStatus('SAVED');
-      toast.warning(`Semua (${totalDuplicatesIgnored}) nomor WO diabaikan karena sudah terdaftar dalam sistem.`, 'Nomor WO Duplikat');
-    } else {
-      setSyncStatus('ERROR');
-      toast.error('Gagal menyimpan import tiket ke Supabase PostgreSQL: ' + (primaryError || 'Operasi ditolak oleh server.'), 'Import Gagal');
-    }
-
-    if (totalDuplicatesIgnored > 0) {
+    if (duplicatesIgnored > 0) {
       addAuditLog(
         'Duplicate WOs Rejected on Import',
         'import_batch',
         batchId,
-        `Ditolak ${totalDuplicatesIgnored} nomor WO karena nomor WO sudah terdaftar di sistem: ${rejectedDuplicates.slice(0, 10).join(', ')}${rejectedDuplicates.length > 10 ? ` (+${rejectedDuplicates.length - 10} lainnya)` : ''}`
+        `Ditolak ${duplicatesIgnored} nomor WO karena nomor WO sudah terdaftar di sistem: ${rejectedDuplicates.slice(0, 10).join(', ')}${rejectedDuplicates.length > 10 ? ` (+${rejectedDuplicates.length - 10} lainnya)` : ''}`
       );
     }
 
-    return {
-      success: isFullSuccess && (totalSaved > 0 || totalDuplicatesIgnored > 0),
-      partialSuccess: isPartialSuccess,
-      importedCount: confirmedImportedCount,
-      updatedCount: confirmedUpdatedCount,
-      duplicatesIgnored: totalDuplicatesIgnored,
-      invalidCount: totalInvalidCount,
-      failedCount,
-      importedWoNumbers: Array.from(confirmedImportedWoSet),
-      failedWoNumbers,
-      rejectedDuplicates,
-      distributedCount,
-      undistributedCount,
-      error: primaryError
-    };
+    return { importedCount, updatedCount, duplicatesIgnored, rejectedDuplicates, distributedCount, undistributedCount };
   };
 
-  const ACTIVE_SOFT_DELETE_STORAGE_KEY = 'morajaws_active_soft_delete_op';
-
-  const runChunkedSoftDeleteOperation = async (
-    startAction: (opId?: string) => Promise<{
-      success: boolean;
-      reused?: boolean;
-      operation?: SoftDeleteOperationState;
-      code?: string;
-      error?: string;
-    }>,
-    options?: {
-      operationId?: string;
-      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
-      importDate?: string;
-    }
-  ): Promise<{
-    success: boolean;
-    count: number;
-    failedCount?: number;
-    operationId?: string;
-    operation?: SoftDeleteOperationState;
-    needsResume?: boolean;
-    error?: string;
-  }> => {
-    setSyncStatus('SYNCING');
-    let op: SoftDeleteOperationState | undefined;
-
-    if (options?.operationId) {
-      const existingStatus = await supabaseDb.getSoftDeleteOperationStatus(options.operationId);
-      if (existingStatus.success && existingStatus.operation) {
-        op = existingStatus.operation;
-      }
-    }
-
-    if (!op) {
-      const startRes = await startAction(options?.operationId);
-      if (!startRes.success || !startRes.operation) {
-        const msg = startRes.error || 'Gagal memulai proses penghapusan Work Order di server.';
-        setSyncStatus('ERROR');
-        toast.error(msg, 'Hapus Work Order Gagal');
-        return { success: false, count: 0, error: msg };
-      }
-      op = startRes.operation;
-    }
-
-    try {
-      sessionStorage.setItem(ACTIVE_SOFT_DELETE_STORAGE_KEY, op.operationId);
-    } catch {}
-    options?.onProgress?.(op, op.stageLabel);
-
-    let stepRetries = 0;
-    while (op && (op.status === 'preparing' || op.status === 'processing') && op.nextIndex < op.totalCount) {
-      const stepRes = await supabaseDb.stepSoftDeleteOperation(op.operationId, op.chunkSize || 80);
-
-      if (stepRes.operation) {
-        op = stepRes.operation;
-        options?.onProgress?.(op, op.stageLabel);
-      }
-
-      if (!stepRes.success) {
-        // Reconcile server state if timeout/network dropped so partial progress is never ambiguous
-        if (stepRes.timedOut || stepRes.isNetworkError) {
-          const reconciled = await supabaseDb.getSoftDeleteOperationStatus(op.operationId);
-          if (reconciled.success && reconciled.operation) {
-            op = reconciled.operation;
-            options?.onProgress?.(op, op.stageLabel);
-            if (op.status === 'completed' || op.nextIndex >= op.totalCount) {
-              break;
-            }
-          }
-          if (stepRetries < 2) {
-            stepRetries++;
-            await new Promise(resolve => setTimeout(resolve, 900 * stepRetries));
-            continue;
-          }
-        }
-
-        const removedSoFar = new Set<string>([...op.deletedIds, ...op.alreadyDeletedIds]);
-        if (removedSoFar.size > 0) {
-          setTickets(prev => {
-            const remaining = prev.filter(t => !removedSoFar.has(t.id));
-            setWoCache('wo:full', remaining, new Date().toISOString());
-            return remaining;
-          });
-          scheduleKpiRefreshRef.current?.();
-        }
-
-        const errMsg =
-          removedSoFar.size > 0
-            ? `Proses terhenti sementara setelah ${removedSoFar.size} dari ${op.totalCount} WO terhapus (${stepRes.error || 'koneksi terputus'}). Gunakan "Lanjutkan Proses Tersisa" agar tidak memulai ulang dari awal.`
-            : stepRes.error || 'Gagal menghubungi server saat memproses penghapusan batch.';
-        setSyncStatus('ERROR');
-        toast.warning(errMsg, 'Proses Dapat Dilanjutkan');
-        return {
-          success: false,
-          count: removedSoFar.size,
-          failedCount: Math.max(op.failedCount, op.totalCount - removedSoFar.size),
-          operationId: op.operationId,
-          operation: op,
-          needsResume: true,
-          error: errMsg
-        };
-      }
-
-      stepRetries = 0;
-      if (stepRes.inProgress) {
-        await new Promise(resolve => setTimeout(resolve, 650));
-        const polled = await supabaseDb.getSoftDeleteOperationStatus(op.operationId);
-        if (polled.success && polled.operation) {
-          op = polled.operation;
-          options?.onProgress?.(op, op.stageLabel);
-        }
-      }
-    }
-
-    const removedIds = new Set<string>([...(op?.deletedIds || []), ...(op?.alreadyDeletedIds || [])]);
-    if (removedIds.size > 0) {
-      setTickets(prev => {
-        const remaining = prev.filter(t => !removedIds.has(t.id));
-        setWoCache('wo:full', remaining, new Date().toISOString());
-        return remaining;
-      });
-      await runDeltaSync({ force: true }).catch(() => {});
-      scheduleKpiRefreshRef.current?.();
-    }
-
-    if (op?.status === 'completed') {
-      try {
-        sessionStorage.removeItem(ACTIVE_SOFT_DELETE_STORAGE_KEY);
-      } catch {}
-    }
-
-    const totalRemoved = removedIds.size;
-    const failedCount = op?.failedCount || 0;
-
-    if (totalRemoved > 0) {
-      addAuditLog(
-        op?.mode === 'import_purge' ? 'Imported Data Purged' : 'Bulk Tickets Soft Deleted',
-        op?.mode === 'import_purge' ? 'import_batch' : 'ticket',
-        options?.importDate || `${totalRemoved} tickets`,
-        `Superadmin ${currentUser.name} menghapus (soft delete) ${totalRemoved} dari ${op?.totalCount || totalRemoved} WO${options?.importDate ? ` tanggal import ${options.importDate}` : ''}. Alasan: ${op?.reason || '-'}`
-      );
-    }
-
-    if (op?.status === 'completed') {
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      const label = options?.importDate
-        ? `Berhasil menghapus (soft delete) ${totalRemoved} WO hasil import tanggal ${options.importDate}.`
-        : `Berhasil menghapus (soft delete) ${totalRemoved} Work Order. Histori & chat tetap aman.`;
-      toast.success(label, options?.importDate ? 'Data Import Dihapus' : 'Hapus WO Berhasil');
-      return {
-        success: true,
-        count: totalRemoved,
-        failedCount: 0,
-        operationId: op.operationId,
-        operation: op
-      };
-    }
-
-    setSyncStatus('ERROR');
-    const firstErr = op?.failedItems?.[0]?.error || op?.lastError || 'Sebagian Work Order gagal dihapus di database.';
-    const partialMsg =
-      totalRemoved > 0
-        ? `Sebagian berhasil (${totalRemoved} dari ${op?.totalCount || totalRemoved} WO terhapus), ${failedCount} WO gagal: ${firstErr}`
-        : `Gagal menghapus ${failedCount || op?.totalCount || 0} tiket di database: ${firstErr}`;
-    toast.error(partialMsg, 'Hapus Data Tidak Lengkap');
-    return {
-      success: false,
-      count: totalRemoved,
-      failedCount,
-      operationId: op?.operationId,
-      operation: op,
-      needsResume: op?.status === 'processing' || op?.status === 'preparing',
-      error: partialMsg
-    };
-  };
-
-  // Delete imported data filtered by import date within 7-day retention window (Tracked Chunked Soft Delete)
-  const deleteImportedTicketsByDate = async (
+  // Delete imported data filtered by import date within 7-day retention window
+  const deleteImportedTicketsByDate = (
     importDate: string,
-    reason: string,
-    options?: {
-      operationId?: string;
-      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
-    }
-  ): Promise<{
-    success: boolean;
-    count: number;
-    failedCount?: number;
-    operationId?: string;
-    operation?: SoftDeleteOperationState;
-    needsResume?: boolean;
-    error?: string;
-  }> => {
+    reason: string
+  ): { success: boolean; count: number; error?: string } => {
     if (currentUser.role !== 'super_admin') {
       const err = 'Akses Ditolak: Hanya akun Superadmin yang berwenang menghapus data Work Order.';
       toast.error(err, 'Akses Ditolak');
@@ -9769,12 +6882,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: 'Alasan penghapusan minimal 5 karakter.' };
     }
 
-    const todayWIB = getJakartaDateString(0);
-    const todayMs = Date.parse(`${todayWIB}T00:00:00.000Z`);
-    const targetMs = Date.parse(`${String(importDate).slice(0, 10)}T00:00:00.000Z`);
-    const diffDays = Number.isFinite(todayMs) && Number.isFinite(targetMs)
-      ? Math.round((todayMs - targetMs) / (1000 * 60 * 60 * 24))
-      : 0;
+    // 7-day retention constraint check:
+    const targetDate = new Date(importDate);
+    const now = new Date();
+    const diffTime = Math.abs(now.getTime() - targetDate.getTime());
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
 
     if (diffDays > 7) {
       const err = `Batas Retensi: Data import lebih dari 7 hari yang lalu (${importDate}) terkunci dan tidak dapat dihapus massal. Rentang waktu penghapusan adalah 7 hari terakhir.`;
@@ -9782,54 +6894,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: err };
     }
 
-    try {
-      return await runChunkedSoftDeleteOperation(
-        opId =>
-          supabaseDb.startImportPurgeOperation({
-            importDate,
-            reason: reason.trim(),
-            operationId: opId,
-            chunkSize: 80
-          }),
-        {
-          operationId: options?.operationId,
-          onProgress: options?.onProgress,
-          importDate
-        }
-      );
-    } catch (err: any) {
-      const msg = formatApiTransportError(err, 'Gagal menghapus data import di database.').message;
-      setSyncStatus('ERROR');
-      toast.error(msg, 'Hapus Gagal');
-      return { success: false, count: 0, error: msg };
+    // Find tickets imported on this date
+    const matchingTickets = tickets.filter(t => {
+      const tImportDate =
+        t.importDate ||
+        (t.importedAt ? (String(t.importedAt).includes('T') ? String(t.importedAt).split('T')[0] : String(t.importedAt).slice(0, 10)) : '') ||
+        (t.createdAt ? (String(t.createdAt).includes('T') ? String(t.createdAt).split('T')[0] : String(t.createdAt).slice(0, 10)) : '') ||
+        (t.date ? (String(t.date).includes('T') ? String(t.date).split('T')[0] : String(t.date).slice(0, 10)) : '');
+      return (tImportDate === importDate || t.date === importDate) && !t.isDeleted;
+    });
+
+    if (matchingTickets.length === 0) {
+      toast.info(`Tidak ada tiket import yang ditemukan pada tanggal ${importDate}.`, 'Tidak Ditemukan');
+      return { success: false, count: 0, error: 'Tidak ada tiket pada tanggal tersebut.' };
     }
+
+    const targetIds = new Set(matchingTickets.map(t => t.id));
+    setTickets(prev => prev.filter(t => !targetIds.has(t.id)));
+
+    // Soft delete matching from Supabase PostgreSQL
+    setSyncStatus('SYNCING');
+    Promise.all(matchingTickets.map(t => supabaseDb.deleteWorkOrder(t.id, reason, currentUser.name)))
+      .then(() => {
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+      })
+      .catch(err => {
+        console.warn('[Supabase] Error deleting batch tickets:', err);
+        setSyncStatus('ERROR');
+      });
+
+    addAuditLog(
+      'Imported Data Purged',
+      'import_batch',
+      importDate,
+      `Superadmin ${currentUser.name} menghapus ${matchingTickets.length} data tiket hasil import tanggal ${importDate}. Alasan: ${reason}`
+    );
+
+    toast.warning(`Berhasil menghapus ${matchingTickets.length} tiket hasil import tanggal ${importDate} dari Supabase PostgreSQL.`, 'Data Import Dihapus');
+    return { success: true, count: matchingTickets.length };
   };
 
-  // Bulk delete tickets for Superadmin (Tracked Chunked Soft Delete ONLY)
-  const bulkDeleteTickets = async (
+  // Bulk delete tickets for Superadmin
+  const bulkDeleteTickets = (
     ticketIds: string[],
-    reason: string,
-    options?: {
-      operationId?: string;
-      onProgress?: (op: SoftDeleteOperationState, label: string) => void;
-    }
-  ): Promise<{
-    success: boolean;
-    count: number;
-    failedCount?: number;
-    operationId?: string;
-    operation?: SoftDeleteOperationState;
-    needsResume?: boolean;
-    error?: string;
-  }> => {
+    reason: string
+  ): { success: boolean; count: number; error?: string } => {
     if (currentUser.role !== 'super_admin') {
       const err = 'Akses Ditolak: Hanya akun Superadmin yang memiliki wewenang menghapus data Work Order.';
       toast.error(err, 'Akses Ditolak');
       return { success: false, count: 0, error: err };
-    }
-
-    if (!Array.isArray(ticketIds) || ticketIds.length === 0) {
-      return { success: false, count: 0, error: 'Tidak ada Work Order yang dipilih untuk dihapus.' };
     }
 
     if (!reason || reason.trim().length < 5) {
@@ -9837,26 +6951,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, count: 0, error: 'Alasan penghapusan minimal 5 karakter.' };
     }
 
-    try {
-      return await runChunkedSoftDeleteOperation(
-        opId =>
-          supabaseDb.startBulkSoftDeleteOperation({
-            ticketIds,
-            reason: reason.trim(),
-            operationId: opId,
-            chunkSize: 80
-          }),
-        {
-          operationId: options?.operationId,
-          onProgress: options?.onProgress
+    const targetSet = new Set(ticketIds);
+    let deletedCount = 0;
+    const now = new Date().toISOString();
+    setTickets(prev =>
+      prev.map(t => {
+        if (targetSet.has(t.id)) {
+          deletedCount++;
+          return {
+            ...t,
+            isDeleted: true,
+            deletedAt: now,
+            deletedBy: currentUser.name,
+            deletionReason: reason,
+            updatedAt: now,
+            updatedBy: currentUser.name
+          };
         }
-      );
-    } catch (err: any) {
-      const msg = formatApiTransportError(err, 'Gagal menghapus tiket massal di database.').message;
-      setSyncStatus('ERROR');
-      toast.error(msg, 'Gagal');
-      return { success: false, count: 0, failedCount: ticketIds.length, error: msg };
-    }
+        return t;
+      })
+    );
+
+    // Soft delete in Supabase PostgreSQL
+    setSyncStatus('SYNCING');
+    Promise.all(ticketIds.map(id => supabaseDb.deleteWorkOrder(id, reason, currentUser.name)))
+      .then(() => {
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        toast.warning(`Berhasil menghapus (soft delete) ${deletedCount} tiket Work Order.`, 'Hapus WO Berhasil');
+      })
+      .catch(err => {
+        setSyncStatus('ERROR');
+        toast.error('Gagal menghapus tiket massal di Supabase PostgreSQL: ' + (err?.message || err), 'Gagal');
+      });
+
+    addAuditLog(
+      'Bulk Tickets Soft Deleted',
+      'ticket',
+      `${ticketIds.length} tickets`,
+      `Superadmin ${currentUser.name} menghapus massal (soft delete) ${ticketIds.length} tiket Work Order. Alasan: ${reason}`
+    );
+
+    return { success: true, count: deletedCount };
   };
 
   // Google Sheets Bidirectional / Auto Sync (Super Admin Only)
@@ -9949,14 +7085,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }));
 
           if (validRowsToImport.length > 0) {
-            const importRes = await bulkImportTickets(validRowsToImport);
+            const importRes = bulkImportTickets(validRowsToImport);
             pulledCount = importRes.importedCount;
-            if (!importRes.success && ((importRes.failedCount || 0) > 0 || (importRes.invalidCount || 0) > 0 || Boolean(importRes.error))) {
-              throw new Error(
-                importRes.error ||
-                `Gagal menyimpan ${importRes.failedCount || importRes.invalidCount} Work Order dari Google Sheets ke database Supabase (${importRes.importedCount} tersimpan).`
-              );
-            }
           }
         }
       }
@@ -10050,13 +7180,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
   };
 
-  const createTemplate = async (
-    data: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>
-  ): Promise<{ success: boolean; data?: WhatsAppTemplate; error?: string }> => {
+  const createTemplate = (data: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>): WhatsAppTemplate => {
     if (!isTemplateAuthorized()) {
       const errMsg = 'Akses Ditolak: Hanya Superadmin dan Dispatch yang diizinkan menambah Template WhatsApp.';
       toast.error(errMsg, 'Akses Ditolak');
-      return { success: false, error: errMsg };
+      throw new Error(errMsg);
     }
     const newTpl: WhatsAppTemplate = {
       ...data,
@@ -10065,97 +7193,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lastUpdated: new Date().toISOString()
     };
     setTemplates(prev => [newTpl, ...prev]);
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.saveWaTemplate(newTpl);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menyimpan template WhatsApp ke Supabase.');
-      }
-      const persisted = res.data ? { ...newTpl, ...res.data } : newTpl;
-      setTemplates(prev => prev.map(t => (t.id === newTpl.id ? persisted : t)));
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Template Created', 'template', persisted.id, `Created WhatsApp template: ${persisted.name}`);
-      return { success: true, data: persisted };
-    } catch (e: any) {
-      console.warn('[Supabase] Error saving template:', e);
-      setTemplates(prev => prev.filter(t => t.id !== newTpl.id));
-      setSyncStatus('ERROR');
-      const msg = e?.message || 'Gagal menyimpan template WhatsApp ke database.';
-      toast.error(msg, 'Sinkronisasi Gagal');
-      return { success: false, error: msg };
-    }
+    supabaseDb.saveWaTemplate(newTpl).catch(e => console.warn('[Supabase] Error saving template:', e));
+    addAuditLog('Template Created', 'template', newTpl.id, `Created WhatsApp template: ${newTpl.name}`);
+    return newTpl;
   };
 
-  const updateTemplate = async (
-    id: string,
-    updates: Partial<WhatsAppTemplate>
-  ): Promise<{ success: boolean; error?: string }> => {
+  const updateTemplate = (id: string, updates: Partial<WhatsAppTemplate>) => {
     if (!isTemplateAuthorized()) {
       const errMsg = 'Akses Ditolak: Hanya Superadmin dan Dispatch yang diizinkan mengubah Template WhatsApp.';
       toast.error(errMsg, 'Akses Ditolak');
-      return { success: false, error: errMsg };
+      return;
     }
-    const previousTpl = templates.find(t => t.id === id);
-    if (!previousTpl) {
-      return { success: false, error: 'Template WhatsApp tidak ditemukan.' };
-    }
-    const updatedTpl: WhatsAppTemplate = {
-      ...previousTpl,
-      ...updates,
-      version: previousTpl.version + 1,
-      lastUpdated: new Date().toISOString(),
-      updatedBy: currentUser.name
-    };
-    setTemplates(prev => prev.map(t => (t.id === id ? updatedTpl : t)));
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.saveWaTemplate(updatedTpl);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal memperbarui template WhatsApp di Supabase.');
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Template Updated', 'template', id, `Updated WhatsApp template: ${updates.name || id}`);
-      return { success: true };
-    } catch (e: any) {
-      console.warn('[Supabase] Error updating template:', e);
-      setTemplates(prev => prev.map(t => (t.id === id ? previousTpl : t)));
-      setSyncStatus('ERROR');
-      const msg = e?.message || 'Gagal memperbarui template WhatsApp di database.';
-      toast.error(msg, 'Sinkronisasi Gagal');
-      return { success: false, error: msg };
-    }
+    setTemplates(prev =>
+      prev.map(t => {
+        if (t.id === id) {
+          const updated = { ...t, ...updates, version: t.version + 1, lastUpdated: new Date().toISOString(), updatedBy: currentUser.name };
+          supabaseDb.saveWaTemplate(updated).catch(e => console.warn('[Supabase] Error updating template:', e));
+          return updated;
+        }
+        return t;
+      })
+    );
+    addAuditLog('Template Updated', 'template', id, `Updated WhatsApp template: ${updates.name || id}`);
   };
 
-  const deleteTemplate = async (id: string): Promise<{ success: boolean; error?: string }> => {
-    if (currentUser.role !== 'super_admin') {
-      const errMsg = 'Akses Ditolak: Hanya Superadmin yang berwenang menghapus Template WhatsApp.';
+  const deleteTemplate = (id: string) => {
+    if (!isTemplateAuthorized()) {
+      const errMsg = 'Akses Ditolak: Hanya Superadmin dan Dispatch yang diizinkan menghapus Template WhatsApp.';
       toast.error(errMsg, 'Akses Ditolak');
-      return { success: false, error: errMsg };
+      return;
     }
-    const previousTpl = templates.find(t => t.id === id);
     setTemplates(prev => prev.filter(t => t.id !== id));
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.deleteWaTemplate(id);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menghapus template WhatsApp di Supabase.');
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Template Deleted', 'template', id, `Deleted template ${id}`);
-      return { success: true };
-    } catch (e: any) {
-      console.warn('[Supabase] Error deleting template:', e);
-      if (previousTpl) {
-        setTemplates(prev => [previousTpl, ...prev]);
-      }
-      setSyncStatus('ERROR');
-      const msg = e?.message || 'Gagal menghapus template WhatsApp di database.';
-      toast.error(msg, 'Sinkronisasi Gagal');
-      return { success: false, error: msg };
-    }
+    supabaseDb.deleteWaTemplate(id).catch(e => console.warn('[Supabase] Error deleting template:', e));
+    addAuditLog('Template Deleted', 'template', id, `Deleted template ${id}`);
   };
 
   // -------------------------------------------------------------
@@ -10260,30 +7330,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saveChatCategoriesDbFirst(updated, `Toggled chat category ${id}`, Boolean(options.forceOverwrite));
   };
 
-  const setTicketChatCategory = async (ticketId: string, category: string): Promise<boolean> => {
+  const setTicketChatCategory = async (ticketId: string, category: string) => {
     const target = getTicketById(ticketId);
-    if (!target) return false;
-    const prevCategory = target.chatCategory;
-    const prevUpdatedAt = target.updatedAt;
+    if (!target) return;
     const now = new Date().toISOString();
     setTickets(prev =>
       prev.map(t => (t.id === ticketId ? { ...t, chatCategory: category, updatedAt: now } : t))
     );
     try {
-      const res = await supabaseDb.updateWorkOrder(target.id, { chatCategory: category, updatedAt: now });
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menyimpan kategori chat ke database.');
-      }
+      await supabaseDb.updateWorkOrder(target.id, { chatCategory: category, updatedAt: now });
       addAuditLog('Chat Category Assigned', 'ticket', ticketId, `Assigned category ${category} to WO ${target.woNumber}`);
-      return true;
-    } catch (e: any) {
+    } catch (e) {
       console.warn('[Supabase] Error saving ticket chat category:', e);
-      setTickets(prev =>
-        prev.map(t => (t.id === ticketId ? { ...t, chatCategory: prevCategory, updatedAt: prevUpdatedAt } : t))
-      );
-      setSyncStatus('ERROR');
-      toast.error(e?.message || 'Gagal menyimpan kategori chat ke database.', 'Sinkronisasi Gagal');
-      return false;
     }
   };
 
@@ -10829,15 +7887,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveTechnicalReport,
         saveProgressReport,
         uploadWoPhotoEvidence,
-        checkInWorkOrder,
         deleteWoPhotoEvidence,
+        submitKendalaReport,
         verifyTechnicalReport,
-        bulkVerifyTechnicalReports,
         startWorkOnTicket,
         approveProgressReport,
-        bulkApproveProgressReports,
         rejectProgressReport,
-        submitKendalaReport,
         tickets,
         scopedTickets,
         activeTodayTickets,
@@ -10846,17 +7901,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exceptionTickets,
         overdueSummary,
         classificationSummary,
-        ticketMyRepublicCount,
         refreshOverdueTickets,
         refreshActiveTickets,
-        refreshTicketById,
         getTicketById,
         createTicket,
         updateTicket,
         assignTicketPersonnel,
         bulkAssignPersonnel,
         reassignTicketPersonnel,
-        rescheduleOverdueAppointment,
         updateTicketStatus,
         reopenTicket,
         archiveTicket,
@@ -10909,18 +7961,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         areasList,
         toast,
         showToast,
-        openOfflineSyncCenter: () => {
-          if (currentUserRef.current?.role === 'super_admin') {
-            setIsOfflineModalOpen(true);
-          }
-        },
+        openOfflineSyncCenter: () => setIsOfflineModalOpen(true),
         isDataLoading,
         dataLoadError,
-        loginFlashError,
-        clearLoginFlashError,
-        installerAutoGpsStage,
-        syncPendingInstallerOperationalData,
-        completePreAuthenticatedInstallerLogin,
         loadCentralData,
         syncStage,
         isProgressiveHydrating,
@@ -10934,7 +7977,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isDatabaseReady,
         realtimeConnectionState: realtimeStatusInfo.state,
         realtimeStatusInfo,
-        globalSyncStatus,
         reconnectRealtimeNow,
         syncStatus,
         lastSyncTime,
@@ -10977,13 +8019,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setKpiAreaFilter,
         refreshKpiSummary,
         activeKpiDrilldown,
-        setActiveKpiDrilldown,
-        activeImportBatchFilter,
-        setActiveImportBatchFilter,
-        importBatchTickets,
-        isLoadingImportBatchTickets,
-        loadTicketsForImportJob,
-        clearAllWoDrilldowns
+        setActiveKpiDrilldown
       }}
     >
       {children}

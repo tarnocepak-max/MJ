@@ -27,11 +27,6 @@ import {
   DEFAULT_NAVIGATION_DOC
 } from '../constants/defaultConfig';
 import {
-  LightThemeAccentId,
-  normalizeLightThemeAccent,
-  applyLightThemeToDocument
-} from '../constants/lightThemePalettes';
-import {
   loadUIConfigurationFromSupabase,
   loadNavigationDocFromSupabase
 } from '../services/supabaseConfigService';
@@ -44,22 +39,6 @@ import {
   setTrackedConfigVersion
 } from '../services/globalConfigService';
 import { useApp } from './AppContext';
-import { safeLocalStorageGet, safeLocalStorageSet } from '../utils/safeStorage';
-import { isAuthSessionError } from '../utils/authSessionHelper';
-import {
-  sanitizeNavCategories,
-  sanitizeStandaloneMenus,
-  sanitizeSubmenuItems,
-  normalizeNavigationDoc,
-  isRemovedScheduleMenu
-} from '../utils/navigationDocSanitizer';
-
-export {
-  sanitizeNavCategories,
-  sanitizeStandaloneMenus,
-  sanitizeSubmenuItems,
-  normalizeNavigationDoc
-};
 
 export type DisplayMode = 'desktop' | 'mobile';
 
@@ -89,18 +68,22 @@ export const resolveDisplayModeForUser = (
   // Strict Role Guard: TEKNISI (installer) is permanently locked to Mobile Mode
   if (user.role === 'installer') {
     if (key && typeof window !== 'undefined') {
-      if (safeLocalStorageGet(key) !== 'mobile') {
-        safeLocalStorageSet(key, 'mobile');
-      }
+      try {
+        if (window.localStorage.getItem(key) !== 'mobile') {
+          window.localStorage.setItem(key, 'mobile');
+        }
+      } catch {}
     }
     return 'mobile';
   }
 
   if (key && typeof window !== 'undefined') {
-    const saved = safeLocalStorageGet(key);
-    if (saved === 'desktop' || saved === 'mobile') {
-      return saved;
-    }
+    try {
+      const saved = window.localStorage.getItem(key);
+      if (saved === 'desktop' || saved === 'mobile') {
+        return saved;
+      }
+    } catch {}
   }
 
   return defaultMode;
@@ -116,10 +99,7 @@ interface UIConfigContextType {
   cancelDraft: () => void;
   resetToDefaults: () => Promise<{ success: boolean; error?: string }>;
   
-  // Quick Direct Actions & Ephemeral Live Theme Preview (Database-First for Super Admin)
-  previewPrimaryColor: LightThemeAccentId | null;
-  effectivePrimaryColor: LightThemeAccentId;
-  setPreviewPrimaryColor: (accent: string | null) => void;
+  // Quick Direct Actions (Database-First for Super Admin)
   setGlobalTheme: (updates: Partial<UIConfiguration['global']>) => Promise<{ success: boolean; error?: string }>;
   setColumnVisibility: (columnKey: string, visible: boolean) => Promise<{ success: boolean; error?: string }>;
   setColumnOrder: (sourceIndex: number, destinationIndex: number) => Promise<{ success: boolean; error?: string }>;
@@ -185,12 +165,11 @@ interface UIConfigContextType {
   // Accordion settings
   setAllowMultipleOpenGroups: (allow: boolean) => void;
 
-  // Save / Cancel / Reset Navigation to Supabase PostgreSQL
+  // Save / Reset Navigation to Supabase PostgreSQL
   saveNavigationConfig: (
     operatorName?: string,
     options?: { forceOverwrite?: boolean }
   ) => Promise<{ success: boolean; error?: string; updatedAt?: string }>;
-  cancelNavigationChanges: () => void;
   resetNavigationConfig: (
     operatorName?: string,
     options?: { forceOverwrite?: boolean }
@@ -264,18 +243,19 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // =========================================================================
   { id: 'dashboard', label: 'Dashboard Monitoring', category: 'Mandiri', order: 1, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
   { id: 'tickets', label: 'Work Order Management', category: 'Mandiri', order: 2, visible: true, roles: ['super_admin', 'dispatch'] },
-  { id: 'import', label: 'Import Data WO', category: 'Mandiri', order: 3, visible: true, roles: ['super_admin'] },
-  { id: 'installer_portal', label: 'Dashboard Installer', category: 'Mandiri', order: 4, visible: true, roles: ['installer'] },
-  { id: 'installer_tasks', label: 'Tugas Saya', category: 'Mandiri', order: 5, visible: true, roles: ['installer'] },
-  { id: 'users', label: 'Manajemen Akun', category: 'Mandiri', order: 6, visible: true, roles: ['super_admin'] },
-  { id: 'database_management', label: 'Database Application', category: 'Mandiri', order: 7, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'schedule', label: 'Jadwal & Kalender', category: 'Mandiri', order: 3, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
+  { id: 'import', label: 'Import Data WO', category: 'Mandiri', order: 4, visible: true, roles: ['super_admin'] },
+  { id: 'installer_portal', label: 'Dashboard Installer', category: 'Mandiri', order: 5, visible: true, roles: ['installer'] },
+  { id: 'installer_tasks', label: 'Tugas Saya', category: 'Mandiri', order: 6, visible: true, roles: ['installer'] },
+  { id: 'users', label: 'Manajemen Akun', category: 'Mandiri', order: 7, visible: true, roles: ['super_admin'] },
+  { id: 'database_management', label: 'Database Application', category: 'Mandiri', order: 8, visible: true, roles: ['super_admin'] },
 
   // =========================================================================
   // 2. KATEGORI: WO CONTRACTOR — STATIC
   // =========================================================================
   { id: 'wo_assignment', label: 'Assign WO', category: 'WO CONTRACTOR', order: 9, visible: true, roles: ['leader'] },
   { id: 'progress_dashboard', label: 'Dashboard Progress WO', category: 'WO CONTRACTOR', order: 10, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
-  { id: 'installer_mgmt', label: 'Management Installer', category: 'WO CONTRACTOR', order: 11, visible: true, roles: ['super_admin', 'leader'] },
+  { id: 'installer_mgmt', label: 'Pendaftaran Akun Teknisi', category: 'WO CONTRACTOR', order: 11, visible: true, roles: ['super_admin', 'leader'] },
   { id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor', category: 'WO CONTRACTOR', order: 13, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
 
   // =========================================================================
@@ -285,9 +265,9 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   { id: 'templates', label: 'Template WhatsApp', category: 'Pelanggan', order: 15, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
 
   // =========================================================================
-  // 4. KATEGORI: WORK ORDER OPERATIONS & LAPORAN — ACCORDION
+  // 4. KATEGORI: LAPORAN — ACCORDION
   // =========================================================================
-  { id: 'report_data_wo', label: 'Report Data WO', category: 'Work Order Operations', order: 16, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'report_data_wo', label: 'Report Data WO', category: 'Laporan', order: 16, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'report_installer', label: 'Report Installer', category: 'Laporan', order: 17, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
   { id: 'audit_logs', label: 'Audit Trail Log', category: 'Laporan', order: 18, visible: true, roles: ['super_admin'] },
   { id: 'login_logs', label: 'Riwayat Sesi Login', category: 'Laporan', order: 19, visible: true, roles: ['super_admin', 'dispatch'] },
@@ -296,19 +276,21 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // =========================================================================
   // 5. KATEGORI: SETUP — ACCORDION
   // =========================================================================
-  { id: 'setup', label: 'App Setting', category: 'App Setting', order: 21, visible: true, roles: ['super_admin', 'dispatch'] },
+  { id: 'setup', label: 'Setup', category: 'Setup', order: 21, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'nav_config', label: 'Konfigurasi Menu Navigasi', category: 'Setup', order: 22, visible: true, roles: ['super_admin'] },
   { id: 'management_role', label: 'Role & Permission', category: 'Setup', order: 23, visible: true, roles: ['super_admin'] },
   { id: 'droplist_management', label: 'Droplist Management', category: 'Setup', order: 24, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'sound_settings', label: 'Pengaturan Notifikasi', category: 'Setup', order: 25, visible: true, roles: ['super_admin', 'dispatch'] },
   { id: 'settings', label: 'Pengaturan Sistem', category: 'Setup', order: 26, visible: false, roles: ['super_admin'] },
-  { id: 'offline_sync', label: 'Offline Sync Engine', category: 'Setup', order: 27, visible: true, roles: ['super_admin'] },
+  { id: 'offline_sync', label: 'Sinkronisasi Offline', category: 'Setup', order: 27, visible: true, roles: ['super_admin', 'dispatch'] },
 
   // =========================================================================
   // 6. MENU YANG DISEMBUNYIKAN DARI SIDEBAR (Bagian 7)
   // =========================================================================
   { id: 'form_sameday', label: 'Form Sameday Express', category: 'Hidden', order: 28, visible: false, roles: ['dispatch'] },
-  { id: 'location_basecamp', label: 'Kontraktor & Basecamp', category: 'Hidden', order: 29, visible: false, roles: ['super_admin', 'dispatch', 'leader'] }
+  { id: 'location_basecamp', label: 'Kontraktor & Basecamp', category: 'Hidden', order: 29, visible: false, roles: ['super_admin', 'dispatch', 'leader'] },
+  { id: 'installer_progress', label: 'Dashboard Progress Teknisi', category: 'Hidden', order: 30, visible: false, roles: ['installer', 'super_admin'] },
+  { id: 'installer_history', label: 'Riwayat Pekerjaan Teknisi', category: 'Hidden', order: 31, visible: false, roles: ['installer', 'super_admin'] }
 ];
 
 /**
@@ -325,14 +307,10 @@ export const sanitizeNavigationItems = (items: NavigationMenuItem[]): Navigation
     'rekap_laporan',
     'setting_droplist_status',
     'setting_droplist_reason',
-    'setting_droplist_rootcause',
-    'installer_progress',
-    'installer_history',
-    'schedule',
-    'schedule_calendar'
+    'setting_droplist_rootcause'
   ]);
-  const mandiriItemIds = new Set(['dashboard', 'tickets', 'import', 'installer_portal', 'installer_tasks', 'users', 'database_management']);
-  const hiddenItemIds = new Set(['form_sameday', 'location_basecamp']);
+  const mandiriItemIds = new Set(['dashboard', 'tickets', 'schedule', 'import', 'installer_portal', 'installer_tasks', 'users', 'database_management']);
+  const hiddenItemIds = new Set(['form_sameday', 'location_basecamp', 'installer_progress', 'installer_history']);
 
   const seenIds = new Set<string>();
   const sanitized: NavigationMenuItem[] = [];
@@ -364,14 +342,7 @@ export const sanitizeNavigationItems = (items: NavigationMenuItem[]): Navigation
       ...item,
       category: targetCategory,
       visible: targetVisible,
-      label:
-        item.id === 'setup'
-          ? 'App Setting'
-          : item.id === 'installer_mgmt'
-          ? 'Management Installer'
-          : item.label === 'Dashboard Area'
-          ? 'Dashboard Leader'
-          : item.label
+      label: item.label === 'Dashboard Area' ? 'Dashboard Leader' : item.label
     });
   }
 
@@ -491,7 +462,7 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const [config, setConfig] = useState<UIConfiguration>(() => {
     try {
-      const saved = safeLocalStorageGet(STORAGE_KEY);
+      const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
         // Ensure structure completeness
@@ -521,20 +492,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
 
   const [draftConfig, setDraftConfig] = useState<UIConfiguration | null>(null);
-  const [previewPrimaryColor, setPreviewPrimaryColorState] = useState<LightThemeAccentId | null>(null);
-
-  const setPreviewPrimaryColor = (accent: string | null) => {
-    if (accent === null) {
-      setPreviewPrimaryColorState(null);
-      return;
-    }
-    setPreviewPrimaryColorState(normalizeLightThemeAccent(accent));
-  };
-
-  const effectivePrimaryColor: LightThemeAccentId = normalizeLightThemeAccent(
-    previewPrimaryColor ?? draftConfig?.global?.primaryColor ?? config.global.primaryColor
-  );
-  const activeThemeMode = draftConfig?.global?.themeMode ?? config.global.themeMode;
 
   const uiVersionRef = useRef<number>(1);
   const [uiConfigVersion, setUiConfigVersion] = useState<number>(1);
@@ -547,28 +504,20 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     | null
   >(null);
 
-  // Sync confirmed UI config to local cache (never caches unconfirmed live preview)
+  // Sync confirmed UI config to local cache & dark theme class (never triggers background DB writes)
   useEffect(() => {
-    const res = safeLocalStorageSet(STORAGE_KEY, JSON.stringify(config));
-    if (!res.ok && res.error) {
-      console.warn('Failed to save UI configuration to localStorage:', res.error);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    } catch (e) {
+      console.error('Failed to save UI configuration to localStorage', e);
+    }
+
+    if (config.global.themeMode === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
     }
   }, [config]);
-
-  // Apply Dark/Light Mode + Light Accent Palette to <html> (Live Preview + Confirmed)
-  useEffect(() => {
-    applyLightThemeToDocument(activeThemeMode, effectivePrimaryColor);
-
-    if (activeThemeMode !== 'system' || typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return;
-    }
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleMediaChange = () => {
-      applyLightThemeToDocument('system', effectivePrimaryColor, undefined, mq.matches);
-    };
-    mq.addEventListener('change', handleMediaChange);
-    return () => mq.removeEventListener('change', handleMediaChange);
-  }, [activeThemeMode, effectivePrimaryColor]);
 
   // =========================================================================
   // CANONICAL NAVIGATION SYSTEM: 3 ACCORDION CATEGORIES & 7 STANDALONE MENUS
@@ -578,57 +527,202 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const NAV_SUBMENUS_KEY = 'morajaws_nav_submenus_v6';
   const NAV_ACCORDION_KEY = 'morajaws_nav_accordion_v6';
 
-  // 1. Canonical Workspace Categories (Sanitized & Migrated)
+  // Sanitizer: Hapus Reason Report & Rootcause, konsolidasi SETUP TERPUSAT MORAJAWS, & enforce App Flow roles
+  const sanitizeSubmenuItems = (items: NavSubmenuItem[]): NavSubmenuItem[] => {
+    if (!Array.isArray(items)) return [];
+    const seen = new Set<string>();
+    const cleaned = items
+      .filter(item => {
+        const id = (item.id || '').toLowerCase();
+        const label = (item.label || '').toLowerCase();
+        if (!id || seen.has(id)) return false;
+        // Hapus Reason Report dan Rootcause dari sidebar/submenu
+        if (
+          id === 'reason_report' ||
+          id === 'rootcause' ||
+          id === 'setting_droplist_reason' ||
+          id === 'setting_droplist_rootcause' ||
+          label === 'reason report' ||
+          label === 'rootcause' ||
+          label === 'root cause'
+        ) {
+          return false;
+        }
+        // Hapus menu terpisah Pengaturan Sistem/Master Data/Management Data Portal lama yang sudah digabung ke Super Admin
+        if (
+          id === 'management_data_portal' ||
+          id === 'settings' ||
+          id === 'master_data' ||
+          id === 'master_data_config' ||
+          id === 'app_settings' ||
+          label === 'pengaturan aplikasi' ||
+          label === 'konfigurasi master data' ||
+          label === 'pengaturan aplikasi (morajaws)' ||
+          label === 'pengaturan sistem'
+        ) {
+          return false;
+        }
+        seen.add(id);
+        return true;
+      })
+      .map(item => {
+        const cleanRoleList = (Array.isArray(item.roles) ? item.roles : []).filter(
+          r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'
+        );
+        const safeRoles = Array.from(new Set(cleanRoleList));
+        if (item.id === 'setup') {
+          return {
+            ...item,
+            label: 'Setup',
+            roles: ['super_admin', 'dispatch']
+          };
+        }
+        if (item.id === 'wo_assignment') {
+          return {
+            ...item,
+            roles: ['leader']
+          };
+        }
+        if (item.id === 'sound_settings') {
+          return {
+            ...item,
+            roles: safeRoles.filter(r => r !== 'leader' && r !== 'installer')
+          };
+        }
+        if (item.id === 'droplist_management') {
+          return { ...item, label: 'Kategori Report', roles: safeRoles };
+        }
+        if (item.id === 'sla_monitoring') {
+          return {
+            ...item,
+            label: 'Monitoring SLA Kontraktor & Vendor',
+            categoryId: 'contractor_area',
+            roles: ['super_admin', 'dispatch', 'leader']
+          };
+        }
+        return { ...item, roles: safeRoles };
+      });
+
+    if (!seen.has('reassign_wo')) {
+      cleaned.push({
+        id: 'reassign_wo',
+        label: 'Reassign WO',
+        icon: 'ArrowRightLeft',
+        categoryId: 'contractor_area',
+        order: 2,
+        visible: true,
+        roles: ['leader']
+      });
+    }
+
+    if (!seen.has('sla_monitoring')) {
+      cleaned.push({
+        id: 'sla_monitoring',
+        label: 'Monitoring SLA Kontraktor & Vendor',
+        icon: 'Activity',
+        categoryId: 'contractor_area',
+        order: 6,
+        visible: true,
+        roles: ['super_admin', 'dispatch', 'leader']
+      });
+    }
+
+    return cleaned;
+  };
+
+  const sanitizeStandaloneMenus = (items: StandaloneMenuItem[]): StandaloneMenuItem[] => {
+    if (!Array.isArray(items)) return DEFAULT_STANDALONE_MENUS;
+    const cleaned = items
+      .filter(item => item && item.id && item.id !== 'management_data_portal')
+      .map(item => {
+        const rawRoles = Array.isArray(item.roles) ? item.roles : ['super_admin'];
+        const roles = Array.from(
+          new Set(rawRoles.filter(r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'))
+        );
+        if (item.id === 'import') {
+          return {
+            ...item,
+            roles: ['super_admin']
+          };
+        }
+        if (item.id === 'monitoring_maps') {
+          return {
+            ...item,
+            roles: roles.filter(r => r !== 'installer')
+          };
+        }
+        return {
+          ...item,
+          roles: roles.length > 0 ? roles : ['super_admin']
+        };
+      });
+
+    if (!cleaned.some(i => i?.id === 'monitoring_maps')) {
+      cleaned.splice(1, 0, {
+        id: 'monitoring_maps',
+        label: 'Monitoring Maps',
+        icon: 'Map',
+        order: 2,
+        visible: true,
+        roles: ['super_admin', 'dispatch', 'leader']
+      });
+    }
+
+    const liveChatItem = cleaned.find(
+      i =>
+        i?.id === 'contact_centre' ||
+        ['livechat', 'live chat'].includes(String(i?.label || '').trim().toLowerCase())
+    );
+    const existingOverdue = cleaned.find(i => i?.id === 'overdue_wo');
+
+    if (!existingOverdue) {
+      const ticketsItem = cleaned.find(i => i?.id === 'tickets');
+      const targetLiveChatOrder = ticketsItem ? Number(ticketsItem.order || 3) + 0.5 : 2.5;
+      const overdueOrder = liveChatItem ? Number(liveChatItem.order || 6) : 6;
+      if (liveChatItem && Number(liveChatItem.order || 0) > targetLiveChatOrder) {
+        liveChatItem.order = targetLiveChatOrder;
+      }
+      cleaned.push({
+        id: 'overdue_wo',
+        label: 'Overdue WO',
+        icon: 'AlertTriangle',
+        order: overdueOrder,
+        visible: true,
+        roles: ['super_admin', 'dispatch', 'leader']
+      });
+    } else if (String(existingOverdue.label || '').trim() === 'OVERDUE WO') {
+      existingOverdue.label = 'Overdue WO';
+      if (liveChatItem && Number(existingOverdue.order || 0) < Number(liveChatItem.order || 0)) {
+        const prevOverdueOrder = existingOverdue.order;
+        existingOverdue.order = liveChatItem.order;
+        liveChatItem.order = prevOverdueOrder;
+      }
+    }
+
+    return cleaned;
+  };
+
+  // 1. Exactly 3 Categories: Contractor & Area, Installer, Menu Tambahan
   const [navCategories, setNavCategoriesState] = useState<NavCategoryConfig[]>(() => {
     try {
-      const saved = safeLocalStorageGet(NAV_CATEGORIES_KEY);
+      const saved = localStorage.getItem(NAV_CATEGORIES_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return sanitizeNavCategories(parsed);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
     } catch (e) {
       console.warn('Failed to parse saved navCategories', e);
     }
-    return sanitizeNavCategories(DEFAULT_CANONICAL_CATEGORIES);
+    return DEFAULT_CANONICAL_CATEGORIES;
   });
 
-  // 2. Canonical Main Standalone Menus (Sanitized & Migrated)
+  // 2. Exactly 7 Standalone Menus (Menu Mandiri)
   const [standaloneMenus, setStandaloneMenusState] = useState<StandaloneMenuItem[]>(() => {
     try {
-      const saved = safeLocalStorageGet(NAV_STANDALONE_KEY);
+      const saved = localStorage.getItem(NAV_STANDALONE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const list: StandaloneMenuItem[] = [...parsed];
-          if (!list.some(m => m && m.id === 'verification_desk')) {
-            try {
-              const savedSubs = safeLocalStorageGet(NAV_SUBMENUS_KEY);
-              if (savedSubs) {
-                const parsedSubs = JSON.parse(savedSubs);
-                const legacySub = Array.isArray(parsedSubs)
-                  ? parsedSubs.find((s: any) => s && s.id === 'verification_desk')
-                  : null;
-                if (legacySub) {
-                  const maxOrder = list.reduce((max, m) => Math.max(max, Number(m?.order || 0)), 0);
-                  list.push({
-                    id: 'verification_desk',
-                    label: legacySub.label?.trim() || 'Antrean Verifikasi',
-                    icon: legacySub.icon?.trim() || 'Inbox',
-                    order: Math.max(5, maxOrder + 1),
-                    visible: legacySub.visible !== undefined ? Boolean(legacySub.visible) : true,
-                    roles:
-                      Array.isArray(legacySub.roles) && legacySub.roles.length > 0
-                        ? legacySub.roles
-                        : ['super_admin', 'dispatch']
-                  });
-                }
-              }
-            } catch {
-              // ignore legacy submenu parse error
-            }
-          }
-          return sanitizeStandaloneMenus(list);
-        }
+        if (Array.isArray(parsed) && parsed.length > 0) return sanitizeStandaloneMenus(parsed);
       }
     } catch (e) {
       console.warn('Failed to parse saved standaloneMenus', e);
@@ -639,7 +733,7 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // 3. Submenu Items grouped under categories (Sanitized)
   const [submenuItems, setSubmenuItemsState] = useState<NavSubmenuItem[]>(() => {
     try {
-      const saved = safeLocalStorageGet(NAV_SUBMENUS_KEY);
+      const saved = localStorage.getItem(NAV_SUBMENUS_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) return sanitizeSubmenuItems(parsed);
@@ -653,7 +747,7 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // 4. Accordion Multi-open Settings
   const [accordionSettings, setAccordionSettingsState] = useState<{ allowMultipleOpenGroups: boolean }>(() => {
     try {
-      const saved = safeLocalStorageGet(NAV_ACCORDION_KEY);
+      const saved = localStorage.getItem(NAV_ACCORDION_KEY);
       if (saved) return JSON.parse(saved);
     } catch (e) {
       console.warn('Failed to parse saved accordionSettings', e);
@@ -667,10 +761,14 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     subs: NavSubmenuItem[],
     accordion: { allowMultipleOpenGroups: boolean }
   ) => {
-    safeLocalStorageSet(NAV_CATEGORIES_KEY, JSON.stringify(cats));
-    safeLocalStorageSet(NAV_STANDALONE_KEY, JSON.stringify(standalone));
-    safeLocalStorageSet(NAV_SUBMENUS_KEY, JSON.stringify(subs));
-    safeLocalStorageSet(NAV_ACCORDION_KEY, JSON.stringify(accordion));
+    try {
+      localStorage.setItem(NAV_CATEGORIES_KEY, JSON.stringify(cats));
+      localStorage.setItem(NAV_STANDALONE_KEY, JSON.stringify(standalone));
+      localStorage.setItem(NAV_SUBMENUS_KEY, JSON.stringify(subs));
+      localStorage.setItem(NAV_ACCORDION_KEY, JSON.stringify(accordion));
+    } catch (e) {
+      console.warn('[UIConfig] Gagal menyimpan cache navigasi lokal:', e);
+    }
   };
 
   const navVersionRef = useRef<number>(1);
@@ -799,14 +897,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // Submenu CRUD
   const addSubmenu = (item: { label: string; icon: string; categoryId: string; roles?: string[] }) => {
     const cleanId = item.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') || `sub_${Date.now()}`;
-    if (isRemovedScheduleMenu(cleanId, item.label)) {
-      toast.warning('Menu Schedule telah dinonaktifkan dari navigasi MoraJaws.');
-      return;
-    }
-    if (cleanId === 'verification_desk' || cleanId === 'antrean_verifikasi') {
-      toast.warning('Menu Antrean Verifikasi merupakan Menu Mandiri (Standalone) dan tidak dapat ditambahkan sebagai submenu.');
-      return;
-    }
     const newSub: NavSubmenuItem = {
       id: cleanId,
       label: item.label.trim(),
@@ -951,42 +1041,35 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const resetNavigationMenu = () => {
-    const normalized = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
-    setNavCategoriesState(normalized.categories);
-    setStandaloneMenusState(normalized.standaloneMenus);
-    setSubmenuItemsState(normalized.submenuItems);
-    setAccordionSettingsState(normalized.accordionSettings);
+    setNavCategoriesState(DEFAULT_CANONICAL_CATEGORIES);
+    setStandaloneMenusState(DEFAULT_STANDALONE_MENUS);
+    setSubmenuItemsState(DEFAULT_SUBMENU_ITEMS);
+    setAccordionSettingsState({ allowMultipleOpenGroups: true });
   };
 
   // Supabase Cloud Sync State
   const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
-  const [lastCloudSyncTime, setLastCloudSyncTime] = useState<string | null>(() =>
-    safeLocalStorageGet('morajaws_ui_cloud_sync_time')
-  );
+  const [lastCloudSyncTime, setLastCloudSyncTime] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('morajaws_ui_cloud_sync_time');
+    } catch {
+      return null;
+    }
+  });
   const [lastCloudSyncError, setLastCloudSyncError] = useState<string | null>(null);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'synced' | 'local_only' | 'syncing' | 'error'>('local_only');
 
   const applyLoadedNavigationDoc = (navDoc: NavigationConfigDoc) => {
-    const normalized = normalizeNavigationDoc({
-      categories: Array.isArray(navDoc.categories) && navDoc.categories.length > 0
-        ? navDoc.categories
-        : navCategoriesRef.current,
-      standaloneMenus: Array.isArray(navDoc.standaloneMenus) && navDoc.standaloneMenus.length > 0
-        ? navDoc.standaloneMenus
-        : standaloneMenusRef.current,
-      submenuItems: Array.isArray(navDoc.submenuItems) && navDoc.submenuItems.length > 0
-        ? navDoc.submenuItems
-        : submenuItemsRef.current,
-      accordionSettings: navDoc.accordionSettings || accordionSettingsRef.current,
-      navigationVersion: navDoc.navigationVersion,
-      updatedAt: navDoc.updatedAt,
-      updatedBy: navDoc.updatedBy
-    });
-
-    const nextCats = normalized.categories;
-    const nextStandalone = normalized.standaloneMenus;
-    const nextSubmenus = normalized.submenuItems;
-    const nextAccordion = normalized.accordionSettings;
+    const nextCats = Array.isArray(navDoc.categories) && navDoc.categories.length > 0
+      ? navDoc.categories
+      : navCategoriesRef.current;
+    const nextStandalone = Array.isArray(navDoc.standaloneMenus) && navDoc.standaloneMenus.length > 0
+      ? sanitizeStandaloneMenus(navDoc.standaloneMenus)
+      : standaloneMenusRef.current;
+    const nextSubmenus = Array.isArray(navDoc.submenuItems) && navDoc.submenuItems.length > 0
+      ? sanitizeSubmenuItems(navDoc.submenuItems)
+      : submenuItemsRef.current;
+    const nextAccordion = navDoc.accordionSettings || accordionSettingsRef.current;
 
     if (typeof navDoc.navigationVersion === 'number' && Number.isFinite(navDoc.navigationVersion)) {
       navVersionRef.current = navDoc.navigationVersion;
@@ -1007,7 +1090,9 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     if (navDoc.updatedAt) {
       setLastCloudSyncTime(navDoc.updatedAt);
-      safeLocalStorageSet('morajaws_ui_cloud_sync_time', navDoc.updatedAt);
+      try {
+        localStorage.setItem('morajaws_ui_cloud_sync_time', navDoc.updatedAt);
+      } catch {}
     }
     setLastCloudSyncError(null);
     setCloudSyncStatus('synced');
@@ -1051,20 +1136,7 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       try {
         // 1. Load navigation_doc from Supabase PostgreSQL (authoritative persisted source)
         try {
-          let navRes: {
-            key: string;
-            value: NavigationConfigDoc | null;
-            version: number;
-            updatedAt: string | null;
-            updatedBy: string | null;
-          } | null = null;
-          try {
-            navRes = await getGlobalConfig<NavigationConfigDoc>('navigation_doc');
-          } catch (globalNavErr: any) {
-            if (isAuthSessionError(globalNavErr)) {
-              throw globalNavErr;
-            }
-          }
+          const navRes = await getGlobalConfig<NavigationConfigDoc>('navigation_doc').catch(() => null);
           const navDoc = navRes?.value ?? (await loadNavigationDocFromSupabase());
           if (isMounted) {
             if (navDoc) {
@@ -1078,14 +1150,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
           }
         } catch (navErr: any) {
-          if (isAuthSessionError(navErr)) {
-            console.warn('[UIConfig] Sesi login kedaluwarsa saat memuat konfigurasi navigasi; menunggu login ulang.');
-            if (isMounted) {
-              setCloudSyncStatus('local_only');
-              setLastCloudSyncError(null);
-            }
-            return;
-          }
           console.error('[UIConfig] Gagal memuat navigation_doc dari Supabase:', navErr);
           if (isMounted) {
             setCloudSyncStatus('error');
@@ -1095,20 +1159,7 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         // 2. Load general UI configuration (tables, theme, devices)
         try {
-          let uiRes: {
-            key: string;
-            value: any;
-            version: number;
-            updatedAt: string | null;
-            updatedBy: string | null;
-          } | null = null;
-          try {
-            uiRes = await getGlobalConfig<any>('ui_configuration');
-          } catch (globalUiErr: any) {
-            if (isAuthSessionError(globalUiErr)) {
-              throw globalUiErr;
-            }
-          }
+          const uiRes = await getGlobalConfig<any>('ui_configuration').catch(() => null);
           const cloudData = uiRes?.value ?? (await loadUIConfigurationFromSupabase());
           if (cloudData && isMounted && cloudData.config) {
             const ver = uiRes?.version || 1;
@@ -1122,13 +1173,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setCloudSyncStatus('synced');
           }
         } catch (uiErr: any) {
-          if (isAuthSessionError(uiErr)) {
-            if (isMounted) {
-              setCloudSyncStatus('local_only');
-              setLastCloudSyncError(null);
-            }
-            return;
-          }
           console.warn('[UIConfig] Could not load ui_configuration:', uiErr?.message || uiErr);
         }
 
@@ -1156,7 +1200,9 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 }
                 if (ev.updatedAt) {
                   setLastCloudSyncTime(ev.updatedAt);
-                  safeLocalStorageSet('morajaws_ui_cloud_sync_time', ev.updatedAt);
+                  try {
+                    localStorage.setItem('morajaws_ui_cloud_sync_time', ev.updatedAt);
+                  } catch {}
                 }
                 setCloudSyncStatus('synced');
               }
@@ -1186,20 +1232,7 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setCloudSyncStatus('syncing');
     setLastCloudSyncError(null);
     try {
-      let navRes: {
-        key: string;
-        value: NavigationConfigDoc | null;
-        version: number;
-        updatedAt: string | null;
-        updatedBy: string | null;
-      } | null = null;
-      try {
-        navRes = await getGlobalConfig<NavigationConfigDoc>('navigation_doc');
-      } catch (globalNavErr: any) {
-        if (isAuthSessionError(globalNavErr)) {
-          throw globalNavErr;
-        }
-      }
+      const navRes = await getGlobalConfig<NavigationConfigDoc>('navigation_doc').catch(() => null);
       const navDoc = navRes?.value ?? (await loadNavigationDocFromSupabase());
       if (!navDoc) {
         setCloudSyncStatus('local_only');
@@ -1216,13 +1249,8 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { success: true };
     } catch (err: any) {
       const msg = err?.message || 'Gagal memuat ulang konfigurasi navigasi dari Supabase PostgreSQL.';
-      if (isAuthSessionError(err)) {
-        setCloudSyncStatus('local_only');
-        setLastCloudSyncError(null);
-      } else {
-        setCloudSyncStatus('error');
-        setLastCloudSyncError(msg);
-      }
+      setCloudSyncStatus('error');
+      setLastCloudSyncError(msg);
       return { success: false, error: msg };
     } finally {
       setIsCloudSyncing(false);
@@ -1261,12 +1289,10 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     try {
       const nextVersion = (navVersionRef.current || 1) + 1;
-      const cleanStandalone = sanitizeStandaloneMenus(standaloneMenus);
-      const cleanSubmenus = sanitizeSubmenuItems(submenuItems);
       const docData: NavigationConfigDoc = {
         categories: navCategories,
-        standaloneMenus: cleanStandalone,
-        submenuItems: cleanSubmenus,
+        standaloneMenus,
+        submenuItems,
         accordionSettings,
         navigationVersion: nextVersion,
         updatedAt: new Date().toISOString(),
@@ -1280,22 +1306,22 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       navVersionRef.current = res.version;
       setNavDocVersion(res.version);
-      setStandaloneMenusState(cleanStandalone);
-      setSubmenuItemsState(cleanSubmenus);
       committedNavSnapshotRef.current = JSON.stringify({
         navCategories,
-        standaloneMenus: cleanStandalone,
-        submenuItems: cleanSubmenus,
+        standaloneMenus,
+        submenuItems,
         accordionSettings
       });
       setHasUnsavedNavChanges(false);
-      persistConfirmedNavToLocalStorage(navCategories, cleanStandalone, cleanSubmenus, accordionSettings);
+      persistConfirmedNavToLocalStorage(navCategories, standaloneMenus, submenuItems, accordionSettings);
       setLastCloudSyncTime(res.updatedAt);
       setLastCloudSyncError(null);
       setCloudSyncStatus('synced');
       setUiConflict(null);
       pendingUiActionRef.current = null;
-      safeLocalStorageSet('morajaws_ui_cloud_sync_time', res.updatedAt);
+      try {
+        localStorage.setItem('morajaws_ui_cloud_sync_time', res.updatedAt);
+      } catch {}
       return { success: true, updatedAt: res.updatedAt };
     } catch (err: any) {
       setCloudSyncStatus('error');
@@ -1309,19 +1335,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { success: false, error: msg };
     } finally {
       setIsCloudSyncing(false);
-    }
-  };
-
-  const cancelNavigationChanges = () => {
-    try {
-      const committed = JSON.parse(committedNavSnapshotRef.current || '{}');
-      if (Array.isArray(committed.navCategories)) setNavCategoriesState(committed.navCategories);
-      if (Array.isArray(committed.standaloneMenus)) setStandaloneMenusState(committed.standaloneMenus);
-      if (Array.isArray(committed.submenuItems)) setSubmenuItemsState(committed.submenuItems);
-      if (committed.accordionSettings) setAccordionSettingsState(committed.accordionSettings);
-      setHasUnsavedNavChanges(false);
-    } catch {
-      // ignore snapshot parse errors
     }
   };
 
@@ -1340,11 +1353,10 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     pendingUiActionRef.current = { type: 'nav_reset', operatorName };
     try {
       const nextVersion = (navVersionRef.current || 1) + 1;
-      const normalizedDefault = normalizeNavigationDoc(DEFAULT_NAVIGATION_DOC);
-      const defaultCats = normalizedDefault.categories;
-      const defaultStandalone = normalizedDefault.standaloneMenus;
-      const defaultSubmenus = normalizedDefault.submenuItems;
-      const defaultAccordion = normalizedDefault.accordionSettings;
+      const defaultCats = DEFAULT_CANONICAL_CATEGORIES;
+      const defaultStandalone = sanitizeStandaloneMenus(DEFAULT_STANDALONE_MENUS);
+      const defaultSubmenus = sanitizeSubmenuItems(DEFAULT_SUBMENU_ITEMS);
+      const defaultAccordion = { allowMultipleOpenGroups: true };
       const docData: NavigationConfigDoc = {
         categories: defaultCats,
         standaloneMenus: defaultStandalone,
@@ -1380,7 +1392,9 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setCloudSyncStatus('synced');
       setUiConflict(null);
       pendingUiActionRef.current = null;
-      safeLocalStorageSet('morajaws_ui_cloud_sync_time', res.updatedAt);
+      try {
+        localStorage.setItem('morajaws_ui_cloud_sync_time', res.updatedAt);
+      } catch {}
       return { success: true };
     } catch (err: any) {
       setCloudSyncStatus('error');
@@ -1443,13 +1457,14 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const confirmedCfg = res.value?.config || stampedConfig;
       setConfig(confirmedCfg);
       setDraftConfig(null);
-      setPreviewPrimaryColorState(null);
       setLastCloudSyncTime(res.updatedAt);
       setLastCloudSyncError(null);
       setCloudSyncStatus('synced');
       setUiConflict(null);
       pendingUiActionRef.current = null;
-      safeLocalStorageSet('morajaws_ui_cloud_sync_time', res.updatedAt);
+      try {
+        localStorage.setItem('morajaws_ui_cloud_sync_time', res.updatedAt);
+      } catch {}
       return { success: true, updatedAt: res.updatedAt };
     } catch (err: any) {
       setCloudSyncStatus('error');
@@ -1500,7 +1515,9 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (uiRes?.updatedAt || cloudData.updatedAt) {
         const ts = uiRes?.updatedAt || cloudData.updatedAt;
         setLastCloudSyncTime(ts);
-        safeLocalStorageSet('morajaws_ui_cloud_sync_time', ts);
+        try {
+          localStorage.setItem('morajaws_ui_cloud_sync_time', ts);
+        } catch {}
       }
       setCloudSyncStatus('synced');
       return { success: true };
@@ -1537,28 +1554,20 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const cancelDraft = () => {
     setDraftConfig(null);
-    setPreviewPrimaryColorState(null);
   };
 
   const resetToDefaults = async (): Promise<{ success: boolean; error?: string }> => {
     const res = await persistUiConfigurationGlobal(DEFAULT_UI_CONFIG);
     if (res.success) {
       setDraftConfig(null);
-      setPreviewPrimaryColorState(null);
     }
     return res;
   };
 
   const setGlobalTheme = async (updates: Partial<UIConfiguration['global']>) => {
-    const normalizedUpdates: Partial<UIConfiguration['global']> = {
-      ...updates,
-      ...(updates.primaryColor !== undefined
-        ? { primaryColor: normalizeLightThemeAccent(updates.primaryColor) }
-        : {})
-    };
     const nextConfig: UIConfiguration = {
       ...config,
-      global: { ...config.global, ...normalizedUpdates },
+      global: { ...config.global, ...updates },
       updatedAt: new Date().toISOString()
     };
     return persistUiConfigurationGlobal(nextConfig);
@@ -1765,9 +1774,7 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const identity = isLoggedIn ? `${currentUser?.id || currentUser?.username || 'anon'}:${currentUser?.role || ''}` : 'logged_out';
     if (prevIdentityRef.current !== identity) {
       prevIdentityRef.current = identity;
-      if (!isLoggedIn) {
-        setPreviewPrimaryColorState(null);
-      } else {
+      if (isLoggedIn) {
         const nextSidebarState = resolved === 'mobile' || windowWidth < 1024 ? 'closed' : 'expanded';
         setConfig(prev => ({
           ...prev,
@@ -1830,7 +1837,9 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Strictly reject Desktop Mode for TEKNISI / unauthenticated state
       const key = getScopedDisplayModeKey(currentUser);
       if (key && currentUser?.role === 'installer') {
-        safeLocalStorageSet(key, 'mobile');
+        try {
+          window.localStorage.setItem(key, 'mobile');
+        } catch {}
       }
       setDisplayModeState('mobile');
       return;
@@ -1839,7 +1848,9 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const validMode: DisplayMode = mode === 'mobile' ? 'mobile' : 'desktop';
     const scopedKey = getScopedDisplayModeKey(currentUser);
     if (scopedKey) {
-      safeLocalStorageSet(scopedKey, validMode);
+      try {
+        window.localStorage.setItem(scopedKey, validMode);
+      } catch {}
     }
     setDisplayModeState(validMode);
     setSidebarState(validMode === 'mobile' || windowWidth < 1024 ? 'closed' : 'expanded');
@@ -2076,9 +2087,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         saveDraft,
         cancelDraft,
         resetToDefaults,
-        previewPrimaryColor,
-        effectivePrimaryColor,
-        setPreviewPrimaryColor,
         setGlobalTheme,
         setSidebarState,
         setDeviceMode,
@@ -2123,7 +2131,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteStandaloneMenu,
         setAllowMultipleOpenGroups,
         saveNavigationConfig,
-        cancelNavigationChanges,
         resetNavigationConfig,
         // Legacy Navigation Compatibility
         navigationSettings,
@@ -2163,8 +2170,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     </UIConfigContext.Provider>
   );
 };
-
-export const useOptionalUIConfig = () => useContext(UIConfigContext);
 
 export const useUIConfig = () => {
   const context = useContext(UIConfigContext);

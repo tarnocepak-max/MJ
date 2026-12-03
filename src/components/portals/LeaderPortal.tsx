@@ -1,19 +1,12 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { useAnimation } from '../../context/AnimationContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { Ticket, User, TicketStatusWOInstaller } from '../../types/index.ts';
 import { StatusAgentBadge, StatusInstallerBadge, StatusWhatsAppBadge, StatusBadge } from '../common/Badge';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
-import { ActionDropdownMenu, DropdownActionItem } from '../common/ActionDropdownMenu';
 import { ResponsiveModal } from '../common/ResponsiveModal';
-import {
-  SearchableInstallerSelect,
-  type SearchableInstallerOption
-} from '../common/SearchableInstallerSelect';
 import { DashboardKpiSummaryCards } from '../dashboard/DashboardKpiSummaryCards';
 import { matchesKpiFilter, KPI_FILTER_LABELS } from '../../services/woLifecycleService';
-import { AnimatedCount } from '../common/AnimatedCount';
 import { renderWhatsAppMessage, buildWhatsAppClickToChatUrl, isValidPhoneNumber } from '../../services/whatsappService';
 import {
   formatAppointmentDateDisplay,
@@ -35,6 +28,7 @@ import {
   MessageSquare,
   Clock,
   UserPlus,
+  KeyRound,
   Shield,
   Building2,
   Phone,
@@ -54,6 +48,7 @@ import {
   Filter,
   X,
   AlertTriangle,
+  Sparkles,
   RefreshCw,
   FileSpreadsheet,
   Printer,
@@ -66,6 +61,7 @@ import {
   Activity,
   ArrowRight,
   Smartphone,
+  Table,
   FileUp,
   MapPin,
   ArrowRightLeft,
@@ -73,26 +69,20 @@ import {
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
-import {
-  HeaderCategoryDropdown,
-  HeaderDateSortFilterPopover,
-  HeaderSearchPopover,
-  HeaderSortButton
-} from '../common/InteractiveTableHeader';
+import { SortableColumnHeader } from '../common/SortableColumnHeader';
 import {
   SortState,
   getNextSortDirection,
   sortDataArray
 } from '../../utils/tableSorting';
 import {
+  LeaderColumnSettingsModal,
   DEFAULT_LEADER_COLUMNS,
   ColumnConfig
 } from './LeaderColumnSettingsModal';
-import { mergeLeaderColumnsConfig } from '../../utils/uiLayoutHelpers';
 import { InstallerDetailModal } from './InstallerDetailModal';
 import { UploadAssignModal } from './UploadAssignModal';
 import { LeaderProgressDashboardView } from './LeaderProgressDashboardView';
-import { safeLocalStorageGet, safeLocalStorageSet } from '../../utils/safeStorage';
 import { ContractorAreaRecapView } from '../reports/ContractorAreaRecapView';
 import {
   DailyLimitSettingsModal,
@@ -106,21 +96,12 @@ import { LeaderReassignView } from './LeaderReassignView';
 import { LeaderTwoStepReassignModal } from './LeaderTwoStepReassignModal';
 import { StitchLeaderCommandHub } from './StitchLeaderCommandHub';
 import {
-  countLeaderUnsignWorkOrders,
-  isContractorScopeMatchClient,
-  isTicketAssignedName,
-  isTicketCancelledOrExcludedForAssign,
-  isTicketInLeaderScope,
-  isTicketUnassignedForInitialAssign,
-  validateBulkAssignSelection
-} from '../../services/assignmentClientHelpers';
-import {
   fetchLeaderQuotaConfig,
-  fetchLeaderTechnicianCapacity,
   saveLeaderQuotaConfig,
   fetchLeaderAssignmentFeed,
   executeBulkReassignApi,
   buildTechnicianCapacitySummaries,
+  computeAutoBalancePlan,
   normalizeSlotIndex,
   normalizeQuotaKeySlug,
   DEFAULT_LEADER_QUOTA_CONFIG,
@@ -184,22 +165,15 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     toast,
     contractorsList,
     areasList,
-    kpiSummary,
-    isKpiLoading,
     databaseStatus,
     syncStatus,
-    isDataLoading,
     refreshActiveTickets,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
+    setIsChangePasswordModalOpen,
     markTicketEditing
   } = useApp();
-
-  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
   const { isCompactUI } = useResponsiveViewport();
-  const { withFloatingLoading } = useAnimation();
-  const assignInFlightRef = useRef(false);
-  const bulkReassignInFlightRef = useRef(false);
 
   // Navigation tab in portal: Dedicated tabs for Dashboard Leader, Assign WO, Reassign WO, Pendaftaran Akun Teknisi, Dashboard Progress WO, Quota, and Rekap Area
   const [internalTab, setInternalTab] = useState<LeaderPortalTab>(
@@ -242,30 +216,9 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
   // Leader contractor & area + strict role authorization (App Flow 2 & 3)
   const isLeaderRole = currentUser.role === 'leader';
-  const isSuperAdminRole = currentUser.role === 'super_admin';
   const leaderContractor = currentUser.contractor || '';
   const leaderArea = currentUser.area || '';
-  const allQuotaContractors = useMemo(() => {
-    const set = new Set<string>();
-    (contractorsList || []).forEach(c => {
-      const clean = String(c || '').trim();
-      if (clean) set.add(clean);
-    });
-    (users || []).forEach(u => {
-      const clean = String(u.contractor || '').trim();
-      if (clean) set.add(clean);
-    });
-    if (leaderContractor.trim()) set.add(leaderContractor.trim());
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [contractorsList, users, leaderContractor]);
-  const [selectedQuotaContractor, setSelectedQuotaContractor] = useState<string>(
-    () => leaderContractor || contractorsList?.[0] || ''
-  );
-  const displayContractor =
-    (isSuperAdminRole && activeTab === 'quota_settings' && selectedQuotaContractor) ||
-    leaderContractor ||
-    contractorsList?.[0] ||
-    'Belum Terpetakan';
+  const displayContractor = leaderContractor || contractorsList?.[0] || 'Belum Terpetakan';
   const displayArea = leaderArea || areasList?.[0] || 'Belum Terpetakan';
 
   const isScopeTextMatch = (a?: string | null, b?: string | null): boolean => {
@@ -276,42 +229,30 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   };
 
   // Persistent Quota Settings (Backend Express + Supabase PostgreSQL `app_settings`)
-  const effectiveQuotaContractor =
-    isSuperAdminRole && selectedQuotaContractor
-      ? selectedQuotaContractor
-      : leaderContractor || displayContractor;
-  const QUOTA_STORAGE_KEY = `morajaws_leader_quota_${(effectiveQuotaContractor || 'default').replace(/\s+/g, '_').toLowerCase()}`;
+  const QUOTA_STORAGE_KEY = `morajaws_leader_quota_${(leaderContractor || 'default').replace(/\s+/g, '_').toLowerCase()}`;
   const [quotaSettings, setQuotaSettings] = useState<QuotaSettings>(() => {
     try {
-      const saved = safeLocalStorageGet(QUOTA_STORAGE_KEY);
-      if (saved) return { ...DEFAULT_QUOTA_SETTINGS, ...JSON.parse(saved), contractorName: effectiveQuotaContractor };
+      const saved = localStorage.getItem(QUOTA_STORAGE_KEY);
+      if (saved) return { ...DEFAULT_QUOTA_SETTINGS, ...JSON.parse(saved), contractorName: displayContractor };
     } catch {}
-    return { ...DEFAULT_QUOTA_SETTINGS, contractorName: effectiveQuotaContractor };
+    return { ...DEFAULT_QUOTA_SETTINGS, contractorName: displayContractor };
   });
   const [isSavingQuota, setIsSavingQuota] = useState(false);
   const [quotaApiLatencyMs, setQuotaApiLatencyMs] = useState<number | null>(null);
   const [assignmentFeed, setAssignmentFeed] = useState<AssignmentFeedEntry[]>([]);
 
-  // Load persisted quota configuration (Superadmin: /api/leader/quota-config, Leader: read-only /api/leader/technician-capacity)
+  // Load persisted quota configuration and recent reassign feed from backend
   useEffect(() => {
     let active = true;
-    const contractorScope = effectiveQuotaContractor;
-    const quotaPromise = isSuperAdminRole
-      ? fetchLeaderQuotaConfig(contractorScope)
-      : isLeaderRole
-      ? fetchLeaderTechnicianCapacity(contractorScope)
-      : Promise.resolve({
-          success: false,
-          config: { ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: contractorScope },
-          latencyMs: undefined
-        });
-
-    quotaPromise.then(res => {
+    const contractorScope = leaderContractor || displayContractor;
+    fetchLeaderQuotaConfig(contractorScope).then(res => {
       if (!active) return;
       if (typeof res.latencyMs === 'number') setQuotaApiLatencyMs(res.latencyMs);
       if (res.success && res.config) {
         setQuotaSettings(res.config);
-        safeLocalStorageSet(QUOTA_STORAGE_KEY, JSON.stringify(res.config));
+        try {
+          localStorage.setItem(QUOTA_STORAGE_KEY, JSON.stringify(res.config));
+        } catch {}
       }
     }).catch(() => {});
 
@@ -344,10 +285,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       active = false;
       unsubQuota();
     };
-  }, [isSuperAdminRole, isLeaderRole, effectiveQuotaContractor, QUOTA_STORAGE_KEY]);
+  }, [leaderContractor, displayContractor, QUOTA_STORAGE_KEY]);
 
   const reloadAssignmentFeed = async () => {
-    const contractorScope = effectiveQuotaContractor;
+    const contractorScope = leaderContractor || displayContractor;
     const res = await fetchLeaderAssignmentFeed({ contractor: contractorScope, action: 'reassign', limit: 35 }).catch(() => ({
       success: false,
       feed: []
@@ -358,19 +299,21 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   };
 
   const saveQuotaSettings = async (updates: Partial<QuotaSettings>) => {
-    if (!isSuperAdminRole) {
-      toast.error('Akses Ditolak: Hanya Superadmin yang berwenang mengubah batas kuota teknisi.', 'Otoritas Dibatasi');
+    if (!isLeaderRole) {
+      toast.error('Akses Ditolak: Hanya akun Leader yang dapat mengubah batas kuota teknisi.', 'Otoritas Dibatasi');
       return;
     }
     const next: QuotaSettings = {
       ...quotaSettings,
       ...updates,
-      contractorName: effectiveQuotaContractor
+      contractorName: leaderContractor || displayContractor
     };
     const prevSnapshot = quotaSettings;
     setQuotaSettings(next);
     setIsSavingQuota(true);
-    safeLocalStorageSet(QUOTA_STORAGE_KEY, JSON.stringify(next));
+    try {
+      localStorage.setItem(QUOTA_STORAGE_KEY, JSON.stringify(next));
+    } catch {}
 
     const saveRes = await saveLeaderQuotaConfig(next);
     setIsSavingQuota(false);
@@ -387,55 +330,58 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     toast.success('Pengaturan batas kuota penugasan teknisi berhasil disimpan.', 'Kuota Diperbarui');
   };
 
-  // Persistent Column Settings (managed centrally in App Setting -> Appearance & UI)
-  const COLUMN_STORAGE_KEY = `morajaws_leader_columns_v2_${currentUser.id || 'default'}`;
-  const readSyncedLeaderColumns = React.useCallback((): ColumnConfig[] => {
+  // Persistent Column Settings
+  const COLUMN_STORAGE_KEY = `morajaws_leader_columns_${currentUser.id || 'default'}`;
+  const [tableColumns, setTableColumns] = useState<ColumnConfig[]>(() => {
     try {
-      const saved = safeLocalStorageGet(COLUMN_STORAGE_KEY) || safeLocalStorageGet('morajaws_leader_columns_v2_global');
+      const saved = localStorage.getItem(COLUMN_STORAGE_KEY);
       if (saved) {
-        return mergeLeaderColumnsConfig(JSON.parse(saved), DEFAULT_LEADER_COLUMNS);
+        const parsed: ColumnConfig[] = JSON.parse(saved);
+        const orderedCols: ColumnConfig[] = [];
+        parsed.forEach(c => {
+          const def = DEFAULT_LEADER_COLUMNS.find(d => d.id === c.id);
+          if (def) {
+            orderedCols.push({ ...def, visible: c.visible });
+          }
+        });
+        DEFAULT_LEADER_COLUMNS.forEach(def => {
+          if (!orderedCols.some(c => c.id === def.id)) {
+            orderedCols.push(def);
+          }
+        });
+        return orderedCols;
       }
-    } catch {}
+    } catch (e) {}
     return DEFAULT_LEADER_COLUMNS;
-  }, [COLUMN_STORAGE_KEY]);
+  });
 
-  const [tableColumns, setTableColumns] = useState<ColumnConfig[]>(() => readSyncedLeaderColumns());
+  const [isColumnModalOpen, setIsColumnModalOpen] = useState(false);
 
-  useEffect(() => {
-    setTableColumns(readSyncedLeaderColumns());
-    const syncCols = () => setTableColumns(readSyncedLeaderColumns());
-    window.addEventListener('morajaws:leader-columns-updated', syncCols);
-    window.addEventListener('storage', syncCols);
-    return () => {
-      window.removeEventListener('morajaws:leader-columns-updated', syncCols);
-      window.removeEventListener('storage', syncCols);
-    };
-  }, [readSyncedLeaderColumns]);
+  const handleSaveColumns = (newCols: ColumnConfig[]) => {
+    setTableColumns(newCols);
+    try {
+      localStorage.setItem(COLUMN_STORAGE_KEY, JSON.stringify(newCols));
+    } catch (e) {}
+  };
+
+  const handleResetColumns = () => {
+    setTableColumns(DEFAULT_LEADER_COLUMNS);
+    try {
+      localStorage.removeItem(COLUMN_STORAGE_KEY);
+    } catch (e) {}
+    toast.info('Pengaturan kolom dikembalikan ke default.', 'Kolom Direset');
+  };
 
   const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'warning'; text: string } | null>(null);
 
-  // Table Filters & Search (embedded inside table headers)
+  // Table Filters & Search
   const [statusFilter, setStatusFilter] = useState<LeaderStatusFilter>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [colFilters, setColFilters] = useState({
-    woNumber: '',
-    idCustomer: '',
-    customerName: '',
-    customerPhone: '',
-    streetName: ''
-  });
-  const [areaFilter, setAreaFilter] = useState<string>('ALL');
-  const [contractorFilter, setContractorFilter] = useState<string>('ALL');
-  const [workStatusFilter, setWorkStatusFilter] = useState<string>('ALL');
-  const [exactAppointmentDate, setExactAppointmentDate] = useState<string>('');
-  const [dateFrom, setDateFrom] = useState<string>('');
-  const [dateTo, setDateTo] = useState<string>('');
   const [selectedInstallerFilter, setSelectedInstallerFilter] = useState<string>('ALL');
   const [slotFilter, setSlotFilter] = useState<string>('ALL');
   const [clusterFilter, setClusterFilter] = useState<string>('ALL');
   const [bulkQuickInstaller, setBulkQuickInstaller] = useState<string>('');
-  const [bulkQuickInstallerId, setBulkQuickInstallerId] = useState<string>('');
 
   // Date Filter for Assign WO (Strict Asia/Jakarta Appointment Date === todayWIB, auto-resets at 00:00 WIB)
   const [dateFilterType, setDateFilterTypeState] = useState<'today'>('today');
@@ -443,30 +389,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const [customDateEnd, setCustomDateEnd] = useState<string>(todayWIB);
   const [appliedDateStart, setAppliedDateStart] = useState<string>(todayWIB);
   const [appliedDateEnd, setAppliedDateEnd] = useState<string>(todayWIB);
-
-  useEffect(() => {
-    if (!activeKpiDrilldown) return;
-    setSearchQuery('');
-    setColFilters({
-      woNumber: '',
-      idCustomer: '',
-      customerName: '',
-      customerPhone: '',
-      streetName: ''
-    });
-    setStatusFilter(activeKpiDrilldown.filterKey === 'unassigned' ? 'unassigned' : 'all');
-    setCategoryFilter('ALL');
-    setAreaFilter('ALL');
-    setContractorFilter('ALL');
-    setWorkStatusFilter('ALL');
-    setExactAppointmentDate('');
-    setDateFrom('');
-    setDateTo('');
-    setSelectedInstallerFilter(activeKpiDrilldown.installerName || 'ALL');
-    setSlotFilter('ALL');
-    setClusterFilter('ALL');
-    setCurrentPage(1);
-  }, [activeKpiDrilldown]);
 
   useEffect(() => {
     if (todayWIB) {
@@ -506,10 +428,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const [isDailyLimitModalOpen, setIsDailyLimitModalOpen] = useState(false);
   const [isBulkReassignModalOpen, setIsBulkReassignModalOpen] = useState(false);
   const [isSubmittingBulkReassign, setIsSubmittingBulkReassign] = useState(false);
-  const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
   const [isAuditTrailModalOpen, setIsAuditTrailModalOpen] = useState(false);
   const [bulkTargetInstaller, setBulkTargetInstaller] = useState<string>('');
-  const [bulkTargetInstallerId, setBulkTargetInstallerId] = useState<string>('');
   const [bulkSlotTime, setBulkSlotTime] = useState<string>('');
 
   // Post-Assignment WhatsApp Notification Modal State
@@ -524,7 +444,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const [quotaWarningModal, setQuotaWarningModal] = useState<{
     ticket: Ticket;
     installerName: string;
-    installerId?: string;
     currentCount: number;
     maxLimit: number;
     slotTime?: string;
@@ -575,7 +494,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
   const handleConfirmTwoStepReassign = async (payload: {
     ticket: Ticket;
-    targetInstallerId: string;
     targetInstallerName: string;
     reason: string;
     prepareWhatsAppNotice: boolean;
@@ -584,34 +502,15 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       toast.error('Hanya akun dengan peran Leader yang berwenang melakukan reassign teknisi.', 'Akses Ditolak');
       return;
     }
-    if (assignInFlightRef.current || reassignModalState.isSubmitting) return;
-
-    assignInFlightRef.current = true;
     setReassignModalState(prev => ({ ...prev, isSubmitting: true }));
-    try {
-      const result = await withFloatingLoading(`leader_reassign_${payload.ticket.id}`, 'Menyimpan pengalihan teknisi...', () =>
-        reassignTicketPersonnel(
-          payload.ticket.id,
-          payload.targetInstallerName,
-          payload.reason.trim(),
-          payload.targetInstallerId
-        )
-      );
+    const result = reassignTicketPersonnel(
+      payload.ticket.id,
+      payload.targetInstallerName,
+      payload.reason.trim()
+    );
+    setReassignModalState(prev => ({ ...prev, isSubmitting: false }));
 
-      if (!result.success) {
-        triggerNotice(
-          'error',
-          result.error || `Gagal mengalihkan WO ${payload.ticket.woNumber} ke teknisi ${payload.targetInstallerName}.`
-        );
-        return;
-      }
-
-      const persistedTicket: Ticket = result.workOrder || {
-        ...payload.ticket,
-        installerId: payload.targetInstallerId,
-        installerName: payload.targetInstallerName
-      };
-
+    if (result.success) {
       setReassignModalState({
         isOpen: false,
         ticket: null,
@@ -619,62 +518,60 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       });
       triggerNotice(
         'success',
-        `WO ${persistedTicket.woNumber || payload.ticket.woNumber} berhasil dialihkan ke teknisi ${persistedTicket.installerName || payload.targetInstallerName}.`
+        `WO ${payload.ticket.woNumber} berhasil dialihkan ke teknisi ${payload.targetInstallerName}.`
       );
       if (payload.prepareWhatsAppNotice) {
         const targetInst = myInstallers.find(
-          u =>
-            u.id === payload.targetInstallerId ||
-            u.name.toLowerCase().trim() === payload.targetInstallerName.toLowerCase().trim()
+          u => u.name.toLowerCase().trim() === payload.targetInstallerName.toLowerCase().trim()
         );
         if (targetInst) {
+          const updatedTicketPreview: Ticket = {
+            ...payload.ticket,
+            installerName: targetInst.name
+          };
           setAssignmentNoticeModal({
-            ticket: persistedTicket,
+            ticket: updatedTicketPreview,
             installer: targetInst,
-            renderedMessage: buildInstallerAssignmentMessage(persistedTicket, targetInst),
+            renderedMessage: buildInstallerAssignmentMessage(updatedTicketPreview, targetInst),
             targetPhone: targetInst.phone || ''
           });
         }
       }
-      await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]).catch(() => {});
-    } finally {
-      assignInFlightRef.current = false;
-      setReassignModalState(prev => ({ ...prev, isSubmitting: false }));
+      setTimeout(() => {
+        reloadAssignmentFeed().catch(() => {});
+      }, 450);
     }
   };
 
-  // Scoped tickets for this Leader's contractor (ID or name) & area (plus direct leaderId/leaderName match)
+  // Scoped tickets for this Leader's contractor & area (plus direct leaderId/leaderName match)
   const contractorTickets = useMemo(() => {
     return currentUser.role === 'super_admin'
       ? tickets.filter(t => !t.isArchived && !t.isDeleted)
       : tickets.filter(t => {
           if (t.isArchived || t.isDeleted) return false;
-          if (isTicketInLeaderScope(t, currentUser)) return true;
-          const directLeaderAssigned =
-            (t.leaderId && t.leaderId === currentUser.id) ||
-            (t.leaderName && isScopeTextMatch(t.leaderName, currentUser.name));
-          if (!directLeaderAssigned) return false;
           const cName = t.contactorName || t.contractorName || '';
-          if (!leaderContractor && !currentUser.contractorId) return true;
-          return isContractorScopeMatchClient(currentUser.contractorId, leaderContractor, t.contractorId, cName);
+          const contractorMatched = !leaderContractor || isScopeTextMatch(cName, leaderContractor);
+          if (!contractorMatched) return false;
+          if (leaderArea && t.area && !isScopeTextMatch(t.area, leaderArea)) {
+            const directLeaderAssigned =
+              (t.leaderId && t.leaderId === currentUser.id) ||
+              (t.leaderName && isScopeTextMatch(t.leaderName, currentUser.name));
+            if (!directLeaderAssigned) return false;
+          }
+          return true;
         });
-  }, [tickets, currentUser, leaderContractor]);
+  }, [tickets, currentUser.role, currentUser.id, currentUser.name, leaderContractor, leaderArea]);
 
-  // Active installers belonging to this contractor (ID or name) & area scope
+  // Active installers belonging to this contractor & area scope
   const myInstallers = useMemo(() => {
     return users.filter(u => {
-      if (String(u.role || '').trim().toLowerCase() !== 'installer' || u.active === false || u.isArchived || u.isDeleted) return false;
+      if (u.role !== 'installer' || u.active === false || u.isArchived) return false;
       if (currentUser.role === 'super_admin') return true;
-      if (
-        (currentUser.contractorId || leaderContractor) &&
-        !isContractorScopeMatchClient(currentUser.contractorId, leaderContractor, u.contractorId, u.contractor)
-      ) {
-        return false;
-      }
+      if (leaderContractor && !isScopeTextMatch(u.contractor, leaderContractor)) return false;
       if (leaderArea && u.area && !isScopeTextMatch(u.area, leaderArea)) return false;
       return true;
     });
-  }, [users, currentUser.role, currentUser.contractorId, leaderContractor, leaderArea]);
+  }, [users, currentUser.role, leaderContractor, leaderArea]);
 
   const triggerNotice = (type: 'success' | 'error' | 'warning', text: string) => {
     setNotice({ type, text });
@@ -687,10 +584,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     toast.success('Data Portal Leader berhasil diperbarui dari database.', 'Data Diperbarui');
   };
 
-  const isTicketAssigned = (t: Ticket): boolean => {
-    return isTicketAssignedName(t.installerName);
-  };
-
   // Operational Status Classification Helper
   const classifyTicketOperational = (t: Ticket): {
     category: 'unassigned' | 'waiting' | 'in_progress' | 'completed' | 'pending' | 'problem';
@@ -698,18 +591,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     progressPercent: number;
     color: string;
   } => {
-    // 1. Problem / Cancelled (checked before unassigned so cancelled WOs are never miscounted as Unsign)
+    // 1. Unassigned
+    if (!t.installerName) {
+      return { category: 'unassigned', label: 'Belum Di-assign', progressPercent: 0, color: 'text-slate-500' };
+    }
+
+    // 2. Problem / Cancelled
     if (
       t.statusWOInstaller === 'Failed / Cancelled' ||
       t.statusWOAgent === 'Cancelled' ||
       t.statusWhatsApp === 'cancelled'
     ) {
       return { category: 'problem', label: 'Bermasalah / Batal', progressPercent: 10, color: 'text-rose-600' };
-    }
-
-    // 2. Unassigned
-    if (!isTicketAssigned(t)) {
-      return { category: 'unassigned', label: 'Belum Di-assign', progressPercent: 0, color: 'text-slate-500' };
     }
 
     // 3. Completed
@@ -738,7 +631,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       t.statusWOInstaller === 'On Site' ||
       t.statusWOAgent === 'In Progress'
     ) {
-      return { category: 'in_progress', label: 'Sedang Dikerjakan', progressPercent: 65, color: 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]' };
+      return { category: 'in_progress', label: 'Sedang Dikerjakan', progressPercent: 65, color: 'text-[#5145A6] dark:text-[#dab9ff]' };
     }
 
     // 6. Waiting / Belum Dimulai (Assigned but not yet departed)
@@ -775,11 +668,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     let problem = 0;
 
     const todayContractorTickets = contractorTickets.filter(t => getTicketAppointmentDate(t) === todayWIB);
-    unassigned = countLeaderUnsignWorkOrders(contractorTickets, currentUser, todayWIB);
 
     todayContractorTickets.forEach(t => {
       const { category } = classifyTicketOperational(t);
-      if (category !== 'unassigned') {
+      if (category === 'unassigned') {
+        unassigned++;
+      } else {
         assigned++;
         if (category === 'waiting') waiting++;
         else if (category === 'in_progress') inProgress++;
@@ -817,7 +711,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       activeInstallers,
       idleInstallers
     };
-  }, [contractorTickets, currentUser, myInstallers, todayWIB]);
+  }, [contractorTickets, myInstallers, todayWIB]);
 
   // INSTALLER PROGRESS MONITORING ROWS (Section 4 & 5 - strictly counts appointment date today)
   const installerProgressRows = useMemo(() => {
@@ -871,37 +765,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [todayContractorTickets]);
 
-  const scopedAreaOptions = useMemo(() => {
-    const set = new Set<string>();
-    todayContractorTickets.forEach(t => {
-      const a = String(t.area || '').trim();
-      if (a) set.add(a);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [todayContractorTickets]);
-
-  const scopedContractorOptions = useMemo(() => {
-    const set = new Set<string>();
-    todayContractorTickets.forEach(t => {
-      const c = String(t.contactorName || t.contractorName || '').trim();
-      if (c) set.add(c);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [todayContractorTickets]);
-
-  const workStatusOptions = useMemo(() => {
-    const set = new Set<string>();
-    todayContractorTickets.forEach(t => {
-      const ws = getTicketWorkStatus(t).status;
-      if (ws) set.add(ws);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [todayContractorTickets]);
-
   const assignCategoryOptions = useMemo(() => {
     const counts = new Map<string, number>();
     todayContractorTickets
-      .filter(t => !isTicketAssigned(t))
+      .filter(t => !t.installerName)
       .forEach(t => {
         const cat = String(t.ticketCategory || '').trim();
         if (cat) counts.set(cat, (counts.get(cat) || 0) + 1);
@@ -914,7 +781,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const reassignCategoryOptions = useMemo(() => {
     const counts = new Map<string, number>();
     todayContractorTickets
-      .filter(t => isTicketAssigned(t))
+      .filter(t => Boolean(t.installerName))
       .forEach(t => {
         const cat = String(t.ticketCategory || '').trim();
         if (cat) counts.set(cat, (counts.get(cat) || 0) + 1);
@@ -950,7 +817,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const avgAssignSlaMinutes = useMemo(() => {
     const diffs: number[] = [];
     todayContractorTickets.forEach(t => {
-      if (!isTicketAssigned(t)) return;
+      if (!t.installerName) return;
       const startIso = t.importedAt || t.createdAt;
       const endIso = t.reassignedAt || t.updatedAt;
       if (!startIso || !endIso) return;
@@ -1004,29 +871,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     return contractorTickets.filter(t => {
       const { category } = classifyTicketOperational(t);
 
-      // When a KPI drilldown from Dashboard Leader is active, show exact KPI-matched WOs even if assigned
-      if (activeKpiDrilldown) {
-        if (activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL') {
-          const tCont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-          if (tCont !== activeKpiDrilldown.contractor.trim().toLowerCase()) return false;
-        }
-        if (activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL') {
-          const tArea = String(t.area || '').trim().toLowerCase();
-          if (tArea !== activeKpiDrilldown.area.trim().toLowerCase()) return false;
-        }
-        if (activeKpiDrilldown.installerName) {
-          const tInst = String(t.installerName || '').trim().toLowerCase();
-          if (tInst !== activeKpiDrilldown.installerName.trim().toLowerCase()) return false;
-        }
-        if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
-      } else if (activeTab === 'wo_assignment') {
-        // Default Assign WO view strictly displays eligible unassigned WOs
-        if (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned) {
-          return false;
-        }
+      // Feature 6: Assign WO strictly displays only unassigned WOs (!t.installerName)
+      if (activeTab === 'wo_assignment') {
+        if (t.installerName) return false;
       } else {
-        if (statusFilter === 'unassigned' && (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned)) return false;
-        if (statusFilter === 'assigned' && !isTicketAssigned(t)) return false;
+        if (statusFilter === 'unassigned' && t.installerName) return false;
+        if (statusFilter === 'assigned' && !t.installerName) return false;
         if (statusFilter === 'waiting' && category !== 'waiting') return false;
         if (statusFilter === 'in_progress' && category !== 'in_progress') return false;
         if (statusFilter === 'completed' && category !== 'completed') return false;
@@ -1062,48 +912,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       // Strict Asia/Jakarta Appointment Date === todayWIB (Auto-resets at 00:00 WIB)
       const ticketDate = getTicketAppointmentDate(t);
       if (!ticketDate || ticketDate !== todayWIB) return false;
-
-      if (exactAppointmentDate && ticketDate !== exactAppointmentDate) return false;
-      if (dateFrom && ticketDate < dateFrom) return false;
-      if (dateTo && ticketDate > dateTo) return false;
-
-      // Embedded column header filters
-      if (colFilters.woNumber.trim()) {
-        if (!String(t.woNumber ?? '').toLowerCase().includes(colFilters.woNumber.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (colFilters.idCustomer.trim()) {
-        if (!String(t.idCustomer || t.customerId || '').toLowerCase().includes(colFilters.idCustomer.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (colFilters.customerName.trim()) {
-        if (!String(t.customerName || '').toLowerCase().includes(colFilters.customerName.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (colFilters.customerPhone.trim()) {
-        if (!String(t.customerPhone || '').toLowerCase().includes(colFilters.customerPhone.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (colFilters.streetName.trim()) {
-        const addr = `${t.streetName || ''} ${t.streetAlternatif || ''} ${t.clusterName || ''}`.toLowerCase();
-        if (!addr.includes(colFilters.streetName.trim().toLowerCase())) {
-          return false;
-        }
-      }
-      if (areaFilter !== 'ALL') {
-        if (String(t.area || '').trim().toLowerCase() !== areaFilter.trim().toLowerCase()) return false;
-      }
-      if (contractorFilter !== 'ALL') {
-        const cont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-        if (cont !== contractorFilter.trim().toLowerCase()) return false;
-      }
-      if (workStatusFilter !== 'ALL') {
-        if (getTicketWorkStatus(t).status !== workStatusFilter) return false;
-      }
 
       // Search query filter (WO Number, Customer ID, Customer Name, Phone, Installer, Cluster, Street)
       if (searchQuery.trim()) {
@@ -1145,13 +953,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     selectedInstallerFilter,
     slotFilter,
     clusterFilter,
-    areaFilter,
-    contractorFilter,
-    workStatusFilter,
-    exactAppointmentDate,
-    dateFrom,
-    dateTo,
-    colFilters,
     todayWIB,
     searchQuery,
     activeKpiDrilldown
@@ -1240,24 +1041,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     return sortedTickets.slice(start, start + rowsPerPage);
   }, [sortedTickets, currentPage, rowsPerPage]);
 
-  // Prune stale IDs (deleted or already assigned while in default Assign WO view) from selection
-  useEffect(() => {
-    if (isSubmittingAssign) return;
-    setSelectedTicketIds(prev => {
-      if (prev.length === 0) return prev;
-      const byId = new Map(contractorTickets.map(t => [t.id, t]));
-      const next = prev.filter(id => {
-        const t = byId.get(id);
-        if (!t) return false;
-        if (activeTab === 'wo_assignment' && !activeKpiDrilldown && isTicketAssigned(t)) {
-          return false;
-        }
-        return true;
-      });
-      return next.length === prev.length ? prev : next;
-    });
-  }, [contractorTickets, activeTab, activeKpiDrilldown, isSubmittingAssign]);
-
   // Checkbox selection helpers (Realtime "Selected Data: N")
   const isAllPageSelected =
     paginatedTickets.length > 0 &&
@@ -1265,11 +1048,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
-      const selectable =
-        activeTab === 'wo_assignment' && !activeKpiDrilldown
-          ? paginatedTickets.filter(t => !isTicketAssigned(t))
-          : paginatedTickets;
-      const pageIds = selectable.map(t => t.id);
+      const pageIds = paginatedTickets.map(t => t.id);
       setSelectedTicketIds(prev => Array.from(new Set([...prev, ...pageIds])));
     } else {
       const pageIdSet = new Set(paginatedTickets.map(t => t.id));
@@ -1332,48 +1111,32 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   };
 
   // Single Ticket Assignment (Leader Only)
-  const handleAssignTicket = async (
-    ticket: Ticket,
-    installerName: string,
-    slotTime?: string,
-    bypassWarning = false,
-    installerId?: string
-  ) => {
+  const handleAssignTicket = (ticket: Ticket, installerName: string, slotTime?: string, bypassWarning = false) => {
     if (!isLeaderRole) {
       toast.error('Hanya akun dengan peran Leader yang berwenang melakukan assign teknisi.', 'Akses Ditolak');
       return;
     }
-    if ((!installerName && !installerId) || assignInFlightRef.current || isSubmittingAssign) return;
+    if (!installerName) return;
 
-    const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const installerUser =
-      (installerId ? myInstallers.find(u => u.id === installerId) : undefined) ||
-      myInstallers.find(
-        u => normStr(u.name) === normStr(installerName) || normStr(u.username) === normStr(installerName)
-      );
-    if (!installerUser || !installerUser.id) {
-      const errMsg = `Akun teknisi "${installerName || installerId}" tidak ditemukan atau tidak aktif di cakupan Anda.`;
-      triggerNotice('error', errMsg);
-      toast.error(errMsg, 'Teknisi Tidak Valid');
-      return;
-    }
+    const installerUser = myInstallers.find(
+      u => u.name.toLowerCase().trim() === installerName.toLowerCase().trim()
+    );
 
     const targetDate = ticket.appointmentDate || scheduleDate;
-    const currentCount = getInstallerWOCountForDate(installerUser.name, targetDate);
-    const maxLimit = getMaxQuotaForInstaller(installerUser.name);
+    const currentCount = getInstallerWOCountForDate(installerName, targetDate);
+    const maxLimit = getMaxQuotaForInstaller(installerName);
 
     if (currentCount >= maxLimit && !bypassWarning) {
       if (quotaSettings.enforceStrictLimit) {
-        const quotaErrMsg = `Batas Kuota Tercapai: Teknisi ${installerUser.name} sudah memiliki ${currentCount} WO pada tanggal ${targetDate} (Batas Kuota: ${maxLimit} WO).`;
+        const quotaErrMsg = `Batas Kuota Tercapai: Teknisi ${installerName} sudah memiliki ${currentCount} WO pada tanggal ${targetDate} (Batas Kuota: ${maxLimit} WO).`;
         triggerNotice('error', quotaErrMsg);
         toast.error(quotaErrMsg, 'Batas Kuota Tercapai');
         return;
       } else {
-        toast.warning(`Teknisi ${installerUser.name} melampaui kuota harian (${currentCount}/${maxLimit} WO).`, 'Peringatan Kuota');
+        toast.warning(`Teknisi ${installerName} melampaui kuota harian (${currentCount}/${maxLimit} WO).`, 'Peringatan Kuota');
         setQuotaWarningModal({
           ticket,
-          installerName: installerUser.name,
-          installerId: installerUser.id,
+          installerName,
           currentCount,
           maxLimit,
           slotTime
@@ -1382,126 +1145,49 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       }
     }
 
-    assignInFlightRef.current = true;
-    setIsSubmittingAssign(true);
-    try {
-      const res = await withFloatingLoading(`leader_assign_${ticket.id}`, 'Menugaskan teknisi...', () =>
-        assignTicketPersonnel(ticket.id, currentUser.name, installerUser.name, installerUser.id, slotTime)
-      );
-      if (!res.success) {
-        triggerNotice('error', res.error || `Gagal menugaskan WO ${ticket.woNumber} ke ${installerUser.name}.`);
-        return;
-      }
+    assignTicketPersonnel(ticket.id, currentUser.name, installerName);
 
-      const persistedTicket = res.workOrders?.[0] || ticket;
-      void reloadAssignmentFeed();
-      triggerNotice(
-        'success',
-        `WO ${persistedTicket.woNumber} berhasil ditugaskan ke teknisi ${persistedTicket.installerName || installerUser.name}!`
-      );
+    triggerNotice(
+      'success',
+      `WO ${ticket.woNumber} berhasil ditugaskan ke teknisi ${installerName}!`
+    );
 
-      if (installerUser) {
-        const msg = buildInstallerAssignmentMessage(persistedTicket, installerUser);
-        setAssignmentNoticeModal({
-          ticket: persistedTicket,
-          installer: installerUser,
-          renderedMessage: msg,
-          targetPhone: installerUser.phone || ''
-        });
-      }
-    } finally {
-      assignInFlightRef.current = false;
-      setIsSubmittingAssign(false);
+    if (installerUser) {
+      const msg = buildInstallerAssignmentMessage(ticket, installerUser);
+      setAssignmentNoticeModal({
+        ticket,
+        installer: installerUser,
+        renderedMessage: msg,
+        targetPhone: installerUser.phone || ''
+      });
     }
   };
 
   // Bulk Assign Confirmation Execution (Leader Only)
-  const handleExecuteBulkAssignModal = async () => {
+  const handleExecuteBulkAssignModal = () => {
     if (!isLeaderRole) {
       toast.error('Hanya akun dengan peran Leader yang berwenang melakukan bulk assign teknisi.', 'Akses Ditolak');
       return;
     }
-    if (assignInFlightRef.current || isSubmittingAssign) return;
-
-    const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const summaryForModal = technicianSummaries.find(
-      s =>
-        (bulkTargetInstallerId ? s.installer.id === bulkTargetInstallerId : false) ||
-        normStr(s.installer.name) === normStr(bulkTargetInstaller) ||
-        normStr(s.installer.username) === normStr(bulkTargetInstaller)
-    );
-
-    const validation = validateBulkAssignSelection({
-      selectedIds: selectedTicketIds,
-      allTickets: contractorTickets,
-      users,
-      leader: currentUser,
-      installerName: bulkTargetInstaller,
-      installerId: bulkTargetInstallerId || summaryForModal?.installer.id,
-      quotaInfo: summaryForModal
-        ? {
-            enforceStrictLimit: quotaSettings.enforceStrictLimit,
-            assignedCount: summaryForModal.assignedCount,
-            maxLimit: summaryForModal.maxLimit
-          }
-        : undefined
-    });
-
-    if (!validation.valid || !validation.installer) {
-      const errMsg = validation.error || 'Validasi bulk assign gagal.';
-      if (validation.code === 'NO_WO_SELECTED' || validation.code === 'NO_INSTALLER_SELECTED') {
-        toast.warning(errMsg, 'Validasi Gagal');
-        triggerNotice('warning', errMsg);
-      } else {
-        toast.error(errMsg, 'Validasi Gagal');
-        triggerNotice('error', errMsg);
-      }
+    if (!bulkTargetInstaller) {
+      toast.error('Pilih teknisi tujuan penugasan.', 'Validasi Gagal');
       return;
     }
 
-    const targetInst = validation.installer;
-    const targetIdsSnapshot = validation.eligibleTickets.map(t => t.id);
+    if (selectedTicketIds.length === 0) {
+      toast.error('Tidak ada Work Order yang dipilih.', 'Validasi Gagal');
+      return;
+    }
 
-    assignInFlightRef.current = true;
-    setIsSubmittingAssign(true);
-    try {
-      const res = await withFloatingLoading('leader_bulk_assign', `Menugaskan ${targetIdsSnapshot.length} WO...`, () =>
-        bulkAssignPersonnel(
-          targetIdsSnapshot,
-          currentUser.name,
-          targetInst.name,
-          bulkSlotTime || undefined,
-          undefined,
-          targetInst.id
-        )
-      );
-      if (!res.success) {
-        if ((res.count || 0) > 0) {
-          const failedIdSet = new Set((res.failed || []).map(f => String(f.id || '')));
-          const succeededIdSet = new Set((res.workOrders || []).map(w => String(w.id || '')));
-          setSelectedTicketIds(prev =>
-            prev.filter(id => failedIdSet.has(id) || (failedIdSet.size === 0 && !succeededIdSet.has(id)))
-          );
-          void reloadAssignmentFeed();
-          triggerNotice(
-            'warning',
-            `Penugasan sebagian selesai: ${res.count} WO berhasil, ${res.failedCount || res.failed?.length || 0} gagal. ${res.error || ''}`.trim()
-          );
-        } else {
-          triggerNotice('error', res.error || 'Penugasan massal gagal disimpan ke server.');
-        }
-        return;
-      }
-
-      triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke teknisi ${targetInst.name}.`);
+    const res = bulkAssignPersonnel(selectedTicketIds, currentUser.name, bulkTargetInstaller, bulkSlotTime || undefined);
+    if (res.success) {
+      toast.success(`Berhasil menugaskan ${res.count} Work Order ke teknisi ${bulkTargetInstaller}.`, 'Penugasan Sukses');
       setSelectedTicketIds([]);
-      setBulkTargetInstaller('');
-      setBulkTargetInstallerId('');
       setIsBulkAssignModalOpen(false);
-      void reloadAssignmentFeed();
 
-      if (targetIdsSnapshot.length === 1) {
-        const t = res.workOrders?.[0] || contractorTickets.find(item => item.id === targetIdsSnapshot[0]);
+      const targetInst = myInstallers.find(u => u.name === bulkTargetInstaller);
+      if (targetInst && selectedTicketIds.length === 1) {
+        const t = contractorTickets.find(item => item.id === selectedTicketIds[0]);
         if (t) {
           const msg = buildInstallerAssignmentMessage(t, targetInst);
           setAssignmentNoticeModal({
@@ -1512,143 +1198,109 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           });
         }
       }
-    } finally {
-      assignInFlightRef.current = false;
-      setIsSubmittingAssign(false);
     }
   };
 
-  // Inline Matrix Bulk Quick Assign ("Tugaskan" button in TableSelectionToolbar)
-  const handleExecuteBulkQuickAssign = async () => {
+  // Inline Matrix Bulk Quick Assign
+  const handleExecuteBulkQuickAssign = () => {
     if (!isLeaderRole) {
-      const errMsg = 'Akses Ditolak: Hanya Leader yang berwenang menugaskan WO.';
-      toast.error(errMsg, 'Akses Ditolak');
-      triggerNotice('error', errMsg);
+      toast.error('Akses Ditolak: Hanya Leader yang berwenang menugaskan WO.', 'Akses Ditolak');
       return;
     }
-    if (assignInFlightRef.current || isSubmittingAssign) return;
-
-    const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-    const tech = technicianSummaries.find(
-      s =>
-        (bulkQuickInstallerId ? s.installer.id === bulkQuickInstallerId : false) ||
-        normStr(s.installer.name) === normStr(bulkQuickInstaller) ||
-        normStr(s.installer.username) === normStr(bulkQuickInstaller) ||
-        s.installer.id === bulkQuickInstaller
-    );
-
-    const validation = validateBulkAssignSelection({
-      selectedIds: selectedTicketIds,
-      allTickets: contractorTickets,
-      users,
-      leader: currentUser,
-      installerName: bulkQuickInstaller,
-      installerId: bulkQuickInstallerId || tech?.installer.id,
-      quotaInfo: tech
-        ? {
-            enforceStrictLimit: quotaSettings.enforceStrictLimit,
-            assignedCount: tech.assignedCount,
-            maxLimit: tech.maxLimit
-          }
-        : undefined
-    });
-
-    if (!validation.valid || !validation.installer) {
-      const errMsg = validation.error || 'Validasi penugasan gagal.';
-      if (validation.code === 'NO_WO_SELECTED' || validation.code === 'NO_INSTALLER_SELECTED') {
-        toast.warning(errMsg, validation.code === 'NO_WO_SELECTED' ? 'Pilih Work Order' : 'Pilih Teknisi');
-        triggerNotice('warning', errMsg);
-      } else {
-        toast.error(errMsg, 'Penugasan Ditolak');
-        triggerNotice('error', errMsg);
-      }
+    if (!bulkQuickInstaller) {
+      toast.warning('Pilih teknisi tujuan dari dropdown terlebih dahulu.', 'Pilih Teknisi');
+      return;
+    }
+    if (selectedTicketIds.length === 0) {
+      toast.warning('Centang minimal 1 Work Order yang ingin ditugaskan.', 'Pilih Work Order');
       return;
     }
 
-    const targetInst = validation.installer;
-    const targetIdsSnapshot = validation.eligibleTickets.map(t => t.id);
-
-    assignInFlightRef.current = true;
-    setIsSubmittingAssign(true);
-    try {
-      const res = await withFloatingLoading(
-        'leader_quick_assign',
-        `Menugaskan ${targetIdsSnapshot.length} WO ke ${targetInst.name}...`,
-        () =>
-          bulkAssignPersonnel(
-            targetIdsSnapshot,
-            currentUser.name,
-            targetInst.name,
-            undefined,
-            undefined,
-            targetInst.id
-          )
+    const tech = technicianSummaries.find(s => s.installer.name === bulkQuickInstaller);
+    if (tech && quotaSettings.enforceStrictLimit && tech.assignedCount + selectedTicketIds.length > tech.maxLimit) {
+      toast.error(
+        `Kuota Tidak Mencukupi: ${bulkQuickInstaller} hanya memiliki ${tech.remainingSlots} slot kosong (${tech.assignedCount}/${tech.maxLimit}).`,
+        'Batas Kuota Ketat'
       );
-      if (!res.success) {
-        if ((res.count || 0) > 0) {
-          const failedIdSet = new Set((res.failed || []).map(f => String(f.id || '')));
-          const succeededIdSet = new Set((res.workOrders || []).map(w => String(w.id || '')));
-          setSelectedTicketIds(prev =>
-            prev.filter(id => failedIdSet.has(id) || (failedIdSet.size === 0 && !succeededIdSet.has(id)))
-          );
-          void reloadAssignmentFeed();
-          triggerNotice(
-            'warning',
-            `Penugasan sebagian selesai: ${res.count} WO berhasil, ${res.failedCount || res.failed?.length || 0} gagal. ${res.error || ''}`.trim()
-          );
-        } else {
-          triggerNotice('error', res.error || 'Penugasan massal gagal disimpan ke server.');
-        }
-        return;
-      }
+      return;
+    }
+
+    const res = bulkAssignPersonnel(selectedTicketIds, currentUser.name, bulkQuickInstaller);
+    if (res.success) {
       setSelectedTicketIds([]);
       setBulkQuickInstaller('');
-      setBulkQuickInstallerId('');
-      void reloadAssignmentFeed();
-      triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke ${targetInst.name}.`);
-    } finally {
-      assignInFlightRef.current = false;
-      setIsSubmittingAssign(false);
+      triggerNotice('success', `Berhasil menugaskan ${res.count} Work Order ke ${bulkQuickInstaller}.`);
     }
+  };
+
+  // Auto-Balance Slot Engine (Leader Only, Real Slot Matching + Quota Check)
+  const handleExecuteAutoBalance = () => {
+    if (!isLeaderRole) {
+      toast.error('Akses Ditolak: Hanya Leader yang berwenang menjalankan Auto-Balance Slot.', 'Akses Ditolak');
+      return;
+    }
+    const targetPool =
+      selectedTicketIds.length > 0
+        ? filteredTickets.filter(t => selectedTicketIds.includes(t.id) && !t.installerName)
+        : filteredTickets.filter(t => !t.installerName);
+
+    if (targetPool.length === 0) {
+      toast.info('Tidak ada Work Order Unassigned pada antrean filter aktif untuk diseimbangkan.', 'Antrean Kosong');
+      return;
+    }
+
+    const plan = computeAutoBalancePlan({
+      targetTickets: targetPool,
+      installers: myInstallers,
+      existingTodayTickets: todayContractorTickets,
+      quotaConfig: quotaSettings
+    });
+
+    if (plan.planned.length === 0) {
+      toast.warning(
+        plan.skipped[0]?.reason || 'Semua teknisi aktif dalam area sudah mencapai batas kuota harian.',
+        'Auto-Balance Tidak Tersedia'
+      );
+      return;
+    }
+
+    // Group planned tickets by chosen technician and dispatch through real bulkAssignPersonnel API
+    const grouped = new Map<string, string[]>();
+    plan.planned.forEach(item => {
+      const arr = grouped.get(item.installer.name) || [];
+      arr.push(item.ticket.id);
+      grouped.set(item.installer.name, arr);
+    });
+
+    let dispatched = 0;
+    grouped.forEach((ids, instName) => {
+      const r = bulkAssignPersonnel(ids, currentUser.name, instName);
+      if (r.success) dispatched += r.count;
+    });
+
+    setSelectedTicketIds([]);
+    const skippedNote = plan.skipped.length > 0 ? ` (${plan.skipped.length} WO dilewati karena kuota penuh)` : '';
+    triggerNotice('success', `Auto-Balance Slot selesai: ${dispatched} WO didistribusikan merata ke teknisi siaga${skippedNote}.`);
+    toast.success(`${dispatched} WO berhasil di-balance berdasarkan slot & sisa kuota${skippedNote}.`, 'Auto-Balance Slot');
   };
 
   // Direct Assign from Right Sidebar Technician Card
-  const handleDirectAssignToTechnician = async (installer: User) => {
-    if (!isLeaderRole || assignInFlightRef.current || isSubmittingAssign) return;
+  const handleDirectAssignToTechnician = (installer: User) => {
+    if (!isLeaderRole) return;
     if (selectedTicketIds.length > 0) {
-      assignInFlightRef.current = true;
-      setIsSubmittingAssign(true);
-      try {
-        const res = await withFloatingLoading(`leader_direct_assign_${installer.id}`, `Menugaskan WO ke ${installer.name}...`, () =>
-          bulkAssignPersonnel(
-            selectedTicketIds,
-            currentUser.name,
-            installer.name,
-            undefined,
-            undefined,
-            installer.id
-          )
-        );
-        if (!res.success) {
-          triggerNotice('error', res.error || `Gagal menugaskan WO ke ${installer.name}.`);
-          return;
-        }
+      const res = bulkAssignPersonnel(selectedTicketIds, currentUser.name, installer.name);
+      if (res.success) {
         setSelectedTicketIds([]);
         triggerNotice('success', `${res.count} WO terpilih berhasil ditugaskan langsung ke ${installer.name}.`);
-      } finally {
-        assignInFlightRef.current = false;
-        setIsSubmittingAssign(false);
       }
       return;
     }
-    const firstUnassigned =
-      filteredTickets.find(t => !isTicketAssigned(t)) ||
-      todayContractorTickets.find(t => !isTicketAssigned(t));
+    const firstUnassigned = filteredTickets.find(t => !t.installerName) || todayContractorTickets.find(t => !t.installerName);
     if (!firstUnassigned) {
       toast.info('Tidak ada WO Unassigned yang tersedia untuk ditugaskan saat ini.', 'Semua Terjadwal');
       return;
     }
-    await handleAssignTicket(firstUnassigned, installer.name, firstUnassigned.slotTime, false, installer.id);
+    handleAssignTicket(firstUnassigned, installer.name, firstUnassigned.slotTime);
   };
 
   // Bulk Reassign Execution via POST /api/tickets/bulk-reassign
@@ -1657,46 +1309,26 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     targetInstaller: User;
     reason: string;
   }) => {
-    if (!isLeaderRole || bulkReassignInFlightRef.current || isSubmittingBulkReassign) return;
-    bulkReassignInFlightRef.current = true;
+    if (!isLeaderRole) return;
     setIsSubmittingBulkReassign(true);
-    try {
-      const res = await withFloatingLoading('leader_bulk_reassign', `Mengalihkan ${payload.ticketIds.length} WO...`, () =>
-        executeBulkReassignApi({
-          ticketIds: payload.ticketIds,
-          newInstallerName: payload.targetInstaller.name,
-          newInstallerId: payload.targetInstaller.id,
-          reason: payload.reason
-        })
-      );
+    const res = await executeBulkReassignApi({
+      ticketIds: payload.ticketIds,
+      newInstallerName: payload.targetInstaller.name,
+      newInstallerId: payload.targetInstaller.id,
+      reason: payload.reason
+    });
+    setIsSubmittingBulkReassign(false);
 
-      if (!res.success) {
-        if (res.partialSuccess || ((res.count || 0) > 0 && (res.failed?.length || 0) > 0)) {
-          await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]);
-          const failedSummary = (res.failed || [])
-            .slice(0, 3)
-            .map(f => `${f.id}: ${f.error}`)
-            .join('; ');
-          const partialMsg =
-            res.message ||
-            `Sebagian Bulk Reassign selesai: ${res.count || 0} berhasil, ${res.failedCount || res.failed?.length || 0} gagal.${failedSummary ? ` (${failedSummary})` : ''}`;
-          triggerNotice('warning', partialMsg);
-          toast.warning(partialMsg, 'Bulk Reassign Selesai Sebagian');
-          return;
-        }
-        toast.error(res.error || 'Gagal menjalankan Bulk Reassign.', 'Bulk Reassign Gagal');
-        return;
-      }
-
-      setIsBulkReassignModalOpen(false);
-      setSelectedTicketIds([]);
-      await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]);
-      triggerNotice('success', res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`);
-      toast.success(res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`, 'Bulk Reassign Sukses');
-    } finally {
-      bulkReassignInFlightRef.current = false;
-      setIsSubmittingBulkReassign(false);
+    if (!res.success) {
+      toast.error(res.error || 'Gagal menjalankan Bulk Reassign.', 'Bulk Reassign Gagal');
+      return;
     }
+
+    setIsBulkReassignModalOpen(false);
+    setSelectedTicketIds([]);
+    await Promise.all([refreshActiveTickets(), reloadAssignmentFeed()]);
+    triggerNotice('success', res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`);
+    toast.success(res.message || `Berhasil mereassign ${res.count} WO ke ${payload.targetInstaller.name}.`, 'Bulk Reassign Sukses');
   };
 
   // Export handlers (Copy, CSV, Excel, Print)
@@ -1793,6 +1425,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     setAppliedDateStart(customDateStart);
     setAppliedDateEnd(customDateEnd);
     setCurrentPage(1);
+    toast.info(`Menampilkan Work Order tanggal ${customDateStart} s/d ${customDateEnd}.`, 'Filter Tanggal');
   };
 
   const handleResetDateToday = () => {
@@ -1801,6 +1434,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     setAppliedDateStart(todayWIB);
     setAppliedDateEnd(todayWIB);
     setCurrentPage(1);
+    toast.info(`Menampilkan Work Order hari ini (${todayWIB}).`, 'Filter Hari Ini');
   };
 
   // Check if column is visible and get ordered visible columns
@@ -1811,367 +1445,272 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
   const visibleColumns = useMemo(() => tableColumns.filter(c => c.visible), [tableColumns]);
 
   const renderHeaderCell = (col: ColumnConfig) => {
-    const sortDirFor = (key: string) => (sortState.column === key ? sortState.direction : null);
     switch (col.id) {
       case 'checkbox':
         return (
           <th key={col.id} className="py-2.5 px-3 text-center w-8">
             <input
               type="checkbox"
-              aria-label="Pilih semua WO di halaman ini"
-              checked={isAllPageSelected}
+              checked={
+                sortedTickets.length > 0 &&
+                selectedTicketIds.length === sortedTickets.length
+              }
               onChange={handleSelectAll}
-              className="w-4 h-4 accent-[var(--theme-primary-deep)] rounded border-[#CBD5E1] dark:border-[#4b386b] cursor-pointer"
+              className="w-4 h-4 accent-[#5145A6] rounded border-[#CBD5E1] dark:border-[#4b386b] cursor-pointer"
             />
           </th>
         );
       case 'woNumber':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[135px]">
-            <HeaderSearchPopover
+          <th key={col.id} className="py-2.5 px-3 min-w-[130px]">
+            <SortableColumnHeader
               label="WO Number"
-              value={colFilters.woNumber}
-              onChange={val => {
-                setColFilters(prev => ({ ...prev, woNumber: val }));
-                setCurrentPage(1);
-              }}
-              placeholder="Cari WO Number..."
-              sortActive={sortState.column === 'woNumber'}
-              sortDir={sortDirFor('woNumber')}
-              onCycleSort={() => handleSort('woNumber')}
+              columnKey="woNumber"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="wo_number"
+              onSort={handleSort}
             />
           </th>
         );
       case 'date':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[125px]">
-            <HeaderDateSortFilterPopover
+          <th key={col.id} className="py-2.5 px-3 min-w-[120px]">
+            <SortableColumnHeader
               label="Tanggal WO"
-              sortActive={sortState.column === 'date'}
-              sortDir={sortDirFor('date')}
-              onCycleSort={() => handleSort('date')}
-              exactDate={exactAppointmentDate}
-              dateFrom={dateFrom}
-              dateTo={dateTo}
-              onChangeDates={({ exactDate, dateFrom: df, dateTo: dt }) => {
-                setExactAppointmentDate(exactDate);
-                setDateFrom(df);
-                setDateTo(dt);
-                setCurrentPage(1);
-              }}
+              columnKey="date"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="date"
+              onSort={handleSort}
             />
           </th>
         );
       case 'idCustomer':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[115px]">
-            <HeaderSearchPopover
+          <th key={col.id} className="py-2.5 px-3 min-w-[110px]">
+            <SortableColumnHeader
               label="Customer ID"
-              value={colFilters.idCustomer}
-              onChange={val => {
-                setColFilters(prev => ({ ...prev, idCustomer: val }));
-                setCurrentPage(1);
-              }}
-              placeholder="Cari ID Pelanggan..."
-              sortActive={sortState.column === 'idCustomer'}
-              sortDir={sortDirFor('idCustomer')}
-              onCycleSort={() => handleSort('idCustomer')}
+              columnKey="idCustomer"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="number"
+              onSort={handleSort}
             />
           </th>
         );
       case 'customerName':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[155px]">
-            <HeaderSearchPopover
+          <th key={col.id} className="py-2.5 px-3 min-w-[150px]">
+            <SortableColumnHeader
               label="Nama Pelanggan"
-              value={colFilters.customerName}
-              onChange={val => {
-                setColFilters(prev => ({ ...prev, customerName: val }));
-                setCurrentPage(1);
-              }}
-              placeholder="Cari Nama Pelanggan..."
-              sortActive={sortState.column === 'customerName'}
-              sortDir={sortDirFor('customerName')}
-              onCycleSort={() => handleSort('customerName')}
+              columnKey="customerName"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="text"
+              onSort={handleSort}
             />
           </th>
         );
       case 'customerPhone':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[125px]">
-            <HeaderSearchPopover
+          <th key={col.id} className="py-2.5 px-3 min-w-[120px]">
+            <SortableColumnHeader
               label="Kontak"
-              value={colFilters.customerPhone}
-              onChange={val => {
-                setColFilters(prev => ({ ...prev, customerPhone: val }));
-                setCurrentPage(1);
-              }}
-              placeholder="Cari No HP..."
-              sortActive={sortState.column === 'customerPhone'}
-              sortDir={sortDirFor('customerPhone')}
-              onCycleSort={() => handleSort('customerPhone')}
+              columnKey="customerPhone"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="text"
+              onSort={handleSort}
             />
           </th>
         );
       case 'area':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[115px]">
-            <HeaderCategoryDropdown
+          <th key={col.id} className="py-2.5 px-3 min-w-[100px]">
+            <SortableColumnHeader
               label="Area"
-              value={areaFilter}
-              defaultValue="ALL"
-              allLabel="Semua Area"
-              options={[
-                { value: 'ALL', label: 'Semua Area' },
-                ...scopedAreaOptions.map(a => ({ value: a, label: a }))
-              ]}
-              onChange={val => {
-                setAreaFilter(val);
-                setCurrentPage(1);
-              }}
-              sortActive={sortState.column === 'area'}
-              sortDir={sortDirFor('area')}
-              onCycleSort={() => handleSort('area')}
+              columnKey="area"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="text"
+              onSort={handleSort}
             />
           </th>
         );
       case 'clusterName':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[155px]">
-            <HeaderCategoryDropdown
+          <th key={col.id} className="py-2.5 px-3 min-w-[130px]">
+            <SortableColumnHeader
               label="Cluster"
-              value={clusterFilter}
-              defaultValue="ALL"
-              allLabel="Semua Cluster"
-              options={[
-                { value: 'ALL', label: 'Semua Cluster' },
-                ...clusterOptions.map(c => ({ value: c, label: c }))
-              ]}
-              onChange={val => {
-                setClusterFilter(val);
-                setCurrentPage(1);
-              }}
-              sortActive={sortState.column === 'clusterName'}
-              sortDir={sortDirFor('clusterName')}
-              onCycleSort={() => handleSort('clusterName')}
+              columnKey="clusterName"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="text"
+              onSort={handleSort}
             />
           </th>
         );
       case 'streetName':
         return (
           <th key={col.id} className="py-2.5 px-3 min-w-[180px]">
-            <HeaderSearchPopover
+            <SortableColumnHeader
               label="Alamat / Street Name"
-              value={colFilters.streetName}
-              onChange={val => {
-                setColFilters(prev => ({ ...prev, streetName: val }));
-                setCurrentPage(1);
-              }}
-              placeholder="Cari Alamat / Jalan..."
-              sortActive={sortState.column === 'streetName'}
-              sortDir={sortDirFor('streetName')}
-              onCycleSort={() => handleSort('streetName')}
+              columnKey="streetName"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="text"
+              onSort={handleSort}
             />
           </th>
         );
       case 'appointmentDate':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[135px]">
-            <HeaderDateSortFilterPopover
+          <th key={col.id} className="py-2.5 px-3 min-w-[130px]">
+            <SortableColumnHeader
               label="Appointment"
-              sortActive={sortState.column === 'appointmentDate'}
-              sortDir={sortDirFor('appointmentDate')}
-              onCycleSort={() => handleSort('appointmentDate')}
-              exactDate={exactAppointmentDate}
-              dateFrom={dateFrom}
-              dateTo={dateTo}
-              onChangeDates={({ exactDate, dateFrom: df, dateTo: dt }) => {
-                setExactAppointmentDate(exactDate);
-                setDateFrom(df);
-                setDateTo(dt);
-                setCurrentPage(1);
-              }}
+              columnKey="appointmentDate"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="date"
+              onSort={handleSort}
             />
           </th>
         );
       case 'slotTime':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[125px] whitespace-nowrap">
-            <HeaderCategoryDropdown
+          <th key={col.id} className="py-2.5 px-3 min-w-[120px] whitespace-nowrap">
+            <SortableColumnHeader
               label="Slot Time"
-              value={slotFilter}
-              defaultValue="ALL"
-              allLabel="Semua Slot"
-              options={[
-                { value: 'ALL', label: 'Semua Slot' },
-                { value: '1', label: 'Slot 1 (09:00 - 11:00)' },
-                { value: '2', label: 'Slot 2 (11:00 - 13:00)' },
-                { value: '3', label: 'Slot 3 (13:00 - 15:00)' },
-                { value: '4', label: 'Slot 4 (15:00 - 17:00)' }
-              ]}
-              onChange={val => {
-                setSlotFilter(val);
-                setCurrentPage(1);
-              }}
-              sortActive={sortState.column === 'slotTime'}
-              sortDir={sortDirFor('slotTime')}
-              onCycleSort={() => handleSort('slotTime')}
+              columnKey="slotTime"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="time_slot"
+              onSort={handleSort}
             />
           </th>
         );
       case 'contractor':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[135px]">
-            <HeaderCategoryDropdown
+          <th key={col.id} className="py-2.5 px-3 min-w-[130px]">
+            <SortableColumnHeader
               label="Kontraktor"
-              value={contractorFilter}
-              defaultValue="ALL"
-              allLabel="Semua Kontraktor"
-              options={[
-                { value: 'ALL', label: 'Semua Kontraktor' },
-                ...scopedContractorOptions.map(c => ({ value: c, label: c }))
-              ]}
-              onChange={val => {
-                setContractorFilter(val);
-                setCurrentPage(1);
-              }}
-              sortActive={sortState.column === 'contractor'}
-              sortDir={sortDirFor('contractor')}
-              onCycleSort={() => handleSort('contractor')}
+              columnKey="contractor"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="text"
+              onSort={handleSort}
             />
           </th>
         );
       case 'installer':
         return (
           <th key={col.id} className="py-2.5 px-3 min-w-[170px]">
-            <HeaderCategoryDropdown
+            <SortableColumnHeader
               label="Teknisi / Installer"
-              value={selectedInstallerFilter}
-              defaultValue="ALL"
-              allLabel="Semua Teknisi"
-              options={[
-                { value: 'ALL', label: 'Semua Teknisi' },
-                ...myInstallers.map(u => ({ value: u.name, label: u.name }))
-              ]}
-              onChange={val => {
-                setSelectedInstallerFilter(val);
-                setCurrentPage(1);
-              }}
-              sortActive={sortState.column === 'installer'}
-              sortDir={sortDirFor('installer')}
-              onCycleSort={() => handleSort('installer')}
+              columnKey="installer"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="text"
+              onSort={handleSort}
             />
           </th>
         );
       case 'status':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[135px]">
-            <HeaderCategoryDropdown
+          <th key={col.id} className="py-2.5 px-3 min-w-[130px]">
+            <SortableColumnHeader
               label="Status WO"
-              value={statusFilter}
-              defaultValue="all"
-              allLabel="Semua Status"
-              options={[
-                { value: 'all', label: 'Semua Status' },
-                { value: 'unassigned', label: 'Unassigned' },
-                { value: 'assigned', label: 'Assigned' },
-                { value: 'waiting', label: 'Menunggu' },
-                { value: 'in_progress', label: 'In Progress' },
-                { value: 'completed', label: 'Selesai' },
-                { value: 'pending', label: 'Pending' },
-                { value: 'problem', label: 'Kendala' }
-              ]}
-              onChange={val => {
-                setStatusFilter(val as LeaderStatusFilter);
-                setCurrentPage(1);
-              }}
-              sortActive={sortState.column === 'status'}
-              sortDir={sortDirFor('status')}
-              onCycleSort={() => handleSort('status')}
+              columnKey="status"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="status"
+              onSort={handleSort}
             />
           </th>
         );
       case 'workStatus':
         return (
-          <th key={col.id} className="py-2.5 px-3 min-w-[125px] text-center">
-            <HeaderCategoryDropdown
+          <th key={col.id} className="py-2.5 px-3 min-w-[120px] text-center">
+            <SortableColumnHeader
               label="Status Kerja"
-              value={workStatusFilter}
-              defaultValue="ALL"
-              allLabel="Semua Status Kerja"
-              options={[
-                { value: 'ALL', label: 'Semua Status Kerja' },
-                ...workStatusOptions.map(ws => ({ value: ws, label: ws }))
-              ]}
-              onChange={val => {
-                setWorkStatusFilter(val);
-                setCurrentPage(1);
-              }}
-              sortActive={sortState.column === 'workStatus'}
-              sortDir={sortDirFor('workStatus')}
-              onCycleSort={() => handleSort('workStatus')}
+              columnKey="workStatus"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="text"
+              onSort={handleSort}
             />
           </th>
         );
       case 'checkInAt':
         return (
           <th key={col.id} className="py-2.5 px-3 min-w-[120px]">
-            <HeaderSortButton
+            <SortableColumnHeader
               label="Check-in"
-              sortActive={sortState.column === 'checkInAt'}
-              sortDir={sortDirFor('checkInAt')}
-              onCycleSort={() => handleSort('checkInAt')}
+              columnKey="checkInAt"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="date"
+              onSort={handleSort}
             />
           </th>
         );
       case 'checkOutAt':
         return (
           <th key={col.id} className="py-2.5 px-3 min-w-[120px]">
-            <HeaderSortButton
+            <SortableColumnHeader
               label="Check-out"
-              sortActive={sortState.column === 'checkOutAt'}
-              sortDir={sortDirFor('checkOutAt')}
-              onCycleSort={() => handleSort('checkOutAt')}
+              columnKey="checkOutAt"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="date"
+              onSort={handleSort}
             />
           </th>
         );
       case 'workDuration':
         return (
           <th key={col.id} className="py-2.5 px-3 min-w-[110px]">
-            <HeaderSortButton
+            <SortableColumnHeader
               label="Durasi Kerja"
-              sortActive={sortState.column === 'workDuration'}
-              sortDir={sortDirFor('workDuration')}
-              onCycleSort={() => handleSort('workDuration')}
+              columnKey="workDuration"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="number"
+              onSort={handleSort}
             />
           </th>
         );
       case 'progress':
         return (
           <th key={col.id} className="py-2.5 px-3 min-w-[130px]">
-            <HeaderSortButton
+            <SortableColumnHeader
               label="Progress"
-              sortActive={sortState.column === 'progress'}
-              sortDir={sortDirFor('progress')}
-              onCycleSort={() => handleSort('progress')}
+              columnKey="progress"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="number"
+              onSort={handleSort}
             />
           </th>
         );
       case 'lastUpdate':
         return (
           <th key={col.id} className="py-2.5 px-3 min-w-[120px]">
-            <HeaderSortButton
+            <SortableColumnHeader
               label="Update"
-              sortActive={sortState.column === 'lastUpdate'}
-              sortDir={sortDirFor('lastUpdate')}
-              onCycleSort={() => handleSort('lastUpdate')}
+              columnKey="lastUpdate"
+              currentSortColumn={sortState.column}
+              currentDirection={sortState.direction}
+              dataType="date"
+              onSort={handleSort}
             />
           </th>
         );
       case 'action':
         return (
-          <th key={col.id} className="py-2.5 px-3 text-center min-w-[84px]">
-            ACTION
+          <th key={col.id} className="py-2.5 px-3 text-center min-w-[120px]">
+            Action
           </th>
         );
       default:
@@ -2199,7 +1738,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               type="checkbox"
               checked={isSelected}
               onChange={() => handleToggleSelectTicket(t.id)}
-              className="w-4 h-4 accent-[var(--theme-primary-deep)] rounded border-[#CBD5E1] dark:border-[#4b386b] cursor-pointer"
+              className="w-4 h-4 accent-[#5145A6] rounded border-[#CBD5E1] dark:border-[#4b386b] cursor-pointer"
             />
           </td>
         );
@@ -2214,14 +1753,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 title="Buka / Tutup Rincian Alamat & Teknis"
               >
                 {isExpanded ? (
-                  <ChevronDown className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                  <ChevronDown className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
                 ) : (
                   <ChevronRight className="w-3.5 h-3.5" />
                 )}
               </button>
               <span
                 onClick={() => onSelectTicket(t)}
-                className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff] hover:underline cursor-pointer"
+                className="text-[#5145A6] dark:text-[#dab9ff] hover:underline cursor-pointer"
               >
                 {t.woNumber}
               </span>
@@ -2255,21 +1794,15 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       case 'area':
         return (
           <td key={col.id} className="py-2.5 px-3">
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800">
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10.5px] font-semibold bg-[#DDF4F4] text-[#2E7D8B] dark:bg-purple-950 dark:text-purple-300 border border-[#BDE4E8] dark:border-purple-800">
               {t.area || '-'}
             </span>
           </td>
         );
       case 'clusterName':
         return (
-          <td key={col.id} className="py-2.5 px-3 min-w-[155px]">
-            {t.clusterName ? (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold leading-snug bg-[var(--theme-primary-soft)]/85 text-[var(--theme-primary-deep)] dark:bg-[#2E1B59] dark:text-[#E9D5FF] border border-[var(--theme-primary-border)]/80 dark:border-[#5B35B1]/60">
-                {t.clusterName}
-              </span>
-            ) : (
-              <span className="text-slate-400 dark:text-slate-500">-</span>
-            )}
+          <td key={col.id} className="py-2.5 px-3 text-slate-600 dark:text-slate-400">
+            {t.clusterName || '-'}
           </td>
         );
       case 'streetName':
@@ -2281,7 +1814,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 e.stopPropagation();
                 openCustomerAddressInGoogleMaps(t);
               }}
-              className="flex items-center gap-1.5 text-left text-slate-700 dark:text-slate-200 hover:text-[var(--theme-primary-deep)] dark:hover:text-purple-300 transition-colors group cursor-pointer max-w-full"
+              className="flex items-center gap-1.5 text-left text-slate-700 dark:text-slate-200 hover:text-[#5145A6] dark:hover:text-purple-300 transition-colors group cursor-pointer max-w-full"
               title="Klik untuk membuka lokasi di Google Maps"
             >
               <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-purple-400 shrink-0 group-hover:scale-110 transition-transform" />
@@ -2307,68 +1840,40 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             {t.contactorName || t.contractorName || '-'}
           </td>
         );
-      case 'installer': {
-        const alreadyAssigned = isTicketAssigned(t);
-        const isFinalized =
-          Boolean(t.isDeleted || t.isArchived) ||
-          t.statusWOInstaller === 'Completed' ||
-          t.statusWOInstaller === 'Installed' ||
-          t.statusWOAgent === 'Closed';
+      case 'installer':
         return (
-          <td key={col.id} className="py-2.5 px-3 min-w-[205px]">
-            <SearchableInstallerSelect
-              value={alreadyAssigned ? t.installerName || '' : ''}
-              disabled={!isLeaderRole || isSubmittingAssign || isFinalized}
-              isLoading={isDataLoading}
-              compact
-              allowEmptyOption
-              emptyOptionLabel={alreadyAssigned ? 'Ganti Teknisi...' : 'Pilih Teknisi...'}
-              placeholder={alreadyAssigned ? 'Ganti Teknisi...' : 'Pilih Teknisi...'}
-              searchPlaceholder="Cari nama / username..."
-              ariaLabel={`Pilih teknisi untuk ${t.woNumber}`}
-              title={
-                !isLeaderRole
-                  ? 'Hanya Leader yang berwenang melakukan assign teknisi'
-                  : isFinalized
-                  ? 'WO yang sudah selesai/ditutup tidak dapat diubah penugasannya'
-                  : alreadyAssigned
-                  ? 'Ganti teknisi melalui alur Reassign ber-audit'
-                  : 'Pilih teknisi pelaksana'
-              }
-              options={myInstallers.map<SearchableInstallerOption>(inst => {
+          <td key={col.id} className="py-2.5 px-3">
+            <select
+              value={t.installerName || ''}
+              disabled={!isLeaderRole}
+              onChange={e => {
+                if (isLeaderRole && e.target.value !== t.installerName) {
+                  handleAssignTicket(t, e.target.value, t.slotTime);
+                }
+              }}
+              title={isLeaderRole ? 'Pilih teknisi pelaksana' : 'Hanya Leader yang berwenang melakukan assign teknisi'}
+              className={`w-full px-2 py-1 text-xs rounded-lg border font-medium ${
+                !isLeaderRole ? 'opacity-70 cursor-not-allowed ' : ''
+              }${
+                t.installerName
+                  ? 'bg-[#F4F7FB] dark:bg-[#160D29] text-[#26364A] dark:text-white border-[#DDE6F0] dark:border-[#4b386b]'
+                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 font-bold'
+              }`}
+            >
+              <option value="">{t.installerName ? 'Ganti Teknisi...' : 'Pilih Teknisi...'}</option>
+              {myInstallers.map(inst => {
                 const targetDate = t.appointmentDate || scheduleDate;
                 const currentCount = getInstallerWOCountForDate(inst.name, targetDate);
                 const maxLimit = getMaxQuotaForInstaller(inst.name);
-                return {
-                  id: inst.id,
-                  name: inst.name,
-                  username: inst.username,
-                  assignedCount: currentCount,
-                  maxLimit,
-                  isFull: currentCount >= maxLimit,
-                  area: inst.area
-                };
+                return (
+                  <option key={inst.id} value={inst.name}>
+                    {inst.name} ({currentCount}/{maxLimit} WO)
+                  </option>
+                );
               })}
-              onChange={(val, opt) => {
-                if (!isLeaderRole || isFinalized || !val || val === t.installerName) return;
-                if (alreadyAssigned) {
-                  handleOpenReassignModal(t);
-                  return;
-                }
-                void handleAssignTicket(t, val, t.slotTime, false, opt?.id);
-              }}
-              triggerClassName={`w-full px-2 py-1 min-h-[32px] text-xs rounded-lg border font-medium ${
-                !isLeaderRole || isFinalized ? 'opacity-70 cursor-not-allowed ' : ''
-              }${
-                alreadyAssigned
-                  ? 'bg-[var(--theme-bg)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border-[var(--theme-border)] dark:border-[#4b386b]'
-                  : 'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-800 font-bold'
-              }`}
-              testId={`table-assign-select-${t.woNumber || t.id}`}
-            />
+            </select>
           </td>
         );
-      }
       case 'status':
         return (
           <td key={col.id} className="py-2.5 px-3 whitespace-nowrap">
@@ -2424,7 +1929,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                     progressPercent === 100
                       ? 'bg-emerald-500'
                       : progressPercent > 50
-                      ? 'bg-[var(--theme-primary)]'
+                      ? 'bg-[#6657C8]'
                       : progressPercent > 0
                       ? 'bg-amber-500'
                       : 'bg-[#E4ECF5] dark:bg-[#35105E]'
@@ -2441,78 +1946,31 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             {t.updatedAt?.slice(5, 16).replace('T', ' ') || '-'}
           </td>
         );
-      case 'action': {
-        const items: DropdownActionItem[] = [
-          {
-            id: 'detail_wo',
-            label: 'Buka Detail WO',
-            icon: <Eye className="w-3.5 h-3.5" />,
-            tone: 'primary',
-            onClick: () => onSelectTicket(t)
-          },
-          {
-            id: 'toggle_expand',
-            label: isExpanded ? 'Tutup Rincian Baris' : 'Lihat Rincian Teknis & Alamat',
-            icon: isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />,
-            onClick: () => toggleRowExpansion(t.id)
-          },
-          {
-            id: 'livechat',
-            label: 'Buka LiveChat WO',
-            icon: <MessageSquare className="w-3.5 h-3.5" />,
-            onClick: () => onSelectTicket(t, 'chat')
-          }
-        ];
-
-        if (isLeaderRole && t.installerName && t.statusWOInstaller !== 'Completed' && t.statusWOInstaller !== 'Installed' && t.statusWOAgent !== 'Closed') {
-          items.push({
-            id: 'reassign_wo',
-            label: 'Reassign Teknisi',
-            icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
-            tone: 'warning',
-            onClick: () => handleOpenReassignModal(t)
-          });
-        }
-
-        if (onOpenWhatsApp) {
-          items.push({
-            id: 'whatsapp',
-            label: 'WhatsApp Pelanggan',
-            icon: <Phone className="w-3.5 h-3.5" />,
-            tone: 'success',
-            onClick: () => onOpenWhatsApp(t)
-          });
-        }
-
-        items.push({
-          id: 'maps',
-          label: 'Buka Google Maps',
-          icon: <MapPin className="w-3.5 h-3.5" />,
-          onClick: () => openCustomerAddressInGoogleMaps(t)
-        });
-
-        items.push({
-          id: 'copy_wo',
-          label: 'Salin No. WO',
-          icon: <Copy className="w-3.5 h-3.5" />,
-          dividerBefore: true,
-          onClick: () => {
-            navigator.clipboard?.writeText(t.woNumber);
-            toast.info(`Nomor WO ${t.woNumber} disalin.`);
-          }
-        });
-
+      case 'action':
         return (
-          <td key={col.id} className="py-2.5 px-3 text-center whitespace-nowrap">
-            <ActionDropdownMenu
-              actions={items}
-              triggerLabel={`Aksi WO ${t.woNumber}`}
-              align="right"
-              size="sm"
-            />
+          <td key={col.id} className="py-2.5 px-3 text-center">
+            <div className="flex items-center justify-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onSelectTicket(t)}
+                className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 rounded-lg text-xs cursor-pointer"
+              >
+                Detail
+              </button>
+
+              {onOpenWhatsApp && (
+                <button
+                  type="button"
+                  onClick={() => onOpenWhatsApp(t)}
+                  className="mj-btn-icon-3d-wa w-8 h-8 cursor-pointer"
+                  title="Kirim pesan WhatsApp pelanggan"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </td>
         );
-      }
       default:
         return (
           <td key={col.id} className="py-2.5 px-3">
@@ -2546,6 +2004,15 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     );
   }, [todayContractorTickets]);
 
+  const realtimeBadgeLabel =
+    databaseStatus === 'connected' && syncStatus === 'SAVED'
+      ? `Realtime SSE Aktif${quotaApiLatencyMs ? ` (${quotaApiLatencyMs}ms)` : ''}`
+      : syncStatus === 'SYNCING' || syncStatus === 'LOADING'
+      ? 'Sinkronisasi Database...'
+      : databaseStatus === 'offline'
+      ? 'Mode Offline'
+      : 'Menghubungkan SSE...';
+
   const isStandaloneFocusedTab =
     activeTab === 'dashboard' ||
     activeTab === 'installer_mgmt' ||
@@ -2563,21 +2030,35 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           <div className={`flex flex-col justify-between gap-3.5 ${isCompactUI ? '' : 'lg:flex-row lg:items-end'}`}>
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#dab9ff]">
                   ANTREAN LAPANGAN
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    databaseStatus === 'connected'
+                      ? 'bg-[#dcfce7] dark:bg-emerald-950/60 text-[#15803d] dark:text-emerald-300'
+                      : 'bg-[#fef3c7] dark:bg-amber-950/60 text-[#b45309] dark:text-amber-300'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      databaseStatus === 'connected' ? 'bg-[#16A36A] animate-pulse' : 'bg-[#d97706]'
+                    }`}
+                  />
+                  <span>{realtimeBadgeLabel}</span>
                 </span>
               </div>
 
               <h1
-                className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight leading-tight"
+                className="text-xl sm:text-2xl font-extrabold text-[#26364A] dark:text-white tracking-tight leading-tight"
                 style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
               >
-                {activeTab === 'quota_settings' ? 'Manajemen Kuota Harian' : 'Penugasan Perintah Kerja'}
+                {activeTab === 'quota_settings' ? 'Manajemen Kuota & Kolom' : 'Penugasan Perintah Kerja'}
               </h1>
 
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                <span className="inline-flex items-center gap-1 font-semibold text-[var(--theme-text-primary)] dark:text-white">
-                  <Building2 className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+                <span className="inline-flex items-center gap-1 font-semibold text-[#26364A] dark:text-white">
+                  <Building2 className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
                   {displayContractor}
                 </span>
                 <span>·</span>
@@ -2590,15 +2071,27 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               </div>
             </div>
 
-            {/* Right Action Cluster: Manual Operational Tools */}
+            {/* Right Action Cluster: Primary Smart Dispatch + Secondary Tools */}
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isLeaderRole && activeTab === 'wo_assignment' && (
+                <button
+                  type="button"
+                  onClick={handleExecuteAutoBalance}
+                  className="mj-btn-leader-primary px-4 py-2 rounded-2xl text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  title="Smart Dispatch: Distribusikan otomatis WO Unassigned sesuai slot waktu & kuota terendah"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Smart Dispatch</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={!isLeaderRole}
                 onClick={() => setIsUploadAssignModalOpen(true)}
                 className="mj-btn-leader-neutral px-3 py-2 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                <FileUp className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                <FileUp className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
                 <span className="hidden sm:inline">Upload Assign</span>
                 <span className="sm:hidden">Upload</span>
               </button>
@@ -2610,31 +2103,40 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   onClick={() => setIsBulkReassignModalOpen(true)}
                   className="mj-btn-leader-neutral px-3 py-2 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
-                  <ArrowRightLeft className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                  <ArrowRightLeft className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
                   <span className="hidden sm:inline">Bulk Reassign</span>
                   <span className="sm:hidden">Reassign</span>
                 </button>
               )}
 
-              {isSuperAdminRole && (
-                <button
-                  type="button"
-                  onClick={() => setIsDailyLimitModalOpen(true)}
-                  className="mj-btn-leader-neutral px-3 py-2 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Sliders className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
-                  <span className="hidden sm:inline">Limit Harian</span>
-                  <span className="sm:hidden">Limit</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setIsDailyLimitModalOpen(true)}
+                className="mj-btn-leader-neutral px-3 py-2 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Sliders className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
+                <span className="hidden sm:inline">Limit Harian</span>
+                <span className="sm:hidden">Limit</span>
+              </button>
 
               <button
                 type="button"
                 onClick={handleExportExcel}
                 className="mj-btn-leader-neutral px-3 py-2 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                <Download className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                <Download className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
                 <span>Export</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsChangePasswordModalOpen(true)}
+                className="mj-btn-leader-neutral px-3 py-2 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                title="Ganti Password Akun Leader"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
+                <span className="hidden sm:inline">Ganti Password</span>
+                <span className="sm:hidden">Password</span>
               </button>
             </div>
           </div>
@@ -2650,24 +2152,24 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 setActiveTab('wo_assignment');
                 setCurrentPage(1);
               }}
-              className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex flex-col justify-between cursor-pointer hover:border-[var(--theme-primary)] transition-all"
+              className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(38,54,74,0.04)] flex flex-col justify-between cursor-pointer hover:border-[#6657C8] transition-all"
             >
-              <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+              <div className="flex items-center justify-between gap-1 text-[#52647A] dark:text-[#CEC0E8]">
                 <span className="text-[10.5px] font-bold truncate">Unassigned</span>
                 <AlertCircle className="w-3.5 h-3.5 text-[#d97706] shrink-0" />
               </div>
               <div className="mt-1.5 flex items-baseline gap-1">
                 <span
-                  className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
+                  className="text-xl sm:text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  <AnimatedCount value={summaryMetrics.unassigned} isLoading={showLoadingPlaceholder} />
+                  {summaryMetrics.unassigned}
                 </span>
                 <span className="text-[10.5px] font-bold text-[#ba1a1a] dark:text-rose-400">WO</span>
               </div>
-              <div className="mt-2 w-full h-1.5 bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
+              <div className="mt-2 w-full h-1.5 bg-[#EAE8FF] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-[var(--theme-primary)] rounded-full"
+                  className="h-full bg-[#6657C8] rounded-full"
                   style={{ width: `${summaryMetrics.total > 0 ? Math.min(100, Math.round((summaryMetrics.unassigned / summaryMetrics.total) * 100)) : 0}%` }}
                 />
               </div>
@@ -2676,21 +2178,21 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             {/* Mobile Compact 2 / Desktop 4: Teknisi Ready */}
             <div
               onClick={() => setActiveTab('installer_mgmt')}
-              className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex flex-col justify-between cursor-pointer hover:border-[#16A36A] transition-all"
+              className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(38,54,74,0.04)] flex flex-col justify-between cursor-pointer hover:border-[#16A36A] transition-all"
             >
-              <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+              <div className="flex items-center justify-between gap-1 text-[#52647A] dark:text-[#CEC0E8]">
                 <span className="text-[10.5px] font-bold truncate">Teknisi Ready</span>
                 <Users2 className="w-3.5 h-3.5 text-[#16A36A] shrink-0" />
               </div>
               <div className="mt-1.5 flex items-baseline gap-1">
                 <span
-                  className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
+                  className="text-xl sm:text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  <AnimatedCount value={summaryMetrics.activeInstallers} isLoading={showLoadingPlaceholder} />
+                  {summaryMetrics.activeInstallers}
                 </span>
-                <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0] tabular-nums">
-                  / <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />
+                <span className="text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0] tabular-nums">
+                  / {myInstallers.length}
                 </span>
               </div>
               <div className="mt-2 w-full h-1.5 bg-[#E4ECF5] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
@@ -2702,21 +2204,21 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             </div>
 
             {/* Mobile Compact 3 / Desktop 6: Avg SLA */}
-            <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex flex-col justify-between">
-              <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+            <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(38,54,74,0.04)] flex flex-col justify-between">
+              <div className="flex items-center justify-between gap-1 text-[#52647A] dark:text-[#CEC0E8]">
                 <span className="text-[10.5px] font-bold truncate">Avg SLA</span>
                 <Clock className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#dab9ff] shrink-0" />
               </div>
               <div className="mt-1.5 flex items-baseline gap-1">
                 <span
-                  className="text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums"
+                  className="text-xl sm:text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
-                  <AnimatedCount value={avgAssignSlaMinutes} isLoading={showLoadingPlaceholder} />
+                  {avgAssignSlaMinutes}
                 </span>
-                <span className="text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">mnt</span>
+                <span className="text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">mnt</span>
               </div>
-              <div className="mt-2 w-full h-1.5 bg-[var(--theme-secondary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
+              <div className="mt-2 w-full h-1.5 bg-[#DDF4F4] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                 <div
                   className={`h-full rounded-full ${avgAssignSlaMinutes <= 30 ? 'bg-[#2E7D8B]' : 'bg-[#d97706]'}`}
                   style={{ width: `${avgAssignSlaMinutes > 0 ? Math.min(100, Math.round((avgAssignSlaMinutes / 60) * 100)) : 12}%` }}
@@ -2732,19 +2234,19 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                     setStatusFilter('all');
                     setActiveTab('wo_assignment');
                   }}
-                  className="hidden lg:flex bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex-col justify-between cursor-pointer hover:border-[var(--theme-primary)] transition-all"
+                  className="hidden lg:flex bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(38,54,74,0.04)] flex-col justify-between cursor-pointer hover:border-[#6657C8] transition-all"
                 >
-                  <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <div className="flex items-center justify-between gap-1 text-[#52647A] dark:text-[#CEC0E8]">
                     <span className="text-[10.5px] font-bold truncate">Total WO</span>
-                    <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
+                    <Calendar className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff] shrink-0" />
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-1">
-                    <span className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                      <AnimatedCount value={summaryMetrics.total} isLoading={showLoadingPlaceholder} />
+                    <span className="text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums">
+                      {summaryMetrics.total}
                     </span>
-                    <span className="text-[11px] font-semibold text-[var(--theme-text-muted)]">Hari Ini</span>
+                    <span className="text-[11px] font-semibold text-[#8492A5]">Hari Ini</span>
                   </div>
-                  <div className="text-[10.5px] text-[var(--theme-text-muted)] mt-1 tabular-nums">{todayAppointmentDisplay}</div>
+                  <div className="text-[10.5px] text-[#8492A5] mt-1 tabular-nums">{todayAppointmentDisplay}</div>
                 </div>
 
                 <div
@@ -2753,47 +2255,45 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                     setActiveTab('reassign_wo');
                     setCurrentPage(1);
                   }}
-                  className="hidden lg:flex bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex-col justify-between cursor-pointer hover:border-[var(--theme-primary)] transition-all"
+                  className="hidden lg:flex bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(38,54,74,0.04)] flex-col justify-between cursor-pointer hover:border-[#6657C8] transition-all"
                 >
-                  <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <div className="flex items-center justify-between gap-1 text-[#52647A] dark:text-[#CEC0E8]">
                     <span className="text-[10.5px] font-bold truncate">Assigned</span>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff] shrink-0" />
                   </div>
                   <div className="mt-1.5 flex items-baseline gap-1.5">
-                    <span className="text-2xl font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-                      <AnimatedCount value={summaryMetrics.assigned} isLoading={showLoadingPlaceholder} />
+                    <span className="text-2xl font-extrabold text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
+                      {summaryMetrics.assigned}
                     </span>
                     <span className="text-[11px] font-bold text-[#16A36A] tabular-nums">
-                      <AnimatedCount value={summaryMetrics.total > 0 ? Math.round((summaryMetrics.assigned / summaryMetrics.total) * 100) : 0} suffix="%" isLoading={showLoadingPlaceholder} />
+                      {summaryMetrics.total > 0 ? Math.round((summaryMetrics.assigned / summaryMetrics.total) * 100) : 0}%
                     </span>
                   </div>
-                  <div className="text-[10.5px] text-[var(--theme-text-muted)] mt-1 truncate">
-                    Ke <AnimatedCount value={assignedTechnicianCount} isLoading={showLoadingPlaceholder} /> Teknisi
+                  <div className="text-[10.5px] text-[#8492A5] mt-1 truncate">
+                    Ke {assignedTechnicianCount} Teknisi
                   </div>
                 </div>
 
                 <div
-                  onClick={isSuperAdminRole ? () => setIsDailyLimitModalOpen(true) : undefined}
-                  className={`hidden lg:flex bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.04)] flex-col justify-between transition-all ${
-                    isSuperAdminRole ? 'cursor-pointer hover:border-[var(--theme-primary)]' : ''
-                  }`}
+                  onClick={() => setIsDailyLimitModalOpen(true)}
+                  className="hidden lg:flex bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] p-3.5 shadow-[0_2px_10px_rgba(38,54,74,0.04)] flex-col justify-between cursor-pointer hover:border-[#6657C8] transition-all"
                 >
-                  <div className="flex items-center justify-between gap-1 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <div className="flex items-center justify-between gap-1 text-[#52647A] dark:text-[#CEC0E8]">
                     <span className="text-[10.5px] font-bold truncate">Utilisasi Kuota</span>
                     <Gauge className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#dab9ff] shrink-0" />
                   </div>
                   <div className="mt-1.5">
-                    <span className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                      <AnimatedCount value={quotaUtilizationPct} suffix="%" isLoading={showLoadingPlaceholder} />
+                    <span className="text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums">
+                      {quotaUtilizationPct}%
                     </span>
                   </div>
-                  <div className="mt-2 w-full h-1.5 bg-[var(--theme-primary-soft)] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
+                  <div className="mt-2 w-full h-1.5 bg-[#EAE8FF] dark:bg-[#2C1A4E] rounded-full overflow-hidden">
                     <div
                       className={`h-full rounded-full ${
                         quotaUtilizationPct >= 95
                           ? 'bg-[#ba1a1a]'
                           : quotaUtilizationPct >= 80
-                          ? 'bg-[var(--theme-primary)]'
+                          ? 'bg-[#6657C8]'
                           : 'bg-[#16A36A]'
                       }`}
                       style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
@@ -2810,7 +2310,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       {/* 3. NAVIGATION SWITCHER (DESKTOP SEGMENTED + MOBILE SUB-TABS) */}
       {/* ============================================================ */}
       {!isCompactUI ? (
-        <div className="hidden md:flex items-center gap-1.5 p-1 rounded-2xl bg-[var(--theme-bg-secondary)] dark:bg-[#1A0E2E] border border-[var(--theme-border)] dark:border-[#35105E] overflow-x-auto scrollbar-none">
+        <div className="hidden md:flex items-center gap-1.5 p-1 rounded-2xl bg-[#EDF3F8] dark:bg-[#1A0E2E] border border-[#DDE6F0] dark:border-[#35105E] overflow-x-auto scrollbar-none">
           {[
             { id: 'wo_assignment' as const, label: 'Assign WO', badge: summaryMetrics.unassigned, icon: Layers },
             { id: 'reassign_wo' as const, label: 'Reassign WO', badge: activeAssignedEligibleForReassign.length, icon: ArrowRightLeft },
@@ -2827,8 +2327,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 onClick={() => setActiveTab(item.id)}
                 className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer transition-all ${
                   isActive
-                    ? 'bg-white dark:bg-[#342b4e] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shadow-[0_2px_6px_rgba(var(--theme-text-rgb),0.08)]'
-                    : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
+                    ? 'bg-white dark:bg-[#342b4e] text-[#5145A6] dark:text-[#dab9ff] shadow-[0_2px_6px_rgba(38,54,74,0.08)]'
+                    : 'text-[#52647A] dark:text-[#CEC0E8] hover:text-[#26364A] dark:hover:text-white'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -2838,10 +2338,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                     className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold tabular-nums ${
                       item.id === 'wo_assignment' && item.badge > 0
                         ? 'bg-[#d97706] text-white'
-                        : 'bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
+                        : 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]'
                     }`}
                   >
-                    <AnimatedCount value={item.badge} isLoading={showLoadingPlaceholder} />
+                    {item.badge}
                   </span>
                 )}
               </button>
@@ -2849,20 +2349,20 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           })}
         </div>
       ) : (activeTab === 'wo_assignment' || activeTab === 'reassign_wo') ? (
-        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[var(--theme-bg-secondary)] dark:bg-[#1A0E2E] border border-[var(--theme-border)] dark:border-[#35105E]">
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#EDF3F8] dark:bg-[#1A0E2E] border border-[#DDE6F0] dark:border-[#35105E]">
           <button
             type="button"
             onClick={() => setActiveTab('wo_assignment')}
             className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
               activeTab === 'wo_assignment'
-                ? 'bg-white dark:bg-[#342b4e] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shadow-xs'
-                : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
+                ? 'bg-white dark:bg-[#342b4e] text-[#5145A6] dark:text-[#dab9ff] shadow-xs'
+                : 'text-[#52647A] dark:text-[#CEC0E8]'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
             <span>Assign WO</span>
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-              <AnimatedCount value={summaryMetrics.unassigned} isLoading={showLoadingPlaceholder} />
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
+              {summaryMetrics.unassigned}
             </span>
           </button>
           <button
@@ -2870,14 +2370,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             onClick={() => setActiveTab('reassign_wo')}
             className={`min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
               activeTab === 'reassign_wo'
-                ? 'bg-white dark:bg-[#342b4e] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shadow-xs'
-                : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]'
+                ? 'bg-white dark:bg-[#342b4e] text-[#5145A6] dark:text-[#dab9ff] shadow-xs'
+                : 'text-[#52647A] dark:text-[#CEC0E8]'
             }`}
           >
             <ArrowRightLeft className="w-3.5 h-3.5" />
             <span>Reassign WO</span>
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#dab9ff] tabular-nums">
-              <AnimatedCount value={activeAssignedEligibleForReassign.length} isLoading={showLoadingPlaceholder} />
+            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono font-extrabold bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff] tabular-nums">
+              {activeAssignedEligibleForReassign.length}
             </span>
           </button>
         </div>
@@ -2923,30 +2423,25 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       {activeTab === 'wo_assignment' && (
         <div className="space-y-4">
           {activeKpiDrilldown && (
-            <div className="rounded-xl bg-gradient-to-r from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-[#160D29] dark:from-[#160D29] dark:via-[#160D29] dark:to-[#160D29] text-[var(--theme-text-primary)] dark:text-white px-4 py-3 border border-[var(--theme-primary-border)] dark:border-[#3E246F] flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-xl bg-gradient-to-r from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-[#160D29] dark:from-[#160D29] dark:via-[#160D29] dark:to-[#160D29] text-[#26364A] dark:text-white px-4 py-3 border border-[#BDE4E8] dark:border-[#3E246F] flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135B5] text-white font-bold text-[10.5px]">
+                <span className="px-2 py-0.5 rounded-full bg-[#6657C8] dark:bg-[#7135B5] text-white font-bold text-[10.5px]">
                   Filter KPI Dashboard
                 </span>
                 <span className="font-bold">
                   {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
                 </span>
                 {activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL' && (
-                  <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[var(--theme-primary-deep)] dark:text-purple-200 border border-[var(--theme-border)] dark:border-transparent font-medium">
+                  <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[#5145A6] dark:text-purple-200 border border-[#DDE6F0] dark:border-transparent font-medium">
                     Vendor: {activeKpiDrilldown.contractor}
                   </span>
                 )}
                 {activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL' && (
-                  <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[#2E7D8B] dark:text-purple-200 border border-[var(--theme-primary-border)] dark:border-transparent font-medium">
+                  <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[#2E7D8B] dark:text-purple-200 border border-[#BDE4E8] dark:border-transparent font-medium">
                     Area: {activeKpiDrilldown.area}
                   </span>
                 )}
-                {activeKpiDrilldown.installerName && (
-                  <span className="px-2 py-0.5 rounded bg-white/80 dark:bg-white/10 text-[var(--theme-primary-deep)] dark:text-purple-200 border border-[var(--theme-border)] dark:border-transparent font-medium">
-                    Teknisi: {activeKpiDrilldown.installerName}
-                  </span>
-                )}
-                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] tabular-nums">
+                <span className="font-mono font-bold text-[#5145A6] dark:text-[#E9D5FF] tabular-nums">
                   ({filteredTickets.length} WO ditemukan)
                 </span>
               </div>
@@ -2954,8 +2449,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 type="button"
                 onClick={() => {
                   setActiveKpiDrilldown(null);
-                  setStatusFilter('all');
-                  setSelectedInstallerFilter('ALL');
                   setCurrentPage(1);
                 }}
                 className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs cursor-pointer"
@@ -2971,7 +2464,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             <div className={isCompactUI ? 'min-w-0' : 'xl:col-span-8 min-w-0'}>
               <LeaderAssignMatrixPanel
                 totalScopedCount={summaryMetrics.unassigned}
-                slotTicketsSource={todayContractorTickets.filter(t => !isTicketAssigned(t))}
+                slotTicketsSource={todayContractorTickets.filter(t => !t.installerName)}
                 filteredTickets={filteredTickets}
                 paginatedTickets={paginatedTickets}
                 unassignedCount={summaryMetrics.unassigned}
@@ -3013,33 +2506,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   setSelectedInstallerFilter(inst);
                   setCurrentPage(1);
                 }}
-                extraFilterCount={
-                  (colFilters.woNumber.trim() ? 1 : 0) +
-                  (colFilters.idCustomer.trim() ? 1 : 0) +
-                  (colFilters.customerName.trim() ? 1 : 0) +
-                  (colFilters.customerPhone.trim() ? 1 : 0) +
-                  (colFilters.streetName.trim() ? 1 : 0) +
-                  (areaFilter !== 'ALL' ? 1 : 0) +
-                  (contractorFilter !== 'ALL' ? 1 : 0) +
-                  (workStatusFilter !== 'ALL' ? 1 : 0) +
-                  (exactAppointmentDate ? 1 : 0) +
-                  (dateFrom || dateTo ? 1 : 0)
-                }
                 onResetFilters={() => {
                   setSearchQuery('');
-                  setColFilters({
-                    woNumber: '',
-                    idCustomer: '',
-                    customerName: '',
-                    customerPhone: '',
-                    streetName: ''
-                  });
-                  setAreaFilter('ALL');
-                  setContractorFilter('ALL');
-                  setWorkStatusFilter('ALL');
-                  setExactAppointmentDate('');
-                  setDateFrom('');
-                  setDateTo('');
                   setSlotFilter('ALL');
                   setStatusFilter('all');
                   setCategoryFilter('ALL');
@@ -3049,30 +2517,25 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   setSortState({ column: null, direction: null });
                   setCurrentPage(1);
                 }}
-                selectedTicketIds={selectedTicketIds}
-                onToggleSelectTicket={handleToggleSelectTicket}
-                onSelectAllUnassigned={checked => {
-                  const unassignedPageIds = paginatedTickets.filter(t => !isTicketAssigned(t)).map(t => t.id);
-                  if (checked) {
-                    setSelectedTicketIds(prev => Array.from(new Set([...prev, ...unassignedPageIds])));
-                  } else {
-                    const idSet = new Set(unassignedPageIds);
-                    setSelectedTicketIds(prev => prev.filter(id => !idSet.has(id)));
-                  }
-                }}
-                onClearSelection={() => setSelectedTicketIds([])}
-                bulkQuickInstaller={bulkQuickInstaller}
-                onBulkQuickInstallerChange={(name, instId) => {
-                  setBulkQuickInstaller(name);
-                  setBulkQuickInstallerId(instId || '');
-                }}
-                onExecuteBulkQuickAssign={handleExecuteBulkQuickAssign}
+              selectedTicketIds={selectedTicketIds}
+              onToggleSelectTicket={handleToggleSelectTicket}
+              onSelectAllUnassigned={checked => {
+                const unassignedIds = filteredTickets.filter(t => !t.installerName).map(t => t.id);
+                if (checked) {
+                  setSelectedTicketIds(prev => Array.from(new Set([...prev, ...unassignedIds])));
+                } else {
+                  const idSet = new Set(unassignedIds);
+                  setSelectedTicketIds(prev => prev.filter(id => !idSet.has(id)));
+                }
+              }}
+              onClearSelection={() => setSelectedTicketIds([])}
+              bulkQuickInstaller={bulkQuickInstaller}
+              onBulkQuickInstallerChange={setBulkQuickInstaller}
+              onExecuteBulkQuickAssign={handleExecuteBulkQuickAssign}
+              onExecuteAutoBalance={handleExecuteAutoBalance}
               isLeaderRole={isLeaderRole}
-              isSubmittingAssign={isSubmittingAssign}
-              isLoadingInstallers={isDataLoading}
-              enforceStrictQuotaLimit={quotaSettings.enforceStrictLimit}
-              onInlineAssign={(ticket, installerName, installerId) => {
-                void handleAssignTicket(ticket, installerName, ticket.slotTime, false, installerId);
+              onInlineAssign={(ticket, installerName) => {
+                handleAssignTicket(ticket, installerName, ticket.slotTime);
               }}
               onOpenReassignModal={handleOpenReassignModal}
               onOpenWhatsAppModal={ticket => {
@@ -3097,6 +2560,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               renderBodyCell={renderBodyCell}
               expandedRowIds={expandedRowIds}
               classifyTicketOperational={classifyTicketOperational}
+              onOpenColumnSettings={() => setIsColumnModalOpen(true)}
               onExportCopy={handleExportCopy}
               onExportCSV={handleExportCSV}
               onExportExcel={handleExportExcel}
@@ -3119,7 +2583,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               technicians={technicianSummaries}
               auditFeed={mergedAuditFeed}
               isLeaderRole={isLeaderRole}
-              canManageQuota={isSuperAdminRole}
               isSavingQuota={isSavingQuota}
               selectedCount={selectedTicketIds.length}
               hasUnassignedTickets={summaryMetrics.unassigned > 0}
@@ -3144,7 +2607,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       {/* ============================================================ */}
       {activeTab === 'reassign_wo' && (
         <LeaderReassignView
-          todayTickets={todayContractorTickets.filter(t => isTicketAssigned(t))}
+          todayTickets={todayContractorTickets.filter(t => Boolean(t.installerName))}
           todayWIB={todayWIB}
           todayAppointmentDisplay={todayAppointmentDisplay}
           displayContractor={displayContractor}
@@ -3162,6 +2625,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           summaryMetrics={summaryMetrics}
           onOpenReassignModal={handleOpenReassignModal}
           onOpenBulkReassign={() => setIsBulkReassignModalOpen(true)}
+          onExecuteAutoBalance={handleExecuteAutoBalance}
           onExportExcel={handleExportExcel}
           onOpenAuditTrail={() => setIsAuditTrailModalOpen(true)}
           onSelectTicket={onSelectTicket}
@@ -3203,7 +2667,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
           onSelectTechnicianDetail={inst => setSelectedInstallerForDetail(inst)}
           onAssignWorkOrderToTechnician={inst => {
             setBulkQuickInstaller(inst.name);
-            setBulkQuickInstallerId(inst.id);
             setStatusFilter('all');
             setActiveTab('wo_assignment');
             setCurrentPage(1);
@@ -3213,8 +2676,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             );
           }}
           onSelectTicket={onSelectTicket}
-          onRegisterInstaller={async payload => {
-            const res = await registerInstallerAccount(payload);
+          onRegisterInstaller={payload => {
+            const res = registerInstallerAccount(payload);
             return { success: res.success, error: res.error };
           }}
         />
@@ -3228,65 +2691,38 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       )}
 
       {/* ============================================================ */}
-      {/* TAB 4: PENGATURAN KUOTA & LIMIT TEKNISI (SUPERADMIN ONLY)    */}
+      {/* TAB 4: PENGATURAN KUOTA & KOLOM VISIBILITAS (STITCH)         */}
       {/* ============================================================ */}
-      {activeTab === 'quota_settings' && !isSuperAdminRole && (
-        <div className="bg-white dark:bg-[#1E1238] rounded-2xl border border-rose-200 dark:border-rose-800 p-6 text-center space-y-2 text-xs">
-          <Lock className="w-7 h-7 text-rose-600 mx-auto" />
-          <div className="font-bold text-sm text-[var(--theme-text-primary)] dark:text-white">
-            Akses Ditolak: Pengaturan Kuota WO Teknisi
-          </div>
-          <p className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-            Hanya Superadmin yang berwenang melihat dan mengubah konfigurasi kuota harian teknisi.
-          </p>
-        </div>
-      )}
-      {activeTab === 'quota_settings' && isSuperAdminRole && (
+      {activeTab === 'quota_settings' && (
         <div className={`grid gap-4 text-xs ${isCompactUI ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12 items-start'}`}>
           {/* Card 1: Pengaturan Kuota Harian & Limit Teknisi */}
-          <div className="lg:col-span-12 bg-white dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_var(--theme-border),0_6px_16px_rgba(var(--theme-text-rgb),0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+          <div className="lg:col-span-7 bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_#E2E8F0,0_6px_16px_rgba(38,54,74,0.05)] dark:shadow-[0_3px_0_#120826] space-y-5">
+            <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#E2E8F0] dark:border-[#35105E]">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] text-[#2E7D8B] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 bg-[#DDF4F4] dark:bg-[#35105E] text-[#2E7D8B] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
                   <Sliders className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
                   <h3
-                    className="font-bold text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white truncate"
+                    className="font-bold text-sm sm:text-base text-[#26364A] dark:text-white truncate"
                     style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                   >
                     Pengaturan Kuota Harian &amp; Limit Teknisi
                   </h3>
-                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
-                    Kontrol distribusi beban kerja harian {effectiveQuotaContractor} · {displayArea}
+                  <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate">
+                    Kontrol distribusi beban kerja harian {displayContractor} · {displayArea}
                   </p>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {allQuotaContractors.length > 0 && (
-                  <select
-                    aria-label="Pilih Kontraktor untuk Pengaturan Kuota"
-                    value={effectiveQuotaContractor}
-                    onChange={e => setSelectedQuotaContractor(e.target.value)}
-                    className="px-3 py-1.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] text-xs font-bold text-[var(--theme-text-primary)] dark:text-white"
-                  >
-                    {allQuotaContractors.map(c => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <span className="px-2.5 py-1 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] border border-[var(--theme-primary-border)] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 tabular-nums">
-                  AKTIF: {summaryMetrics.assigned}/{totalMaxSlots} WO
-                </span>
-              </div>
+              <span className="px-2.5 py-1 rounded-full bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#C5BEEF] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[#5145A6] dark:text-[#DAB9FF] shrink-0 tabular-nums">
+                AKTIF: {summaryMetrics.assigned}/{totalMaxSlots} WO
+              </span>
             </div>
 
             {/* 2-Column Numeric Limit & Capacity Summary */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+              <div className="p-3.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF]">
                   <span>Limit Maksimal per Teknisi</span>
                   <Users2 className="w-3.5 h-3.5" />
                 </div>
@@ -3295,53 +2731,53 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                     type="number"
                     min={1}
                     max={12}
-                    disabled={!isSuperAdminRole || isSavingQuota}
+                    disabled={!isLeaderRole || isSavingQuota}
                     value={quotaSettings.defaultMaxDailyQuota}
                     onChange={e => saveQuotaSettings({ defaultMaxDailyQuota: Number(e.target.value) })}
-                    className="tactile-debossed-input w-20 px-3 py-2 bg-white dark:bg-[#1E1238] border border-[#CBD5E1] dark:border-[#4b386b] rounded-xl font-mono font-extrabold text-base text-[var(--theme-text-primary)] dark:text-white focus:outline-hidden focus:border-[var(--theme-primary)] tabular-nums"
+                    className="tactile-debossed-input w-20 px-3 py-2 bg-white dark:bg-[#1E1238] border border-[#CBD5E1] dark:border-[#4b386b] rounded-xl font-mono font-extrabold text-base text-[#26364A] dark:text-white focus:outline-hidden focus:border-[#6657C8] tabular-nums"
                   />
-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8]">
                     WO / TEKNISI
                   </span>
                 </div>
-                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+                <p className="text-[10.5px] text-[#8492A5] dark:text-[#A493C2]">
                   Kapasitas standar per teknisi sebelum status menjadi penuh.
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+              <div className="p-3.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] space-y-2">
                 <div className="flex items-center justify-between text-[11px] font-bold text-[#2E7D8B] dark:text-[#DAB9FF]">
                   <span>Kapasitas Sektor Hari Ini</span>
                   <Gauge className="w-3.5 h-3.5" />
                 </div>
                 <div className="flex items-baseline gap-2">
-                  <span className="font-mono font-extrabold text-xl text-[var(--theme-text-primary)] dark:text-white tabular-nums">
+                  <span className="font-mono font-extrabold text-xl text-[#26364A] dark:text-white tabular-nums">
                     {totalMaxSlots}
                   </span>
-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8]">
                     SLOT ({technicianSummaries.length} TEKNISI)
                   </span>
                 </div>
-                <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A493C2]">
+                <p className="text-[10.5px] text-[#8492A5] dark:text-[#A493C2]">
                   Total kapasitas aktif seluruh installer terdaftar hari ini.
                 </p>
               </div>
             </div>
 
             {/* Utilisasi Kapasitas Tim Gauge */}
-            <div className="p-3.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+            <div className="p-3.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] space-y-2">
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold text-[var(--theme-text-primary)] dark:text-white">
+                <span className="font-bold text-[#26364A] dark:text-white">
                   Utilisasi Kapasitas Tim ({technicianSummaries.length} Teknisi)
                 </span>
-                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+                <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
                   {summaryMetrics.assigned} WO / {totalMaxSlots} Slot Terpakai ({quotaUtilizationPct}%)
                 </span>
               </div>
               <div className="h-2.5 rounded-full bg-[#E4ECF5] dark:bg-[#2E1B59] overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all ${
-                    quotaUtilizationPct >= 90 ? 'bg-[#BA1A1A]' : 'bg-gradient-to-r from-[var(--theme-primary-deep)] to-[#2E7D8B] dark:from-[#58149C] dark:to-[#A380FE]'
+                    quotaUtilizationPct >= 90 ? 'bg-[#BA1A1A]' : 'bg-gradient-to-r from-[#5145A6] to-[#2E7D8B] dark:from-[#58149C] dark:to-[#A380FE]'
                   }`}
                   style={{ width: `${Math.min(100, quotaUtilizationPct)}%` }}
                 />
@@ -3349,17 +2785,17 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             </div>
 
             {/* Strict Limit Enforcement Card (Crystal Mist Light Mode / Preserved Dark Purple-Maroon Night Mode) */}
-            <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#480123] border border-[var(--theme-primary-border)] dark:border-[#58149C]/60 text-[var(--theme-text-primary)] dark:text-white p-4 space-y-3 shadow-md">
+            <div className="rounded-2xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:from-[#160D29] dark:via-[#2D115B] dark:to-[#480123] border border-[#BDE4E8] dark:border-[#58149C]/60 text-[#26364A] dark:text-white p-4 space-y-3 shadow-md">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-white/10 border border-[var(--theme-primary-border)] dark:border-white/15 flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#EAE8FF] dark:bg-white/10 border border-[#C5BEEF] dark:border-white/15 flex items-center justify-center text-[#5145A6] dark:text-[#DAB9FF] shrink-0">
                     <Lock className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <span className="font-bold text-[13px] text-[var(--theme-text-primary)] dark:text-white block truncate">
+                    <span className="font-bold text-[13px] text-[#26364A] dark:text-white block truncate">
                       Strict Limit Enforcement
                     </span>
-                    <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF]/80 block truncate">
+                    <span className="text-[11px] text-[#52647A] dark:text-[#E8DDFF]/80 block truncate">
                       Kunci penugasan otomatis jika teknisi mencapai kuota ({quotaSettings.defaultMaxDailyQuota}/{quotaSettings.defaultMaxDailyQuota})
                     </span>
                   </div>
@@ -3367,7 +2803,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
                     type="checkbox"
-                    disabled={!isSuperAdminRole || isSavingQuota}
+                    disabled={!isLeaderRole || isSavingQuota}
                     checked={quotaSettings.enforceStrictLimit}
                     onChange={e => saveQuotaSettings({ enforceStrictLimit: e.target.checked })}
                     className="sr-only peer"
@@ -3375,8 +2811,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                   <div className="w-11 h-6 bg-[#CBD5E1] dark:bg-white/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#16A36A]" />
                 </label>
               </div>
-              <div className="rounded-xl bg-white/80 dark:bg-white/8 border border-[var(--theme-border)] dark:border-white/12 px-3 py-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#E8DDFF] flex items-start gap-2">
-                <AlertCircle className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
+              <div className="rounded-xl bg-white/80 dark:bg-white/8 border border-[#DDE6F0] dark:border-white/12 px-3 py-2 text-[11px] text-[#52647A] dark:text-[#E8DDFF] flex items-start gap-2">
+                <AlertCircle className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
                 <span>
                   {quotaSettings.enforceStrictLimit
                     ? 'Aktif: Sistem memblokir Assign/Reassign ke teknisi berkuota penuh kecuali diberi pengecualian manual di bawah ini.'
@@ -3389,31 +2825,31 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             <div className="space-y-2.5 pt-1">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
+                  <h4 className="font-bold text-xs text-[#26364A] dark:text-white">
                     Pengecualian &amp; Penyesuaian Kapasitas Teknisi
                   </h4>
-                  <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                  <span className="text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
                     {Object.keys(quotaSettings.customInstallerLimits || {}).length} override kuota khusus tersimpan
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsDailyLimitModalOpen(true)}
-                  className="mj-btn-leader-neutral mj-btn-compact px-3.5 py-2 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-xs cursor-pointer shrink-0"
+                  className="mj-btn-leader-neutral mj-btn-compact px-3.5 py-2 text-[#5145A6] dark:text-[#dab9ff] text-xs cursor-pointer shrink-0"
                 >
                   Kelola Custom Limit
                 </button>
               </div>
 
               {Object.keys(quotaSettings.customInstallerLimits || {}).length > 0 && (
-                <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] divide-y divide-[var(--theme-border)] dark:divide-[#35105E] overflow-hidden">
+                <div className="rounded-xl border border-[#DDE6F0] dark:border-[#35105E] divide-y divide-[#E2E8F0] dark:divide-[#35105E] overflow-hidden">
                   {Object.entries(quotaSettings.customInstallerLimits || {}).slice(0, 4).map(([instName, limitVal]) => (
                     <div
                       key={instName}
-                      className="px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#160D29] flex items-center justify-between gap-2"
+                      className="px-3 py-2 bg-[#F4F7FB] dark:bg-[#160D29] flex items-center justify-between gap-2"
                     >
-                      <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">{instName}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono font-bold text-[10.5px] shrink-0">
+                      <span className="font-semibold text-[#26364A] dark:text-white truncate">{instName}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#2E1B59] text-[#5145A6] dark:text-[#DAB9FF] font-mono font-bold text-[10.5px] shrink-0">
                         {limitVal} WO / Hari
                       </span>
                     </div>
@@ -3421,6 +2857,94 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 </div>
               )}
             </div>
+          </div>
+
+          {/* Card 2: Visibilitas Kolom Tabel */}
+          <div className="lg:col-span-5 bg-white dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#3E246F] p-5 sm:p-6 shadow-[0_3px_0_#E2E8F0,0_6px_16px_rgba(38,54,74,0.05)] dark:shadow-[0_3px_0_#120826] space-y-4 flex flex-col justify-between">
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-[#E2E8F0] dark:border-[#35105E]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff] rounded-xl flex items-center justify-center shrink-0">
+                    <Table className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3
+                      className="font-bold text-sm sm:text-base text-[#26364A] dark:text-white truncate"
+                      style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
+                    >
+                      Visibilitas Kolom Tabel
+                    </h3>
+                    <p className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate">
+                      Kustomisasi kolom tabel Assign WO &amp; ekspor data
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-[#EAE8FF] dark:bg-[#2E1B59] border border-[#C5BEEF] dark:border-[#58149C]/50 font-mono text-[10.5px] font-bold text-[#5145A6] dark:text-[#DAB9FF] shrink-0">
+                  {tableColumns.filter(c => c.visible).length}/{tableColumns.length} AKTIF
+                </span>
+              </div>
+
+              {/* Quick Inline Checklist of Key Columns */}
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                {tableColumns.map(col => {
+                  const locked = col.canHide === false;
+                  return (
+                    <label
+                      key={col.id}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-colors ${
+                        col.visible
+                          ? 'bg-[#F4F7FB] dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E]'
+                          : 'bg-white dark:bg-[#1E1238]/60 border-[#E2E8F0] dark:border-[#2E1B59] opacity-70'
+                      } ${locked ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                    >
+                      <span className="font-semibold text-[#26364A] dark:text-white truncate">{col.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={col.visible}
+                        disabled={locked}
+                        onChange={() => {
+                          if (locked) return;
+                          handleSaveColumns(
+                            tableColumns.map(c => (c.id === col.id ? { ...c, visible: !c.visible } : c))
+                          );
+                        }}
+                        className="w-4 h-4 accent-[#5145A6] rounded cursor-pointer shrink-0"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+
+              {/* Preview Urutan Kolom Aktif */}
+              <div className="rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-3 space-y-2">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+                  PREVIEW URUTAN KOLOM AKTIF
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {tableColumns
+                    .filter(c => c.visible)
+                    .slice(0, 8)
+                    .map((col, idx) => (
+                      <span
+                        key={col.id}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white dark:bg-[#27104A] border border-[#DCE3F2] dark:border-[#5B35B1] text-[10.5px] font-semibold text-[#26364A] dark:text-[#E8DDFF]"
+                      >
+                        <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF]">{idx + 1}.</span>
+                        <span>{col.label}</span>
+                      </span>
+                    ))}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsColumnModalOpen(true)}
+              className="mj-btn-leader-primary w-full py-2.5 px-4 flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Sliders className="w-4 h-4" />
+              <span>Atur Urutan &amp; Kolom Lengkap</span>
+            </button>
           </div>
         </div>
       )}
@@ -3454,21 +2978,19 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={!bulkTargetInstaller || isSubmittingAssign}
-                  onClick={() => void handleExecuteBulkAssignModal()}
-                  className={`mj-btn-leader-primary px-5 py-2 text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                    isSubmittingAssign ? 'mj-btn-loading' : ''
-                  }`}
+                  disabled={!bulkTargetInstaller}
+                  onClick={handleExecuteBulkAssignModal}
+                  className="mj-btn-leader-primary px-5 py-2 text-xs flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
-                  <span>{isSubmittingAssign ? 'Menyimpan...' : 'Konfirmasi Penugasan'}</span>
+                  <span>Konfirmasi Penugasan</span>
                 </button>
               </div>
             }
           >
             <div className="space-y-4 text-xs">
-              <div className="p-3.5 bg-[var(--theme-bg)] dark:bg-[#21113B] rounded-xl border border-[var(--theme-border)] dark:border-purple-800 space-y-2 text-xs">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-purple-300 flex items-center gap-1.5">
+              <div className="p-3.5 bg-[#F4F7FB] dark:bg-[#21113B] rounded-xl border border-[#DDE6F0] dark:border-purple-800 space-y-2 text-xs">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-purple-300 flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5" />
                   <span>Rincian Tiket Work Order</span>
                 </div>
@@ -3476,7 +2998,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-slate-700 dark:text-slate-300">
                   <div>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400 block font-medium">1. Nomor WO:</span>
-                    <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-purple-300 break-all">
+                    <span className="font-mono font-bold text-[#5145A6] dark:text-purple-300 break-all">
                       {isSingle ? firstTicket?.woNumber : `${modalTargetTickets.length} Tiket (${modalTargetTickets.slice(0, 3).map(t => t.woNumber).join(', ')}${modalTargetTickets.length > 3 ? '...' : ''})`}
                     </span>
                   </div>
@@ -3522,34 +3044,23 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 <label className="block font-bold text-slate-800 dark:text-slate-200 mb-1.5">
                   7. Pilih Teknisi Tujuan Penugasan <span className="text-rose-500">*</span>:
                 </label>
-                <SearchableInstallerSelect
+                <select
                   value={bulkTargetInstaller}
-                  onChange={(val, opt) => {
-                    setBulkTargetInstaller(val);
-                    setBulkTargetInstallerId(opt?.id || '');
-                  }}
-                  options={myInstallers.map<SearchableInstallerOption>(inst => {
+                  onChange={e => setBulkTargetInstaller(e.target.value)}
+                  className="tactile-debossed-input w-full px-3 py-2.5 bg-[#F4F7FB] dark:bg-[#160D29] border-2 border-[#DDE6F0] dark:border-purple-800 rounded-xl font-medium text-xs text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6657C8] min-h-[44px]"
+                >
+                  <option value="">Pilih teknisi aktif...</option>
+                  {myInstallers.map(inst => {
                     const currentCount = getInstallerWOCountForDate(inst.name, scheduleDate);
                     const maxLimit = getMaxQuotaForInstaller(inst.name);
-                    return {
-                      id: inst.id,
-                      name: inst.name,
-                      username: inst.username,
-                      assignedCount: currentCount,
-                      maxLimit,
-                      isFull: currentCount >= maxLimit,
-                      area: inst.area
-                    };
+                    const isFull = currentCount >= maxLimit;
+                    return (
+                      <option key={inst.id} value={inst.name}>
+                        {inst.name} ({currentCount}/{maxLimit} WO){isFull ? ' - KUOTA PENUH' : ''}
+                      </option>
+                    );
                   })}
-                  placeholder="Pilih teknisi aktif..."
-                  searchPlaceholder="Cari nama atau username installer..."
-                  isLoading={isDataLoading}
-                  disableFullOptions={quotaSettings.enforceStrictLimit}
-                  allowEmptyOption
-                  emptyOptionLabel="Pilih teknisi aktif..."
-                  ariaLabel="Pilih teknisi tujuan bulk assign"
-                  testId="bulk-assign-modal-installer-select"
-                />
+                </select>
               </div>
 
               <div>
@@ -3559,7 +3070,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 <select
                   value={bulkSlotTime}
                   onChange={e => setBulkSlotTime(e.target.value)}
-                  className="tactile-debossed-input w-full px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4b386b] rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-white min-h-[40px]"
+                  className="tactile-debossed-input w-full px-3 py-2 bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#4b386b] rounded-xl text-xs text-[#26364A] dark:text-white min-h-[40px]"
                 >
                   <option value="">Pertahankan slot waktu asli masing-masing tiket</option>
                   {STANDARD_SLOTS.map(slot => (
@@ -3568,7 +3079,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 </select>
               </div>
 
-              <div className="p-3 bg-[var(--theme-primary-soft)]/70 dark:bg-purple-950/40 rounded-xl border border-[var(--theme-primary-border)] dark:border-purple-900 text-[11px] text-[var(--theme-primary-deep)] dark:text-purple-200">
+              <div className="p-3 bg-[#EAE8FF]/70 dark:bg-purple-950/40 rounded-xl border border-[#C5BEEF] dark:border-purple-900 text-[11px] text-[#5145A6] dark:text-purple-200">
                 Sistem MoraJaws memvalidasi batas beban kerja teknisi ({quotaSettings.defaultMaxDailyQuota} WO/hari). Penugasan hanya dapat dilakukan oleh Leader/Korlap terdaftar.
               </div>
             </div>
@@ -3605,6 +3116,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => {
+                  toast.success('Pesan WhatsApp dibuka di tab baru.', 'WhatsApp Terkirim');
                   setAssignmentNoticeModal(null);
                 }}
                 className="mj-btn-leader-success px-5 py-2 text-xs flex items-center justify-center gap-1.5"
@@ -3619,7 +3131,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         {assignmentNoticeModal && (
           <div className="space-y-3 text-xs">
             <p className="text-slate-600 dark:text-slate-300 text-[11px]">
-              Penugasan WO <strong className="font-mono text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">{assignmentNoticeModal.ticket.woNumber}</strong> berhasil disimpan di sistem. Kirimkan pesan rincian tugas langsung ke WhatsApp teknisi <strong>{assignmentNoticeModal.installer.name}</strong>:
+              Penugasan WO <strong className="font-mono text-[#5145A6] dark:text-[#dab9ff]">{assignmentNoticeModal.ticket.woNumber}</strong> berhasil disimpan di sistem. Kirimkan pesan rincian tugas langsung ke WhatsApp teknisi <strong>{assignmentNoticeModal.installer.name}</strong>:
             </p>
 
             <div>
@@ -3630,7 +3142,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 type="text"
                 value={assignmentNoticeModal.targetPhone}
                 onChange={e => setAssignmentNoticeModal({ ...assignmentNoticeModal, targetPhone: e.target.value })}
-                className="tactile-debossed-input w-full px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#3E246F] rounded-lg font-mono text-xs text-[var(--theme-text-primary)] dark:text-white"
+                className="tactile-debossed-input w-full px-3 py-2 bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#3E246F] rounded-lg font-mono text-xs text-[#26364A] dark:text-white"
               />
             </div>
 
@@ -3642,7 +3154,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
                 rows={6}
                 value={assignmentNoticeModal.renderedMessage}
                 onChange={e => setAssignmentNoticeModal({ ...assignmentNoticeModal, renderedMessage: e.target.value })}
-                className="tactile-debossed-input w-full p-2.5 bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#3E246F] rounded-xl font-mono text-[11px] text-[var(--theme-text-primary)] dark:text-white"
+                className="tactile-debossed-input w-full p-2.5 bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#3E246F] rounded-xl font-mono text-[11px] text-[#26364A] dark:text-white"
               />
             </div>
           </div>
@@ -3677,17 +3189,14 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               </button>
               <button
                 type="button"
-                disabled={isSubmittingAssign}
                 onClick={() => {
-                  const { ticket, installerName, slotTime, installerId } = quotaWarningModal;
+                  const { ticket, installerName, slotTime } = quotaWarningModal;
                   setQuotaWarningModal(null);
-                  void handleAssignTicket(ticket, installerName, slotTime, true, installerId);
+                  handleAssignTicket(ticket, installerName, slotTime, true);
                 }}
-                className={`mj-btn-leader-warning px-4 py-2 text-xs cursor-pointer disabled:opacity-50 ${
-                  isSubmittingAssign ? 'mj-btn-loading' : ''
-                }`}
+                className="mj-btn-leader-warning px-4 py-2 text-xs cursor-pointer"
               >
-                {isSubmittingAssign ? 'Menyimpan...' : 'Tetap Tugaskan'}
+                Tetap Tugaskan
               </button>
             </div>
           ) : undefined
@@ -3719,6 +3228,17 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       />
 
       {/* ============================================================ */}
+      {/* MODAL 5: COLUMN SETTINGS MODAL                              */}
+      {/* ============================================================ */}
+      <LeaderColumnSettingsModal
+        isOpen={isColumnModalOpen}
+        onClose={() => setIsColumnModalOpen(false)}
+        columns={tableColumns}
+        onChangeColumns={handleSaveColumns}
+        onReset={handleResetColumns}
+      />
+
+      {/* ============================================================ */}
       {/* MODAL 6: UPLOAD ASSIGN WO MODAL                             */}
       {/* ============================================================ */}
       <UploadAssignModal
@@ -3726,45 +3246,15 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         onClose={() => setIsUploadAssignModalOpen(false)}
         contractorTickets={contractorTickets}
         myInstallers={myInstallers}
-        onExecuteBulkAssign={async assignments => {
+        onExecuteBulkAssign={assignments => {
           if (!isLeaderRole) {
             toast.error('Hanya akun dengan peran Leader yang berwenang melakukan assign teknisi.', 'Akses Ditolak');
             return;
           }
-          if (assignInFlightRef.current || isSubmittingAssign) return;
-          assignInFlightRef.current = true;
-          setIsSubmittingAssign(true);
-          try {
-            await withFloatingLoading('leader_upload_assign', 'Menyimpan penugasan dari unggahan...', async () => {
-              let okCount = 0;
-              let failCount = 0;
-              const normStr = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
-              for (const a of assignments) {
-                const inst =
-                  (a.installerId ? myInstallers.find(u => u.id === a.installerId) : undefined) ||
-                  myInstallers.find(
-                    u => normStr(u.name) === normStr(a.installerName) || normStr(u.username) === normStr(a.installerName)
-                  );
-                const r = await assignTicketPersonnel(
-                  a.ticketId,
-                  currentUser.name,
-                  inst?.name || a.installerName,
-                  a.installerId || inst?.id,
-                  a.slotTime
-                );
-                if (r.success) okCount += r.count || 1;
-                else failCount += 1;
-              }
-              if (failCount === 0 && okCount > 0) {
-                triggerNotice('success', `Berhasil menyimpan penugasan untuk ${okCount} Work Order.`);
-              } else if (failCount > 0) {
-                triggerNotice('error', `${okCount} WO berhasil disimpan, ${failCount} gagal disimpan ke server.`);
-              }
-            });
-          } finally {
-            assignInFlightRef.current = false;
-            setIsSubmittingAssign(false);
-          }
+          assignments.forEach(a => {
+            assignTicketPersonnel(a.ticketId, currentUser.name, a.installerName);
+          });
+          toast.success(`Berhasil memproses penugasan untuk ${assignments.length} Work Order.`, 'Upload Assign Sukses');
         }}
       />
 
@@ -3773,9 +3263,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       {/* ============================================================ */}
       <LeaderTwoStepReassignModal
         isOpen={Boolean(reassignModalState.isOpen && reassignModalState.ticket)}
-        onClose={() =>
-          setReassignModalState(prev => (prev.isSubmitting ? prev : { ...prev, isOpen: false }))
-        }
+        onClose={() => setReassignModalState(prev => ({ ...prev, isOpen: false }))}
         ticket={reassignModalState.ticket}
         technicians={technicianSummaries}
         quotaConfig={quotaSettings}
@@ -3784,20 +3272,19 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         displayArea={displayArea}
         isLeaderRole={isLeaderRole}
         isSubmitting={reassignModalState.isSubmitting}
-        isLoadingInstallers={isDataLoading}
         onConfirmReassign={handleConfirmTwoStepReassign}
       />
 
       {/* ============================================================ */}
-      {/* MODAL 8: DAILY LIMIT SETTINGS MODAL (SUPERADMIN ONLY)        */}
+      {/* MODAL 8: DAILY LIMIT SETTINGS MODAL (ATUR LIMIT HARIAN)      */}
       {/* ============================================================ */}
       <DailyLimitSettingsModal
-        isOpen={isSuperAdminRole && isDailyLimitModalOpen}
+        isOpen={isDailyLimitModalOpen}
         onClose={() => setIsDailyLimitModalOpen(false)}
         quotaConfig={quotaSettings}
         technicians={technicianSummaries}
-        contractorName={effectiveQuotaContractor}
-        canManageQuota={isSuperAdminRole}
+        contractorName={displayContractor}
+        isLeaderRole={isLeaderRole}
         isSaving={isSavingQuota}
         onSave={async nextConfig => {
           await saveQuotaSettings(nextConfig);
@@ -3816,8 +3303,6 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         technicians={technicianSummaries}
         isLeaderRole={isLeaderRole}
         isSubmitting={isSubmittingBulkReassign}
-        isLoadingInstallers={isDataLoading}
-        enforceStrictLimit={quotaSettings.enforceStrictLimit}
         onExecute={handleExecuteBulkReassignModal}
       />
 

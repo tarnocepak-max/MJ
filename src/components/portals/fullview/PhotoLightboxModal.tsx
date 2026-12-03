@@ -1,5 +1,4 @@
 import React, { useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import { ExternalLink, RefreshCw, Satellite, Trash2, X } from 'lucide-react';
 import { TechnicalPhotoSlot } from '../../../types/index.ts';
 import { getSafePreviewUrl } from '../../../services/storageCompatibility';
@@ -11,7 +10,6 @@ import {
 } from '../../../services/mapsService';
 import { GeoLocationMiniMap } from '../../maps/GeoLocationMiniMap';
 import { PhotoSlotDefinition } from './types';
-import { useModalLayer } from '../../../hooks/useModalLayer';
 
 interface PhotoLightboxModalProps {
   imageUrl: string | null;
@@ -32,8 +30,6 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
   onRetake,
   onDelete
 }) => {
-  const layerZ = useModalLayer(Boolean(imageUrl), { tier: 'nested' });
-
   useEffect(() => {
     if (!imageUrl) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -65,26 +61,25 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
       : '';
   const metaLine = [accLabel, altLabel, timeLabel].filter(Boolean).join(' • ');
 
-  const lightboxContent = (
+  return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={titleLabel}
-      style={{ zIndex: layerZ }}
-      className="fixed inset-0 bg-slate-900/55 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-70 bg-slate-900/55 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl bg-white/95 dark:bg-white rounded-2xl border border-[var(--theme-border)] dark:border-[#e8ddff] shadow-xl overflow-hidden flex flex-col max-h-[92dvh]"
+        className="w-full max-w-2xl bg-white/95 dark:bg-white rounded-2xl border border-[#DDE6F0] dark:border-[#e8ddff] shadow-xl overflow-hidden flex flex-col max-h-[92dvh]"
         onClick={e => e.stopPropagation()}
       >
         {/* Top Modal Header */}
-        <div className="px-4 py-3 border-b border-[var(--theme-border)] dark:border-[#e8ddff] bg-[var(--theme-bg-secondary)] dark:bg-[#fdf7ff] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 py-3 border-b border-[#DDE6F0] dark:border-[#e8ddff] bg-[#EDF3F8] dark:bg-[#fdf7ff] flex items-center justify-between gap-3 shrink-0">
           <div className="flex flex-col min-w-0">
             <span className="font-mono text-[10px] text-[#2E7D8B] dark:text-[#7135b5] font-bold tracking-wider uppercase">
               {stepLabel}
             </span>
-            <h4 className="font-display text-base text-[var(--theme-text-primary)] dark:text-[#1f1638] font-bold truncate">
+            <h4 className="font-display text-base text-[#26364A] dark:text-[#1f1638] font-bold truncate">
               {titleLabel}
             </h4>
           </div>
@@ -100,7 +95,7 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
 
         {/* Preview Image Area */}
         <div className="flex-1 min-h-0 p-3 sm:p-4 overflow-y-auto overscroll-contain space-y-3">
-          <div className="relative w-full aspect-[4/3] max-h-[48vh] bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] rounded-xl overflow-hidden border border-[var(--theme-border)] dark:border-[#e8ddff] flex items-center justify-center">
+          <div className="relative w-full aspect-[4/3] max-h-[48vh] bg-[#F8FAFD] dark:bg-[#f8f1ff] rounded-xl overflow-hidden border border-[#DDE6F0] dark:border-[#e8ddff] flex items-center justify-center">
             <img
               src={getSafePreviewUrl(imageUrl)}
               alt={titleLabel}
@@ -109,8 +104,8 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
           </div>
 
           {/* GPS & Telemetry Card */}
-          <div className="bg-[var(--theme-surface-soft)] dark:bg-[#f8f1ff] rounded-xl p-3 space-y-2.5 border border-[var(--theme-border)] dark:border-[#e8ddff]">
-            <div className="flex items-center justify-between gap-2 flex-wrap text-[var(--theme-text-primary)] dark:text-[#1f1638]">
+          <div className="bg-[#F8FAFD] dark:bg-[#f8f1ff] rounded-xl p-3 space-y-2.5 border border-[#DDE6F0] dark:border-[#e8ddff]">
+            <div className="flex items-center justify-between gap-2 flex-wrap text-[#26364A] dark:text-[#1f1638]">
               <div className="flex items-center gap-1.5 min-w-0">
                 <Satellite className="w-4 h-4 text-[#2E7D8B] dark:text-[#58149c] shrink-0" />
                 {hasZoomGps && matchedSlot ? (
@@ -118,19 +113,19 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
                     href={buildGoogleMapsCoordinateUrl(matchedSlot.latitude!, matchedSlot.longitude!)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#58149c] hover:underline inline-flex items-center gap-1 truncate"
+                    className="font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#58149c] hover:underline inline-flex items-center gap-1 truncate"
                   >
                     <span>{formatCoordinates(matchedSlot.latitude!, matchedSlot.longitude!)}</span>
                     <ExternalLink className="w-3 h-3 shrink-0" />
                   </a>
                 ) : (
-                  <span className="font-mono text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#7d7484]">
+                  <span className="font-mono text-[11px] font-semibold text-[#8492A5] dark:text-[#7d7484]">
                     Koordinat GPS tidak terlampir
                   </span>
                 )}
               </div>
               {metaLine && (
-                <span className="font-mono text-[10.5px] text-[var(--theme-text-secondary)] dark:text-[#4b4452] tabular-nums">
+                <span className="font-mono text-[10.5px] text-[#52647A] dark:text-[#4b4452] tabular-nums">
                   {metaLine}
                 </span>
               )}
@@ -158,7 +153,7 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
         </div>
 
         {/* Footer Buttons */}
-        <div className="px-4 py-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-[var(--theme-border)] dark:border-[#e8ddff] bg-white/95 dark:bg-white flex flex-wrap gap-2 shrink-0">
+        <div className="px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-[#DDE6F0] dark:border-[#e8ddff] bg-white/95 dark:bg-white flex flex-wrap gap-2 shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -196,6 +191,4 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
       </div>
     </div>
   );
-
-  return typeof document !== 'undefined' ? createPortal(lightboxContent, document.body) : lightboxContent;
 };

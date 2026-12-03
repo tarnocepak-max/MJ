@@ -50,8 +50,8 @@ const BANNER_STYLES: Record<
     iconBox:
       'bg-white dark:bg-rose-950/90 text-[#D45B66] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-500/40',
     badgeCls: 'text-[#D45B66] dark:text-rose-300',
-    titleCls: 'text-[var(--theme-text-primary)] dark:text-rose-50',
-    descCls: 'text-[var(--theme-text-secondary)] dark:text-rose-200/90',
+    titleCls: 'text-[#26364A] dark:text-rose-50',
+    descCls: 'text-[#52647A] dark:text-rose-200/90',
     primaryBtn: 'btn-3d-danger',
     barBg: 'bg-[#F9D9DD] dark:bg-rose-950',
     barFill: 'bg-[#D45B66] dark:bg-rose-600'
@@ -63,8 +63,8 @@ const BANNER_STYLES: Record<
     iconBox:
       'bg-white dark:bg-amber-950/90 text-[#C88735] dark:text-amber-300 border-[#F2CF95] dark:border-amber-500/40',
     badgeCls: 'text-[#C88735] dark:text-amber-300',
-    titleCls: 'text-[var(--theme-text-primary)] dark:text-amber-50',
-    descCls: 'text-[var(--theme-text-secondary)] dark:text-amber-200/90',
+    titleCls: 'text-[#26364A] dark:text-amber-50',
+    descCls: 'text-[#52647A] dark:text-amber-200/90',
     primaryBtn: 'btn-3d-warning',
     barBg: 'bg-[#F7E0B5] dark:bg-amber-950',
     barFill: 'bg-[#C88735] dark:bg-amber-500'
@@ -76,24 +76,24 @@ const BANNER_STYLES: Record<
     iconBox:
       'bg-white dark:bg-emerald-950/90 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-500/40',
     badgeCls: 'text-[#218A63] dark:text-emerald-300',
-    titleCls: 'text-[var(--theme-text-primary)] dark:text-emerald-50',
-    descCls: 'text-[var(--theme-text-secondary)] dark:text-emerald-200/90',
+    titleCls: 'text-[#26364A] dark:text-emerald-50',
+    descCls: 'text-[#52647A] dark:text-emerald-200/90',
     primaryBtn: 'btn-3d-success',
     barBg: 'bg-[#CBEBD9] dark:bg-emerald-950',
     barFill: 'bg-[#218A63] dark:bg-emerald-500'
   },
   info: {
     shell:
-      'bg-gradient-to-br from-white/95 to-[var(--theme-bg)]/90 dark:from-[#231245] dark:to-[#180B32] border-[var(--theme-border)] dark:border-[#8648F5]/45 shadow-[0_16px_34px_-12px_rgba(var(--theme-primary-deep-rgb),0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_14px_30px_rgba(10,4,24,0.65)]',
-    rail: 'bg-gradient-to-b from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#8648F5] dark:to-[#5424A8]',
+      'bg-gradient-to-br from-white/95 to-[#F4F7FB]/90 dark:from-[#231245] dark:to-[#180B32] border-[#DDE6F0] dark:border-[#8648F5]/45 shadow-[0_16px_34px_-12px_rgba(81,69,166,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_14px_30px_rgba(10,4,24,0.65)]',
+    rail: 'bg-gradient-to-b from-[#65B8C4] via-[#6657C8] to-[#5145A6] dark:from-[#8648F5] dark:to-[#5424A8]',
     iconBox:
-      'bg-[var(--theme-primary-soft)] dark:bg-[#341668] text-[var(--theme-primary-deep)] dark:text-[#DEC8FF] border-[var(--theme-border)] dark:border-[#8648F5]/50',
-    badgeCls: 'text-[var(--theme-primary-deep)] dark:text-[#C9A8FF]',
-    titleCls: 'text-[var(--theme-text-primary)] dark:text-white',
-    descCls: 'text-[var(--theme-text-secondary)] dark:text-[#DFD5F5]',
+      'bg-[#EAE8FF] dark:bg-[#341668] text-[#5145A6] dark:text-[#DEC8FF] border-[#DCE3F2] dark:border-[#8648F5]/50',
+    badgeCls: 'text-[#5145A6] dark:text-[#C9A8FF]',
+    titleCls: 'text-[#26364A] dark:text-white',
+    descCls: 'text-[#52647A] dark:text-[#DFD5F5]',
     primaryBtn: 'mj-notif-btn-3d',
-    barBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#30104B]',
-    barFill: 'bg-gradient-to-r from-[var(--theme-secondary)] to-[var(--theme-primary)] dark:from-[#8648F5] dark:to-[#5424A8]'
+    barBg: 'bg-[#EAE8FF] dark:bg-[#30104B]',
+    barFill: 'bg-gradient-to-r from-[#65B8C4] to-[#6657C8] dark:from-[#8648F5] dark:to-[#5424A8]'
   }
 };
 
@@ -144,7 +144,7 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
                 </span>
               )}
               {metricBadge && (
-                <span className="font-mono text-[10px] font-bold text-[var(--theme-text-muted)] dark:text-[#BFB2DC] tabular-nums">
+                <span className="font-mono text-[10px] font-bold text-[#8492A5] dark:text-[#BFB2DC] tabular-nums">
                   · {metricBadge}
                 </span>
               )}
@@ -203,7 +203,7 @@ export const NotificationBanner: React.FC<NotificationBannerProps> = ({
               <button
                 type="button"
                 onClick={onDismiss}
-                className="w-7 h-7 rounded-[10px] bg-white/80 dark:bg-white/10 hover:bg-white dark:hover:bg-white/20 text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:text-[#BFB2DC] dark:hover:text-white border border-[var(--theme-border)] dark:border-white/15 flex items-center justify-center transition-colors cursor-pointer"
+                className="w-7 h-7 rounded-[10px] bg-white/80 dark:bg-white/10 hover:bg-white dark:hover:bg-white/20 text-[#8492A5] hover:text-[#26364A] dark:text-[#BFB2DC] dark:hover:text-white border border-[#DDE6F0] dark:border-white/15 flex items-center justify-center transition-colors cursor-pointer"
                 aria-label="Tutup pemberitahuan"
               >
                 <X className="w-3.5 h-3.5" />

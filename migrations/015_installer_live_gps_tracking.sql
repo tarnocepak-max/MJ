@@ -378,22 +378,4 @@ CREATE POLICY installer_location_history_self_insert ON public.installer_locatio
   FOR INSERT TO authenticated
   WITH CHECK (installer_id = COALESCE(auth.uid()::text, current_setting('request.jwt.claim.sub', true)));
 
-DO $$
-BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
-    GRANT USAGE ON SCHEMA public TO service_role;
-    GRANT ALL ON TABLE
-      public.installer_sessions,
-      public.installer_current_locations,
-      public.installer_location_history
-    TO service_role;
-    GRANT EXECUTE ON FUNCTION
-      public.upsert_installer_live_location(TEXT, TEXT, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, DOUBLE PRECISION, TIMESTAMPTZ, BOOLEAN),
-      public.cleanup_expired_installer_location_history(INTEGER)
-    TO service_role;
-  END IF;
-END $$;
-
-NOTIFY pgrst, 'reload schema';
-
 COMMIT;

@@ -1,4 +1,5 @@
 import { GeotagStatus } from '../types/index.ts';
+import { formatJakartaTimeOnly } from './workSessionService.ts';
 import { isValidCoordinatePair } from './mapsService.ts';
 
 export type GpsSignalIndicator =
@@ -162,9 +163,6 @@ export interface PhotoWatermarkMetadata {
   slotTitle: string;
   technicianName: string;
   customerName?: string;
-  customerId?: string | null;
-  kecamatan?: string | null;
-  daerah?: string | null;
   capturedAtIso: string;
   latitude?: number;
   longitude?: number;
@@ -172,89 +170,9 @@ export interface PhotoWatermarkMetadata {
   geotagStatus?: GeotagStatus;
 }
 
-export interface WatermarkDisplayLine {
-  text: string;
-  color: string;
-  dividerBefore?: boolean;
-}
-
-export function formatWatermarkJakartaTimestamp(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) {
-    return iso || '-';
-  }
-  const datePart = d
-    .toLocaleDateString('id-ID', {
-      timeZone: 'Asia/Jakarta',
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric'
-    })
-    .replace(/\./g, '');
-  const timePart = d
-    .toLocaleTimeString('id-ID', {
-      timeZone: 'Asia/Jakarta',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false
-    })
-    .replace(/\./g, ':');
-  return `${datePart} ${timePart} WIB`;
-}
-
 /**
- * Shared watermark lines builder consumed by BOTH the live camera viewfinder HUD
- * and the final burned-in JPEG canvas renderer.
- */
-export function buildWatermarkLines(meta: PhotoWatermarkMetadata): WatermarkDisplayLine[] {
-  const woLabel = (meta.woNumber || '').trim() || '-';
-  const techLabel = (meta.technicianName || '').trim() || 'Teknisi';
-  const validCoords = isValidCoordinatePair(meta.latitude, meta.longitude);
-
-  const coordText = validCoords
-    ? `Koordinat: ${Number(meta.latitude).toFixed(6)}, ${Number(meta.longitude).toFixed(6)}${
-        typeof meta.accuracyMeters === 'number' ? ` (±${Math.round(meta.accuracyMeters)}m)` : ''
-      }`
-    : 'Koordinat: -';
-
-  const kecLabel = (meta.kecamatan || '').trim() || '-';
-  const daerahLabel = (meta.daerah || '').trim() || '-';
-  const customerIdLabel = (meta.customerId || '').trim() || '-';
-  const timeLabel = formatWatermarkJakartaTimestamp(meta.capturedAtIso);
-
-  return [
-    {
-      text: `MORAJAWS EVIDENCE • ${woLabel} • ${techLabel}`,
-      color: '#93C5FD'
-    },
-    {
-      text: coordText,
-      color: validCoords ? '#6EE7B7' : '#F8FAFC'
-    },
-    {
-      text: `Kecamatan: ${kecLabel}`,
-      color: '#F8FAFC'
-    },
-    {
-      text: `Daerah: ${daerahLabel}`,
-      color: '#F8FAFC'
-    },
-    {
-      text: `Customer ID: ${customerIdLabel}`,
-      color: '#F8FAFC'
-    },
-    {
-      text: `Waktu: ${timeLabel}`,
-      color: '#F8FAFC',
-      dividerBefore: true
-    }
-  ];
-}
-
-/**
- * Draws the standardized MoraJaws dark-translucent field evidence badge onto the bottom edge
- * of a captured image canvas using buildWatermarkLines for 1:1 viewfinder parity.
+ * Draws a crisp, minimal dark-translucent field evidence badge onto the bottom edge
+ * of a captured image canvas without obstructing the main central subject.
  */
 export function applyGeoTagWatermarkToCanvas(
   canvas: HTMLCanvasElement,
@@ -267,42 +185,52 @@ export function applyGeoTagWatermarkToCanvas(
   const h = canvas.height;
   if (w < 160 || h < 160) return;
 
-  const lines = buildWatermarkLines(meta);
   const pad = Math.max(12, Math.round(w * 0.018));
-  const fontSize = Math.max(10, Math.min(18, Math.round(w * 0.0155)));
+  const fontSize = Math.max(11, Math.min(20, Math.round(w * 0.017)));
   const lineH = Math.round(fontSize * 1.38);
-  const dividerGap = Math.max(5, Math.round(fontSize * 0.45));
-  const hasDivider = lines.some(l => l.dividerBefore);
 
-  const boxHeight = lines.length * lineH + pad * 1.25 + (hasDivider ? dividerGap : 0);
+  const validCoords = isValidCoordinatePair(meta.latitude, meta.longitude);
+  const coordLine = validCoords
+    ? `GPS: ${Number(meta.latitude).toFixed(6)}, ${Number(meta.longitude).toFixed(6)}${
+        typeof meta.accuracyMeters === 'number' ? ` (±${Math.round(meta.accuracyMeters)}m)` : ''
+      }`
+    : 'GPS: Koordinat tidak tersedia';
+
+  const d = new Date(meta.capturedAtIso);
+  const dateStr = Number.isNaN(d.getTime())
+    ? meta.capturedAtIso
+    : `${d.toLocaleDateString('id-ID', {
+        timeZone: 'Asia/Jakarta',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric'
+      })} ${formatJakartaTimeOnly(meta.capturedAtIso)} WIB`;
+
+  const lines = [
+    `MORAJAWS EVIDENCE • ${meta.woNumber} • ${meta.slotTitle.replace(/^\d+\.\s*/, '')}`,
+    `Teknisi: ${meta.technicianName}${meta.customerName ? ` • ${meta.customerName}` : ''}`,
+    `${coordLine} • ${dateStr}`
+  ];
+
+  const boxHeight = lines.length * lineH + pad * 1.3;
   const boxY = h - boxHeight;
 
   ctx.save();
-  const grad = ctx.createLinearGradient(0, boxY - 16, 0, h);
+  // Subtle dark gradient footer strip so central photo object remains 100% clear
+  const grad = ctx.createLinearGradient(0, boxY - 14, 0, h);
   grad.addColorStop(0, 'rgba(11, 18, 34, 0)');
-  grad.addColorStop(0.18, 'rgba(11, 18, 34, 0.80)');
-  grad.addColorStop(1, 'rgba(11, 18, 34, 0.94)');
+  grad.addColorStop(0.22, 'rgba(11, 18, 34, 0.78)');
+  grad.addColorStop(1, 'rgba(11, 18, 34, 0.92)');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, boxY - 16, w, boxHeight + 16);
+  ctx.fillRect(0, boxY - 14, w, boxHeight + 14);
 
   ctx.font = `600 ${fontSize}px "JetBrains Mono", ui-monospace, monospace`;
   ctx.textBaseline = 'top';
 
-  let cursorY = boxY + pad * 0.55;
-  for (const line of lines) {
-    if (line.dividerBefore) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
-      ctx.lineWidth = Math.max(1, Math.round(fontSize * 0.08));
-      ctx.beginPath();
-      ctx.moveTo(pad, cursorY + Math.round(dividerGap * 0.35));
-      ctx.lineTo(w - pad, cursorY + Math.round(dividerGap * 0.35));
-      ctx.stroke();
-      cursorY += dividerGap;
-    }
-    ctx.fillStyle = line.color;
-    ctx.fillText(line.text, pad, cursorY, w - pad * 2);
-    cursorY += lineH;
-  }
+  lines.forEach((line, idx) => {
+    const y = boxY + pad * 0.55 + idx * lineH;
+    ctx.fillStyle = idx === 0 ? '#93C5FD' : idx === 2 && validCoords ? '#6EE7B7' : '#F8FAFC';
+    ctx.fillText(line, pad, y, w - pad * 2);
+  });
   ctx.restore();
 }
-

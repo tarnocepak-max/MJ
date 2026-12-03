@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useOptionalUIConfig } from '../context/UIConfigContext';
+import { useUIConfig } from '../context/UIConfigContext';
 
 export interface ResponsiveViewportState {
   width: number;
@@ -16,7 +16,7 @@ export interface ResponsiveViewportState {
 }
 
 export function useResponsiveViewport(): ResponsiveViewportState {
-  const uiConfig = useOptionalUIConfig();
+  const { isMobileView } = useUIConfig();
   const [width, setWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1280
   );
@@ -30,7 +30,7 @@ export function useResponsiveViewport(): ResponsiveViewportState {
   const isMobileViewport = width <= 767;
   const isTabletViewport = width >= 768 && width <= 1023;
   const isDesktopViewport = width >= 1024;
-  const isCompactUI = uiConfig ? uiConfig.isMobileView : isMobileViewport;
+  const isCompactUI = isMobileView;
   const isDrawerViewport = isCompactUI || isTabletViewport || isMobileViewport;
 
   return {

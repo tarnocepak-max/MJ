@@ -3,13 +3,10 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "engines": {
-    "node": "22.x"
-  },
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build && node scripts/build_vercel_api.mjs",
+    "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
@@ -25,12 +22,10 @@
     "test:phase15a": "tsx scripts/execute_phase15a_supabase_auth_test.ts",
     "test:phase15a.1": "tsx scripts/execute_phase15a1_session_hardening_test.ts",
     "test:reconcile": "tsx scripts/execute_phase14c2_1_reconciliation_test.ts",
-    "test:phase15a.2": "tsx scripts/verify_phase15a2_hardening.ts",
-    "test:loading": "tsx --test tests/morajawsSpaceLoading.test.ts tests/brandIdentityRocket.test.ts"
+    "test:phase15a.2": "tsx scripts/verify_phase15a2_hardening.ts"
   },
   "dependencies": {
     "@google/genai": "^2.32.0",
-    "@mediapipe/tasks-vision": "^1.2.3",
     "@supabase/supabase-js": "^2.118.0",
     "@tailwindcss/vite": "^4.0.0",
     "@types/bcryptjs": "^2.4.6",
@@ -38,7 +33,6 @@
     "@types/leaflet": "^1.9.22",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
-    "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
@@ -53,7 +47,6 @@
     "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "three": "0.187.0",
     "vite": "^6.1.0",
     "xlsx": "^0.18.5"
   },

@@ -1,7 +1,6 @@
 import { Ticket, User } from '../types/index.ts';
-import { authenticatedFetch, getAuthHeaders } from './authService';
+import { getAuthHeaders } from './authService';
 import { getTicketAppointmentDate } from './appointmentDateParser';
-import { apiFetchJson, DEFAULT_API_TIMEOUT_MS, HEAVY_API_TIMEOUT_MS } from '../utils/apiClient';
 
 export interface LeaderQuotaConfig {
   contractorName: string;
@@ -144,19 +143,17 @@ export async function fetchLeaderQuotaConfig(contractorName?: string): Promise<{
 }> {
   const started = performance.now();
   const qs = contractorName ? `?contractor=${encodeURIComponent(contractorName)}` : '';
-  const res = await apiFetchJson<any>(`/api/leader/quota-config${qs}`, {
-    headers: getAuthHeaders(),
-    timeoutMs: DEFAULT_API_TIMEOUT_MS,
-    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
+  const res = await fetch(`/api/leader/quota-config${qs}`, {
+    headers: getAuthHeaders()
   });
   const latencyMs = Math.max(1, Math.round(performance.now() - started));
-  const json = res.data;
-  if (!res.ok || !json?.success) {
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
     return {
       success: false,
       config: { ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: contractorName || '' },
       latencyMs,
-      error: res.error || json?.error || `Gagal memuat konfigurasi kuota (${res.status})`
+      error: json?.error || `Gagal memuat konfigurasi kuota (${res.status})`
     };
   }
   return {
@@ -169,49 +166,6 @@ export async function fetchLeaderQuotaConfig(contractorName?: string): Promise<{
     key: json.key,
     version: json.version,
     isPersistedInDb: json.isPersistedInDb,
-    latencyMs
-  };
-}
-
-export async function fetchLeaderTechnicianCapacity(contractorName?: string): Promise<{
-  success: boolean;
-  config: LeaderQuotaConfig;
-  key?: string;
-  version?: number;
-  isPersistedInDb?: boolean;
-  readOnly?: boolean;
-  latencyMs?: number;
-  error?: string;
-}> {
-  const started = performance.now();
-  const qs = contractorName ? `?contractor=${encodeURIComponent(contractorName)}` : '';
-  const res = await apiFetchJson<any>(`/api/leader/technician-capacity${qs}`, {
-    headers: getAuthHeaders(),
-    timeoutMs: DEFAULT_API_TIMEOUT_MS,
-    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
-  });
-  const latencyMs = Math.max(1, Math.round(performance.now() - started));
-  const json = res.data;
-  if (!res.ok || !json?.success) {
-    return {
-      success: false,
-      config: { ...DEFAULT_LEADER_QUOTA_CONFIG, contractorName: contractorName || '' },
-      readOnly: true,
-      latencyMs,
-      error: res.error || json?.error || `Gagal memuat kapasitas kuota teknisi (${res.status})`
-    };
-  }
-  return {
-    success: true,
-    config: {
-      ...DEFAULT_LEADER_QUOTA_CONFIG,
-      ...(json.config || {}),
-      customInstallerLimits: { ...(json.config?.customInstallerLimits || {}) }
-    },
-    key: json.key,
-    version: json.version,
-    isPersistedInDb: json.isPersistedInDb,
-    readOnly: true,
     latencyMs
   };
 }
@@ -222,18 +176,16 @@ export async function saveLeaderQuotaConfig(config: LeaderQuotaConfig): Promise<
   version?: number;
   error?: string;
 }> {
-  const res = await apiFetchJson<any>('/api/leader/quota-config', {
+  const res = await fetch('/api/leader/quota-config', {
     method: 'PUT',
     headers: getAuthHeaders(),
-    body: JSON.stringify(config),
-    timeoutMs: DEFAULT_API_TIMEOUT_MS,
-    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
+    body: JSON.stringify(config)
   });
-  const json = res.data;
-  if (!res.ok || !json?.success) {
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
     return {
       success: false,
-      error: res.error || json?.error || `Gagal menyimpan konfigurasi kuota (${res.status})`
+      error: json?.error || `Gagal menyimpan konfigurasi kuota (${res.status})`
     };
   }
   return {
@@ -253,17 +205,15 @@ export async function fetchLeaderAssignmentFeed(options?: {
   if (options?.action) params.set('action', options.action);
   if (options?.limit) params.set('limit', String(options.limit));
   const qs = params.toString() ? `?${params.toString()}` : '';
-  const res = await apiFetchJson<any>(`/api/leader/assignment-feed${qs}`, {
-    headers: getAuthHeaders(),
-    timeoutMs: DEFAULT_API_TIMEOUT_MS,
-    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: DEFAULT_API_TIMEOUT_MS })
+  const res = await fetch(`/api/leader/assignment-feed${qs}`, {
+    headers: getAuthHeaders()
   });
-  const json = res.data;
-  if (!res.ok || !json?.success) {
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
     return {
       success: false,
       feed: [],
-      error: res.error || json?.error || `Gagal memuat riwayat reassign (${res.status})`
+      error: json?.error || `Gagal memuat riwayat reassign (${res.status})`
     };
   }
   return {
@@ -279,32 +229,23 @@ export async function executeBulkReassignApi(payload: {
   reason: string;
 }): Promise<{
   success: boolean;
-  partialSuccess?: boolean;
   count?: number;
-  failedCount?: number;
   reassigned?: any[];
   failed?: Array<{ id: string; error: string; code?: string }>;
   message?: string;
   error?: string;
 }> {
-  const res = await apiFetchJson<any>('/api/tickets/bulk-reassign', {
+  const res = await fetch('/api/tickets/bulk-reassign', {
     method: 'POST',
     headers: getAuthHeaders(),
-    body: JSON.stringify(payload),
-    timeoutMs: HEAVY_API_TIMEOUT_MS,
-    fetchImpl: (u, i) => authenticatedFetch(u, i, { timeoutMs: HEAVY_API_TIMEOUT_MS })
+    body: JSON.stringify(payload)
   });
-  const json = res.data;
-  if (!res.ok || !json?.success) {
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.success) {
     return {
       success: false,
-      partialSuccess: Boolean(json?.partialSuccess),
-      count: typeof json?.count === 'number' ? json.count : Array.isArray(json?.reassigned) ? json.reassigned.length : 0,
-      failedCount: typeof json?.failedCount === 'number' ? json.failedCount : Array.isArray(json?.failed) ? json.failed.length : 0,
-      reassigned: Array.isArray(json?.reassigned) ? json.reassigned : [],
-      failed: Array.isArray(json?.failed) ? json.failed : [],
-      message: json?.message,
-      error: res.error || json?.error || json?.message || `Bulk reassign gagal (${res.status})`
+      failed: json.failed,
+      error: json?.error || `Bulk reassign gagal (${res.status})`
     };
   }
   return json;

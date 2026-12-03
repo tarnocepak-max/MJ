@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Ticket, WOKpiFilterKey } from '../../types';
+import { SlaTelemetryDashboardView } from '../sla/SlaTelemetryDashboardView';
 import { DashboardKpiSummaryCards } from './DashboardKpiSummaryCards';
 import { OpsCommandHero, OpsCommandViewTab } from './OpsCommandHero';
-import { SlaAnalyticsAccordion } from './SlaAnalyticsAccordion';
 import { StitchLeaderCommandHub } from '../portals/StitchLeaderCommandHub';
 
 interface DashboardOverviewProps {
@@ -21,33 +21,21 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     currentUser,
     todayWIB,
     setActiveKpiDrilldown,
-    setActiveImportBatchFilter,
     setKpiContractorFilter,
     setKpiAreaFilter
   } = useApp();
 
   const [activeCommandView, setActiveCommandView] = useState<OpsCommandViewTab>('overview');
-  const [isSlaAccordionOpen, setIsSlaAccordionOpen] = useState<boolean>(false);
-  const [hasOpenedSlaAccordion, setHasOpenedSlaAccordion] = useState<boolean>(false);
 
   const canViewSlaEngine =
     currentUser?.role === 'super_admin' ||
     currentUser?.role === 'dispatch' ||
     currentUser?.role === 'leader';
 
-  const handleToggleSlaAccordion = () => {
-    setIsSlaAccordionOpen(prev => {
-      const next = !prev;
-      if (next) setHasOpenedSlaAccordion(true);
-      return next;
-    });
-  };
-
   const handleKpiDrillDown = (
     filterKey: WOKpiFilterKey,
-    filters?: { contractor?: string; area?: string; installerName?: string }
+    filters?: { contractor?: string; area?: string }
   ) => {
-    setActiveImportBatchFilter(null);
     if (filters?.contractor) {
       setKpiContractorFilter(filters.contractor);
     }
@@ -58,8 +46,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       filterKey,
       dateWIB: todayWIB,
       contractor: filters?.contractor,
-      area: filters?.area,
-      installerName: filters?.installerName
+      area: filters?.area
     });
 
     if (currentUser?.role === 'leader') {
@@ -82,12 +69,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     );
   }
 
-  const isMonitoringPriorityRole =
-    currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
-
   return (
-    <div className="space-y-5">
-      {/* Stitch 3D Tactile Ops Command Header & 3-Tab Operational Workspace */}
+    <div className="space-y-6">
+      {/* Stitch 3D Tactile Ops Command Header & Interactive Operational Views */}
       <OpsCommandHero
         activeView={activeCommandView}
         onChangeView={setActiveCommandView}
@@ -95,38 +79,21 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         onSelectTicket={onSelectTicket}
         onOpenWhatsApp={onOpenWhatsApp}
         onDrillDown={handleKpiDrillDown}
-        overviewTopSlot={
-          isMonitoringPriorityRole ? (
-            <DashboardKpiSummaryCards
-              sectionMode="unified_compact"
-              defaultPerspective="vendor"
-              onDrillDown={handleKpiDrillDown}
-              onOpenHistoryReport={() => onNavigate('history_progress')}
-              onSelectTicket={onSelectTicket}
-              onOpenVerificationDesk={() => setActiveCommandView('verification')}
-            />
-          ) : undefined
-        }
       />
 
       {activeCommandView === 'overview' && (
         <>
-          {/* Fallback KPI view for non-priority roles if any reach DashboardOverview */}
-          {!isMonitoringPriorityRole && (
-            <DashboardKpiSummaryCards
-              sectionMode="full"
-              defaultPerspective="vendor"
-              onDrillDown={handleKpiDrillDown}
-              onOpenHistoryReport={() => onNavigate('history_progress')}
-            />
-          )}
+          {/* Live WO Lifecycle Vendor / Area / Leader / Installer Capacity Breakdown */}
+          <DashboardKpiSummaryCards
+            defaultPerspective="vendor"
+            onDrillDown={handleKpiDrillDown}
+            onOpenHistoryReport={() => onNavigate('history_progress')}
+          />
 
-          {/* SLA Analytics & Vendor Telemetry Accordion (Closed by default) */}
+          {/* Existing SLA & Vendor Telemetry Engine */}
           {canViewSlaEngine && (
-            <SlaAnalyticsAccordion
-              isOpen={isSlaAccordionOpen}
-              hasOpened={hasOpenedSlaAccordion}
-              onToggle={handleToggleSlaAccordion}
+            <SlaTelemetryDashboardView
+              viewContext="dashboard_monitoring"
               onNavigate={onNavigate}
               onSelectTicket={onSelectTicket}
             />

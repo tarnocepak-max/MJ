@@ -2,7 +2,6 @@ import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useUIConfig } from '../../context/UIConfigContext';
 import { useToast } from '../../context/ToastContext';
-import { useAnimation } from '../../context/AnimationContext';
 import { NavCategoryConfig, StandaloneMenuItem, NavSubmenuItem } from '../../types';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import {
@@ -50,20 +49,12 @@ import {
   Folder,
   FileText,
   RefreshCw,
+  Search,
+  Filter,
   ArrowRightLeft,
-  ChevronRight,
-  Inbox
+  ChevronRight
 } from 'lucide-react';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
-import {
-  HeaderSearchPopover,
-  HeaderCategoryDropdown,
-  HeaderSortButton,
-  TableResetFilterButton
-} from '../common/InteractiveTableHeader';
-import { TableSelectionToolbar } from '../common/TableSelectionToolbar';
-import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
-import { isRemovedScheduleMenu } from '../../utils/navigationDocSanitizer';
 
 const AVAILABLE_ICONS: { name: string; label: string; component: React.ElementType }[] = [
   { name: 'LayoutDashboard', label: 'Dashboard', component: LayoutDashboard },
@@ -90,9 +81,7 @@ const AVAILABLE_ICONS: { name: string; label: string; component: React.ElementTy
   { name: 'Settings', label: 'Pengaturan', component: SettingsIcon },
   { name: 'RefreshCw', label: 'Sinkronisasi', component: RefreshCw },
   { name: 'Database', label: 'Database', component: Database },
-  { name: 'CheckCircle2', label: 'Selesai / Tugas', component: CheckCircle2 },
-  { name: 'Inbox', label: 'Antrean / Inbox', component: Inbox },
-  { name: 'AlertTriangle', label: 'Peringatan / Overdue', component: AlertTriangle }
+  { name: 'CheckCircle2', label: 'Selesai / Tugas', component: CheckCircle2 }
 ];
 
 export const getIconComp = (iconName?: string): React.ElementType => {
@@ -128,7 +117,6 @@ export const NavigationConfigView: React.FC = () => {
     deleteStandaloneMenu,
     setAllowMultipleOpenGroups,
     saveNavigationConfig,
-    cancelNavigationChanges,
     resetNavigationConfig,
     reloadNavigationFromSupabase,
     isCloudSyncing,
@@ -139,16 +127,14 @@ export const NavigationConfigView: React.FC = () => {
     navDocVersion
   } = useUIConfig();
   const { toast } = useToast();
-  const { withFloatingLoading } = useAnimation();
 
   const isSuperadmin = currentUser?.role === 'super_admin';
 
   // Active section tab in configuration
   const [activeConfigTab, setActiveConfigTab] = useState<'categories' | 'standalone' | 'submenus'>('categories');
 
-  // Saving, Reloading & Resetting status
+  // Saving & Resetting status
   const [isSaving, setIsSaving] = useState(false);
-  const [isReloading, setIsReloading] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   // Category Edit / Add State
@@ -164,7 +150,7 @@ export const NavigationConfigView: React.FC = () => {
   const [deletingCategory, setDeletingCategory] = useState<NavCategoryConfig | null>(null);
   const [deletingSubmenu, setDeletingSubmenu] = useState<NavSubmenuItem | null>(null);
   const [deleteSubmenuAction, setDeleteSubmenuAction] = useState<'move' | 'disable'>('move');
-  const [deleteTargetCategoryId, setDeleteTargetCategoryId] = useState<string>('system_admin');
+  const [deleteTargetCategoryId, setDeleteTargetCategoryId] = useState<string>('menu_tambahan');
 
   // Submenu Edit / Add State
   const [editingSubmenuId, setEditingSubmenuId] = useState<string | null>(null);
@@ -174,7 +160,7 @@ export const NavigationConfigView: React.FC = () => {
   const [showAddSubmenuModal, setShowAddSubmenuModal] = useState(false);
   const [newSubmenuLabel, setNewSubmenuLabel] = useState('');
   const [newSubmenuIcon, setNewSubmenuIcon] = useState('FileText');
-  const [newSubmenuCategoryId, setNewSubmenuCategoryId] = useState('work_order_ops');
+  const [newSubmenuCategoryId, setNewSubmenuCategoryId] = useState('contractor_area');
   const [newSubmenuRoles, setNewSubmenuRoles] = useState<string[]>(['super_admin', 'dispatch', 'leader']);
 
   // Standalone Menu Edit State
@@ -195,32 +181,27 @@ export const NavigationConfigView: React.FC = () => {
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [previewRole, setPreviewRole] = useState<'super_admin' | 'dispatch' | 'leader' | 'installer'>('super_admin');
   const [previewOpenGroups, setPreviewOpenGroups] = useState<Record<string, boolean>>({
-    work_order_ops: true,
-    contractor_field_ops: true,
-    reports_analytics: false,
-    database_integrity: false,
-    system_admin: false
+    contractor_area: true,
+    installer: false,
+    menu_tambahan: true
   });
   const [expandedCategoryPreview, setExpandedCategoryPreview] = useState<Record<string, boolean>>({
-    work_order_ops: true,
-    contractor_field_ops: true
+    contractor_area: true
   });
 
-  // Tab 2 (Menu Mandiri) Filter & Sort State
+  // Tab 2 (Menu Mandiri) Filter State
   const [standaloneSearch, setStandaloneSearch] = useState('');
   const [standaloneRoleFilter, setStandaloneRoleFilter] = useState<string>('all');
-  const [standaloneStatusFilter, setStandaloneStatusFilter] = useState<string>('all');
-  const [standaloneSort, setStandaloneSort] = useState<SortState>({ column: null, direction: null });
 
   // Tab 3 (Submenu Items) Filter, Collapse & Batch Move State
   const [submenuSearch, setSubmenuSearch] = useState('');
   const [submenuCategoryFilter, setSubmenuCategoryFilter] = useState<string>('all');
   const [submenuRoleFilter, setSubmenuRoleFilter] = useState<string>('all');
-  const [submenuStatusFilter, setSubmenuStatusFilter] = useState<string>('all');
-  const [submenuSort, setSubmenuSort] = useState<SortState>({ column: null, direction: null });
-  const [collapsedSubmenuGroups, setCollapsedSubmenuGroups] = useState<Record<string, boolean>>({});
+  const [collapsedSubmenuGroups, setCollapsedSubmenuGroups] = useState<Record<string, boolean>>({
+    menu_tambahan: false
+  });
   const [selectedSubmenuIds, setSelectedSubmenuIds] = useState<string[]>([]);
-  const [batchTargetCategoryId, setBatchTargetCategoryId] = useState<string>('work_order_ops');
+  const [batchTargetCategoryId, setBatchTargetCategoryId] = useState<string>('menu_tambahan');
 
   // Filtered categories and standalone menus
   const sortedCategories = useMemo(() => {
@@ -233,7 +214,7 @@ export const NavigationConfigView: React.FC = () => {
 
   const filteredStandaloneMenus = useMemo(() => {
     const q = standaloneSearch.trim().toLowerCase();
-    const list = sortedStandaloneMenus.filter(menu => {
+    return sortedStandaloneMenus.filter(menu => {
       const matchesSearch =
         !q ||
         menu.label.toLowerCase().includes(q) ||
@@ -242,56 +223,16 @@ export const NavigationConfigView: React.FC = () => {
       const matchesRole =
         standaloneRoleFilter === 'all' ||
         (menu.roles || []).includes(standaloneRoleFilter);
-      const matchesStatus =
-        standaloneStatusFilter === 'all' ||
-        (standaloneStatusFilter === 'active' ? menu.visible !== false : menu.visible === false);
-      return matchesSearch && matchesRole && matchesStatus;
+      return matchesSearch && matchesRole;
     });
-    return sortDataArray(list, standaloneSort.column, standaloneSort.direction, (row, key) => {
-      if (key === 'order') return row.order ?? 0;
-      if (key === 'label') return row.label;
-      if (key === 'status') return row.visible !== false ? 'Aktif' : 'Nonaktif';
-      return (row as any)[key];
-    });
-  }, [sortedStandaloneMenus, standaloneSearch, standaloneRoleFilter, standaloneStatusFilter, standaloneSort]);
+  }, [sortedStandaloneMenus, standaloneSearch, standaloneRoleFilter]);
 
-  const isStandaloneFiltered =
-    standaloneSearch.trim() !== '' ||
-    standaloneRoleFilter !== 'all' ||
-    standaloneStatusFilter !== 'all' ||
-    Boolean(standaloneSort.direction);
-
-  const standaloneActiveFilterCount =
-    (standaloneSearch.trim() ? 1 : 0) +
-    (standaloneRoleFilter !== 'all' ? 1 : 0) +
-    (standaloneStatusFilter !== 'all' ? 1 : 0) +
-    (standaloneSort.direction ? 1 : 0);
+  const isStandaloneFiltered = standaloneSearch.trim() !== '' || standaloneRoleFilter !== 'all';
 
   const isSubmenuFiltered =
     submenuSearch.trim() !== '' ||
     submenuCategoryFilter !== 'all' ||
-    submenuRoleFilter !== 'all' ||
-    submenuStatusFilter !== 'all' ||
-    Boolean(submenuSort.direction);
-
-  const submenuActiveFilterCount =
-    (submenuSearch.trim() ? 1 : 0) +
-    (submenuCategoryFilter !== 'all' ? 1 : 0) +
-    (submenuRoleFilter !== 'all' ? 1 : 0) +
-    (submenuStatusFilter !== 'all' ? 1 : 0) +
-    (submenuSort.direction ? 1 : 0);
-
-  const navRoleFilterOptions = [
-    { value: 'super_admin', label: 'Super Admin' },
-    { value: 'dispatch', label: 'Dispatch' },
-    { value: 'leader', label: 'Leader / Korlap' },
-    { value: 'installer', label: 'Teknisi / Installer' }
-  ];
-
-  const navStatusFilterOptions = [
-    { value: 'active', label: 'Aktif' },
-    { value: 'hidden', label: 'Disembunyikan' }
-  ];
+    submenuRoleFilter !== 'all';
 
   // Grouped submenus
   const submenusByCategory = useMemo(() => {
@@ -311,18 +252,13 @@ export const NavigationConfigView: React.FC = () => {
 
   // Handle Save to Supabase PostgreSQL
   const handleSaveToCloud = async () => {
-    if (isSaving || isReloading) return;
     if (!isSuperadmin) {
       toast.error('Akses ditolak: hanya Super Admin yang diizinkan menyimpan konfigurasi navigasi.', 'Akses Ditolak');
       return;
     }
     setIsSaving(true);
     try {
-      const result = await withFloatingLoading(
-        'nav_config_save',
-        'Menyimpan konfigurasi navigasi...',
-        () => saveNavigationConfig(currentUser?.name || currentUser?.username || 'Super Admin')
-      );
+      const result = await saveNavigationConfig(currentUser?.name || currentUser?.username || 'Super Admin');
       if (result.success) {
         toast.success(
           'Konfigurasi navigasi MoraJaws berhasil disimpan permanen ke Supabase PostgreSQL (app_settings / navigation_doc).',
@@ -348,18 +284,13 @@ export const NavigationConfigView: React.FC = () => {
 
   // Handle Reset to Defaults
   const handleConfirmReset = async () => {
-    if (isSaving || isReloading) return;
     if (!isSuperadmin) {
       toast.error('Akses ditolak: hanya Super Admin yang diizinkan mereset konfigurasi navigasi.', 'Akses Ditolak');
       return;
     }
     setIsSaving(true);
     try {
-      const res = await withFloatingLoading(
-        'nav_config_reset',
-        'Mereset konfigurasi navigasi...',
-        () => resetNavigationConfig(currentUser?.name || currentUser?.username || 'Super Admin')
-      );
+      const res = await resetNavigationConfig(currentUser?.name || currentUser?.username || 'Super Admin');
       if (res.success) {
         toast.success('Konfigurasi navigasi telah dikembalikan ke default canonical MoraJaws dan tersimpan di Supabase PostgreSQL.', 'Reset Berhasil');
         setShowResetConfirm(false);
@@ -375,21 +306,11 @@ export const NavigationConfigView: React.FC = () => {
 
   // Handle Reload from Supabase
   const handleReloadFromCloud = async () => {
-    if (isReloading || isSaving || isCloudSyncing) return;
-    setIsReloading(true);
-    try {
-      const res = await withFloatingLoading(
-        'nav_config_reload',
-        'Memuat ulang konfigurasi navigasi...',
-        () => reloadNavigationFromSupabase()
-      );
-      if (res.success) {
-        toast.success('Konfigurasi navigasi terbaru berhasil dimuat dari Supabase PostgreSQL.', 'Sinkronisasi Berhasil');
-      } else {
-        toast.error(res.error || 'Gagal memuat konfigurasi dari Supabase PostgreSQL.', 'Gagal Muat Ulang');
-      }
-    } finally {
-      setIsReloading(false);
+    const res = await reloadNavigationFromSupabase();
+    if (res.success) {
+      toast.success('Konfigurasi navigasi terbaru berhasil dimuat dari Supabase PostgreSQL.', 'Sinkronisasi Berhasil');
+    } else {
+      toast.error(res.error || 'Gagal memuat konfigurasi dari Supabase PostgreSQL.', 'Gagal Muat Ulang');
     }
   };
 
@@ -403,6 +324,7 @@ export const NavigationConfigView: React.FC = () => {
     const sourceIndex = sortedCategories.findIndex(c => c.id === draggedItem.id);
     if (sourceIndex !== -1 && sourceIndex !== targetIndex) {
       reorderCategories(sourceIndex, targetIndex);
+      toast.info('Urutan kategori diperbarui.');
     }
     setDraggedItem(null);
   };
@@ -412,6 +334,7 @@ export const NavigationConfigView: React.FC = () => {
     const sourceIndex = sortedStandaloneMenus.findIndex(m => m.id === draggedItem.id);
     if (sourceIndex !== -1 && sourceIndex !== targetIndex) {
       reorderStandaloneMenus(sourceIndex, targetIndex);
+      toast.info('Urutan menu mandiri diperbarui.');
     }
     setDraggedItem(null);
   };
@@ -426,10 +349,12 @@ export const NavigationConfigView: React.FC = () => {
       const sourceIndex = catSubmenus.findIndex(s => s.id === submenuId);
       if (sourceIndex !== -1 && sourceIndex !== targetIndex) {
         reorderSubmenus(targetCategoryId, sourceIndex, targetIndex);
+        toast.info('Urutan submenu diperbarui.');
       }
     } else {
       // Move to another category
       moveSubmenuToCategory(submenuId, targetCategoryId);
+      toast.success(`Submenu dipindahkan ke kategori "${targetCategoryId}".`);
     }
     setDraggedItem(null);
   };
@@ -474,15 +399,15 @@ export const NavigationConfigView: React.FC = () => {
       {/* TOP HEADER & 3D ACTION BAR (STITCH TEMPLATES 1 & 2)              */}
       {/* ================================================================ */}
       <div className="card-3d-lavender relative overflow-hidden rounded-2xl p-4 sm:p-6">
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[var(--theme-primary)] via-[#7CC8D4] to-[#2E7D8B] dark:from-[#58149C] dark:via-[#A380FE] dark:to-[#6B103B]" />
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#6657C8] via-[#7CC8D4] to-[#2E7D8B] dark:from-[#58149C] dark:via-[#A380FE] dark:to-[#6B103B]" />
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pt-1">
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="w-11 h-11 bg-gradient-to-b from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:from-[#7135B5] dark:to-[#58149C] rounded-xl dark:text-white flex items-center justify-center shadow-xs dark:shadow-[0_3px_0_#35105E] shrink-0">
+            <div className="w-11 h-11 bg-gradient-to-b from-[#EAE8FF] to-[#DDF4F4] text-[#5145A6] border border-[#C5BEEF] dark:border-transparent dark:from-[#7135B5] dark:to-[#58149C] rounded-xl dark:text-white flex items-center justify-center shadow-xs dark:shadow-[0_3px_0_#35105E] shrink-0">
               <FolderTree className="w-5 h-5" />
             </div>
             <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] font-mono font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
-                <span className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">01 — System Configuration</span>
+              <div className="flex items-center gap-1.5 flex-wrap text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0]">
+                <span className="text-[#5145A6] dark:text-[#DAB9FF]">01 — System Configuration</span>
                 <ChevronRight className="w-3 h-3 shrink-0" />
                 <span>Menu Navigasi Engine</span>
                 <ChevronRight className="w-3 h-3 shrink-0" />
@@ -490,10 +415,10 @@ export const NavigationConfigView: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
+                <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#26364A] dark:text-white tracking-tight">
                   Konfigurasi Menu Navigasi
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#D8B4FE] dark:border-[#7135B5]/40 uppercase font-mono tabular-nums">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-[#EAE8FF] text-[#5145A6] border border-[#C5BEEF] dark:bg-[#35105E] dark:text-[#D8B4FE] dark:border-[#7135B5]/40 uppercase font-mono tabular-nums">
                   v{navDocVersion} Schema
                 </span>
                 {hasUnsavedNavChanges && (
@@ -503,7 +428,7 @@ export const NavigationConfigView: React.FC = () => {
                 )}
               </div>
 
-              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] max-w-3xl leading-relaxed">
+              <p className="text-xs text-[#52647A] dark:text-[#CABDE8] max-w-3xl leading-relaxed">
                 Kelola {sortedCategories.length} Kategori Accordion, {sortedStandaloneMenus.length} Menu Mandiri, dan{' '}
                 {(submenuItems || []).length} Submenu Items beserta urutan drag-and-drop dan otorisasi role MoraJaws secara realtime.
               </p>
@@ -517,25 +442,9 @@ export const NavigationConfigView: React.FC = () => {
               onClick={() => setShowPreviewModal(true)}
               className="mj-btn-superadmin-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold gap-2 cursor-pointer"
             >
-              <Eye className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+              <Eye className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
               <span>Pratinjau per Role</span>
             </button>
-
-            {isSuperadmin && hasUnsavedNavChanges && (
-              <button
-                type="button"
-                onClick={() => {
-                  cancelNavigationChanges();
-                  toast.info('Perubahan draft konfigurasi navigasi dibatalkan.');
-                }}
-                disabled={isSaving}
-                className="mj-btn-superadmin-lilac px-3.5 py-2 min-h-[40px] rounded-xl text-xs font-bold gap-2 cursor-pointer"
-                title="Batalkan perubahan draft yang belum disimpan"
-              >
-                <X className="w-4 h-4" />
-                <span>Batalkan</span>
-              </button>
-            )}
 
             {isSuperadmin && (
               <button
@@ -594,16 +503,16 @@ export const NavigationConfigView: React.FC = () => {
                   ? 'bg-rose-50 text-rose-600 border border-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:border-rose-700/50'
                   : cloudSyncStatus === 'syncing'
                   ? 'bg-amber-50 text-amber-600 border border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-700/50'
-                  : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-purple-500/20 dark:text-purple-300 dark:border-purple-700/50'
+                  : 'bg-[#EAE8FF] text-[#5145A6] border border-[#C5BEEF] dark:bg-purple-500/20 dark:text-purple-300 dark:border-purple-700/50'
               }`}
             >
               <Cloud className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+              <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
                 Supabase PostgreSQL
               </p>
-              <p className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
+              <p className="text-xs font-extrabold text-[#26364A] dark:text-white truncate">
                 {cloudSyncStatus === 'synced'
                   ? hasUnsavedNavChanges
                     ? 'Tersinkronisasi (Ada Perubahan Lokal)'
@@ -619,17 +528,15 @@ export const NavigationConfigView: React.FC = () => {
 
           <div className="flex items-center gap-2 shrink-0">
             {lastCloudSyncTime && (
-              <span className="text-[10.5px] font-mono tabular-nums text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+              <span className="text-[10.5px] font-mono tabular-nums text-[#8492A5] dark:text-[#A79BC0]">
                 {new Date(lastCloudSyncTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
               </span>
             )}
             <button
               type="button"
               onClick={handleReloadFromCloud}
-              disabled={isCloudSyncing || isSaving || isReloading}
-              className={`mj-btn-icon-3d-leader w-8 h-8 cursor-pointer disabled:opacity-50 ${
-                isReloading || isCloudSyncing ? 'mj-btn-loading' : ''
-              }`}
+              disabled={isCloudSyncing || isSaving}
+              className="mj-btn-icon-3d-leader w-8 h-8 cursor-pointer disabled:opacity-50"
               title="Muat ulang konfigurasi dari Supabase PostgreSQL"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isCloudSyncing ? 'animate-spin' : ''}`} />
@@ -640,11 +547,11 @@ export const NavigationConfigView: React.FC = () => {
         {/* Multi-Accordion Behavior 3D Toggle Panel */}
         <div className="lg:col-span-7 card-3d-lavender rounded-2xl p-4 flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-2">
-              <Sliders className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] shrink-0" />
+            <p className="text-xs font-extrabold text-[#26364A] dark:text-white flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE] shrink-0" />
               <span>Mendukung Multi-Submenu Collapse (Beberapa Kategori Terbuka Bersamaan)</span>
             </p>
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
+            <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8] mt-0.5">
               Ketika diaktifkan, membuka satu kategori accordion tidak akan menutup kategori lain secara otomatis.
             </p>
           </div>
@@ -714,7 +621,7 @@ export const NavigationConfigView: React.FC = () => {
             className={`flex items-center justify-center gap-2 px-4 py-2 min-h-[42px] rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 sm:flex-1 ${
               activeConfigTab === 'categories'
                 ? 'btn-3d-primary text-white'
-                : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/75 dark:hover:bg-[#261942]'
+                : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/75 dark:hover:bg-[#261942]'
             }`}
           >
             <Building2 className="w-4 h-4 shrink-0" />
@@ -723,7 +630,7 @@ export const NavigationConfigView: React.FC = () => {
               className={`px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${
                 activeConfigTab === 'categories'
                   ? 'bg-white/20 text-white'
-                  : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#DAB9FF]'
+                  : 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#DAB9FF]'
               }`}
             >
               {sortedCategories.length}
@@ -736,7 +643,7 @@ export const NavigationConfigView: React.FC = () => {
             className={`flex items-center justify-center gap-2 px-4 py-2 min-h-[42px] rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 sm:flex-1 ${
               activeConfigTab === 'standalone'
                 ? 'btn-3d-primary text-white'
-                : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/75 dark:hover:bg-[#261942]'
+                : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/75 dark:hover:bg-[#261942]'
             }`}
           >
             <LayoutDashboard className="w-4 h-4 shrink-0" />
@@ -745,7 +652,7 @@ export const NavigationConfigView: React.FC = () => {
               className={`px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${
                 activeConfigTab === 'standalone'
                   ? 'bg-white/20 text-white'
-                  : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#DAB9FF]'
+                  : 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#DAB9FF]'
               }`}
             >
               {sortedStandaloneMenus.length}
@@ -758,7 +665,7 @@ export const NavigationConfigView: React.FC = () => {
             className={`flex items-center justify-center gap-2 px-4 py-2 min-h-[42px] rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 sm:flex-1 ${
               activeConfigTab === 'submenus'
                 ? 'btn-3d-primary text-white'
-                : 'text-[var(--theme-text-secondary)] dark:text-[#CABDE8] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-white/75 dark:hover:bg-[#261942]'
+                : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/75 dark:hover:bg-[#261942]'
             }`}
           >
             <ListOrdered className="w-4 h-4 shrink-0" />
@@ -767,7 +674,7 @@ export const NavigationConfigView: React.FC = () => {
               className={`px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${
                 activeConfigTab === 'submenus'
                   ? 'bg-white/20 text-white'
-                  : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#DAB9FF]'
+                  : 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#DAB9FF]'
               }`}
             >
               {(submenuItems || []).length}
@@ -776,7 +683,7 @@ export const NavigationConfigView: React.FC = () => {
         </div>
 
         {isSuperadmin && (
-          <div className="hidden xl:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] text-[11px] font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0">
+          <div className="hidden xl:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F7FB] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] text-[11px] font-semibold text-[#5145A6] dark:text-[#DAB9FF] shrink-0">
             <GripVertical className="w-3.5 h-3.5" />
             <span>Drag &amp; Drop Urutan Aktif</span>
           </div>
@@ -790,10 +697,10 @@ export const NavigationConfigView: React.FC = () => {
         <div className="space-y-4">
           <div className="card-3d-lavender rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+              <h3 className="font-display text-sm font-extrabold text-[#26364A] dark:text-white">
                 Daftar Kategori Utama (Accordion &amp; Static)
               </h3>
-              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
+              <p className="text-xs text-[#52647A] dark:text-[#CABDE8] mt-0.5">
                 Geser kartu atau gunakan tombol panah 3D untuk mengatur urutan sidebar, ubah mode Accordion/Static, atau lihat pratinjau submenu terpasang.
               </p>
             </div>
@@ -824,7 +731,7 @@ export const NavigationConfigView: React.FC = () => {
                   onDragOver={e => e.preventDefault()}
                   onDrop={() => handleDropCategory(index)}
                   className={`card-3d-lavender rounded-2xl p-4 transition-all duration-200 space-y-3 ${
-                    cat.isActive === false ? 'opacity-65' : 'hover:border-[var(--theme-primary-border)] dark:hover:border-[#7135B5]'
+                    cat.isActive === false ? 'opacity-65' : 'hover:border-[#9E95DE] dark:hover:border-[#7135B5]'
                   }`}
                 >
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -832,14 +739,14 @@ export const NavigationConfigView: React.FC = () => {
                     <div className="flex items-center gap-3 min-w-0">
                       {isSuperadmin && (
                         <div
-                          className="cursor-grab text-[var(--theme-text-muted)] hover:text-[var(--theme-primary-deep)] dark:text-purple-400 dark:hover:text-white p-1 shrink-0"
+                          className="cursor-grab text-[#8492A5] hover:text-[#5145A6] dark:text-purple-400 dark:hover:text-white p-1 shrink-0"
                           title="Tahan & geser untuk mengubah urutan"
                         >
                           <GripVertical className="w-4 h-4" />
                         </div>
                       )}
 
-                      <div className="p-2.5 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border border-[var(--theme-primary-border)] dark:border-[#7135B5]/30 shrink-0">
+                      <div className="p-2.5 rounded-xl bg-[#EAE8FF] dark:bg-[#261547] text-[#5145A6] dark:text-[#D8B4FE] border border-[#C5BEEF] dark:border-[#7135B5]/30 shrink-0">
                         <CatIcon className="w-4 h-4" />
                       </div>
 
@@ -849,7 +756,7 @@ export const NavigationConfigView: React.FC = () => {
                             type="text"
                             value={categoryDraftName}
                             onChange={e => setCategoryDraftName(e.target.value)}
-                            className="px-2.5 py-1.5 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-white rounded-lg focus:outline-hidden"
+                            className="px-2.5 py-1.5 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-white rounded-lg focus:outline-hidden"
                             autoFocus
                           />
                           <button
@@ -879,23 +786,23 @@ export const NavigationConfigView: React.FC = () => {
                       ) : (
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <h4 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight">
+                            <h4 className="font-display text-sm font-extrabold text-[#26364A] dark:text-white tracking-tight">
                               {cat.name}
                             </h4>
-                            <span className="text-[10px] text-[var(--theme-text-muted)] dark:text-purple-400 font-mono">
+                            <span className="text-[10px] text-[#8492A5] dark:text-purple-400 font-mono">
                               ({cat.id})
                             </span>
                             <span
                               className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wider ${
                                 cat.mode === 'static'
                                   ? 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30'
-                                  : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-purple-500/20 dark:text-[#D8B4FE] dark:border-purple-500/30'
+                                  : 'bg-[#EAE8FF] text-[#5145A6] border border-[#C5BEEF] dark:bg-purple-500/20 dark:text-[#D8B4FE] dark:border-purple-500/30'
                               }`}
                             >
                               {cat.mode === 'static' ? 'Static Mode' : 'Accordion Mode'}
                             </span>
                           </div>
-                          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
+                          <p className="text-[11px] text-[#52647A] dark:text-[#CABDE8] mt-0.5">
                             <strong className="font-mono tabular-nums">{submenusInCat.length}</strong> Submenu terdaftar · Urutan <strong className="font-mono tabular-nums">#{cat.order}</strong>
                           </p>
                         </div>
@@ -997,11 +904,7 @@ export const NavigationConfigView: React.FC = () => {
                       {isSuperadmin && (
                         <button
                           type="button"
-                          onClick={() => {
-                            const fallbackTarget = sortedCategories.find(c => c.id !== cat.id)?.id || 'system_admin';
-                            setDeleteTargetCategoryId(fallbackTarget);
-                            setDeletingCategory(cat);
-                          }}
+                          onClick={() => setDeletingCategory(cat)}
                           className="w-8 h-8 inline-flex items-center justify-center rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 dark:border-rose-800/70 transition-colors cursor-pointer"
                           title="Hapus Kategori"
                         >
@@ -1013,22 +916,22 @@ export const NavigationConfigView: React.FC = () => {
 
                   {/* Expandable Inline Submenu Preview Drawer (Stitch Template 2) */}
                   {isPreviewOpen && (
-                    <div className="pt-3 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-2.5">
+                    <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#35105E] space-y-2.5">
                       <div className="flex items-center justify-between gap-2 text-[10.5px]">
-                        <span className="font-extrabold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                        <span className="font-extrabold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
                           Submenu Preview Terpasang ({submenusInCat.length})
                         </span>
                         <button
                           type="button"
                           onClick={() => setActiveConfigTab('submenus')}
-                          className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+                          className="font-bold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
                         >
                           Kelola Semua Submenu →
                         </button>
                       </div>
 
                       {submenusInCat.length === 0 ? (
-                        <div className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-dashed border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] text-center">
+                        <div className="p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-dashed border-[#C5BEEF] dark:border-[#35105E] text-[11px] text-[#8492A5] dark:text-[#A79BC0] text-center">
                           Kategori ini belum memiliki submenu. Tambahkan melalui tab <strong>3. Submenu Items</strong>.
                         </div>
                       ) : (
@@ -1038,20 +941,20 @@ export const NavigationConfigView: React.FC = () => {
                             return (
                               <div
                                 key={sub.id}
-                                className={`p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] space-y-1.5 ${
+                                className={`p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] space-y-1.5 ${
                                   sub.visible === false ? 'opacity-55' : ''
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-1.5">
-                                  <span className="flex items-center gap-1.5 min-w-0 text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
-                                    <SubIcon className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                                  <span className="flex items-center gap-1.5 min-w-0 text-xs font-bold text-[#26364A] dark:text-white">
+                                    <SubIcon className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
                                     <span className="truncate">{sub.label}</span>
                                   </span>
                                   <span
                                     className={`text-[9.5px] font-bold shrink-0 ${
                                       sub.visible !== false
                                         ? 'text-emerald-600 dark:text-emerald-400'
-                                        : 'text-[var(--theme-text-muted)]'
+                                        : 'text-[#8492A5]'
                                     }`}
                                   >
                                     {sub.visible !== false ? 'Aktif' : 'Off'}
@@ -1061,13 +964,13 @@ export const NavigationConfigView: React.FC = () => {
                                   {(sub.roles || []).slice(0, 3).map(role => (
                                     <span
                                       key={role}
-                                      className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold uppercase bg-white dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#4A258D]"
+                                      className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold uppercase bg-white dark:bg-[#261547] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DDE6F0] dark:border-[#4A258D]"
                                     >
                                       {role.replace('_admin', '').replace('_', ' ')}
                                     </span>
                                   ))}
                                   {(sub.roles || []).length > 3 && (
-                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-white dark:bg-[#261547] text-[var(--theme-text-muted)]">
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-mono font-bold bg-white dark:bg-[#261547] text-[#8492A5]">
                                       +{(sub.roles || []).length - 3}
                                     </span>
                                   )}
@@ -1090,66 +993,77 @@ export const NavigationConfigView: React.FC = () => {
       {/* TAB 2: MENU MANDIRI / STANDALONE MENUS (STITCH TEMPLATE #2)      */}
       {/* ================================================================ */}
       {activeConfigTab === 'standalone' && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <span className="text-[11px] font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
-              {filteredStandaloneMenus.length} / {sortedStandaloneMenus.length} Menu Mandiri
-            </span>
-            <TableResetFilterButton
-              activeCount={standaloneActiveFilterCount}
-              onReset={() => {
-                setStandaloneSearch('');
-                setStandaloneRoleFilter('all');
-                setStandaloneStatusFilter('all');
-                setStandaloneSort({ column: null, direction: null });
-              }}
-              label="Reset Search/Filter"
-            />
-          </div>
-
-          {isCompactUI ? (
-            /* Mobile / Compact Responsive Card List */
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                <HeaderSearchPopover
-                  label="Menu & Path"
+        <div className="space-y-4">
+          {/* Action & Search Filter Toolbar */}
+          <div className="card-3d-lavender rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
                   value={standaloneSearch}
-                  onChange={setStandaloneSearch}
-                  placeholder="Cari menu atau /route..."
-                  sortActive={standaloneSort.column === 'label' && Boolean(standaloneSort.direction)}
-                  sortDir={standaloneSort.column === 'label' ? standaloneSort.direction : null}
-                  onCycleSort={() =>
-                    setStandaloneSort(prev => ({
-                      column: 'label',
-                      direction: prev.column === 'label' ? getNextSortDirection(prev.direction) : 'asc'
-                    }))
-                  }
-                />
-                <HeaderCategoryDropdown
-                  label="Role RBAC"
-                  value={standaloneRoleFilter}
-                  defaultValue="all"
-                  allLabel={`Semua Role (${sortedStandaloneMenus.length})`}
-                  options={navRoleFilterOptions}
-                  onChange={setStandaloneRoleFilter}
-                />
-                <HeaderCategoryDropdown
-                  label="Status"
-                  value={standaloneStatusFilter}
-                  defaultValue="all"
-                  allLabel="Semua Status"
-                  options={navStatusFilterOptions}
-                  onChange={setStandaloneStatusFilter}
+                  onChange={e => setStandaloneSearch(e.target.value)}
+                  placeholder="Cari nama menu mandiri, ID /route, atau role..."
+                  className="w-full pl-9 pr-3 py-2 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-white rounded-xl focus:outline-hidden"
                 />
               </div>
-              {filteredStandaloneMenus.length === 0 ? (
-                <div className="card-3d-lavender rounded-2xl p-8 text-center space-y-3">
-                  <p className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
-                    Tidak ada Menu Mandiri yang cocok dengan pencarian atau filter role.
-                  </p>
-                </div>
-              ) : (
-              filteredStandaloneMenus.map(menu => {
+
+              <div className="relative min-w-[190px]">
+                <Filter className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <select
+                  value={standaloneRoleFilter}
+                  onChange={e => setStandaloneRoleFilter(e.target.value)}
+                  className="w-full pl-8 pr-3 py-2 text-xs font-semibold tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-purple-100 rounded-xl focus:outline-hidden cursor-pointer"
+                >
+                  <option value="all">Semua Role RBAC ({sortedStandaloneMenus.length})</option>
+                  <option value="super_admin">Super Admin</option>
+                  <option value="dispatch">Dispatch</option>
+                  <option value="leader">Leader / Korlap</option>
+                  <option value="installer">Teknisi / Installer</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+              <span className="text-[11px] font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
+                {filteredStandaloneMenus.length} / {sortedStandaloneMenus.length} Menu Mandiri
+              </span>
+              {isStandaloneFiltered && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStandaloneSearch('');
+                    setStandaloneRoleFilter('all');
+                  }}
+                  className="mj-btn-superadmin-lilac px-3 py-1.5 rounded-xl text-[11px] font-bold gap-1 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Reset Filter</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {filteredStandaloneMenus.length === 0 ? (
+            <div className="card-3d-lavender rounded-2xl p-8 text-center space-y-3">
+              <p className="text-xs font-bold text-[#26364A] dark:text-white">
+                Tidak ada Menu Mandiri yang cocok dengan pencarian atau filter role.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setStandaloneSearch('');
+                  setStandaloneRoleFilter('all');
+                }}
+                className="mj-btn-superadmin-lilac px-4 py-2 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Tampilkan Semua Menu Mandiri
+              </button>
+            </div>
+          ) : isCompactUI ? (
+            /* Mobile / Compact Responsive Card List */
+            <div className="space-y-3">
+              {filteredStandaloneMenus.map(menu => {
                 const MenuIcon = getIconComp(menu.icon);
                 const actualIndex = sortedStandaloneMenus.findIndex(m => m.id === menu.id);
                 const isEditing = editingStandaloneId === menu.id;
@@ -1163,17 +1077,17 @@ export const NavigationConfigView: React.FC = () => {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-7 h-7 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">
+                        <span className="w-7 h-7 rounded-lg bg-[#EAE8FF] dark:bg-[#261547] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-xs font-extrabold flex items-center justify-center shrink-0 tabular-nums">
                           {actualIndex + 1}
                         </span>
-                        <div className="p-2 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border border-[var(--theme-primary-border)] dark:border-[#7135B5]/30 shrink-0">
+                        <div className="p-2 rounded-xl bg-[#EAE8FF] dark:bg-[#261547] text-[#5145A6] dark:text-[#D8B4FE] border border-[#C5BEEF] dark:border-[#7135B5]/30 shrink-0">
                           <MenuIcon className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                          <h4 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
+                          <h4 className="font-display text-sm font-extrabold text-[#26364A] dark:text-white truncate">
                             {menu.label}
                           </h4>
-                          <p className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+                          <p className="font-mono text-[11px] text-[#8492A5] dark:text-[#A79BC0] truncate">
                             /{menu.id} · Standalone
                           </p>
                         </div>
@@ -1200,18 +1114,18 @@ export const NavigationConfigView: React.FC = () => {
                     </div>
 
                     {isEditing && (
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E2E8F0] dark:border-[#35105E]">
                         <input
                           type="text"
                           value={standaloneDraftLabel}
                           onChange={e => setStandaloneDraftLabel(e.target.value)}
-                          className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-white rounded-lg focus:outline-hidden"
+                          className="flex-1 min-w-[140px] px-2.5 py-1.5 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-white rounded-lg focus:outline-hidden"
                           autoFocus
                         />
                         <select
                           value={standaloneDraftIcon}
                           onChange={e => setStandaloneDraftIcon(e.target.value)}
-                          className="px-2.5 py-1.5 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-purple-200 rounded-lg focus:outline-hidden"
+                          className="px-2.5 py-1.5 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-purple-200 rounded-lg focus:outline-hidden"
                         >
                           {AVAILABLE_ICONS.map(i => (
                             <option key={i.name} value={i.name}>
@@ -1245,15 +1159,15 @@ export const NavigationConfigView: React.FC = () => {
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0] dark:border-[#35105E]">
                       <div className="flex flex-wrap gap-1">
                         {(menu.roles || []).map(role => (
                           <span
                             key={role}
                             className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold uppercase ${
                               role === 'super_admin'
-                                ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/40'
-                                : 'bg-[var(--theme-bg)] text-[var(--theme-text-secondary)] border border-[var(--theme-border)] dark:bg-[#160D29] dark:text-[#CABDE8] dark:border-[#35105E]'
+                                ? 'bg-[#EAE8FF] text-[#5145A6] border border-[#C5BEEF] dark:bg-[#35105E] dark:text-[#DAB9FF] dark:border-[#7135B5]/40'
+                                : 'bg-[#F4F7FB] text-[#52647A] border border-[#DDE6F0] dark:bg-[#160D29] dark:text-[#CABDE8] dark:border-[#35105E]'
                             }`}
                           >
                             {role.replace('_', ' ')}
@@ -1298,7 +1212,7 @@ export const NavigationConfigView: React.FC = () => {
                     </div>
                   </div>
                 );
-              }))}
+              })}
             </div>
           ) : (
             /* Desktop Clean Table Container matching Stitch Template #2 */
@@ -1306,77 +1220,17 @@ export const NavigationConfigView: React.FC = () => {
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border-b border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#A79BC0]">
-                      <th className="py-3 px-4 w-24 text-center">
-                        <HeaderSortButton
-                          label="Urutan"
-                          sortActive={standaloneSort.column === 'order' && Boolean(standaloneSort.direction)}
-                          sortDir={standaloneSort.column === 'order' ? standaloneSort.direction : null}
-                          onCycleSort={() =>
-                            setStandaloneSort(prev => ({
-                              column: 'order',
-                              direction: prev.column === 'order' ? getNextSortDirection(prev.direction) : 'asc'
-                            }))
-                          }
-                        />
-                      </th>
-                      <th className="py-3 px-4 min-w-[230px]">
-                        <HeaderSearchPopover
-                          label="Nama Menu & Path ID"
-                          value={standaloneSearch}
-                          onChange={setStandaloneSearch}
-                          placeholder="Cari nama menu atau /route..."
-                          sortActive={standaloneSort.column === 'label' && Boolean(standaloneSort.direction)}
-                          sortDir={standaloneSort.column === 'label' ? standaloneSort.direction : null}
-                          onCycleSort={() =>
-                            setStandaloneSort(prev => ({
-                              column: 'label',
-                              direction: prev.column === 'label' ? getNextSortDirection(prev.direction) : 'asc'
-                            }))
-                          }
-                        />
-                      </th>
+                    <tr className="bg-[#EDF3F8] dark:bg-[#160D29] border-b border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-bold uppercase tracking-wider text-[#52647A] dark:text-[#A79BC0]">
+                      <th className="py-3 px-4 w-20 text-center">Urutan</th>
+                      <th className="py-3 px-4 min-w-[230px]">Nama Menu &amp; Path ID</th>
                       <th className="py-3 px-4 w-32">Tipe Engine</th>
-                      <th className="py-3 px-4 min-w-[240px]">
-                        <HeaderCategoryDropdown
-                          label="Hak Akses RBAC"
-                          value={standaloneRoleFilter}
-                          defaultValue="all"
-                          allLabel={`Semua Role (${sortedStandaloneMenus.length})`}
-                          options={navRoleFilterOptions}
-                          onChange={setStandaloneRoleFilter}
-                        />
-                      </th>
-                      <th className="py-3 px-4 w-28 text-center">
-                        <HeaderCategoryDropdown
-                          label="Status"
-                          value={standaloneStatusFilter}
-                          defaultValue="all"
-                          allLabel="Semua Status"
-                          options={navStatusFilterOptions}
-                          onChange={setStandaloneStatusFilter}
-                          sortActive={standaloneSort.column === 'status' && Boolean(standaloneSort.direction)}
-                          sortDir={standaloneSort.column === 'status' ? standaloneSort.direction : null}
-                          onCycleSort={() =>
-                            setStandaloneSort(prev => ({
-                              column: 'status',
-                              direction: prev.column === 'status' ? getNextSortDirection(prev.direction) : 'asc'
-                            }))
-                          }
-                        />
-                      </th>
+                      <th className="py-3 px-4 min-w-[240px]">Hak Akses RBAC</th>
+                      <th className="py-3 px-4 w-24 text-center">Status</th>
                       <th className="py-3 px-4 w-32 text-right">Aksi</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#2D1754] text-xs">
-                    {filteredStandaloneMenus.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-8 px-4 text-center text-xs font-bold text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-                          Tidak ada Menu Mandiri yang cocok dengan pencarian atau filter aktif.
-                        </td>
-                      </tr>
-                    ) : (
-                    filteredStandaloneMenus.map(menu => {
+                  <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#2D1754] text-xs">
+                    {filteredStandaloneMenus.map(menu => {
                       const MenuIcon = getIconComp(menu.icon);
                       const actualIndex = sortedStandaloneMenus.findIndex(m => m.id === menu.id);
                       const isEditing = editingStandaloneId === menu.id;
@@ -1392,16 +1246,16 @@ export const NavigationConfigView: React.FC = () => {
                               handleDropStandalone(actualIndex);
                             }
                           }}
-                          className={`group transition-colors odd:bg-white even:bg-[var(--theme-surface-soft)] hover:bg-[var(--theme-bg-secondary)] dark:odd:bg-transparent dark:even:bg-transparent dark:hover:bg-[#1E1238]/75 ${
+                          className={`group transition-colors odd:bg-white even:bg-[#F8FAFD] hover:bg-[#EDF3F8] dark:odd:bg-transparent dark:even:bg-transparent dark:hover:bg-[#1E1238]/75 ${
                             menu.visible === false ? 'opacity-60' : ''
                           }`}
                         >
                           <td className="py-3 px-4 text-center">
                             <div className="inline-flex items-center justify-center gap-1.5">
                               {isSuperadmin && !isStandaloneFiltered && (
-                                <GripVertical className="w-4 h-4 text-[#A4B3C4] group-hover:text-[var(--theme-primary-deep)] dark:text-purple-500/60 dark:group-hover:text-[#DAB9FF] cursor-grab" />
+                                <GripVertical className="w-4 h-4 text-[#A4B3C4] group-hover:text-[#5145A6] dark:text-purple-500/60 dark:group-hover:text-[#DAB9FF] cursor-grab" />
                               )}
-                              <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[11px] font-extrabold flex items-center justify-center tabular-nums">
+                              <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#261547] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[11px] font-extrabold flex items-center justify-center tabular-nums">
                                 {actualIndex + 1}
                               </span>
                             </div>
@@ -1409,7 +1263,7 @@ export const NavigationConfigView: React.FC = () => {
 
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className="w-9 h-9 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-primary-border)] dark:border-[#4A258D] flex items-center justify-center shrink-0">
+                              <div className="w-9 h-9 rounded-xl bg-[#EAE8FF] dark:bg-[#261547] text-[#5145A6] dark:text-[#DAB9FF] border border-[#C5BEEF] dark:border-[#4A258D] flex items-center justify-center shrink-0">
                                 <MenuIcon className="w-4 h-4" />
                               </div>
 
@@ -1419,13 +1273,13 @@ export const NavigationConfigView: React.FC = () => {
                                     type="text"
                                     value={standaloneDraftLabel}
                                     onChange={e => setStandaloneDraftLabel(e.target.value)}
-                                    className="px-2.5 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-white rounded-lg focus:outline-hidden"
+                                    className="px-2.5 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-white rounded-lg focus:outline-hidden"
                                     autoFocus
                                   />
                                   <select
                                     value={standaloneDraftIcon}
                                     onChange={e => setStandaloneDraftIcon(e.target.value)}
-                                    className="px-2 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-purple-200 rounded-lg focus:outline-hidden"
+                                    className="px-2 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-purple-200 rounded-lg focus:outline-hidden"
                                   >
                                     {AVAILABLE_ICONS.map(i => (
                                       <option key={i.name} value={i.name}>
@@ -1459,10 +1313,10 @@ export const NavigationConfigView: React.FC = () => {
                                 </div>
                               ) : (
                                 <div className="min-w-0">
-                                  <div className="font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
+                                  <div className="font-display font-extrabold text-[#26364A] dark:text-white truncate">
                                     {menu.label}
                                   </div>
-                                  <div className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                                  <div className="font-mono text-[11px] text-[#8492A5] dark:text-[#A79BC0]">
                                     /{menu.id}
                                   </div>
                                 </div>
@@ -1471,7 +1325,7 @@ export const NavigationConfigView: React.FC = () => {
                           </td>
 
                           <td className="py-3 px-4">
-                            <span className="px-2.5 py-1 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[10px] font-extrabold uppercase tracking-wider">
+                            <span className="px-2.5 py-1 rounded-md bg-[#EAE8FF] dark:bg-[#261547] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[10px] font-extrabold uppercase tracking-wider">
                               Standalone
                             </span>
                           </td>
@@ -1483,8 +1337,8 @@ export const NavigationConfigView: React.FC = () => {
                                   key={role}
                                   className={`px-2 py-0.5 rounded text-[9.5px] font-mono font-bold uppercase ${
                                     role === 'super_admin'
-                                      ? 'bg-[var(--theme-primary)] text-white dark:bg-[#7135B5]'
-                                      : 'bg-[var(--theme-bg)] text-[var(--theme-text-secondary)] border border-[var(--theme-border)] dark:bg-[#160D29] dark:text-[#CABDE8] dark:border-[#35105E]'
+                                      ? 'bg-[#6657C8] text-white dark:bg-[#7135B5]'
+                                      : 'bg-[#F4F7FB] text-[#52647A] border border-[#DDE6F0] dark:bg-[#160D29] dark:text-[#CABDE8] dark:border-[#35105E]'
                                   }`}
                                 >
                                   {role.replace('_', ' ')}
@@ -1512,7 +1366,7 @@ export const NavigationConfigView: React.FC = () => {
                                 />
                               </button>
                             ) : (
-                              <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                              <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CABDE8]">
                                 {menu.visible !== false ? 'Aktif' : 'Nonaktif'}
                               </span>
                             )}
@@ -1556,7 +1410,7 @@ export const NavigationConfigView: React.FC = () => {
                           </td>
                         </tr>
                       );
-                    }))}
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1570,99 +1424,113 @@ export const NavigationConfigView: React.FC = () => {
       {/* ================================================================ */}
       {activeConfigTab === 'submenus' && (
         <div className="space-y-4">
-          {/* Compact Top Header Bar (Filter controls live in table headers; batch move appears strictly when >=1 row selected) */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <HeaderCategoryDropdown
-                label="Filter Kategori"
-                value={submenuCategoryFilter}
-                defaultValue="all"
-                allLabel={`Semua Kategori (${(submenuItems || []).length})`}
-                options={sortedCategories.map(c => ({
-                  value: c.id,
-                  label: `${c.name} (${(submenusByCategory.get(c.id) || []).length})`
-                }))}
-                onChange={setSubmenuCategoryFilter}
-              />
-              {isCompactUI && (
-                <>
-                  <HeaderSearchPopover
-                    label="Submenu & ID"
+          {/* Action & Filter Bar Submenu */}
+          <div className="card-3d-lavender rounded-2xl p-4 space-y-3">
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 flex-1">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
                     value={submenuSearch}
-                    onChange={setSubmenuSearch}
-                    placeholder="Cari submenu atau /route..."
+                    onChange={e => setSubmenuSearch(e.target.value)}
+                    placeholder="Cari submenu / route ID / kategori..."
+                    className="w-full pl-9 pr-3 py-2 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-white rounded-xl focus:outline-hidden"
                   />
-                  <HeaderCategoryDropdown
-                    label="Role Access"
-                    value={submenuRoleFilter}
-                    defaultValue="all"
-                    allLabel="Semua Role"
-                    options={navRoleFilterOptions}
-                    onChange={setSubmenuRoleFilter}
-                  />
-                </>
-              )}
-              <TableResetFilterButton
-                activeCount={submenuActiveFilterCount}
-                onReset={() => {
-                  setSubmenuSearch('');
-                  setSubmenuCategoryFilter('all');
-                  setSubmenuRoleFilter('all');
-                  setSubmenuStatusFilter('all');
-                  setSubmenuSort({ column: null, direction: null });
-                }}
-                label="Reset Search/Filter"
-              />
-            </div>
+                </div>
 
-            {isSuperadmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  const defaultTargetCat = sortedCategories.some(c => c.id === newSubmenuCategoryId)
-                    ? newSubmenuCategoryId
-                    : sortedCategories[0]?.id || 'work_order_ops';
-                  setNewSubmenuCategoryId(defaultTargetCat);
-                  setShowAddSubmenuModal(true);
-                }}
-                className="mj-btn-superadmin-primary px-4 py-2 min-h-[38px] rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Tambah Submenu Baru</span>
-              </button>
-            )}
-          </div>
-
-          {isSuperadmin && selectedSubmenuIds.length > 0 && (
-            <TableSelectionToolbar
-              selectedCount={selectedSubmenuIds.length}
-              label="submenu dipilih untuk dipindahkan"
-              onClearSelection={() => setSelectedSubmenuIds([])}
-            >
-              <div className="flex flex-wrap items-center gap-2">
                 <select
-                  value={batchTargetCategoryId}
-                  onChange={e => setBatchTargetCategoryId(e.target.value)}
-                  aria-label="Target kategori batch move"
-                  className="px-3 py-1.5 text-xs font-semibold tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-purple-100 rounded-xl focus:outline-hidden cursor-pointer"
+                  value={submenuCategoryFilter}
+                  onChange={e => setSubmenuCategoryFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-semibold tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-purple-100 rounded-xl focus:outline-hidden cursor-pointer"
                 >
+                  <option value="all">Semua Kategori ({(submenuItems || []).length} Items)</option>
                   {sortedCategories.map(c => (
                     <option key={c.id} value={c.id}>
-                      Pindah ke: {c.name}
+                      {c.name} ({(submenusByCategory.get(c.id) || []).length})
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  onClick={handleExecuteBatchMove}
-                  className="mj-btn-superadmin-primary px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+
+                <select
+                  value={submenuRoleFilter}
+                  onChange={e => setSubmenuRoleFilter(e.target.value)}
+                  className="px-3 py-2 text-xs font-semibold tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-purple-100 rounded-xl focus:outline-hidden cursor-pointer"
                 >
-                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                  <span>Terapkan Pindah ({selectedSubmenuIds.length})</span>
-                </button>
+                  <option value="all">Semua Role Access</option>
+                  <option value="super_admin">Super Admin</option>
+                  <option value="dispatch">Dispatch</option>
+                  <option value="leader">Leader / Korlap</option>
+                  <option value="installer">Teknisi / Installer</option>
+                </select>
               </div>
-            </TableSelectionToolbar>
-          )}
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isSubmenuFiltered && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubmenuSearch('');
+                      setSubmenuCategoryFilter('all');
+                      setSubmenuRoleFilter('all');
+                    }}
+                    className="mj-btn-superadmin-lilac px-3 py-2 rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Reset Filter</span>
+                  </button>
+                )}
+
+                {isSuperadmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddSubmenuModal(true)}
+                    className="mj-btn-superadmin-primary px-4 py-2 min-h-[38px] rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Tambah Submenu Baru</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Real Batch Category Move Bar when checkboxes are selected */}
+            {isSuperadmin && selectedSubmenuIds.length > 0 && (
+              <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#35105E] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                  <ArrowRightLeft className="w-4 h-4" />
+                  <span>{selectedSubmenuIds.length} submenu dipilih untuk dipindahkan secara batch</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={batchTargetCategoryId}
+                    onChange={e => setBatchTargetCategoryId(e.target.value)}
+                    className="px-3 py-1.5 text-xs font-semibold tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-purple-100 rounded-xl focus:outline-hidden cursor-pointer"
+                  >
+                    {sortedCategories.map(c => (
+                      <option key={c.id} value={c.id}>
+                        Pindah ke: {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleExecuteBatchMove}
+                    className="mj-btn-superadmin-primary px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Terapkan Pindah ({selectedSubmenuIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSubmenuIds([])}
+                    className="mj-btn-superadmin-lilac px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Grouped Submenus per Category */}
           {sortedCategories
@@ -1671,7 +1539,7 @@ export const NavigationConfigView: React.FC = () => {
               const CatIcon = getIconComp(cat.icon);
               const allInCat = submenusByCategory.get(cat.id) || [];
               const q = submenuSearch.trim().toLowerCase();
-              const filteredRawInCat = allInCat.filter(sub => {
+              const filteredInCat = allInCat.filter(sub => {
                 const matchesQ =
                   !q ||
                   sub.label.toLowerCase().includes(q) ||
@@ -1680,22 +1548,8 @@ export const NavigationConfigView: React.FC = () => {
                 const matchesRole =
                   submenuRoleFilter === 'all' ||
                   (sub.roles || []).includes(submenuRoleFilter);
-                const matchesStatus =
-                  submenuStatusFilter === 'all' ||
-                  (submenuStatusFilter === 'active' ? sub.visible !== false : sub.visible === false);
-                return matchesQ && matchesRole && matchesStatus;
+                return matchesQ && matchesRole;
               });
-              const filteredInCat = sortDataArray(
-                filteredRawInCat,
-                submenuSort.column,
-                submenuSort.direction,
-                (row, key) => {
-                  if (key === 'order') return row.order ?? 0;
-                  if (key === 'label') return row.label;
-                  if (key === 'status') return row.visible !== false ? 'Aktif' : 'Nonaktif';
-                  return (row as any)[key];
-                }
-              );
 
               if (isSubmenuFiltered && filteredInCat.length === 0) {
                 return null;
@@ -1715,21 +1569,21 @@ export const NavigationConfigView: React.FC = () => {
                   className="card-3d-lavender rounded-2xl overflow-hidden"
                 >
                   {/* Category Accordion Header */}
-                  <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] dark:from-[#261547] dark:via-[#1E1238] dark:to-[#160D29] border-b border-[var(--theme-border)] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#EAE8FF] via-[#F4F7FB] to-[#DDF4F4] dark:from-[#261547] dark:via-[#1E1238] dark:to-[#160D29] border-b border-[#DDE6F0] dark:border-[#35105E] flex flex-wrap items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-gradient-to-b from-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#7135B5] dark:to-[#58149C] text-white flex items-center justify-center shadow-[0_2px_0_#3E3484] dark:shadow-[0_2px_0_#35105E] shrink-0">
+                      <div className="w-8 h-8 rounded-lg bg-gradient-to-b from-[#6657C8] to-[#5145A6] dark:from-[#7135B5] dark:to-[#58149C] text-white flex items-center justify-center shadow-[0_2px_0_#3E3484] dark:shadow-[0_2px_0_#35105E] shrink-0">
                         <CatIcon className="w-4 h-4" />
                       </div>
-                      <h4 className="font-display text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
+                      <h4 className="font-display text-sm font-extrabold text-[#26364A] dark:text-white truncate">
                         Kategori Induk: {cat.name}
                       </h4>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--theme-primary)] dark:bg-[#58149C] text-white tabular-nums shrink-0">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#6657C8] dark:bg-[#58149C] text-white tabular-nums shrink-0">
                         {filteredInCat.length} Submenu Items
                       </span>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
-                      <span className="hidden sm:inline font-mono text-[11px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                      <span className="hidden sm:inline font-mono text-[11px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">
                         Key: {cat.id}
                       </span>
                       <button
@@ -1751,7 +1605,7 @@ export const NavigationConfigView: React.FC = () => {
                   </div>
 
                   {filteredInCat.length === 0 ? (
-                    <div className="p-6 text-center text-xs text-[var(--theme-text-muted)] dark:text-purple-400">
+                    <div className="p-6 text-center text-xs text-[#8492A5] dark:text-purple-400">
                       Belum ada submenu dalam kategori ini. Geser submenu ke sini atau gunakan dropdown pindahkan kategori.
                     </div>
                   ) : isCollapsed ? (
@@ -1763,20 +1617,20 @@ export const NavigationConfigView: React.FC = () => {
                           return (
                             <div
                               key={sub.id}
-                              className="p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between gap-2"
+                              className="p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between gap-2"
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
-                                <SubIcon className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                                <SubIcon className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
                                 <div className="min-w-0">
-                                  <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
+                                  <div className="text-xs font-extrabold text-[#26364A] dark:text-white truncate">
                                     {sub.label}
                                   </div>
-                                  <div className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+                                  <div className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] truncate">
                                     /{sub.id}
                                   </div>
                                 </div>
                               </div>
-                              <span className="px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[10px] font-bold shrink-0 tabular-nums">
+                              <span className="px-1.5 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#261547] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[10px] font-bold shrink-0 tabular-nums">
                                 #{idx + 1}
                               </span>
                             </div>
@@ -1784,8 +1638,8 @@ export const NavigationConfigView: React.FC = () => {
                         })}
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
-                        <span className="text-xs font-semibold text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0] dark:border-[#35105E]">
+                        <span className="text-xs font-semibold text-[#52647A] dark:text-[#CABDE8]">
                           {filteredInCat.length > 3
                             ? `+${filteredInCat.length - 3} submenu lainnya terkonfigurasi dalam kategori ini`
                             : `${filteredInCat.length} submenu terkonfigurasi dalam kategori ini`}
@@ -1817,10 +1671,10 @@ export const NavigationConfigView: React.FC = () => {
                         return (
                           <div
                             key={sub.id}
-                            className={`p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#160D29] border space-y-2.5 ${
+                            className={`p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border space-y-2.5 ${
                               sub.visible === false
                                 ? 'border-slate-200 dark:border-slate-800 opacity-60'
-                                : 'border-[var(--theme-border)] dark:border-[#35105E]'
+                                : 'border-[#DDE6F0] dark:border-[#35105E]'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2.5">
@@ -1830,18 +1684,18 @@ export const NavigationConfigView: React.FC = () => {
                                     type="checkbox"
                                     checked={isSelected}
                                     onChange={() => handleToggleSelectSubmenu(sub.id)}
-                                    className="rounded border-[var(--theme-primary-border)] dark:border-[#C9B6EA] text-[var(--theme-primary-deep)] dark:text-[#58149C] focus:ring-0 cursor-pointer shrink-0"
+                                    className="rounded border-[#9E95DE] dark:border-[#C9B6EA] text-[#5145A6] dark:text-[#58149C] focus:ring-0 cursor-pointer shrink-0"
                                     title="Pilih untuk pindah batch"
                                   />
                                 )}
-                                <div className="p-2 rounded-lg bg-white dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border border-[var(--theme-border)] dark:border-[#35105E] shrink-0">
+                                <div className="p-2 rounded-lg bg-white dark:bg-[#261547] text-[#5145A6] dark:text-[#D8B4FE] border border-[#DDE6F0] dark:border-[#35105E] shrink-0">
                                   <SubIcon className="w-3.5 h-3.5" />
                                 </div>
                                 <div className="min-w-0">
-                                  <div className="text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white truncate">
+                                  <div className="text-xs font-extrabold text-[#26364A] dark:text-white truncate">
                                     {sub.label}
                                   </div>
-                                  <div className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+                                  <div className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] truncate">
                                     /{sub.id} · #{sIndex + 1}
                                   </div>
                                 </div>
@@ -1867,18 +1721,18 @@ export const NavigationConfigView: React.FC = () => {
                             </div>
 
                             {isEditing && (
-                              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E2E8F0] dark:border-[#35105E]">
                                 <input
                                   type="text"
                                   value={submenuDraftLabel}
                                   onChange={e => setSubmenuDraftLabel(e.target.value)}
-                                  className="flex-1 min-w-[140px] px-2.5 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-white rounded-lg focus:outline-hidden"
+                                  className="flex-1 min-w-[140px] px-2.5 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-white rounded-lg focus:outline-hidden"
                                   autoFocus
                                 />
                                 <select
                                   value={submenuDraftIcon}
                                   onChange={e => setSubmenuDraftIcon(e.target.value)}
-                                  className="px-2 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-purple-200 rounded-lg focus:outline-hidden"
+                                  className="px-2 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-purple-200 rounded-lg focus:outline-hidden"
                                 >
                                   {AVAILABLE_ICONS.map(i => (
                                     <option key={i.name} value={i.name}>
@@ -1916,7 +1770,7 @@ export const NavigationConfigView: React.FC = () => {
                               {(sub.roles || []).map(role => (
                                 <span
                                   key={role}
-                                  className="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold uppercase bg-white dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#4A258D]"
+                                  className="px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold uppercase bg-white dark:bg-[#261547] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DDE6F0] dark:border-[#4A258D]"
                                 >
                                   {role.replace('_', ' ')}
                                 </span>
@@ -1924,14 +1778,14 @@ export const NavigationConfigView: React.FC = () => {
                             </div>
 
                             {isSuperadmin && !isEditing && (
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0] dark:border-[#35105E]">
                                 <select
                                   value={sub.categoryId}
                                   onChange={e => {
                                     moveSubmenuToCategory(sub.id, e.target.value);
                                     toast.success('Submenu dipindahkan ke kategori baru.');
                                   }}
-                                  className="px-2.5 py-1 text-[10.5px] font-semibold bg-white dark:bg-[#100921] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-purple-200 rounded-xl focus:outline-hidden cursor-pointer"
+                                  className="px-2.5 py-1 text-[10.5px] font-semibold bg-white dark:bg-[#100921] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-purple-200 rounded-xl focus:outline-hidden cursor-pointer"
                                 >
                                   {sortedCategories.map(c => (
                                     <option key={c.id} value={c.id}>
@@ -1987,69 +1841,16 @@ export const NavigationConfigView: React.FC = () => {
                     <div className="overflow-x-auto">
                       <table className="w-full text-left border-collapse">
                         <thead>
-                          <tr className="bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border-b border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#A79BC0]">
-                            <th className="py-2.5 px-3 w-24 text-center">
-                              <HeaderSortButton
-                                label="Urutan"
-                                sortActive={submenuSort.column === 'order' && Boolean(submenuSort.direction)}
-                                sortDir={submenuSort.column === 'order' ? submenuSort.direction : null}
-                                onCycleSort={() =>
-                                  setSubmenuSort(prev => ({
-                                    column: 'order',
-                                    direction: prev.column === 'order' ? getNextSortDirection(prev.direction) : 'asc'
-                                  }))
-                                }
-                              />
-                            </th>
-                            <th className="py-2.5 px-3 min-w-[200px]">
-                              <HeaderSearchPopover
-                                label="Submenu & Endpoint ID"
-                                value={submenuSearch}
-                                onChange={setSubmenuSearch}
-                                placeholder="Cari submenu atau /route..."
-                                sortActive={submenuSort.column === 'label' && Boolean(submenuSort.direction)}
-                                sortDir={submenuSort.column === 'label' ? submenuSort.direction : null}
-                                onCycleSort={() =>
-                                  setSubmenuSort(prev => ({
-                                    column: 'label',
-                                    direction: prev.column === 'label' ? getNextSortDirection(prev.direction) : 'asc'
-                                  }))
-                                }
-                              />
-                            </th>
-                            <th className="py-2.5 px-3 min-w-[180px]">
-                              <HeaderCategoryDropdown
-                                label="Granular Role Access"
-                                value={submenuRoleFilter}
-                                defaultValue="all"
-                                allLabel="Semua Role Access"
-                                options={navRoleFilterOptions}
-                                onChange={setSubmenuRoleFilter}
-                              />
-                            </th>
+                          <tr className="bg-[#EDF3F8] dark:bg-[#160D29] border-b border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-bold uppercase tracking-wider text-[#52647A] dark:text-[#A79BC0]">
+                            <th className="py-2.5 px-3 w-20 text-center">Urutan</th>
+                            <th className="py-2.5 px-3 min-w-[200px]">Submenu &amp; Endpoint ID</th>
+                            <th className="py-2.5 px-3 min-w-[180px]">Granular Role Access</th>
                             <th className="py-2.5 px-3 w-44">Pindah Kategori</th>
-                            <th className="py-2.5 px-3 w-24 text-center">
-                              <HeaderCategoryDropdown
-                                label="Status"
-                                value={submenuStatusFilter}
-                                defaultValue="all"
-                                allLabel="Semua Status"
-                                options={navStatusFilterOptions}
-                                onChange={setSubmenuStatusFilter}
-                                sortActive={submenuSort.column === 'status' && Boolean(submenuSort.direction)}
-                                sortDir={submenuSort.column === 'status' ? submenuSort.direction : null}
-                                onCycleSort={() =>
-                                  setSubmenuSort(prev => ({
-                                    column: 'status',
-                                    direction: prev.column === 'status' ? getNextSortDirection(prev.direction) : 'asc'
-                                  }))
-                                }
-                              />
-                            </th>
+                            <th className="py-2.5 px-3 w-20 text-center">Status</th>
                             <th className="py-2.5 px-3 w-36 text-right">Aksi Manajemen</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#2D1754] text-xs">
+                        <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#2D1754] text-xs">
                           {filteredInCat.map(sub => {
                             const SubIcon = getIconComp(sub.icon);
                             const sIndex = allInCat.findIndex(s => s.id === sub.id);
@@ -2067,7 +1868,7 @@ export const NavigationConfigView: React.FC = () => {
                                     handleDropSubmenu(cat.id, sIndex);
                                   }
                                 }}
-                                className={`group transition-colors odd:bg-white even:bg-[var(--theme-surface-soft)] hover:bg-[var(--theme-bg-secondary)] dark:odd:bg-transparent dark:even:bg-transparent dark:hover:bg-[#1E1238]/75 ${
+                                className={`group transition-colors odd:bg-white even:bg-[#F8FAFD] hover:bg-[#EDF3F8] dark:odd:bg-transparent dark:even:bg-transparent dark:hover:bg-[#1E1238]/75 ${
                                   sub.visible === false ? 'opacity-60' : ''
                                 }`}
                               >
@@ -2078,14 +1879,14 @@ export const NavigationConfigView: React.FC = () => {
                                         type="checkbox"
                                         checked={isSelected}
                                         onChange={() => handleToggleSelectSubmenu(sub.id)}
-                                        className="rounded border-[var(--theme-primary-border)] dark:border-[#C9B6EA] text-[var(--theme-primary-deep)] dark:text-[#58149C] focus:ring-0 cursor-pointer"
+                                        className="rounded border-[#9E95DE] dark:border-[#C9B6EA] text-[#5145A6] dark:text-[#58149C] focus:ring-0 cursor-pointer"
                                         title="Pilih untuk pindah batch"
                                       />
                                     )}
                                     {isSuperadmin && !isSubmenuFiltered && (
-                                      <GripVertical className="w-3.5 h-3.5 text-[#A4B3C4] group-hover:text-[var(--theme-primary-deep)] dark:text-purple-500/60 dark:group-hover:text-[#DAB9FF] cursor-grab" />
+                                      <GripVertical className="w-3.5 h-3.5 text-[#A4B3C4] group-hover:text-[#5145A6] dark:text-purple-500/60 dark:group-hover:text-[#DAB9FF] cursor-grab" />
                                     )}
-                                    <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+                                    <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
                                       #{sIndex + 1}
                                     </span>
                                   </div>
@@ -2093,7 +1894,7 @@ export const NavigationConfigView: React.FC = () => {
 
                                 <td className="py-2.5 px-3">
                                   <div className="flex items-center gap-2.5 min-w-0">
-                                    <div className="p-2 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#261547] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] border border-[var(--theme-primary-border)] dark:border-[#35105E] shrink-0">
+                                    <div className="p-2 rounded-lg bg-[#EAE8FF] dark:bg-[#261547] text-[#5145A6] dark:text-[#D8B4FE] border border-[#C5BEEF] dark:border-[#35105E] shrink-0">
                                       <SubIcon className="w-3.5 h-3.5" />
                                     </div>
                                     {isEditing ? (
@@ -2102,13 +1903,13 @@ export const NavigationConfigView: React.FC = () => {
                                           type="text"
                                           value={submenuDraftLabel}
                                           onChange={e => setSubmenuDraftLabel(e.target.value)}
-                                          className="px-2.5 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-white rounded-lg focus:outline-hidden"
+                                          className="px-2.5 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-white rounded-lg focus:outline-hidden"
                                           autoFocus
                                         />
                                         <select
                                           value={submenuDraftIcon}
                                           onChange={e => setSubmenuDraftIcon(e.target.value)}
-                                          className="px-2 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[var(--theme-text-primary)] dark:text-purple-200 rounded-lg focus:outline-hidden"
+                                          className="px-2 py-1 text-xs tactile-debossed-input bg-white dark:bg-[#100921] text-[#26364A] dark:text-purple-200 rounded-lg focus:outline-hidden"
                                         >
                                           {AVAILABLE_ICONS.map(i => (
                                             <option key={i.name} value={i.name}>
@@ -2142,10 +1943,10 @@ export const NavigationConfigView: React.FC = () => {
                                       </div>
                                     ) : (
                                       <div className="min-w-0">
-                                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                                        <div className="font-bold text-[#26364A] dark:text-white truncate">
                                           {sub.label}
                                         </div>
-                                        <div className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                                        <div className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">
                                           /{sub.id}
                                         </div>
                                       </div>
@@ -2160,8 +1961,8 @@ export const NavigationConfigView: React.FC = () => {
                                         key={role}
                                         className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono font-bold uppercase ${
                                           role === 'super_admin'
-                                            ? 'bg-[var(--theme-primary)] text-white dark:bg-[#7135B5]'
-                                            : 'bg-[var(--theme-bg)] text-[var(--theme-text-secondary)] border border-[var(--theme-border)] dark:bg-[#160D29] dark:text-[#CABDE8] dark:border-[#35105E]'
+                                            ? 'bg-[#6657C8] text-white dark:bg-[#7135B5]'
+                                            : 'bg-[#F4F7FB] text-[#52647A] border border-[#DDE6F0] dark:bg-[#160D29] dark:text-[#CABDE8] dark:border-[#35105E]'
                                         }`}
                                       >
                                         {role.replace('_', ' ')}
@@ -2178,7 +1979,7 @@ export const NavigationConfigView: React.FC = () => {
                                         moveSubmenuToCategory(sub.id, e.target.value);
                                         toast.success('Submenu dipindahkan ke kategori baru.');
                                       }}
-                                      className="w-full px-2 py-1.5 text-[10.5px] font-semibold bg-white dark:bg-[#100921] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-purple-200 rounded-xl focus:outline-hidden cursor-pointer"
+                                      className="w-full px-2 py-1.5 text-[10.5px] font-semibold bg-white dark:bg-[#100921] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-purple-200 rounded-xl focus:outline-hidden cursor-pointer"
                                       title="Pindahkan ke Kategori Lain"
                                     >
                                       {sortedCategories.map(c => (
@@ -2188,7 +1989,7 @@ export const NavigationConfigView: React.FC = () => {
                                       ))}
                                     </select>
                                   ) : (
-                                    <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+                                    <span className="text-[11px] font-semibold text-[#52647A] dark:text-[#CABDE8]">
                                       {cat.name}
                                     </span>
                                   )}
@@ -2279,15 +2080,15 @@ export const NavigationConfigView: React.FC = () => {
       {/* ================================================================ */}
       {/* BOTTOM DB INTEGRITY & QUICK STATS FOOTER BAR (STITCH TEMPLATES)  */}
       {/* ================================================================ */}
-      <div className="bg-gradient-to-r from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white rounded-2xl border border-[var(--theme-primary-border)] dark:border-[#35105E] px-4 sm:px-5 py-3.5 shadow-[0_4px_12px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_4px_0_#0d061b] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
-          <span className="inline-flex items-center gap-1.5 font-bold text-[var(--theme-text-primary)] dark:text-white">
+      <div className="bg-gradient-to-r from-[#EAE8FF] via-[#F4F7FB] to-[#DDF4F4] dark:bg-none dark:bg-[#160D29] text-[#26364A] dark:text-white rounded-2xl border border-[#C5BEEF] dark:border-[#35105E] px-4 sm:px-5 py-3.5 shadow-[0_4px_12px_rgba(38,54,74,0.06)] dark:shadow-[0_4px_0_#0d061b] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#52647A] dark:text-[#CABDE8]">
+          <span className="inline-flex items-center gap-1.5 font-bold text-[#26364A] dark:text-white">
             <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>PostgreSQL Realtime:</span>
-            <span className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">app_settings / navigation_doc</span>
+            <span className="font-mono text-[#5145A6] dark:text-[#DAB9FF]">app_settings / navigation_doc</span>
           </span>
-          <span className="text-[var(--theme-primary-border)] dark:text-[#4B386B]">|</span>
-          <span className="font-mono text-[11px] tabular-nums text-[var(--theme-text-secondary)] dark:text-[#EEDBFF]">
+          <span className="text-[#C5BEEF] dark:text-[#4B386B]">|</span>
+          <span className="font-mono text-[11px] tabular-nums text-[#52647A] dark:text-[#EEDBFF]">
             {sortedCategories.length} Kategori · {sortedStandaloneMenus.length} Mandiri · {(submenuItems || []).length} Submenu · v{navDocVersion}
           </span>
         </div>
@@ -2311,7 +2112,7 @@ export const NavigationConfigView: React.FC = () => {
         isOpen={showAddCategoryModal}
         onClose={() => setShowAddCategoryModal(false)}
         title="Tambah Kategori Navigasi"
-        icon={<Plus className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />}
+        icon={<Plus className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />}
         variant="dark_purple"
         size="sm"
         mobileVariant="sheet"
@@ -2321,7 +2122,7 @@ export const NavigationConfigView: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowAddCategoryModal(false)}
-              className="px-4 py-2 text-xs font-semibold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-purple-300 dark:hover:text-white rounded-xl cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-[#52647A] hover:text-[#26364A] dark:text-purple-300 dark:hover:text-white rounded-xl cursor-pointer"
             >
               Batal
             </button>
@@ -2342,7 +2143,7 @@ export const NavigationConfigView: React.FC = () => {
                 setNewCategoryName('');
                 setShowAddCategoryModal(false);
               }}
-              className="px-4 py-2 text-xs font-bold bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-deep)] dark:bg-[#7135B5] dark:hover:bg-[#8B4BC1] text-white rounded-xl cursor-pointer"
+              className="px-4 py-2 text-xs font-bold bg-[#6657C8] hover:bg-[#5145A6] dark:bg-[#7135B5] dark:hover:bg-[#8B4BC1] text-white rounded-xl cursor-pointer"
             >
               Tambah Kategori
             </button>
@@ -2351,7 +2152,7 @@ export const NavigationConfigView: React.FC = () => {
       >
         <div className="space-y-3">
           <div>
-            <label className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-purple-200 block mb-1">
+            <label className="text-xs font-semibold text-[#26364A] dark:text-purple-200 block mb-1">
               Nama Kategori
             </label>
             <input
@@ -2359,18 +2160,18 @@ export const NavigationConfigView: React.FC = () => {
               value={newCategoryName}
               onChange={e => setNewCategoryName(e.target.value)}
               placeholder="Contoh: Operasional Khusus"
-              className="w-full px-3 py-2 text-xs bg-[var(--theme-bg)] dark:bg-[#100921] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white rounded-xl focus:border-[var(--theme-primary)] dark:focus:border-[#7135B5] focus:outline-hidden"
+              className="w-full px-3 py-2 text-xs bg-[#F4F7FB] dark:bg-[#100921] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-white rounded-xl focus:border-[#6657C8] dark:focus:border-[#7135B5] focus:outline-hidden"
             />
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-purple-200 block mb-1">
+            <label className="text-xs font-semibold text-[#26364A] dark:text-purple-200 block mb-1">
               Ikon Kategori
             </label>
             <select
               value={newCategoryIcon}
               onChange={e => setNewCategoryIcon(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-[var(--theme-bg)] dark:bg-[#100921] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white rounded-xl focus:border-[var(--theme-primary)] dark:focus:border-[#7135B5] focus:outline-hidden"
+              className="w-full px-3 py-2 text-xs bg-[#F4F7FB] dark:bg-[#100921] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-white rounded-xl focus:border-[#6657C8] dark:focus:border-[#7135B5] focus:outline-hidden"
             >
               {AVAILABLE_ICONS.map(i => (
                 <option key={i.name} value={i.name}>
@@ -2381,7 +2182,7 @@ export const NavigationConfigView: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-purple-200 block mb-1">
+            <label className="text-xs font-semibold text-[#26364A] dark:text-purple-200 block mb-1">
               Mode Tampilan
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2390,8 +2191,8 @@ export const NavigationConfigView: React.FC = () => {
                 onClick={() => setNewCategoryMode('accordion')}
                 className={`px-3 py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                   newCategoryMode === 'accordion'
-                    ? 'bg-[var(--theme-primary-soft)] border-[var(--theme-primary)] text-[var(--theme-primary-deep)] dark:bg-[#7135B5]/40 dark:border-[#D8B4FE] dark:text-white'
-                    : 'bg-[var(--theme-bg)] border-[var(--theme-border)] text-[var(--theme-text-secondary)] dark:bg-[#100921] dark:border-[#35105E] dark:text-purple-300'
+                    ? 'bg-[#EAE8FF] border-[#6657C8] text-[#5145A6] dark:bg-[#7135B5]/40 dark:border-[#D8B4FE] dark:text-white'
+                    : 'bg-[#F4F7FB] border-[#DDE6F0] text-[#52647A] dark:bg-[#100921] dark:border-[#35105E] dark:text-purple-300'
                 }`}
               >
                 Accordion (Collapsible)
@@ -2401,8 +2202,8 @@ export const NavigationConfigView: React.FC = () => {
                 onClick={() => setNewCategoryMode('static')}
                 className={`px-3 py-2 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
                   newCategoryMode === 'static'
-                    ? 'bg-[var(--theme-primary-soft)] border-[var(--theme-primary)] text-[var(--theme-primary-deep)] dark:bg-[#7135B5]/40 dark:border-[#D8B4FE] dark:text-white'
-                    : 'bg-[var(--theme-bg)] border-[var(--theme-border)] text-[var(--theme-text-secondary)] dark:bg-[#100921] dark:border-[#35105E] dark:text-purple-300'
+                    ? 'bg-[#EAE8FF] border-[#6657C8] text-[#5145A6] dark:bg-[#7135B5]/40 dark:border-[#D8B4FE] dark:text-white'
+                    : 'bg-[#F4F7FB] border-[#DDE6F0] text-[#52647A] dark:bg-[#100921] dark:border-[#35105E] dark:text-purple-300'
                 }`}
               >
                 Static (Selalu Terbuka)
@@ -2430,7 +2231,7 @@ export const NavigationConfigView: React.FC = () => {
             <button
               type="button"
               onClick={() => setDeletingCategory(null)}
-              className="px-4 py-2 text-xs font-semibold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-purple-300 dark:hover:text-white cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-[#52647A] hover:text-[#26364A] dark:text-purple-300 dark:hover:text-white cursor-pointer"
             >
               Batal
             </button>
@@ -2451,23 +2252,23 @@ export const NavigationConfigView: React.FC = () => {
       >
         {deletingCategory && (
           <div className="space-y-3">
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#100921] border border-[var(--theme-border)] dark:border-[#35105E] cursor-pointer">
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#100921] border border-[#DDE6F0] dark:border-[#35105E] cursor-pointer">
               <input
                 type="radio"
                 name="delAction"
                 checked={deleteSubmenuAction === 'move'}
                 onChange={() => setDeleteSubmenuAction('move')}
-                className="mt-0.5 text-[var(--theme-primary)] dark:text-purple-500 focus:ring-0"
+                className="mt-0.5 text-[#6657C8] dark:text-purple-500 focus:ring-0"
               />
               <div className="flex-1 min-w-0">
-                <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white block">
+                <span className="text-xs font-bold text-[#26364A] dark:text-white block">
                   Pindahkan Submenu ke Kategori Lain
                 </span>
                 <select
                   value={deleteTargetCategoryId}
                   onChange={e => setDeleteTargetCategoryId(e.target.value)}
                   disabled={deleteSubmenuAction !== 'move'}
-                  className="mt-2 w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white rounded-lg focus:outline-hidden"
+                  className="mt-2 w-full px-2.5 py-1.5 text-xs bg-white dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-white rounded-lg focus:outline-hidden"
                 >
                   {sortedCategories
                     .filter(c => c.id !== deletingCategory.id)
@@ -2480,19 +2281,19 @@ export const NavigationConfigView: React.FC = () => {
               </div>
             </label>
 
-            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#100921] border border-[var(--theme-border)] dark:border-[#35105E] cursor-pointer">
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#100921] border border-[#DDE6F0] dark:border-[#35105E] cursor-pointer">
               <input
                 type="radio"
                 name="delAction"
                 checked={deleteSubmenuAction === 'disable'}
                 onChange={() => setDeleteSubmenuAction('disable')}
-                className="mt-0.5 text-[var(--theme-primary)] dark:text-purple-500 focus:ring-0"
+                className="mt-0.5 text-[#6657C8] dark:text-purple-500 focus:ring-0"
               />
               <div>
-                <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white block">
+                <span className="text-xs font-bold text-[#26364A] dark:text-white block">
                   Nonaktifkan Seluruh Submenu
                 </span>
-                <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-purple-300">
+                <span className="text-[11px] text-[#52647A] dark:text-purple-300">
                   Submenu akan disembunyikan dari navigasi tanpa menghapus fungsi atau halaman aslinya.
                 </span>
               </div>
@@ -2518,7 +2319,7 @@ export const NavigationConfigView: React.FC = () => {
             <button
               type="button"
               onClick={() => setDeletingSubmenu(null)}
-              className="px-4 py-2 text-xs font-semibold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-purple-300 dark:hover:text-white cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-[#52647A] hover:text-[#26364A] dark:text-purple-300 dark:hover:text-white cursor-pointer"
             >
               Batal
             </button>
@@ -2537,7 +2338,7 @@ export const NavigationConfigView: React.FC = () => {
           </>
         }
       >
-        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-purple-300 leading-relaxed">
+        <p className="text-xs text-[#52647A] dark:text-purple-300 leading-relaxed">
           Perubahan akan berlaku secara global setelah Anda menekan tombol Simpan Konfigurasi.
         </p>
       </ResponsiveModal>
@@ -2549,7 +2350,7 @@ export const NavigationConfigView: React.FC = () => {
         isOpen={showAddSubmenuModal}
         onClose={() => setShowAddSubmenuModal(false)}
         title="Tambah Submenu Baru"
-        icon={<Plus className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />}
+        icon={<Plus className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />}
         variant="dark_purple"
         size="sm"
         mobileVariant="sheet"
@@ -2559,34 +2360,28 @@ export const NavigationConfigView: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowAddSubmenuModal(false)}
-              className="px-4 py-2 text-xs font-semibold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-purple-300 dark:hover:text-white rounded-xl cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-[#52647A] hover:text-[#26364A] dark:text-purple-300 dark:hover:text-white rounded-xl cursor-pointer"
             >
               Batal
             </button>
             <button
               type="button"
               onClick={() => {
-                const trimmedLabel = newSubmenuLabel.trim();
-                if (!trimmedLabel) {
+                if (!newSubmenuLabel.trim()) {
                   toast.warning('Label submenu tidak boleh kosong.');
                   return;
                 }
-                const normalizedId = trimmedLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-                if (isRemovedScheduleMenu(normalizedId, trimmedLabel)) {
-                  toast.warning('Menu Schedule telah dinonaktifkan dari navigasi MoraJaws.');
-                  return;
-                }
                 addSubmenu({
-                  label: trimmedLabel,
+                  label: newSubmenuLabel.trim(),
                   icon: newSubmenuIcon,
                   categoryId: newSubmenuCategoryId,
                   roles: newSubmenuRoles
                 });
-                toast.success(`Submenu "${trimmedLabel}" ditambahkan.`);
+                toast.success(`Submenu "${newSubmenuLabel.trim()}" ditambahkan.`);
                 setNewSubmenuLabel('');
                 setShowAddSubmenuModal(false);
               }}
-              className="px-4 py-2 text-xs font-bold bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-deep)] dark:bg-[#7135B5] dark:hover:bg-[#8B4BC1] text-white rounded-xl cursor-pointer"
+              className="px-4 py-2 text-xs font-bold bg-[#6657C8] hover:bg-[#5145A6] dark:bg-[#7135B5] dark:hover:bg-[#8B4BC1] text-white rounded-xl cursor-pointer"
             >
               Tambah Submenu
             </button>
@@ -2595,7 +2390,7 @@ export const NavigationConfigView: React.FC = () => {
       >
         <div className="space-y-3">
           <div>
-            <label className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-purple-200 block mb-1">
+            <label className="text-xs font-semibold text-[#26364A] dark:text-purple-200 block mb-1">
               Label Submenu
             </label>
             <input
@@ -2603,18 +2398,18 @@ export const NavigationConfigView: React.FC = () => {
               value={newSubmenuLabel}
               onChange={e => setNewSubmenuLabel(e.target.value)}
               placeholder="Contoh: Laporan Mingguan"
-              className="w-full px-3 py-2 text-xs bg-[var(--theme-bg)] dark:bg-[#100921] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white rounded-xl focus:border-[var(--theme-primary)] dark:focus:border-[#7135B5] focus:outline-hidden"
+              className="w-full px-3 py-2 text-xs bg-[#F4F7FB] dark:bg-[#100921] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-white rounded-xl focus:border-[#6657C8] dark:focus:border-[#7135B5] focus:outline-hidden"
             />
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-purple-200 block mb-1">
+            <label className="text-xs font-semibold text-[#26364A] dark:text-purple-200 block mb-1">
               Kategori Induk (Parent Category)
             </label>
             <select
               value={newSubmenuCategoryId}
               onChange={e => setNewSubmenuCategoryId(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-[var(--theme-bg)] dark:bg-[#100921] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white rounded-xl focus:border-[var(--theme-primary)] dark:focus:border-[#7135B5] focus:outline-hidden"
+              className="w-full px-3 py-2 text-xs bg-[#F4F7FB] dark:bg-[#100921] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-white rounded-xl focus:border-[#6657C8] dark:focus:border-[#7135B5] focus:outline-hidden"
             >
               {sortedCategories.map(c => (
                 <option key={c.id} value={c.id}>
@@ -2625,13 +2420,13 @@ export const NavigationConfigView: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-purple-200 block mb-1">
+            <label className="text-xs font-semibold text-[#26364A] dark:text-purple-200 block mb-1">
               Ikon Submenu
             </label>
             <select
               value={newSubmenuIcon}
               onChange={e => setNewSubmenuIcon(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-[var(--theme-bg)] dark:bg-[#100921] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white rounded-xl focus:border-[var(--theme-primary)] dark:focus:border-[#7135B5] focus:outline-hidden"
+              className="w-full px-3 py-2 text-xs bg-[#F4F7FB] dark:bg-[#100921] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-white rounded-xl focus:border-[#6657C8] dark:focus:border-[#7135B5] focus:outline-hidden"
             >
               {AVAILABLE_ICONS.map(i => (
                 <option key={i.name} value={i.name}>
@@ -2642,12 +2437,12 @@ export const NavigationConfigView: React.FC = () => {
           </div>
 
           <div>
-            <label className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-purple-200 block mb-1">
+            <label className="text-xs font-semibold text-[#26364A] dark:text-purple-200 block mb-1">
               Hak Akses Role
             </label>
             <div className="flex flex-wrap gap-2">
               {['super_admin', 'dispatch', 'leader', 'installer'].map(r => (
-                <label key={r} className="flex items-center gap-1.5 text-xs text-[var(--theme-text-secondary)] dark:text-purple-300">
+                <label key={r} className="flex items-center gap-1.5 text-xs text-[#52647A] dark:text-purple-300">
                   <input
                     type="checkbox"
                     checked={newSubmenuRoles.includes(r)}
@@ -2658,7 +2453,7 @@ export const NavigationConfigView: React.FC = () => {
                         setNewSubmenuRoles(prev => prev.filter(x => x !== r));
                       }
                     }}
-                    className="rounded border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-primary)] dark:text-purple-600 focus:ring-0"
+                    className="rounded border-[#DDE6F0] dark:border-[#35105E] text-[#6657C8] dark:text-purple-600 focus:ring-0"
                   />
                   <span className="capitalize">{r.replace('_', ' ')}</span>
                 </label>
@@ -2685,7 +2480,7 @@ export const NavigationConfigView: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowResetConfirm(false)}
-              className="px-4 py-2 text-xs font-semibold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-purple-300 dark:hover:text-white cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-[#52647A] hover:text-[#26364A] dark:text-purple-300 dark:hover:text-white cursor-pointer"
             >
               Batal
             </button>
@@ -2700,8 +2495,8 @@ export const NavigationConfigView: React.FC = () => {
           </>
         }
       >
-        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-purple-300 leading-relaxed">
-          Tindakan ini akan mengembalikan susunan 5 Menu Utama Mandiri dan 5 Kategori Workspace Accordion (Work Order Operations, Contractor &amp; Field Operations, Reports &amp; Analytics, Database &amp; Data Integrity, System Administration) ke konfigurasi standar.
+        <p className="text-xs text-[#52647A] dark:text-purple-300 leading-relaxed">
+          Tindakan ini akan mengembalikan susunan 7 Menu Mandiri dan 3 Kategori Accordion (Contractor &amp; Area, Installer, Menu Tambahan) ke konfigurasi standar.
         </p>
       </ResponsiveModal>
 
@@ -2712,19 +2507,19 @@ export const NavigationConfigView: React.FC = () => {
         isOpen={showPreviewModal}
         onClose={() => setShowPreviewModal(false)}
         title="Pratinjau Navigasi MoraJaws"
-        subtitle="Pratinjau tampilan Floating Glass Sidebar dan Bottom Navigation dengan berbagai peran user."
-        icon={<Eye className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />}
+        subtitle="Pratinjau tampilan navigasi Sidebar dan Bottom Navigation Bright Theme dengan berbagai peran user."
+        icon={<Eye className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />}
         variant="dark_purple"
         size="xl"
         mobileVariant="fullscreen"
         zIndexClass="z-60"
         headerExtra={
           <div className="flex items-center gap-2">
-            <span className="hidden sm:inline text-xs text-[var(--theme-text-secondary)] dark:text-purple-300 font-semibold whitespace-nowrap">Simulasikan Role:</span>
+            <span className="hidden sm:inline text-xs text-[#52647A] dark:text-purple-300 font-semibold whitespace-nowrap">Simulasikan Role:</span>
             <select
               value={previewRole}
               onChange={e => setPreviewRole(e.target.value as any)}
-              className="px-2.5 py-1.5 text-xs bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#7135B5] text-[var(--theme-text-primary)] dark:text-white rounded-lg focus:outline-hidden"
+              className="px-2.5 py-1.5 text-xs bg-[#F4F7FB] dark:bg-[#160D29] border border-[#C5BEEF] dark:border-[#7135B5] text-[#26364A] dark:text-white rounded-lg focus:outline-hidden"
             >
               <option value="super_admin">Super Admin</option>
               <option value="dispatch">Dispatch</option>
@@ -2735,34 +2530,29 @@ export const NavigationConfigView: React.FC = () => {
         }
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Preview 1: Floating Glass Sidebar Mockup */}
-          <div className="bg-[var(--theme-surface)] dark:bg-[#100A21] border border-[var(--theme-primary-border)] dark:border-[#35105E] rounded-[22px] p-3.5 flex flex-col shadow-[0_14px_30px_-14px_rgba(var(--theme-text-rgb),0.16)] dark:shadow-none">
-            <div className="pb-2 border-b border-[var(--theme-primary-border)] dark:border-[#35105E] text-[11px] font-bold text-[var(--theme-primary)] dark:text-[#D8B4FE] uppercase tracking-wider">
-              Floating Glass Sidebar (Light / Dark Preview)
+          {/* Preview 1: Sidebar Mockup */}
+          <div className="bg-[#100A21] border border-[#35105E] rounded-xl p-3 flex flex-col">
+            <div className="pb-2 border-b border-[#35105E] text-[11px] font-bold text-[#D8B4FE] uppercase">
+              Sidebar Navigation (Dark Purple Gloss)
             </div>
 
-            <div className="flex-1 py-2.5 space-y-2 overflow-y-auto">
+            <div className="flex-1 py-2 space-y-2 overflow-y-auto">
               {/* Standalone items */}
               <div className="space-y-1">
                 {previewRole === 'installer' ? (
                   <>
-                    <div className="px-3 py-2 rounded-xl text-xs font-bold bg-[var(--theme-primary-soft)] text-[var(--theme-text-primary)] border border-[var(--theme-primary)]/30 dark:bg-gradient-to-r dark:from-[#5B35B1] dark:to-[#7135B5] dark:text-white dark:border-l-4 dark:border-l-[#D8B4FE] flex items-center gap-2">
-                      <LayoutDashboard className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
+                    <div className="px-3 py-2 rounded-xl text-xs font-bold bg-gradient-to-r from-[#5B35B1] to-[#7135B5] text-white border-l-4 border-l-[#D8B4FE] flex items-center gap-2">
+                      <LayoutDashboard className="w-4 h-4 text-[#D8B4FE]" />
                       <span>Dashboard Installer</span>
                     </div>
-                    <div className="px-3 py-2 rounded-xl text-xs font-semibold text-[var(--theme-text-primary)] dark:text-purple-200 hover:bg-[var(--theme-primary-soft)]/60 dark:hover:bg-[#35105E]/50 flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-purple-300" />
+                    <div className="px-3 py-2 rounded-xl text-xs font-semibold text-purple-200 hover:bg-[#35105E]/50 flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-purple-300" />
                       <span>Tugas Saya</span>
                     </div>
                   </>
                 ) : (
                   sortedStandaloneMenus
-                    .filter(
-                      m =>
-                        m.visible !== false &&
-                        !isRemovedScheduleMenu(m.id, m.label) &&
-                        (!m.roles || (Array.isArray(m.roles) && m.roles.includes(previewRole)))
-                    )
+                    .filter(m => m.visible !== false && (!m.roles || (Array.isArray(m.roles) && m.roles.includes(previewRole))))
                     .map((m, idx) => {
                       const IconComp = getIconComp(m.icon);
                       return (
@@ -2770,11 +2560,11 @@ export const NavigationConfigView: React.FC = () => {
                           key={m.id}
                           className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2.5 ${
                             idx === 0
-                              ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-text-primary)] font-bold border border-[var(--theme-primary)]/30 dark:bg-gradient-to-r dark:from-[#5B35B1] dark:to-[#7135B5] dark:text-white dark:border-l-4 dark:border-l-[#D8B4FE]'
-                              : 'text-[var(--theme-text-primary)] dark:text-purple-200 hover:bg-[var(--theme-primary-soft)]/60 dark:hover:bg-[#35105E]/40'
+                              ? 'bg-gradient-to-r from-[#5B35B1] to-[#7135B5] text-white border-l-4 border-l-[#D8B4FE]'
+                              : 'text-purple-200 hover:bg-[#35105E]/40'
                           }`}
                         >
-                          <IconComp className={`w-4 h-4 ${idx === 0 ? 'text-[var(--theme-primary)] dark:text-[#D8B4FE]' : 'text-[var(--theme-text-muted)] dark:text-[#D8B4FE]'}`} />
+                          <IconComp className="w-4 h-4 text-[#D8B4FE]" />
                           <span>{m.label}</span>
                         </div>
                       );
@@ -2784,15 +2574,12 @@ export const NavigationConfigView: React.FC = () => {
 
               {/* Accordion Categories for non-installer */}
               {previewRole !== 'installer' && (
-                <div className="space-y-2 pt-2 border-t border-[var(--theme-primary-border)] dark:border-[#35105E]/60">
+                <div className="space-y-2 pt-2 border-t border-[#35105E]/60">
                   {sortedCategories
                     .filter(c => c.isActive !== false)
                     .map(c => {
                       const subs = (submenusByCategory.get(c.id) || []).filter(
-                        s =>
-                          s.visible !== false &&
-                          !isRemovedScheduleMenu(s.id, s.label) &&
-                          (!s.roles || (Array.isArray(s.roles) && s.roles.includes(previewRole)))
+                        s => s.visible !== false && (!s.roles || (Array.isArray(s.roles) && s.roles.includes(previewRole)))
                       );
                       if (subs.length === 0) return null;
 
@@ -2800,7 +2587,7 @@ export const NavigationConfigView: React.FC = () => {
                       const CatIcon = getIconComp(c.icon);
 
                       return (
-                        <div key={c.id} className="rounded-xl bg-[var(--theme-surface)] dark:bg-[#1C1133]/60 border border-[var(--theme-primary-border)] dark:border-[#35105E]/40">
+                        <div key={c.id} className="rounded-xl bg-[#1C1133]/60 border border-[#35105E]/40">
                           <button
                             type="button"
                             onClick={() =>
@@ -2809,29 +2596,29 @@ export const NavigationConfigView: React.FC = () => {
                                 [c.id]: !prev[c.id]
                               }))
                             }
-                            className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-[var(--theme-text-primary)] dark:text-purple-200 cursor-pointer"
+                            className="w-full flex items-center justify-between px-3 py-2 text-xs font-bold text-purple-200 cursor-pointer"
                           >
                             <div className="flex items-center gap-2">
-                              <CatIcon className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#D8B4FE]" />
+                              <CatIcon className="w-3.5 h-3.5 text-[#D8B4FE]" />
                               <span className="uppercase text-[11px]">{c.name}</span>
                             </div>
                             <ChevronDown
-                              className={`w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-purple-300 transition-transform ${
-                                isOpen ? 'rotate-180 text-[var(--theme-primary)] dark:text-[#D8B4FE]' : ''
+                              className={`w-3.5 h-3.5 transition-transform ${
+                                isOpen ? 'rotate-180 text-[#D8B4FE]' : ''
                               }`}
                             />
                           </button>
 
                           {isOpen && (
-                            <div className="space-y-1 p-1.5 pt-0 border-t border-[var(--theme-primary-border)]/70 dark:border-[#35105E]/30">
+                            <div className="space-y-1 p-1.5 pt-0 border-t border-[#35105E]/30">
                               {subs.map(s => {
                                 const SubIcon = getIconComp(s.icon);
                                 return (
                                   <div
                                     key={s.id}
-                                    className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--theme-text-primary)] dark:text-purple-200 flex items-center gap-2 hover:bg-[var(--theme-primary-soft)]/65 dark:hover:bg-[#35105E]/40"
+                                    className="px-2.5 py-1.5 rounded-lg text-xs text-purple-200 flex items-center gap-2 hover:bg-[#35105E]/40"
                                   >
-                                    <SubIcon className="w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-purple-400" />
+                                    <SubIcon className="w-3.5 h-3.5 text-purple-400" />
                                     <span>{s.label}</span>
                                   </div>
                                 );
@@ -2861,8 +2648,8 @@ export const NavigationConfigView: React.FC = () => {
             <div className="mt-8 bg-[#FFFFFF] border-t border-[#E9E1F0] rounded-xl shadow-lg p-2 flex items-center justify-around">
               {previewRole === 'installer' ? (
                 <>
-                  <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)]">
-                    <LayoutDashboard className="w-5 h-5 text-[var(--theme-primary-deep)]" />
+                  <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[#F3EDFA] text-[#6F35A5]">
+                    <LayoutDashboard className="w-5 h-5 text-[#6F35A5]" />
                     <span className="text-[10px] font-bold mt-0.5">Beranda</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
@@ -2876,8 +2663,8 @@ export const NavigationConfigView: React.FC = () => {
                 </>
               ) : previewRole === 'leader' ? (
                 <>
-                  <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)]">
-                    <BarChart3 className="w-5 h-5 text-[var(--theme-primary-deep)]" />
+                  <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[#F3EDFA] text-[#6F35A5]">
+                    <BarChart3 className="w-5 h-5 text-[#6F35A5]" />
                     <span className="text-[10px] font-bold mt-0.5">Progress</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">
@@ -2895,8 +2682,8 @@ export const NavigationConfigView: React.FC = () => {
                 </>
               ) : (
                 <>
-                  <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)]">
-                    <LayoutDashboard className="w-5 h-5 text-[var(--theme-primary-deep)]" />
+                  <div className="flex flex-col items-center py-1 px-3 rounded-xl bg-[#F3EDFA] text-[#6F35A5]">
+                    <LayoutDashboard className="w-5 h-5 text-[#6F35A5]" />
                     <span className="text-[10px] font-bold mt-0.5">Monitoring</span>
                   </div>
                   <div className="flex flex-col items-center py-1 px-3 text-[#8B8495]">

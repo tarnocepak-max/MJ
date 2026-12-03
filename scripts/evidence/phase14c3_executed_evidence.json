@@ -1,8 +1,8 @@
 {
   "suite": "Phase14C.3",
-  "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+  "test_run_id": "run_phase14c3_1794766613943_u09xjt",
   "environment": "isolated_mock_staging_loopback",
-  "generated_at": "2026-11-30T21:41:06.334Z",
+  "generated_at": "2026-11-15T18:16:54.261Z",
   "total_http_calls_executed": 74,
   "all_passed": false,
   "evidence": [
@@ -27,27 +27,27 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.033Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.005Z"
         },
         {
           "assertion_name": "Health Status matches ok",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.033Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.005Z"
         },
         {
           "assertion_name": "Active Database Status defined",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.033Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.005Z"
         },
         {
           "assertion_name": "Zero Secret Key Leakage in Health",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.033Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.005Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.032Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.004Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -71,22 +71,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.037Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.009Z"
         },
         {
           "assertion_name": "Authenticated Flag is False",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.037Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.009Z"
         },
         {
           "assertion_name": "User is Null",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.037Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.009Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.036Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.009Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -110,27 +110,27 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.041Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.014Z"
         },
         {
           "assertion_name": "Authenticated Flag is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.041Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.014Z"
         },
         {
           "assertion_name": "Role matches super_admin",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.041Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.014Z"
         },
         {
           "assertion_name": "passwordHash is stripped",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.041Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.014Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.040Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.013Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -154,22 +154,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.074Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.041Z"
         },
         {
           "assertion_name": "Status is 400",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.074Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.041Z"
         },
         {
           "assertion_name": "Code is INVALID_INPUT",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.074Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.041Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.074Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.041Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "INVALID_INPUT"
     },
@@ -194,27 +194,27 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.078Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.046Z"
         },
         {
           "assertion_name": "Found is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.078Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.046Z"
         },
         {
           "assertion_name": "Role matches super_admin",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.078Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.046Z"
         },
         {
           "assertion_name": "passwordHash is omitted",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.078Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.046Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.078Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.046Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -239,18 +239,18 @@
           "assertion_name": "HTTP Status Code matches expected (401)",
           "assertion_passed": false,
           "assertion_failure_reason": "HTTP status mismatch: expected 401, received 200",
-          "assertion_timestamp": "2026-11-30T21:41:06.080Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.049Z"
         },
         {
           "assertion_name": "Status is 401",
           "assertion_passed": false,
           "assertion_failure_reason": "Assertion 'Status is 401' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.080Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.049Z"
         }
       ],
       "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.080Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.049Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Sesi login berhasil diakhiri.",
       "failure_reasons": [
@@ -281,22 +281,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.086Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.053Z"
         },
         {
           "assertion_name": "Success Flag is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.086Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.053Z"
         },
         {
           "assertion_name": "Message confirms session ended",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.086Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.053Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.085Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.053Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Sesi login berhasil diakhiri."
     },
@@ -321,17 +321,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (401)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.088Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.055Z"
         },
         {
           "assertion_name": "Status is 401",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.088Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.055Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.088Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.055Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "UNAUTHENTICATED"
     },
@@ -356,22 +356,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.121Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.083Z"
         },
         {
           "assertion_name": "Success Flag is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.121Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.083Z"
         },
         {
           "assertion_name": "Tickets is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.121Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.083Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.121Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.082Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -395,22 +395,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.129Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.089Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.129Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.089Z"
         },
         {
           "assertion_name": "Ticket object present",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.129Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.089Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.129Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.089Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -434,22 +434,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.134Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.092Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.134Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.092Z"
         },
         {
           "assertion_name": "Target work order retrieved",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.134Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.092Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.134Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.092Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -473,22 +473,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.141Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.094Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.141Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.094Z"
         },
         {
           "assertion_name": "Protected WO Code matches PROTECTED_RECORD",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.141Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.094Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.141Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.094Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "PROTECTED_RECORD"
     },
@@ -513,22 +513,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.147Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.098Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.147Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.098Z"
         },
         {
           "assertion_name": "statusWOInstaller updated to In Progress",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.147Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.098Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.146Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.098Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -552,22 +552,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.154Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.099Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.154Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.099Z"
         },
         {
           "assertion_name": "Code matches PROTECTED_RECORD",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.154Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.099Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.154Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.099Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "PROTECTED_RECORD"
     },
@@ -592,22 +592,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.157Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.102Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.157Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.102Z"
         },
         {
           "assertion_name": "slotTime updated",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.157Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.102Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.157Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.101Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -631,17 +631,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.164Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.104Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.164Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.104Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.162Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.104Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -665,19 +665,19 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.175Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.106Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.175Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.106Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.175Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.106Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "REQUIRE_SUPER_ADMIN"
+      "response_code": "REQUIRE_MANAGEMENT_DATA"
     },
     {
       "suite": "Phase14C.3",
@@ -693,37 +693,31 @@
       "expected_status": 403,
       "actual_status": 403,
       "status_assertion_passed": true,
-      "functional_assertion_passed": false,
+      "functional_assertion_passed": true,
       "assertion_count": 3,
-      "failed_assertion_count": 1,
+      "failed_assertion_count": 0,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.178Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.108Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.178Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.108Z"
         },
         {
           "assertion_name": "Code matches PROTECTED_RECORD",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'Code matches PROTECTED_RECORD' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.178Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.108Z"
         }
       ],
-      "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.178Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "result": "PASS",
+      "timestamp": "2026-11-15T18:16:54.108Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "REQUIRE_SUPER_ADMIN",
-      "failure_reasons": [
-        "[FAIL] params.passed is false: test scenario reported failure",
-        "[FAIL] functionalPassed is false: functional check reported failure",
-        "Assertion 'Code matches PROTECTED_RECORD' evaluated to false"
-      ]
+      "response_code": "PROTECTED_RECORD"
     },
     {
       "suite": "Phase14C.3",
@@ -737,43 +731,33 @@
       "source_line": 1177,
       "token_role": "management_data",
       "expected_status": 200,
-      "actual_status": 403,
-      "status_assertion_passed": false,
-      "functional_assertion_passed": false,
+      "actual_status": 200,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
       "assertion_count": 3,
-      "failed_assertion_count": 3,
+      "failed_assertion_count": 0,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": false,
-          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 403",
-          "assertion_timestamp": "2026-11-30T21:41:06.180Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.111Z"
         },
         {
           "assertion_name": "Success is True",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'Success is True' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.180Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.111Z"
         },
         {
           "assertion_name": "Message confirms soft delete",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'Message confirms soft delete' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.180Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.111Z"
         }
       ],
-      "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.180Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "result": "PASS",
+      "timestamp": "2026-11-15T18:16:54.111Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "REQUIRE_SUPER_ADMIN",
-      "failure_reasons": [
-        "[FAIL] params.passed is false: test scenario reported failure",
-        "[FAIL] functionalPassed is false: functional check reported failure",
-        "HTTP status mismatch: expected 200, received 403",
-        "Assertion 'Success is True' evaluated to false",
-        "Assertion 'Message confirms soft delete' evaluated to false"
-      ]
+      "response_summary": "Work Order WO-TEST-MOCK-202 berhasil dihapus."
     },
     {
       "suite": "Phase14C.3",
@@ -796,22 +780,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.182Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.114Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.182Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.114Z"
         },
         {
           "assertion_name": "History is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.182Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.114Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.182Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.113Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -835,22 +819,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.183Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.116Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.183Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.116Z"
         },
         {
           "assertion_name": "History is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.183Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.116Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.183Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.116Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -874,19 +858,19 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.185Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.122Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.185Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.122Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.185Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.121Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "REQUIRE_SUPER_ADMIN"
+      "response_code": "Akses Ditolak: Hanya Super Admin dan Dispatch yang dapat mengubah data kontraktor."
     },
     {
       "suite": "Phase14C.3",
@@ -909,22 +893,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.187Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.125Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.187Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.125Z"
         },
         {
           "assertion_name": "Contractor object returned",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.187Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.125Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.187Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.125Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Data kontraktor berhasil diperbarui."
     },
@@ -949,17 +933,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.188Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.129Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.188Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.129Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.188Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.129Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Data kontraktor berhasil diperbarui."
     },
@@ -984,17 +968,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.190Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.131Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.190Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.131Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.190Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.131Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Kontraktor berhasil dihapus dari database."
     },
@@ -1019,19 +1003,19 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.192Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.133Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.192Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.133Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.191Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.133Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "REQUIRE_SUPER_ADMIN"
+      "response_code": "Akses Ditolak: Hanya Super Admin dan Dispatch yang dapat mengubah coverage area."
     },
     {
       "suite": "Phase14C.3",
@@ -1054,17 +1038,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.194Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.136Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.194Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.136Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.194Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.136Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Coverage area berhasil diperbarui."
     },
@@ -1089,17 +1073,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.196Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.138Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.196Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.138Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.196Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.138Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Coverage area berhasil diperbarui."
     },
@@ -1124,17 +1108,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.200Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.141Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.200Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.141Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.200Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.141Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Coverage area berhasil dihapus dari database."
     },
@@ -1159,17 +1143,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.203Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.142Z"
         },
         {
           "assertion_name": "Status is 400",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.203Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.143Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.203Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.142Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Anda tidak dapat menghapus akun Anda sendiri saat sedang login."
     },
@@ -1194,17 +1178,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.207Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.145Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.207Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.145Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.207Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.145Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Akun User To Delete berhasil dihapus dari database."
     },
@@ -1229,17 +1213,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.208Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.146Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.208Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.146Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.208Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.146Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "REQUIRE_SUPER_ADMIN"
     },
@@ -1264,22 +1248,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.211Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.148Z"
         },
         {
           "assertion_name": "Config object present",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.211Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.148Z"
         },
         {
           "assertion_name": "spreadsheetId present",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.211Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.148Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.211Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.148Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1303,22 +1287,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.214Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.149Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.214Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.150Z"
         },
         {
           "assertion_name": "sheetName updated",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.214Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.150Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.214Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.149Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1335,36 +1319,30 @@
       "expected_status": 200,
       "actual_status": 200,
       "status_assertion_passed": true,
-      "functional_assertion_passed": false,
+      "functional_assertion_passed": true,
       "assertion_count": 3,
-      "failed_assertion_count": 1,
+      "failed_assertion_count": 0,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.218Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.152Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.218Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.152Z"
         },
         {
           "assertion_name": "App DB Connected",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'App DB Connected' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.218Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.152Z"
         }
       ],
-      "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.218Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
-      "environment": "isolated_mock_staging_loopback",
-      "failure_reasons": [
-        "[FAIL] params.passed is false: test scenario reported failure",
-        "[FAIL] functionalPassed is false: functional check reported failure",
-        "Assertion 'App DB Connected' evaluated to false"
-      ]
+      "result": "PASS",
+      "timestamp": "2026-11-15T18:16:54.152Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
+      "environment": "isolated_mock_staging_loopback"
     },
     {
       "suite": "Phase14C.3",
@@ -1387,17 +1365,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.220Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.154Z"
         },
         {
           "assertion_name": "History is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.220Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.154Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.220Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.154Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1421,27 +1399,27 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.222Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.156Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.222Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.156Z"
         },
         {
           "assertion_name": "Bucket is morajaws-reports",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.222Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.156Z"
         },
         {
           "assertion_name": "Readiness object present",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.222Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.156Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.222Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.156Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1465,23 +1443,23 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.225Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.158Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.225Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.158Z"
         },
         {
           "assertion_name": "Source type classified",
           "assertion_passed": false,
           "assertion_failure_reason": "Assertion 'Source type classified' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.225Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.158Z"
         }
       ],
       "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.225Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.158Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "failure_reasons": [
         "[FAIL] params.passed is false: test scenario reported failure",
@@ -1510,22 +1488,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.227Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.159Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.227Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.159Z"
         },
         {
           "assertion_name": "Bucket name matches morajaws-reports",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.227Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.159Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.227Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.159Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Bucket \"morajaws-reports\" benar-benar tersedia dan terverifikasi di Supabase Storage (PRIVATE)."
     },
@@ -1550,22 +1528,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.231Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.161Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.231Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.161Z"
         },
         {
           "assertion_name": "Evaluation present",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.231Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.161Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.231Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.161Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1589,22 +1567,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.250Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.167Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.250Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.167Z"
         },
         {
           "assertion_name": "Stages object present",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.250Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.167Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.250Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.167Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1619,50 +1597,37 @@
       "source_line": 1630,
       "token_role": "super_admin",
       "expected_status": 200,
-      "actual_status": 503,
-      "status_assertion_passed": false,
-      "functional_assertion_passed": false,
+      "actual_status": 200,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
       "assertion_count": 4,
-      "failed_assertion_count": 4,
+      "failed_assertion_count": 0,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": false,
-          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 503",
-          "assertion_timestamp": "2026-11-30T21:41:06.254Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.170Z"
         },
         {
           "assertion_name": "Success is True",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'Success is True' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.254Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.170Z"
         },
         {
           "assertion_name": "Metadata filePath present",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'Metadata filePath present' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.254Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.170Z"
         },
         {
           "assertion_name": "Signed URL generated",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'Signed URL generated' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.254Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.170Z"
         }
       ],
-      "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.254Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
-      "environment": "isolated_mock_staging_loopback",
-      "response_code": "ATTACHMENT_METADATA_FAILED",
-      "failure_reasons": [
-        "[FAIL] params.passed is false: test scenario reported failure",
-        "[FAIL] functionalPassed is false: functional check reported failure",
-        "HTTP status mismatch: expected 200, received 503",
-        "Assertion 'Success is True' evaluated to false",
-        "Assertion 'Metadata filePath present' evaluated to false",
-        "Assertion 'Signed URL generated' evaluated to false"
-      ]
+      "result": "PASS",
+      "timestamp": "2026-11-15T18:16:54.169Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
+      "environment": "isolated_mock_staging_loopback"
     },
     {
       "suite": "Phase14C.3",
@@ -1671,7 +1636,7 @@
       "scenario_number": 43,
       "category": "Storage Subsystem",
       "method": "GET",
-      "url": "/api/storage/adapter/download?storagePath=test-sandbox%2Fu-installer-01%2Fimage_report%2Freport_teknisi_01.jpg&category=test-sandbox",
+      "url": "/api/storage/adapter/download?storagePath=test-sandbox%2Fu_superadmin_01%2Fimage_report%2Fdata%2Fadp_file_1794766614169_5c77f4cd_report_teknisi_01.jpg&category=test-sandbox",
       "normalized_route": "/api/storage/adapter/download",
       "source_line": 1657,
       "token_role": "super_admin",
@@ -1685,17 +1650,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.258Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.173Z"
         },
         {
           "assertion_name": "Status is 200",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.258Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.173Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.258Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.173Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1719,22 +1684,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.261Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.174Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.261Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.174Z"
         },
         {
           "assertion_name": "Signed URL present",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.261Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.174Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.261Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.174Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1758,22 +1723,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.263Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.176Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.263Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.176Z"
         },
         {
           "assertion_name": "Signed URL present",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.263Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.176Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.263Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.176Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1797,19 +1762,19 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.265Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.179Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.265Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.179Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.265Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.179Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
-      "response_summary": "File sandbox \"test-sandbox/u-installer-01/image_report/report_teknisi_01.jpg\" berhasil dihapus."
+      "response_summary": "File sandbox \"test-sandbox/u_superadmin_01/image_report/data/adp_file_1794766614169_5c77f4cd_report_teknisi_01.jpg\" berhasil dihapus."
     },
     {
       "suite": "Phase14C.3",
@@ -1832,22 +1797,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.268Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.181Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.268Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.181Z"
         },
         {
           "assertion_name": "Recent Operation Logs is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.268Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.181Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.268Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.181Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1871,22 +1836,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.270Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.183Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.270Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.183Z"
         },
         {
           "assertion_name": "Data is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.270Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.183Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.270Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.183Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1911,24 +1876,24 @@
           "assertion_name": "HTTP Status Code matches expected (201)",
           "assertion_passed": false,
           "assertion_failure_reason": "HTTP status mismatch: expected 201, received 403",
-          "assertion_timestamp": "2026-11-30T21:41:06.272Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.185Z"
         },
         {
           "assertion_name": "Status is 201",
           "assertion_passed": false,
           "assertion_failure_reason": "Assertion 'Status is 201' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.272Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.185Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": false,
           "assertion_failure_reason": "Assertion 'Success is True' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.272Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.185Z"
         }
       ],
       "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.272Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.185Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "REQUIRE_CREATE_PERMISSION",
       "failure_reasons": [
@@ -1960,17 +1925,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.273Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.187Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.273Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.187Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.273Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.187Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "PROTECTED_RECORD"
     },
@@ -1995,19 +1960,19 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.275Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.196Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.275Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.196Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.275Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.196Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "REQUIRE_SUPER_ADMIN"
+      "response_code": "PROTECTED_RECORD"
     },
     {
       "suite": "Phase14C.3",
@@ -2021,36 +1986,28 @@
       "source_line": 1848,
       "token_role": "management_data",
       "expected_status": 200,
-      "actual_status": 403,
-      "status_assertion_passed": false,
-      "functional_assertion_passed": false,
+      "actual_status": 200,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
       "assertion_count": 2,
-      "failed_assertion_count": 2,
+      "failed_assertion_count": 0,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": false,
-          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 403",
-          "assertion_timestamp": "2026-11-30T21:41:06.276Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.199Z"
         },
         {
           "assertion_name": "Success is True",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'Success is True' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.276Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.199Z"
         }
       ],
-      "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.276Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "result": "PASS",
+      "timestamp": "2026-11-15T18:16:54.199Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "REQUIRE_SUPER_ADMIN",
-      "failure_reasons": [
-        "[FAIL] params.passed is false: test scenario reported failure",
-        "[FAIL] functionalPassed is false: functional check reported failure",
-        "HTTP status mismatch: expected 200, received 403",
-        "Assertion 'Success is True' evaluated to false"
-      ]
+      "response_summary": "Work Order wo_test_mock_202 berhasil ditandai terhapus (soft delete)."
     },
     {
       "suite": "Phase14C.3",
@@ -2073,27 +2030,27 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.278Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.208Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.278Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.208Z"
         },
         {
           "assertion_name": "Data is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.278Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.208Z"
         },
         {
           "assertion_name": "passwordHash stripped from all users",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.278Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.208Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.278Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.208Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2117,22 +2074,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.279Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.211Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.279Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.211Z"
         },
         {
           "assertion_name": "ID matches target",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.279Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.211Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.279Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.211Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2147,43 +2104,32 @@
       "source_line": 1912,
       "token_role": "super_admin",
       "expected_status": 201,
-      "actual_status": 400,
-      "status_assertion_passed": false,
-      "functional_assertion_passed": false,
+      "actual_status": 201,
+      "status_assertion_passed": true,
+      "functional_assertion_passed": true,
       "assertion_count": 3,
-      "failed_assertion_count": 3,
+      "failed_assertion_count": 0,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (201)",
-          "assertion_passed": false,
-          "assertion_failure_reason": "HTTP status mismatch: expected 201, received 400",
-          "assertion_timestamp": "2026-11-30T21:41:06.281Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.214Z"
         },
         {
           "assertion_name": "Status is 201",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'Status is 201' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.281Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.214Z"
         },
         {
           "assertion_name": "Success is True",
-          "assertion_passed": false,
-          "assertion_failure_reason": "Assertion 'Success is True' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.281Z"
+          "assertion_passed": true,
+          "assertion_timestamp": "2026-11-15T18:16:54.214Z"
         }
       ],
-      "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.281Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
-      "environment": "isolated_mock_staging_loopback",
-      "response_code": "WEAK_PASSWORD",
-      "failure_reasons": [
-        "[FAIL] params.passed is false: test scenario reported failure",
-        "[FAIL] functionalPassed is false: functional check reported failure",
-        "HTTP status mismatch: expected 201, received 400",
-        "Assertion 'Status is 201' evaluated to false",
-        "Assertion 'Success is True' evaluated to false"
-      ]
+      "result": "PASS",
+      "timestamp": "2026-11-15T18:16:54.214Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
+      "environment": "isolated_mock_staging_loopback"
     },
     {
       "suite": "Phase14C.3",
@@ -2206,17 +2152,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.283Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.216Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.283Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.216Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.283Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.216Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2240,17 +2186,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.286Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.218Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.286Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.218Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.286Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.218Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Pengguna berhasil dihapus."
     },
@@ -2275,22 +2221,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.287Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.220Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.287Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.220Z"
         },
         {
           "assertion_name": "Data is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.287Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.220Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.287Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.220Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2314,22 +2260,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (201)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.289Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.222Z"
         },
         {
           "assertion_name": "Status is 201",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.289Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.222Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.289Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.222Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.289Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.222Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2353,17 +2299,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.291Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.224Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.291Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.224Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.291Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.224Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2387,22 +2333,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.293Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.225Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.293Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.225Z"
         },
         {
           "assertion_name": "Data is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.293Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.225Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.293Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.225Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2426,22 +2372,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (201)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.295Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.227Z"
         },
         {
           "assertion_name": "Status is 201",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.295Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.227Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.295Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.227Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.295Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.227Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2465,22 +2411,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.297Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.229Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.297Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.229Z"
         },
         {
           "assertion_name": "Data object present",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.297Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.229Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.296Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.229Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2504,17 +2450,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.299Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.232Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.299Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.232Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.299Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.232Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2538,22 +2484,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.301Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.234Z"
         },
         {
           "assertion_name": "Success is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.301Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.234Z"
         },
         {
           "assertion_name": "Data is Array",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.301Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.234Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.301Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.234Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2577,22 +2523,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.303Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.236Z"
         },
         {
           "assertion_name": "Status is 200",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.303Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.236Z"
         },
         {
           "assertion_name": "SSE Flag is True",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.303Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.236Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.302Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.236Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -2616,23 +2562,23 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.307Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.242Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.307Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.242Z"
         },
         {
           "assertion_name": "Code is FIREBASE_TOKEN_REQUIRED",
           "assertion_passed": false,
           "assertion_failure_reason": "Assertion 'Code is FIREBASE_TOKEN_REQUIRED' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.307Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.242Z"
         }
       ],
       "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.307Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.241Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "FORBIDDEN_NOT_ALLOWLISTED",
       "failure_reasons": [
@@ -2662,23 +2608,23 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.308Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.246Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.308Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.246Z"
         },
         {
           "assertion_name": "Code is FIREBASE_TOKEN_REQUIRED",
           "assertion_passed": false,
           "assertion_failure_reason": "Assertion 'Code is FIREBASE_TOKEN_REQUIRED' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.308Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.246Z"
         }
       ],
       "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.308Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.246Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "FORBIDDEN_NOT_ALLOWLISTED",
       "failure_reasons": [
@@ -2708,23 +2654,23 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.310Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.250Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.310Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.250Z"
         },
         {
           "assertion_name": "Code is FIREBASE_TOKEN_REQUIRED",
           "assertion_passed": false,
           "assertion_failure_reason": "Assertion 'Code is FIREBASE_TOKEN_REQUIRED' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.310Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.250Z"
         }
       ],
       "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.310Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.250Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "FORBIDDEN_NOT_ALLOWLISTED",
       "failure_reasons": [
@@ -2754,23 +2700,23 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.312Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.251Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.312Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.251Z"
         },
         {
           "assertion_name": "Code is FIREBASE_TOKEN_REQUIRED",
           "assertion_passed": false,
           "assertion_failure_reason": "Assertion 'Code is FIREBASE_TOKEN_REQUIRED' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.312Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.251Z"
         }
       ],
       "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.312Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.251Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "FORBIDDEN_NOT_ALLOWLISTED",
       "failure_reasons": [
@@ -2800,23 +2746,23 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.321Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.253Z"
         },
         {
           "assertion_name": "Status is 403",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.321Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.253Z"
         },
         {
           "assertion_name": "Code is FIREBASE_TOKEN_REQUIRED",
           "assertion_passed": false,
           "assertion_failure_reason": "Assertion 'Code is FIREBASE_TOKEN_REQUIRED' evaluated to false",
-          "assertion_timestamp": "2026-11-30T21:41:06.321Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.253Z"
         }
       ],
       "result": "FAIL",
-      "timestamp": "2026-11-30T21:41:06.321Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.252Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "FORBIDDEN_NOT_ALLOWLISTED",
       "failure_reasons": [
@@ -2846,22 +2792,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.324Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.254Z"
         },
         {
           "assertion_name": "Status is 404",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.324Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.254Z"
         },
         {
           "assertion_name": "Code is NOT_FOUND",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.324Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.254Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.324Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.254Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "NOT_FOUND"
     },
@@ -2886,22 +2832,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.327Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.255Z"
         },
         {
           "assertion_name": "Status is 404",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.327Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.255Z"
         },
         {
           "assertion_name": "Code is NOT_FOUND",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.327Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.255Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.327Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.255Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "NOT_FOUND"
     },
@@ -2926,22 +2872,22 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.333Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.260Z"
         },
         {
           "assertion_name": "Status is 200",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.333Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.260Z"
         },
         {
           "assertion_name": "Response is valid HTML entrypoint",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-30T21:41:06.333Z"
+          "assertion_timestamp": "2026-11-15T18:16:54.260Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-30T21:41:06.333Z",
-      "test_run_id": "run_phase14c3_1796074865956_mflsuf",
+      "timestamp": "2026-11-15T18:16:54.260Z",
+      "test_run_id": "run_phase14c3_1794766613943_u09xjt",
       "environment": "isolated_mock_staging_loopback"
     }
   ]

@@ -14,7 +14,6 @@ import {
 import { Ticket } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { ResponsiveModal } from '../common/ResponsiveModal';
-import { safeSessionStorageRemove, safeSessionStorageSet } from '../../utils/safeStorage';
 
 export interface KendalaReportModalProps {
   isOpen: boolean;
@@ -162,28 +161,48 @@ export const KendalaReportModal: React.FC<KendalaReportModalProps> = ({
 
   const persistDraftToSession = () => {
     if (!draftStorageKey || typeof window === 'undefined') return;
-    const hasContent = Boolean(description.trim());
-    if (!hasContent) {
-      safeSessionStorageRemove(draftStorageKey);
-      return;
-    }
-    // Never write large Base64 photoDataUrl blobs into browser sessionStorage/localStorage
-    safeSessionStorageSet(
-      draftStorageKey,
-      JSON.stringify({
+    const hasContent = Boolean(description.trim() || photoDataUrl);
+    try {
+      if (!hasContent) {
+        window.sessionStorage.removeItem(draftStorageKey);
+        return;
+      }
+      const draft: KendalaDraftState = {
         reasonId: selectedReasonId,
         description,
-        photoDataUrl: '',
-        photoFileName: photoFileName || '',
-        photoMimeType: photoMimeType || 'image/jpeg',
+        photoDataUrl,
+        photoFileName,
+        photoMimeType,
         savedAt: new Date().toISOString()
-      })
-    );
+      };
+      window.sessionStorage.setItem(draftStorageKey, JSON.stringify(draft));
+    } catch {
+      // If sessionStorage quota exceeded because of large dataUrl, persist text draft cleanly
+      try {
+        window.sessionStorage.setItem(
+          draftStorageKey,
+          JSON.stringify({
+            reasonId: selectedReasonId,
+            description,
+            photoDataUrl: '',
+            photoFileName: '',
+            photoMimeType: 'image/jpeg',
+            savedAt: new Date().toISOString()
+          })
+        );
+      } catch {
+        // ignore
+      }
+    }
   };
 
   const clearDraftFromSession = () => {
-    if (!draftStorageKey) return;
-    safeSessionStorageRemove(draftStorageKey);
+    if (!draftStorageKey || typeof window === 'undefined') return;
+    try {
+      window.sessionStorage.removeItem(draftStorageKey);
+    } catch {
+      // ignore
+    }
   };
 
   const handleBack = () => {
@@ -312,7 +331,7 @@ export const KendalaReportModal: React.FC<KendalaReportModalProps> = ({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {restoredFromDraft && (
-          <div className="p-2.5 rounded-xl bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] flex items-center justify-between gap-2 text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+          <div className="p-2.5 rounded-xl bg-[#EAE8FF] dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] flex items-center justify-between gap-2 text-xs text-[#5145A6] dark:text-[#DAB9FF]">
             <span className="font-semibold">Draft kendala sebelumnya dipulihkan.</span>
             <button
               type="button"
@@ -337,7 +356,7 @@ export const KendalaReportModal: React.FC<KendalaReportModalProps> = ({
 
         {/* Alasan Kendala */}
         <div className="space-y-2">
-          <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+          <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[#52647A] dark:text-[#C4B5D6]">
             Kategori / Jenis Kendala *
           </label>
           <div className="grid grid-cols-1 gap-1.5">
@@ -351,7 +370,7 @@ export const KendalaReportModal: React.FC<KendalaReportModalProps> = ({
                   className={`w-full min-h-[44px] px-3 py-2 rounded-xl border text-left text-xs font-semibold flex items-center justify-between gap-2 transition-all cursor-pointer ${
                     isSelected
                       ? 'bg-[#FCE9EB] dark:bg-rose-950/50 border-[#D45B66] dark:border-rose-500 text-[#9B2C37] dark:text-rose-200 font-bold'
-                      : 'bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#E8DDFF] hover:border-[var(--theme-primary-border)]'
+                      : 'bg-[#F8FAFD] dark:bg-[#1E1238] border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#E8DDFF] hover:border-[#C5BEEF]'
                   }`}
                 >
                   <span>{reason.label}</span>
@@ -367,11 +386,11 @@ export const KendalaReportModal: React.FC<KendalaReportModalProps> = ({
           <div className="flex items-center justify-between">
             <label
               htmlFor="kendala-description-input"
-              className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]"
+              className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[#52647A] dark:text-[#C4B5D6]"
             >
               Keterangan Kendala *
             </label>
-            <span className="text-[10px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+            <span className="text-[10px] font-mono text-[#8492A5] dark:text-[#A79BC0]">
               {description.trim().length} karakter (min. 5)
             </span>
           </div>
@@ -384,13 +403,13 @@ export const KendalaReportModal: React.FC<KendalaReportModalProps> = ({
               if (formError) setFormError(null);
             }}
             placeholder="Jelaskan kronologi kendala di lokasi (misal: rumah terkunci, nomor tidak aktif, tiang FAT penuh 8/8 port, atau pelanggan minta dijadwalkan ulang)..."
-            className="w-full px-3 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[#D45B66] dark:focus:ring-rose-500 resize-none"
+            className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] text-xs text-[#26364A] dark:text-[#f5eeff] placeholder:text-[#8492A5] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[#D45B66] dark:focus:ring-rose-500 resize-none"
           />
         </div>
 
         {/* Foto Bukti Kendala */}
         <div className="space-y-2">
-          <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+          <label className="block text-[11px] font-mono uppercase tracking-wider font-bold text-[#52647A] dark:text-[#C4B5D6]">
             Foto Bukti Kendala *
           </label>
 
@@ -411,8 +430,8 @@ export const KendalaReportModal: React.FC<KendalaReportModalProps> = ({
           />
 
           {photoDataUrl ? (
-            <div className="rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] p-2.5 space-y-2.5">
-              <div className="relative rounded-lg overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E] bg-white dark:bg-[#160D29]">
+            <div className="rounded-xl border border-[#DDE6F0] dark:border-[#35105E] bg-[#F8FAFD] dark:bg-[#1E1238] p-2.5 space-y-2.5">
+              <div className="relative rounded-lg overflow-hidden border border-[#DDE6F0] dark:border-[#35105E] bg-white dark:bg-[#160D29]">
                 <img
                   src={photoDataUrl}
                   alt="Preview Foto Bukti Kendala"
@@ -426,12 +445,12 @@ export const KendalaReportModal: React.FC<KendalaReportModalProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+              <div className="flex items-center justify-between gap-2 text-[11px] text-[#52647A] dark:text-[#C4B5D6]">
                 <span className="font-mono truncate">{photoFileName || 'kendala.jpg'}</span>
                 <button
                   type="button"
                   onClick={() => setIsPreviewExpanded(prev => !prev)}
-                  className="font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] underline shrink-0 cursor-pointer"
+                  className="font-semibold text-[#5145A6] dark:text-[#DAB9FF] underline shrink-0 cursor-pointer"
                 >
                   {isPreviewExpanded ? 'Perkecil Preview' : 'Perbesar Preview'}
                 </button>
@@ -459,11 +478,11 @@ export const KendalaReportModal: React.FC<KendalaReportModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border-2 border-dashed border-[var(--theme-primary-border)] dark:border-[#4B386B] bg-[var(--theme-surface-soft)] dark:bg-[#1E1238] p-4 space-y-3 text-center">
+            <div className="rounded-xl border-2 border-dashed border-[#C5BEEF] dark:border-[#4B386B] bg-[#F8FAFD] dark:bg-[#1E1238] p-4 space-y-3 text-center">
               <div className="w-10 h-10 rounded-full bg-[#FCE9EB] dark:bg-rose-950/60 text-[#D45B66] dark:text-rose-300 mx-auto flex items-center justify-center">
                 {isProcessingImage ? <Loader2 className="w-5 h-5 animate-spin" /> : <Camera className="w-5 h-5" />}
               </div>
-              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+              <p className="text-xs text-[#52647A] dark:text-[#C4B5D6]">
                 {isProcessingImage
                   ? 'Memproses & mengompresi foto bukti...'
                   : 'Ambil foto kondisi lokasi/kendala langsung dari kamera atau pilih dari galeri.'}

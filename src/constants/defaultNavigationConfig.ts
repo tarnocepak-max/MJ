@@ -1,63 +1,45 @@
 import { NavigationConfig } from '../types/navigation';
 
 export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
-  navigationVersion: 3,
+  navigationVersion: 2,
   updatedAt: new Date().toISOString(),
   updatedBy: 'System Default',
   accordionSettings: {
-    allowMultipleOpen: true,
-    defaultExpandedCategoryIds: ['work_order_ops', 'contractor_field_ops'],
+    allowMultipleOpen: true, // Independent accordion collapse: multiple categories can be open concurrently
+    defaultExpandedCategoryIds: ['cat_contractor_area', 'cat_installer', 'cat_tambahan'],
     smoothAnimation: true
   },
-  // 5 Workspace Accordion Categories
+  // Exact 3 Kategori Accordion
   categories: [
     {
-      id: 'work_order_ops',
-      name: 'Work Order Operations',
-      icon: 'ClipboardList',
+      id: 'cat_contractor_area',
+      name: 'Contractor & Area',
+      icon: 'Building2',
       order: 1,
       visible: true,
       mode: 'accordion',
       allowMultipleOpen: true
     },
     {
-      id: 'contractor_field_ops',
-      name: 'Contractor & Field Operations',
-      icon: 'Building2',
+      id: 'cat_installer',
+      name: 'Installer',
+      icon: 'Wrench',
       order: 2,
       visible: true,
       mode: 'accordion',
       allowMultipleOpen: true
     },
     {
-      id: 'reports_analytics',
-      name: 'Reports & Analytics',
-      icon: 'BarChart3',
+      id: 'cat_tambahan',
+      name: 'Menu Tambahan',
+      icon: 'Layers',
       order: 3,
-      visible: true,
-      mode: 'accordion',
-      allowMultipleOpen: true
-    },
-    {
-      id: 'database_integrity',
-      name: 'Database & Data Integrity',
-      icon: 'Database',
-      order: 4,
-      visible: true,
-      mode: 'accordion',
-      allowMultipleOpen: true
-    },
-    {
-      id: 'system_admin',
-      name: 'System Administration',
-      icon: 'Sliders',
-      order: 5,
       visible: true,
       mode: 'accordion',
       allowMultipleOpen: true
     }
   ],
-  // 5 Standalone Main Navigation Menus
+  // Menu Mandiri (Standalone Menu)
   standaloneMenus: [
     {
       id: 'dashboard',
@@ -86,62 +68,56 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin', 'dispatch', 'leader', 'installer']
     },
     {
+      id: 'report_data_wo',
+      name: 'Report Data WO',
+      icon: 'BarChart3',
+      order: 4,
+      visible: true,
+      roles: ['super_admin', 'dispatch']
+    },
+    {
+      id: 'import',
+      name: 'Import Data WO',
+      icon: 'FileSpreadsheet',
+      order: 5,
+      visible: true,
+      roles: ['super_admin']
+    },
+    {
       id: 'overdue_wo',
       name: 'Overdue WO',
       icon: 'AlertTriangle',
-      order: 4,
+      order: 6,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader'],
       badgeKey: 'overdueTickets',
       badgeColor: 'rose'
     },
     {
-      id: 'verification_desk',
-      name: 'Antrean Verifikasi',
-      icon: 'Inbox',
-      order: 5,
+      id: 'schedule',
+      name: 'Schedule',
+      icon: 'Calendar',
+      order: 7,
       visible: true,
-      roles: ['super_admin', 'dispatch']
-    }
-  ],
-  submenuItems: [
-    // 1. Work Order Operations
+      roles: ['super_admin', 'dispatch', 'leader']
+    },
     {
-      id: 'import',
-      name: 'Import Data WO',
-      icon: 'FileSpreadsheet',
-      categoryId: 'work_order_ops',
-      order: 1,
+      id: 'users',
+      name: 'Management User',
+      icon: 'Users',
+      order: 8,
       visible: true,
       roles: ['super_admin']
-    },
-    {
-      id: 'form_sameday',
-      name: 'Form Sameday',
-      icon: 'Zap',
-      categoryId: 'work_order_ops',
-      order: 2,
-      visible: true,
-      roles: ['dispatch'],
-      badgeKey: 'express',
-      badgeColor: 'amber'
-    },
-    {
-      id: 'report_data_wo',
-      name: 'Report Data WO',
-      icon: 'BarChart3',
-      categoryId: 'work_order_ops',
-      order: 3,
-      visible: true,
-      roles: ['super_admin', 'dispatch']
-    },
-
-    // 2. Contractor & Field Operations
+    }
+  ],
+  // Submenu Items organized inside the 3 categories
+  submenuItems: [
+    // 1. Contractor & Area submenus
     {
       id: 'leader_portal',
       name: 'Dashboard Leader',
       icon: 'Users2',
-      categoryId: 'contractor_field_ops',
+      categoryId: 'cat_contractor_area',
       order: 1,
       visible: true,
       roles: ['super_admin', 'leader'],
@@ -152,98 +128,49 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       id: 'location_basecamp',
       name: 'Kontraktor & Basecamp',
       icon: 'Building2',
-      categoryId: 'contractor_field_ops',
+      categoryId: 'cat_contractor_area',
       order: 2,
       visible: true,
-      roles: ['super_admin', 'dispatch', 'leader']
-    },
-    {
-      id: 'monitoring_maps',
-      name: 'Monitoring Maps',
-      icon: 'Map',
-      categoryId: 'contractor_field_ops',
-      order: 3,
-      visible: true,
-      roles: ['super_admin', 'dispatch', 'leader']
+      roles: ['super_admin', 'leader']
     },
     {
       id: 'sla_monitoring',
       name: 'Monitoring SLA Kontraktor & Vendor',
       icon: 'Activity',
-      categoryId: 'contractor_field_ops',
-      order: 4,
+      categoryId: 'cat_contractor_area',
+      order: 3,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
     },
-    {
-      id: 'installer_mgmt',
-      name: 'Management Installer',
-      icon: 'UserPlus',
-      categoryId: 'contractor_field_ops',
-      order: 5,
-      visible: true,
-      roles: ['super_admin', 'leader']
-    },
 
-    // 3. Reports & Analytics (reserved for future analytics items)
-
-    // 4. Database & Data Integrity
+    // 2. Installer submenus
     {
-      id: 'database_management',
-      name: 'Database Application',
-      icon: 'Server',
-      categoryId: 'database_integrity',
+      id: 'installer_portal',
+      name: 'Tugas Saya & Laporan',
+      icon: 'Wrench',
+      categoryId: 'cat_installer',
       order: 1,
       visible: true,
-      roles: ['super_admin', 'dispatch']
-    },
-    {
-      id: 'database_sync',
-      name: 'Monitoring Sinkronisasi',
-      icon: 'RefreshCw',
-      categoryId: 'database_integrity',
-      order: 2,
-      visible: true,
-      roles: ['super_admin'],
-      badgeKey: 'live',
-      badgeColor: 'emerald'
-    },
-    {
-      id: 'offline_sync',
-      name: 'Offline Sync Engine',
-      icon: 'Database',
-      categoryId: 'database_integrity',
-      order: 3,
-      visible: true,
-      roles: ['super_admin']
-    },
-    {
-      id: 'sheets_sync',
-      name: 'Google Sheets Sync',
-      icon: 'RefreshCw',
-      categoryId: 'database_integrity',
-      order: 4,
-      visible: true,
-      roles: ['super_admin'],
-      badgeKey: 'auto',
-      badgeColor: 'emerald'
+      roles: ['super_admin', 'installer']
     },
 
-    // 5. System Administration
+    // 3. Menu Tambahan submenus
     {
-      id: 'users',
-      name: 'Management User',
-      icon: 'Users2',
-      categoryId: 'system_admin',
+      id: 'form_sameday',
+      name: 'Form Sameday',
+      icon: 'Zap',
+      categoryId: 'cat_tambahan',
       order: 1,
       visible: true,
-      roles: ['super_admin']
+      roles: ['dispatch'],
+      badgeKey: 'express',
+      badgeColor: 'amber'
     },
     {
-      id: 'management_role',
-      name: 'Management Role',
-      icon: 'ShieldCheck',
-      categoryId: 'system_admin',
+      id: 'login_logs',
+      name: 'Login Log',
+      icon: 'KeyRound',
+      categoryId: 'cat_tambahan',
       order: 2,
       visible: true,
       roles: ['super_admin']
@@ -252,17 +179,57 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       id: 'setting_droplist',
       name: 'Setting Droplist',
       icon: 'ListFilter',
-      categoryId: 'system_admin',
+      categoryId: 'cat_tambahan',
       order: 3,
       visible: true,
       roles: ['super_admin', 'dispatch']
     },
     {
+      id: 'database_sync',
+      name: 'Monitoring Sinkronisasi',
+      icon: 'RefreshCw',
+      categoryId: 'cat_tambahan',
+      order: 4,
+      visible: true,
+      roles: ['super_admin'],
+      badgeKey: 'live',
+      badgeColor: 'emerald'
+    },
+    {
+      id: 'database_management',
+      name: 'Database Application',
+      icon: 'Server',
+      categoryId: 'cat_tambahan',
+      order: 5,
+      visible: true,
+      roles: ['super_admin']
+    },
+    {
+      id: 'sheets_sync',
+      name: 'Google Sheets Sync',
+      icon: 'RefreshCw',
+      categoryId: 'cat_tambahan',
+      order: 6,
+      visible: true,
+      roles: ['super_admin'],
+      badgeKey: 'auto',
+      badgeColor: 'emerald'
+    },
+    {
+      id: 'management_role',
+      name: 'Management Role',
+      icon: 'ShieldCheck',
+      categoryId: 'cat_tambahan',
+      order: 7,
+      visible: true,
+      roles: ['super_admin']
+    },
+    {
       id: 'settings',
       name: 'Field Mapping',
       icon: 'FileSpreadsheet',
-      categoryId: 'system_admin',
-      order: 4,
+      categoryId: 'cat_tambahan',
+      order: 8,
       visible: true,
       roles: ['super_admin']
     },
@@ -270,8 +237,8 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       id: 'ui_builder',
       name: 'UI Configuration Builder',
       icon: 'Sliders',
-      categoryId: 'system_admin',
-      order: 5,
+      categoryId: 'cat_tambahan',
+      order: 9,
       visible: true,
       roles: ['super_admin'],
       highlight: true
@@ -280,26 +247,8 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       id: 'audit_logs',
       name: 'Audit Log & History',
       icon: 'History',
-      categoryId: 'system_admin',
-      order: 6,
-      visible: true,
-      roles: ['super_admin']
-    },
-    {
-      id: 'login_logs',
-      name: 'Login Log',
-      icon: 'KeyRound',
-      categoryId: 'system_admin',
-      order: 7,
-      visible: true,
-      roles: ['super_admin']
-    },
-    {
-      id: 'staff_attendance',
-      name: 'Absensi & Monitoring Staf',
-      icon: 'UserCheck',
-      categoryId: 'system_admin',
-      order: 8,
+      categoryId: 'cat_tambahan',
+      order: 10,
       visible: true,
       roles: ['super_admin']
     },
@@ -307,8 +256,8 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       id: 'system_health',
       name: 'System Health',
       icon: 'Activity',
-      categoryId: 'system_admin',
-      order: 9,
+      categoryId: 'cat_tambahan',
+      order: 11,
       visible: true,
       roles: ['super_admin'],
       badgeKey: 'live',
@@ -318,8 +267,8 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       id: 'templates',
       name: 'WhatsApp Templates',
       icon: 'MessageSquareQuote',
-      categoryId: 'system_admin',
-      order: 9,
+      categoryId: 'cat_tambahan',
+      order: 13,
       visible: true,
       roles: ['super_admin', 'dispatch']
     },
@@ -327,10 +276,19 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       id: 'workflows',
       name: 'Workflow Automation',
       icon: 'GitBranch',
-      categoryId: 'system_admin',
-      order: 10,
+      categoryId: 'cat_tambahan',
+      order: 14,
       visible: true,
       roles: ['super_admin', 'dispatch']
+    },
+    {
+      id: 'offline_sync',
+      name: 'Sinkronisasi Offline',
+      icon: 'Database',
+      categoryId: 'cat_tambahan',
+      order: 15,
+      visible: true,
+      roles: ['super_admin', 'dispatch', 'installer']
     }
   ]
 };

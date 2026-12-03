@@ -3,7 +3,6 @@ import { queryLocationPermissionStatus } from './geolocationService.ts';
 import { calculateHaversineDistanceMeters, isValidCoordinatePair } from './mapsService.ts';
 import { subscribeToGlobalConfigUpdates } from './globalConfigService.ts';
 import type { GpsTrackingConfig, InstallerLocationStatus, InstallerOnlineStatus } from '../types/index.ts';
-import { safeLocalStorageGet, safeLocalStorageRemove, safeLocalStorageSet } from '../utils/safeStorage';
 
 // ==============================================================================
 // MORAJAWS FRONTEND AUTOMATIC INSTALLER GPS TRACKING CONTROLLER
@@ -19,259 +18,6 @@ export type GpsSyncUiStage =
   | 'LOCATION_SYNC'
   | 'LOCATION_CONNECTED'
   | 'LOCATION_ERROR';
-
-export type InstallerAutoGpsStageKey =
-  | 'verifying_account'
-  | 'checking_permission'
-  | 'acquiring_coordinates'
-  | 'syncing_maps'
-  | 'opening_portal';
-
-export const INSTALLER_AUTO_GPS_STAGE_LABELS: Record<InstallerAutoGpsStageKey, string> = {
-  verifying_account: 'Memverifikasi akun...',
-  checking_permission: 'Memeriksa izin GPS...',
-  acquiring_coordinates: 'Mengambil koordinat perangkat...',
-  syncing_maps: 'Menyinkronkan lokasi ke Monitoring Maps...',
-  opening_portal: 'Membuka Portal Installer...'
-};
-
-export type InstallerGpsFailureReason =
-  | 'GPS_PERMISSION_DENIED'
-  | 'GPS_POSITION_UNAVAILABLE'
-  | 'GPS_TIMEOUT'
-  | 'GPS_COORDINATE_INVALID'
-  | 'TRACKING_SESSION_INSERT_FAILED'
-  | 'TRACKING_SESSION_INIT_FAILED'
-  | 'RLS_PERMISSION_DENIED'
-  | 'SCHEMA_NOT_INITIALIZED'
-  | 'MONITORING_SYNC_FAILED'
-  | 'CONNECTION_ERROR'
-  | 'PERMISSION_DENIED'
-  | 'GPS_UNAVAILABLE'
-  | 'SYNC_FAILED';
-
-export type InstallerLoginGpsBadgeStatus =
-  | 'GPS INACTIVE'
-  | 'REQUESTING'
-  | 'GPS ACTIVE'
-  | 'GPS FAILED';
-
-export interface InstallerGpsDiagnosticDetail {
-  correlationId?: string | null;
-  service?: string | null;
-  failedOperation?: string | null;
-  originalCode?: string | null;
-  pgMessage?: string | null;
-  details?: string | null;
-  hint?: string | null;
-}
-
-export interface InstallerAutoGpsAuthResult {
-  ok: boolean;
-  sessionId?: string | null;
-  latitude?: number;
-  longitude?: number;
-  accuracyMeters?: number | null;
-  reason?: InstallerGpsFailureReason;
-  errorMessage?: string;
-  actionHint?: string;
-  diagnostic?: InstallerGpsDiagnosticDetail | null;
-}
-
-export interface DeviceGpsCaptureResult {
-  ok: boolean;
-  position?: GeolocationPosition;
-  latitude?: number;
-  longitude?: number;
-  accuracyMeters?: number | null;
-  usedFallbackAccuracy?: boolean;
-  reason?: InstallerGpsFailureReason;
-  errorMessage?: string;
-  actionHint?: string;
-  diagnostic?: InstallerGpsDiagnosticDetail | null;
-}
-
-export function normalizeInstallerGpsFailureReason(
-  rawReason?: string | null
-): InstallerGpsFailureReason {
-  const code = String(rawReason || '').trim().toUpperCase();
-  switch (code) {
-    case 'PERMISSION_DENIED':
-    case 'GPS_PERMISSION_DENIED':
-      return 'GPS_PERMISSION_DENIED';
-    case 'GPS_UNAVAILABLE':
-    case 'GPS_POSITION_UNAVAILABLE':
-      return 'GPS_POSITION_UNAVAILABLE';
-    case 'GPS_TIMEOUT':
-      return 'GPS_TIMEOUT';
-    case 'INVALID_GPS_COORDINATES':
-    case 'GPS_COORDINATE_INVALID':
-      return 'GPS_COORDINATE_INVALID';
-    case 'TRACKING_SESSION_INSERT_FAILED':
-      return 'TRACKING_SESSION_INSERT_FAILED';
-    case 'TRACKING_SESSION_INIT_FAILED':
-    case 'ENSURE_TRACKING_SESSION_FAILED':
-    case 'TRACKING_SESSION_NOT_FOUND':
-      return 'TRACKING_SESSION_INIT_FAILED';
-    case 'RLS_PERMISSION_DENIED':
-    case 'DATABASE_PERMISSION_ERROR':
-      return 'RLS_PERMISSION_DENIED';
-    case 'SCHEMA_NOT_INITIALIZED':
-      return 'SCHEMA_NOT_INITIALIZED';
-    case 'SYNC_FAILED':
-    case 'LOCATION_SYNC_PERSIST_FAILED':
-    case 'LOCATION_SYNC_VERIFICATION_FAILED':
-    case 'MONITORING_SYNC_FAILED':
-      return 'MONITORING_SYNC_FAILED';
-    case 'CONNECTION_ERROR':
-      return 'CONNECTION_ERROR';
-    default:
-      return 'GPS_POSITION_UNAVAILABLE';
-  }
-}
-
-export function isInstallerGpsGateFailureCode(rawCode?: string | null): boolean {
-  const code = String(rawCode || '').trim().toUpperCase();
-  return new Set([
-    'GPS_PERMISSION_DENIED',
-    'GPS_POSITION_UNAVAILABLE',
-    'GPS_TIMEOUT',
-    'GPS_COORDINATE_INVALID',
-    'TRACKING_SESSION_INSERT_FAILED',
-    'TRACKING_SESSION_INIT_FAILED',
-    'RLS_PERMISSION_DENIED',
-    'SCHEMA_NOT_INITIALIZED',
-    'MONITORING_SYNC_FAILED',
-    'CONNECTION_ERROR',
-    'PERMISSION_DENIED',
-    'GPS_UNAVAILABLE',
-    'SYNC_FAILED'
-  ]).has(code);
-}
-
-export function buildInstallerGpsFailure(
-  reason: InstallerGpsFailureReason,
-  overrides?: {
-    errorMessage?: string;
-    actionHint?: string;
-    diagnostic?: InstallerGpsDiagnosticDetail | null;
-  }
-): InstallerAutoGpsAuthResult {
-  const normalized = normalizeInstallerGpsFailureReason(reason);
-  const diag = overrides?.diagnostic || null;
-  switch (normalized) {
-    case 'GPS_PERMISSION_DENIED':
-      return {
-        ok: false,
-        reason: normalized,
-        errorMessage:
-          overrides?.errorMessage ||
-          'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.',
-        actionHint:
-          overrides?.actionHint ||
-          'Buka ikon Gembok / Pengaturan Situs browser (Chrome Android: Setelan > Setelan situs > Lokasi), izinkan akses lokasi, lalu coba kembali.',
-        diagnostic: diag
-      };
-    case 'GPS_TIMEOUT':
-      return {
-        ok: false,
-        reason: normalized,
-        errorMessage:
-          overrides?.errorMessage ||
-          'Waktu pencarian sinyal GPS perangkat habis (GPS_TIMEOUT). Pastikan GPS aktif dan coba kembali.',
-        actionHint:
-          overrides?.actionHint ||
-          'Aktifkan Location/GPS pada perangkat Anda, pindah ke area dengan sinyal lebih baik, lalu coba kembali.',
-        diagnostic: diag
-      };
-    case 'GPS_COORDINATE_INVALID':
-      return {
-        ok: false,
-        reason: normalized,
-        errorMessage:
-          overrides?.errorMessage ||
-          'Koordinat GPS perangkat tidak valid (GPS_COORDINATE_INVALID). Ulangi pengambilan lokasi perangkat.',
-        actionHint:
-          overrides?.actionHint ||
-          'Pastikan GPS perangkat tidak memakai lokasi palsu (0,0) dan ulangi aktivasi GPS.',
-        diagnostic: diag
-      };
-    case 'TRACKING_SESSION_INSERT_FAILED':
-    case 'TRACKING_SESSION_INIT_FAILED':
-      return {
-        ok: false,
-        reason: normalized,
-        errorMessage:
-          overrides?.errorMessage ||
-          'Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.',
-        actionHint:
-          overrides?.actionHint ||
-          'Periksa status layanan database Supabase PostgreSQL atau hubungi Superadmin dengan kode diagnostik.',
-        diagnostic: diag
-      };
-    case 'RLS_PERMISSION_DENIED':
-      return {
-        ok: false,
-        reason: normalized,
-        errorMessage:
-          overrides?.errorMessage ||
-          'Akses penyimpanan sesi GPS ditolak oleh kebijakan keamanan database PostgreSQL (RLS_PERMISSION_DENIED).',
-        actionHint:
-          overrides?.actionHint ||
-          'Hubungi Superadmin untuk memverifikasi kebijakan RLS & privilege tabel installer_sessions pada Supabase.',
-        diagnostic: diag
-      };
-    case 'SCHEMA_NOT_INITIALIZED':
-      return {
-        ok: false,
-        reason: normalized,
-        errorMessage:
-          overrides?.errorMessage ||
-          'Skema tabel Live GPS Tracking belum tersedia di database Supabase PostgreSQL.',
-        actionHint:
-          overrides?.actionHint ||
-          'Jalankan migrasi 015_installer_live_gps_tracking.sql pada Supabase PostgreSQL lalu coba kembali.',
-        diagnostic: diag
-      };
-    case 'MONITORING_SYNC_FAILED':
-      return {
-        ok: false,
-        reason: normalized,
-        errorMessage:
-          overrides?.errorMessage ||
-          'Gagal menyinkronkan lokasi ke Monitoring Maps. Periksa koneksi & database lalu coba kembali.',
-        actionHint:
-          overrides?.actionHint ||
-          'Pastikan koneksi internet stabil agar posisi Installer dapat tersimpan dan terverifikasi di Monitoring Maps.',
-        diagnostic: diag
-      };
-    case 'CONNECTION_ERROR':
-      return {
-        ok: false,
-        reason: normalized,
-        errorMessage:
-          overrides?.errorMessage ||
-          'Koneksi internet bermasalah. Login Installer belum dapat dilanjutkan.',
-        actionHint:
-          overrides?.actionHint ||
-          'Periksa koneksi Wi-Fi atau data seluler Anda sebelum mencoba login kembali.',
-        diagnostic: diag
-      };
-    case 'GPS_POSITION_UNAVAILABLE':
-    default:
-      return {
-        ok: false,
-        reason: 'GPS_POSITION_UNAVAILABLE',
-        errorMessage:
-          overrides?.errorMessage ||
-          'GPS perangkat tidak tersedia atau sinyal lokasi tidak terbaca (GPS_POSITION_UNAVAILABLE).',
-        actionHint:
-          overrides?.actionHint ||
-          'Aktifkan layanan Lokasi/GPS perangkat dan gunakan browser yang mendukung Geolocation.',
-        diagnostic: diag
-      };
-  }
-}
 
 export interface InstallerGpsUiSnapshot {
   active: boolean;
@@ -333,12 +79,10 @@ class InstallerGpsTrackingController {
   private unsubConfigUpdate: (() => void) | null = null;
   private activeUserId: string | null = null;
   private activeSessionId: string | null = null;
-  private explicitAccessToken: string | null = null;
   private lastSentCoords: { lat: number; lng: number; timestampMs: number } | null = null;
   private isFlushingQueue = false;
   private watchFallbackLowAccuracy = false;
   private activeConnectPromise: Promise<{ ok: boolean; message: string }> | null = null;
-  private activeAutoAuthPromise: Promise<InstallerAutoGpsAuthResult> | null = null;
   private hasShownConnectedToastThisSession = false;
   private hasShownDeniedToastThisSession = false;
   private hasShownSyncToastThisSession = false;
@@ -368,23 +112,6 @@ class InstallerGpsTrackingController {
 
   public getSnapshot(): InstallerGpsUiSnapshot {
     return { ...this.snapshot, config: { ...this.config } };
-  }
-
-  public isVerifiedForSession(userId?: string | null, sessionId?: string | null): boolean {
-    if (!this.snapshot.active) return false;
-    if (userId && this.activeUserId && this.activeUserId !== userId) return false;
-    if (sessionId && this.activeSessionId && this.activeSessionId !== sessionId) return false;
-    if (!this.snapshot.lastSyncedAt || this.snapshot.locationStatus !== 'Location Fresh') return false;
-    return isValidCoordinatePair(this.snapshot.latitude, this.snapshot.longitude);
-  }
-
-  private buildHeaders(explicitToken?: string | null): Record<string, string> {
-    const headers = getAuthHeaders();
-    const token = String(explicitToken || this.explicitAccessToken || '').trim();
-    if (token && !headers.Authorization) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    return headers;
   }
 
   public subscribe(listener: StateListener): () => void {
@@ -439,7 +166,7 @@ class InstallerGpsTrackingController {
     const key = this.getQueueStorageKey();
     if (!key) return [];
     try {
-      const raw = safeLocalStorageGet(key);
+      const raw = localStorage.getItem(key);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
@@ -454,9 +181,9 @@ class InstallerGpsTrackingController {
     try {
       const capped = points.slice(-Math.max(10, this.config.offlineQueueMaxEntries));
       if (capped.length === 0) {
-        safeLocalStorageRemove(key);
+        localStorage.removeItem(key);
       } else {
-        safeLocalStorageSet(key, JSON.stringify(capped));
+        localStorage.setItem(key, JSON.stringify(capped));
       }
       this.emitState({ queuedPointsCount: capped.length });
     } catch {}
@@ -479,17 +206,17 @@ class InstallerGpsTrackingController {
 
   private readSessionFromStorage(): { userId: string; role: string; sessionId: string; token: string } | null {
     try {
-      const loggedIn = safeLocalStorageGet('morajaws_logged_in');
-      const raw = safeLocalStorageGet('morajaws_auth_session');
+      const loggedIn = localStorage.getItem('morajaws_logged_in');
+      const raw = localStorage.getItem('morajaws_auth_session');
       if (loggedIn !== 'true' || !raw) return null;
       const parsed = JSON.parse(raw);
-      if (!parsed?.userId || parsed?.role !== 'installer') return null;
+      if (!parsed?.userId || !parsed?.token || parsed?.role !== 'installer') return null;
       const sessionId = String(parsed.sessionId || '').trim();
       return {
         userId: String(parsed.userId),
         role: String(parsed.role),
         sessionId,
-        token: String(parsed.token || '')
+        token: String(parsed.token)
       };
     } catch {
       return null;
@@ -498,552 +225,42 @@ class InstallerGpsTrackingController {
 
   private persistSessionIdToStorage(sessionId: string) {
     try {
-      const raw = safeLocalStorageGet('morajaws_auth_session');
+      const raw = localStorage.getItem('morajaws_auth_session');
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (parsed && parsed.sessionId !== sessionId) {
-        safeLocalStorageSet('morajaws_auth_session', JSON.stringify({ ...parsed, sessionId }));
+        localStorage.setItem('morajaws_auth_session', JSON.stringify({ ...parsed, sessionId }));
       }
     } catch {}
   }
 
-  private async ensureBackendTrackingSessionDetailed(explicitToken?: string | null): Promise<{
-    sessionId: string | null;
-    failure?: InstallerAutoGpsAuthResult;
-  }> {
+  private async ensureBackendTrackingSession(): Promise<string | null> {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      return this.activeSessionId
-        ? { sessionId: this.activeSessionId }
-        : { sessionId: null, failure: buildInstallerGpsFailure('CONNECTION_ERROR') };
+      return this.activeSessionId;
     }
     const stored = this.readSessionFromStorage();
     const candidateSessionId = String(this.activeSessionId || stored?.sessionId || '').trim();
     try {
       const res = await fetch('/api/installer-tracking/session/ensure', {
         method: 'POST',
-        credentials: 'include',
-        headers: this.buildHeaders(explicitToken),
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           sessionId: candidateSessionId || undefined
         })
       });
+      if (!res.ok) return this.activeSessionId;
       const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        if (this.activeSessionId) {
-          return { sessionId: this.activeSessionId };
-        }
-        const reason = normalizeInstallerGpsFailureReason(json?.code || json?.diagnosticCode || 'TRACKING_SESSION_INIT_FAILED');
-        return {
-          sessionId: null,
-          failure: buildInstallerGpsFailure(reason, {
-            errorMessage: json?.error || undefined,
-            diagnostic: json?.diagnostic || null
-          })
-        };
-      }
       if (json?.success && json.sessionId) {
         const confirmedSessionId = String(json.sessionId).trim();
         if (confirmedSessionId) {
           this.activeSessionId = confirmedSessionId;
           this.persistSessionIdToStorage(confirmedSessionId);
           this.emitState({ sessionId: confirmedSessionId });
-          return { sessionId: confirmedSessionId };
+          return confirmedSessionId;
         }
-      }
-    } catch {
-      if (!this.activeSessionId) {
-        return { sessionId: null, failure: buildInstallerGpsFailure('CONNECTION_ERROR') };
-      }
-    }
-    return { sessionId: this.activeSessionId };
-  }
-
-  private async ensureBackendTrackingSession(explicitToken?: string | null): Promise<string | null> {
-    const res = await this.ensureBackendTrackingSessionDetailed(explicitToken);
-    return res.sessionId;
-  }
-
-  private async attachPermissionObserver() {
-    try {
-      if (!this.permissionStatusObj && typeof navigator !== 'undefined' && navigator.permissions?.query) {
-        this.permissionStatusObj = await navigator.permissions.query({
-          name: 'geolocation' as PermissionName
-        });
-        this.permissionStatusObj.onchange = () => {
-          const nextPerm = this.permissionStatusObj?.state || 'prompt';
-          this.emitState({ permissionState: nextPerm });
-          if (nextPerm === 'denied') {
-            this.handlePermissionDenied();
-          } else if (nextPerm === 'granted' && this.snapshot.active && this.watchId === null) {
-            this.startGeolocationWatch();
-          }
-        };
       }
     } catch {}
-  }
-
-  private isFreshGeolocationPosition(pos?: GeolocationPosition | null): pos is GeolocationPosition {
-    if (!pos?.coords) return false;
-    const rawLat = pos.coords.latitude;
-    const rawLng = pos.coords.longitude;
-    if (!isValidCoordinatePair(rawLat, rawLng)) return false;
-    if (Math.abs(rawLat) < 0.000001 && Math.abs(rawLng) < 0.000001) return false;
-    if (pos.timestamp && Date.now() - pos.timestamp > 60_000) return false;
-    return true;
-  }
-
-  /**
-   * Captures live device coordinates strictly on explicit user interaction (e.g., clicking
-   * the 3D "Aktifkan GPS" button). Invokes navigator.geolocation.getCurrentPosition()
-   * synchronously before any async hops so browsers preserve user-gesture activation.
-   */
-  public captureDeviceGpsPosition(): Promise<DeviceGpsCaptureResult> {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      const fail = buildInstallerGpsFailure('GPS_POSITION_UNAVAILABLE');
-      return Promise.resolve({ ok: false, ...fail });
-    }
-    if (navigator.onLine === false) {
-      const fail = buildInstallerGpsFailure('CONNECTION_ERROR');
-      return Promise.resolve({ ok: false, ...fail });
-    }
-
-    const highAccuracyPromise = this.getCurrentPositionAsync({
-      enableHighAccuracy: true,
-      maximumAge: 0,
-      timeout: 12000
-    });
-
-    return (async (): Promise<DeviceGpsCaptureResult> => {
-      let position: GeolocationPosition;
-      let usedFallbackAccuracy = false;
-      try {
-        position = await highAccuracyPromise;
-      } catch (firstErr: any) {
-        if (firstErr?.code === 1) {
-          return { ok: false, ...buildInstallerGpsFailure('GPS_PERMISSION_DENIED') };
-        }
-        usedFallbackAccuracy = true;
-        try {
-          position = await this.getCurrentPositionAsync({
-            enableHighAccuracy: false,
-            maximumAge: 0,
-            timeout: 10000
-          });
-        } catch (fallbackErr: any) {
-          if (fallbackErr?.code === 1) {
-            return { ok: false, ...buildInstallerGpsFailure('GPS_PERMISSION_DENIED') };
-          }
-          if (fallbackErr?.code === 3) {
-            return { ok: false, ...buildInstallerGpsFailure('GPS_TIMEOUT') };
-          }
-          return { ok: false, ...buildInstallerGpsFailure('GPS_POSITION_UNAVAILABLE') };
-        }
-      }
-
-      const coords = position?.coords;
-      const rawLat = coords?.latitude;
-      const rawLng = coords?.longitude;
-      if (
-        !coords ||
-        !isValidCoordinatePair(rawLat, rawLng) ||
-        (Math.abs(rawLat) < 0.000001 && Math.abs(rawLng) < 0.000001)
-      ) {
-        return { ok: false, ...buildInstallerGpsFailure('GPS_COORDINATE_INVALID') };
-      }
-
-      if (position.timestamp && Date.now() - position.timestamp > 60_000) {
-        return { ok: false, ...buildInstallerGpsFailure('GPS_TIMEOUT') };
-      }
-
-      const lat = Number(rawLat.toFixed(7));
-      const lng = Number(rawLng.toFixed(7));
-      const accuracyMeters =
-        Number.isFinite(coords.accuracy) && coords.accuracy >= 0 ? Math.round(coords.accuracy) : null;
-
-      return {
-        ok: true,
-        position,
-        latitude: lat,
-        longitude: lng,
-        accuracyMeters,
-        usedFallbackAccuracy
-      };
-    })();
-  }
-
-  public async hydrateVerifiedLoginSessionSnapshot(params: {
-    userId: string;
-    sessionId: string;
-    accessToken?: string | null;
-    latitude: number;
-    longitude: number;
-    accuracyMeters?: number | null;
-    lastLocationAt?: string | null;
-    usedFallbackAccuracy?: boolean;
-  }): Promise<void> {
-    if (!params.userId || !params.sessionId || !isValidCoordinatePair(params.latitude, params.longitude)) {
-      return;
-    }
-
-    const lat = Number(params.latitude.toFixed(7));
-    const lng = Number(params.longitude.toFixed(7));
-    const acc =
-      params.accuracyMeters !== undefined && params.accuracyMeters !== null && Number.isFinite(params.accuracyMeters)
-        ? Math.round(params.accuracyMeters)
-        : null;
-
-    this.stopTracking({ silent: true });
-    this.activeUserId = params.userId;
-    this.activeSessionId = params.sessionId;
-    this.explicitAccessToken = params.accessToken || null;
-    this.watchFallbackLowAccuracy = Boolean(params.usedFallbackAccuracy);
-    this.lastSentCoords = { lat, lng, timestampMs: Date.now() };
-    this.hasShownConnectedToastThisSession = true;
-    this.hasShownDeniedToastThisSession = false;
-    this.hasShownSyncToastThisSession = true;
-
-    await this.loadServerTrackingConfig();
-    this.setupLiveConfigSubscription();
-    await this.attachPermissionObserver();
-
-    if (typeof window !== 'undefined') {
-      window.addEventListener('online', this.handleOnlineRecovery);
-    }
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', this.handleVisibilityChange);
-    }
-
-    const syncedIso = params.lastLocationAt || new Date().toISOString();
-    this.emitState({
-      active: true,
-      isBusy: false,
-      errorMessage: null,
-      stage: 'LOCATION_CONNECTED',
-      stageBadge: 'LOCATION CONNECTED',
-      onlineStatus: 'Online',
-      locationStatus: 'Location Fresh',
-      permissionState: 'granted',
-      latitude: lat,
-      longitude: lng,
-      accuracyMeters: acc,
-      lastSyncedAt: syncedIso,
-      queuedPointsCount: this.loadOfflineQueue().length,
-      sessionId: params.sessionId,
-      headline: 'Lokasi Live Tersinkron',
-      detail: `Akurasi ±${acc ?? '?'}m • Terakhir sync ${new Date(syncedIso).toLocaleTimeString('id-ID', {
-        timeZone: 'Asia/Jakarta',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit'
-      })} WIB`
-    });
-
-    this.startHeartbeatLoop();
-    if (this.config.enabled) {
-      this.startPeriodicAutoSyncLoop();
-      this.startGeolocationWatch(!params.usedFallbackAccuracy);
-    }
-  }
-
-  public syncExistingAuthenticatedSession(params: {
-    userId: string;
-    role: string;
-    sessionId?: string | null;
-    accessToken?: string | null;
-    preCapturedPosition?: GeolocationPosition | null;
-    onStageChange?: (stage: InstallerAutoGpsStageKey, label: string) => void;
-  }): Promise<InstallerAutoGpsAuthResult> {
-    return this.performAutomaticInitialGpsSync(params);
-  }
-
-  public performAutomaticInitialGpsSync(params: {
-    userId: string;
-    role: string;
-    sessionId?: string | null;
-    accessToken?: string | null;
-    preCapturedPosition?: GeolocationPosition | null;
-    preSyncedLocation?: {
-      latitude?: number;
-      longitude?: number;
-      accuracy?: number | null;
-      locationStatus?: string;
-      lastLocationAt?: string | null;
-    } | null;
-    onStageChange?: (stage: InstallerAutoGpsStageKey, label: string) => void;
-  }): Promise<InstallerAutoGpsAuthResult> {
-    if (params.role !== 'installer') {
-      return Promise.resolve({ ok: true, sessionId: params.sessionId || null });
-    }
-    if (this.activeAutoAuthPromise) {
-      return this.activeAutoAuthPromise;
-    }
-
-    const execute = async (): Promise<InstallerAutoGpsAuthResult> => {
-      try {
-        if (
-          params.sessionId &&
-          params.preSyncedLocation &&
-          params.preSyncedLocation.locationStatus === 'Location Fresh' &&
-          isValidCoordinatePair(Number(params.preSyncedLocation.latitude), Number(params.preSyncedLocation.longitude))
-        ) {
-          const preLat = Number(Number(params.preSyncedLocation.latitude).toFixed(7));
-          const preLng = Number(Number(params.preSyncedLocation.longitude).toFixed(7));
-          const preAcc =
-            params.preSyncedLocation.accuracy !== undefined &&
-            params.preSyncedLocation.accuracy !== null &&
-            Number.isFinite(Number(params.preSyncedLocation.accuracy))
-              ? Math.round(Number(params.preSyncedLocation.accuracy))
-              : null;
-          await this.hydrateVerifiedLoginSessionSnapshot({
-            userId: params.userId,
-            sessionId: params.sessionId,
-            accessToken: params.accessToken,
-            latitude: preLat,
-            longitude: preLng,
-            accuracyMeters: preAcc,
-            lastLocationAt: params.preSyncedLocation.lastLocationAt || new Date().toISOString()
-          });
-          return {
-            ok: true,
-            sessionId: params.sessionId,
-            latitude: preLat,
-            longitude: preLng,
-            accuracyMeters: preAcc
-          };
-        }
-
-        params.onStageChange?.('checking_permission', INSTALLER_AUTO_GPS_STAGE_LABELS.checking_permission);
-
-        if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-          this.emitState({
-            active: false,
-            isBusy: false,
-            stage: 'LOCATION_ERROR',
-            stageBadge: 'LOCATION ERROR',
-            headline: 'Perangkat Tidak Mendukung GPS',
-            detail: 'Browser atau perangkat ini tidak menyediakan Geolocation API.',
-            permissionState: 'unsupported',
-            locationStatus: 'GPS Disabled'
-          });
-          await this.reportLocationStatus('GPS Disabled', {
-            sessionId: params.sessionId,
-            accessToken: params.accessToken
-          });
-          return buildInstallerGpsFailure('GPS_POSITION_UNAVAILABLE');
-        }
-
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-          return buildInstallerGpsFailure('CONNECTION_ERROR');
-        }
-
-        const perm = await queryLocationPermissionStatus();
-        this.emitState({ permissionState: perm });
-        if (perm === 'denied') {
-          await this.reportLocationStatus('Permission Denied', {
-            sessionId: params.sessionId,
-            accessToken: params.accessToken
-          });
-          this.emitState({
-            active: false,
-            isBusy: false,
-            stage: 'LOCATION_ERROR',
-            stageBadge: 'PERMISSION DENIED',
-            headline: 'Izin Lokasi Ditolak',
-            detail: buildInstallerGpsFailure('GPS_PERMISSION_DENIED').errorMessage || '',
-            locationStatus: 'Permission Denied',
-            permissionState: 'denied'
-          });
-          return buildInstallerGpsFailure('GPS_PERMISSION_DENIED');
-        }
-
-        params.onStageChange?.('acquiring_coordinates', INSTALLER_AUTO_GPS_STAGE_LABELS.acquiring_coordinates);
-        this.emitState({
-          isBusy: true,
-          errorMessage: null,
-          stage: 'GPS_INITIALIZATION',
-          stageBadge: 'GPS VERIFICATION',
-          headline: 'Mengambil Koordinat GPS...',
-          detail: INSTALLER_AUTO_GPS_STAGE_LABELS.acquiring_coordinates
-        });
-
-        let position: GeolocationPosition;
-        let usedFallbackAccuracy = false;
-        if (this.isFreshGeolocationPosition(params.preCapturedPosition)) {
-          position = params.preCapturedPosition;
-        } else {
-          try {
-            position = await this.getCurrentPositionAsync({
-              enableHighAccuracy: true,
-              maximumAge: 0,
-              timeout: 12000
-            });
-          } catch (firstErr: any) {
-            if (firstErr?.code === 1) {
-              await this.reportLocationStatus('Permission Denied', {
-                sessionId: params.sessionId,
-                accessToken: params.accessToken
-              });
-              return buildInstallerGpsFailure('GPS_PERMISSION_DENIED');
-            }
-            usedFallbackAccuracy = true;
-            try {
-              position = await this.getCurrentPositionAsync({
-                enableHighAccuracy: false,
-                maximumAge: 0,
-                timeout: 10000
-              });
-            } catch (fallbackErr: any) {
-              if (fallbackErr?.code === 1) {
-                await this.reportLocationStatus('Permission Denied', {
-                  sessionId: params.sessionId,
-                  accessToken: params.accessToken
-                });
-                return buildInstallerGpsFailure('GPS_PERMISSION_DENIED');
-              }
-              if (fallbackErr?.code === 3) {
-                await this.reportLocationStatus('No Signal', {
-                  sessionId: params.sessionId,
-                  accessToken: params.accessToken
-                });
-                return buildInstallerGpsFailure('GPS_TIMEOUT');
-              }
-              await this.reportLocationStatus('GPS Disabled', {
-                sessionId: params.sessionId,
-                accessToken: params.accessToken
-              });
-              return buildInstallerGpsFailure('GPS_POSITION_UNAVAILABLE');
-            }
-          }
-        }
-
-        const coords = position?.coords;
-        const rawLat = coords?.latitude;
-        const rawLng = coords?.longitude;
-        if (
-          !coords ||
-          !isValidCoordinatePair(rawLat, rawLng) ||
-          (Math.abs(rawLat) < 0.000001 && Math.abs(rawLng) < 0.000001)
-        ) {
-          await this.reportLocationStatus('GPS Disabled', {
-            sessionId: params.sessionId,
-            accessToken: params.accessToken
-          });
-          return buildInstallerGpsFailure('GPS_COORDINATE_INVALID');
-        }
-
-        if (position.timestamp && Date.now() - position.timestamp > 60_000) {
-          await this.reportLocationStatus('GPS Disabled', {
-            sessionId: params.sessionId,
-            accessToken: params.accessToken
-          });
-          return buildInstallerGpsFailure('GPS_TIMEOUT');
-        }
-
-        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-          return buildInstallerGpsFailure('CONNECTION_ERROR');
-        }
-
-        params.onStageChange?.('syncing_maps', INSTALLER_AUTO_GPS_STAGE_LABELS.syncing_maps);
-        this.emitState({
-          stage: 'LOCATION_SYNC',
-          stageBadge: 'MONITORING MAPS SYNC',
-          headline: 'Menyinkronkan ke Monitoring Maps...',
-          detail: INSTALLER_AUTO_GPS_STAGE_LABELS.syncing_maps
-        });
-
-        let resolvedSessionId = String(params.sessionId || this.readSessionFromStorage()?.sessionId || '').trim();
-        if (!resolvedSessionId) {
-          const ensuredRes = await this.ensureBackendTrackingSessionDetailed(params.accessToken);
-          resolvedSessionId = ensuredRes.sessionId || '';
-          if (!resolvedSessionId && ensuredRes.failure) {
-            return ensuredRes.failure;
-          }
-        }
-        if (!resolvedSessionId) {
-          return buildInstallerGpsFailure('TRACKING_SESSION_INIT_FAILED');
-        }
-
-        const lat = Number(rawLat.toFixed(7));
-        const lng = Number(rawLng.toFixed(7));
-        const acc = Number.isFinite(coords.accuracy) && coords.accuracy >= 0 ? Math.round(coords.accuracy) : null;
-        const speed =
-          typeof coords.speed === 'number' && Number.isFinite(coords.speed) && coords.speed >= 0
-            ? Number(coords.speed.toFixed(2))
-            : null;
-        const heading =
-          typeof coords.heading === 'number' && Number.isFinite(coords.heading) && coords.heading >= 0
-            ? Number(coords.heading.toFixed(1))
-            : null;
-        const recordedIso = new Date(position.timestamp || Date.now()).toISOString();
-
-        let syncRes: Response;
-        try {
-          syncRes = await fetch('/api/installer-tracking/location', {
-            method: 'POST',
-            credentials: 'include',
-            headers: this.buildHeaders(params.accessToken),
-            body: JSON.stringify({
-              sessionId: resolvedSessionId,
-              latitude: lat,
-              longitude: lng,
-              accuracy: acc,
-              speed,
-              heading,
-              timestamp: recordedIso
-            })
-          });
-        } catch {
-          return buildInstallerGpsFailure('CONNECTION_ERROR');
-        }
-
-        const syncJson = await syncRes.json().catch(() => null);
-        if (!syncRes.ok) {
-          const mappedReason = normalizeInstallerGpsFailureReason(
-            syncJson?.code || syncJson?.diagnosticCode || 'MONITORING_SYNC_FAILED'
-          );
-          return buildInstallerGpsFailure(mappedReason, {
-            errorMessage: syncJson?.error || undefined,
-            diagnostic: syncJson?.diagnostic || null
-          });
-        }
-
-        if (
-          !syncJson?.success ||
-          !syncJson?.location ||
-          !isValidCoordinatePair(Number(syncJson.location.latitude), Number(syncJson.location.longitude)) ||
-          syncJson.location.locationStatus !== 'Location Fresh'
-        ) {
-          return buildInstallerGpsFailure('MONITORING_SYNC_FAILED', {
-            errorMessage: syncJson?.error || undefined,
-            diagnostic: syncJson?.diagnostic || null
-          });
-        }
-
-        await this.hydrateVerifiedLoginSessionSnapshot({
-          userId: params.userId,
-          sessionId: resolvedSessionId,
-          accessToken: params.accessToken,
-          latitude: lat,
-          longitude: lng,
-          accuracyMeters: acc,
-          lastLocationAt: syncJson.location.lastLocationAt || new Date().toISOString(),
-          usedFallbackAccuracy
-        });
-
-        return {
-          ok: true,
-          sessionId: resolvedSessionId,
-          latitude: lat,
-          longitude: lng,
-          accuracyMeters: acc
-        };
-      } finally {
-        this.activeAutoAuthPromise = null;
-      }
-    };
-
-    this.activeAutoAuthPromise = execute();
-    return this.activeAutoAuthPromise;
+    return this.activeSessionId;
   }
 
   private handleOnlineRecovery = () => {
@@ -1145,8 +362,7 @@ class InstallerGpsTrackingController {
   private async loadServerTrackingConfig(): Promise<void> {
     try {
       const res = await fetch('/api/installer-tracking/config', {
-        credentials: 'include',
-        headers: this.buildHeaders()
+        headers: getAuthHeaders()
       });
       if (res.ok) {
         const json = await res.json().catch(() => null);
@@ -1208,7 +424,23 @@ class InstallerGpsTrackingController {
 
     const perm = await queryLocationPermissionStatus();
     this.emitState({ permissionState: perm });
-    await this.attachPermissionObserver();
+
+    try {
+      if (!this.permissionStatusObj && navigator.permissions?.query) {
+        this.permissionStatusObj = await navigator.permissions.query({
+          name: 'geolocation' as PermissionName
+        });
+        this.permissionStatusObj.onchange = () => {
+          const nextPerm = this.permissionStatusObj?.state || 'prompt';
+          this.emitState({ permissionState: nextPerm });
+          if (nextPerm === 'denied') {
+            this.handlePermissionDenied();
+          } else if (nextPerm === 'granted' && this.snapshot.active && this.watchId === null) {
+            this.startGeolocationWatch();
+          }
+        };
+      }
+    } catch {}
 
     // Never repeatedly trigger OS prompt if already denied
     if (perm === 'denied') {
@@ -1313,7 +545,7 @@ class InstallerGpsTrackingController {
     // so browsers preserve user-gesture activation for permission prompts.
     const highAccuracyPromise = this.getCurrentPositionAsync({
       enableHighAccuracy: true,
-      maximumAge: 0,
+      maximumAge: 5000,
       timeout: 12000
     });
 
@@ -1360,7 +592,7 @@ class InstallerGpsTrackingController {
           usedFallbackAccuracy = true;
           position = await this.getCurrentPositionAsync({
             enableHighAccuracy: false,
-            maximumAge: 0,
+            maximumAge: 30000,
             timeout: 12000
           });
         }
@@ -1565,8 +797,7 @@ class InstallerGpsTrackingController {
       const postLocation = async (sessionIdToSend: string) => {
         return fetch('/api/installer-tracking/location', {
           method: 'POST',
-          credentials: 'include',
-          headers: this.buildHeaders(),
+          headers: getAuthHeaders(),
           body: JSON.stringify({ ...point, sessionId: sessionIdToSend })
         });
       };
@@ -1650,8 +881,7 @@ class InstallerGpsTrackingController {
     try {
       const res = await fetch('/api/installer-tracking/location/batch', {
         method: 'POST',
-        credentials: 'include',
-        headers: this.buildHeaders(),
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           sessionId: this.activeSessionId,
           points: queue
@@ -1676,20 +906,15 @@ class InstallerGpsTrackingController {
     }
   }
 
-  private async reportLocationStatus(
-    locationStatus: InstallerLocationStatus,
-    overrides?: { sessionId?: string | null; accessToken?: string | null }
-  ): Promise<void> {
-    const targetSessionId = String(overrides?.sessionId || this.activeSessionId || '').trim();
-    if (!targetSessionId) return;
+  private async reportLocationStatus(locationStatus: InstallerLocationStatus): Promise<void> {
+    if (!this.activeSessionId) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     try {
       await fetch('/api/installer-tracking/session/status', {
         method: 'POST',
-        credentials: 'include',
-        headers: this.buildHeaders(overrides?.accessToken),
+        headers: getAuthHeaders(),
         body: JSON.stringify({
-          sessionId: targetSessionId,
+          sessionId: this.activeSessionId,
           locationStatus
         })
       });
@@ -1745,8 +970,7 @@ class InstallerGpsTrackingController {
     try {
       const res = await fetch('/api/installer-tracking/heartbeat', {
         method: 'POST',
-        credentials: 'include',
-        headers: this.buildHeaders(),
+        headers: getAuthHeaders(),
         body: JSON.stringify({
           sessionId: this.activeSessionId,
           locationStatus: this.snapshot.locationStatus
@@ -1792,7 +1016,6 @@ class InstallerGpsTrackingController {
 
     this.activeUserId = null;
     this.activeSessionId = null;
-    this.explicitAccessToken = null;
     this.lastSentCoords = null;
 
     if (!options?.silent) {

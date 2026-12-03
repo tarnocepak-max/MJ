@@ -4,12 +4,12 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Info,
+  Loader2,
   MessageCircle,
   Settings,
   X,
   XCircle
 } from 'lucide-react';
-import { RocketLoadingToast } from '../common/animations/RocketLoadingToast';
 import type { ToastItem } from '../../context/ToastContext';
 
 interface NotificationToastProps {
@@ -128,7 +128,7 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
     },
     assignment: {
       boxClass:
-        'bg-[var(--theme-primary-softer)] dark:bg-[#8648F5]/25 text-[var(--theme-primary-deep)] dark:text-[#D9C7FF] border border-[var(--theme-border)] dark:border-[#8648F5]/25',
+        'bg-[#F0EDFF] dark:bg-[#8648F5]/25 text-[#5145A6] dark:text-[#D9C7FF] border border-[#DCE3F2] dark:border-[#8648F5]/25',
       icon: <ClipboardCheck className="w-4 h-4" strokeWidth={2.2} />
     },
     chat: {
@@ -138,18 +138,17 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
     },
     system: {
       boxClass:
-        'bg-[var(--theme-secondary-soft)] dark:bg-[#8648F5]/25 text-[var(--theme-primary-deep)] dark:text-[#D9C7FF] border border-[var(--theme-primary-border)] dark:border-[#8648F5]/25',
+        'bg-[#DDF4F4] dark:bg-[#8648F5]/25 text-[#2E7D8B] dark:text-[#D9C7FF] border border-[#BDE4E8] dark:border-[#8648F5]/25',
       icon: <Settings className="w-4 h-4" strokeWidth={2.2} />
     },
     loading: {
       boxClass:
-        'bg-[#261442]/10 dark:bg-[#261442]/85 text-[var(--theme-primary)] dark:text-[#DAB9FF] border border-[#A380FE]/30 dark:border-[#A380FE]/40',
-      icon: <RocketLoadingToast size="pill" />
+        'bg-[#F0EDFF] dark:bg-[#8648F5]/25 text-[#6657C8] dark:text-[#D9C7FF] border border-[#DCE3F2] dark:border-[#8648F5]/25',
+      icon: <Loader2 className="w-4 h-4 animate-spin" strokeWidth={2.2} />
     }
   };
 
   const currentIcon = iconConfig[category];
-  const isLoadingToast = category === 'loading';
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
@@ -219,20 +218,14 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
       }
       className={`mj-ios-toast ${
         item.exiting ? 'mj-ios-toast-exit' : 'mj-ios-toast-enter'
-      } ${
-        isLoadingToast
-          ? 'mj-ios-toast-loading mx-auto sm:ml-auto sm:mr-0 w-full max-w-[264px] sm:max-w-[274px] rounded-[12px] px-2.5 py-1.5'
-          : 'rounded-[15px] px-3 py-2.5'
-      } group pointer-events-auto relative text-[var(--theme-text-primary)] dark:text-[#F5EEFF] select-none ${
+      } group pointer-events-auto relative rounded-[15px] px-3 py-2.5 text-[#26364A] dark:text-[#F5EEFF] select-none ${
         hasAction ? 'cursor-pointer active:scale-[0.985] transition-transform' : ''
       }`}
     >
-      <div className={`flex items-start ${isLoadingToast ? 'gap-2' : 'gap-2.5'}`}>
-        {/* App / Category Icon */}
+      <div className="flex items-start gap-2.5">
+        {/* Compact 32px App / Category Icon */}
         <div
-          className={`${
-            isLoadingToast ? 'w-6 h-6 rounded-[8px]' : 'w-8 h-8 rounded-[10px]'
-          } shrink-0 flex items-center justify-center mt-0.5 ${currentIcon.boxClass}`}
+          className={`w-8 h-8 rounded-[10px] shrink-0 flex items-center justify-center mt-0.5 ${currentIcon.boxClass}`}
           aria-hidden="true"
         >
           {currentIcon.icon}
@@ -241,19 +234,11 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
         {/* Minimal Horizontal iOS Content */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2">
-            <span
-              className={`${
-                isLoadingToast ? 'text-[11.5px] font-semibold' : 'text-[12.5px] font-bold'
-              } leading-tight text-[var(--theme-text-primary)] dark:text-white truncate`}
-            >
+            <span className="text-[12.5px] font-bold leading-tight text-[#26364A] dark:text-white truncate">
               {displayTitle}
             </span>
             <div className="flex items-center gap-1 shrink-0">
-              <span
-                className={`${
-                  isLoadingToast ? 'text-[9.5px]' : 'text-[10.5px]'
-                } font-medium text-[var(--theme-text-muted)] dark:text-[#BFB2DC] leading-none tabular-nums`}
-              >
+              <span className="text-[10.5px] font-medium text-[#8492A5] dark:text-[#BFB2DC] leading-none tabular-nums">
                 {relativeTime}
               </span>
               <button
@@ -263,26 +248,20 @@ export const NotificationToast: React.FC<NotificationToastProps> = ({
                   onDismiss(item.id);
                 }}
                 aria-label="Tutup notifikasi"
-                className={`${
-                  isLoadingToast ? 'w-3.5 h-3.5' : 'w-4 h-4'
-                } -mr-0.5 rounded-full flex items-center justify-center text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] hover:bg-[var(--theme-primary-soft)] dark:text-[#BFB2DC]/75 dark:hover:text-white dark:hover:bg-white/15 transition-colors cursor-pointer`}
+                className="w-4 h-4 -mr-0.5 rounded-full flex items-center justify-center text-[#8492A5] hover:text-[#26364A] hover:bg-[#EAE8FF] dark:text-[#BFB2DC]/75 dark:hover:text-white dark:hover:bg-white/15 transition-colors cursor-pointer"
               >
-                <X className={isLoadingToast ? 'w-2.5 h-2.5' : 'w-3 h-3'} strokeWidth={2.2} />
+                <X className="w-3 h-3" strokeWidth={2.2} />
               </button>
             </div>
           </div>
 
-          <p
-            className={`${
-              isLoadingToast ? 'text-[10.5px] leading-[1.3]' : 'text-[11.5px] leading-[1.35]'
-            } text-[var(--theme-text-secondary)] dark:text-[#DDD4F2] line-clamp-2 break-words mt-0.5`}
-          >
+          <p className="text-[11.5px] leading-[1.35] text-[#52647A] dark:text-[#DDD4F2] line-clamp-2 break-words mt-0.5">
             {item.message}
           </p>
 
           {item.actionLabel && item.onAction && (
             <div className="mt-0.5 flex items-center gap-3">
-              <span className="text-[11px] font-semibold text-[var(--theme-primary-deep)] dark:text-[#C9A8FF] hover:underline">
+              <span className="text-[11px] font-semibold text-[#5145A6] dark:text-[#C9A8FF] hover:underline">
                 {item.actionLabel}
               </span>
             </div>

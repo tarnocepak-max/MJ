@@ -1,5 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Ticket } from '../../types/index.ts';
 import {
@@ -7,11 +6,15 @@ import {
   AlertTriangle,
   X,
   CheckCircle2,
-  Lock
+  Database,
+  Lock,
+  Building2,
+  Calendar,
+  MapPin,
+  UserCheck
 } from 'lucide-react';
+import { useToast } from '../../context/ToastContext';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
-import { useModalLayer } from '../../hooks/useModalLayer';
-import type { SoftDeleteOperationState } from '../../services/supabaseDb';
 
 interface ManagementDataDeleteModalProps {
   isOpen: boolean;
@@ -31,16 +34,13 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
   onSuccess
 }) => {
   const { currentUser, deleteTicket, bulkDeleteTickets } = useApp();
+  const { toast } = useToast();
 
   const [reason, setReason] = useState('');
   const [confirmPhrase, setConfirmPhrase] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [progressOp, setProgressOp] = useState<SoftDeleteOperationState | null>(null);
-  const [progressLabel, setProgressLabel] = useState<string>('');
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const vv = useVisualViewportModal(isOpen, dialogRef);
-  const layerZ = useModalLayer(isOpen, { tier: 'confirm' });
+  const vv = useVisualViewportModal(isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -48,19 +48,8 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
       setConfirmPhrase('');
       setError(null);
       setIsSubmitting(false);
-      setProgressOp(null);
-      setProgressLabel('');
     }
   }, [isOpen, ticket?.id, selectedTickets.length]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSubmitting) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, isSubmitting, onClose]);
 
   if (!isOpen) return null;
 
@@ -91,27 +80,18 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
     try {
       if (isBulk) {
         const ids = selectedTickets.map(t => t.id);
-        const resumeOpId =
-          progressOp && (progressOp.status === 'processing' || progressOp.status === 'preparing')
-            ? progressOp.operationId
-            : undefined;
-        const res = await bulkDeleteTickets(ids, reason.trim(), {
-          operationId: resumeOpId,
-          onProgress: (op, label) => {
-            setProgressOp(op);
-            setProgressLabel(label);
-          }
-        });
+        const res = await bulkDeleteTickets(ids, reason.trim());
         if (res.success) {
+          toast.success(`Berhasil menghapus ${res.count || ids.length} Work Order.`, 'Hapus WO Berhasil');
           onSuccess?.();
           onClose();
         } else {
-          if (res.operation) setProgressOp(res.operation);
           setError(res.error || 'Gagal menghapus daftar Work Order.');
         }
       } else if (ticket) {
         const res = await deleteTicket(ticket.id, reason.trim(), false);
         if (res.success) {
+          toast.success(`Work Order ${ticket.woNumber} berhasil dihapus.`, 'Hapus WO Berhasil');
           onSuccess?.();
           onClose();
         } else {
@@ -125,22 +105,12 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
     }
   };
 
-  const modalContent = (
+  return (
     <div
-      style={{
-        zIndex: layerZ,
-        ...(vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : {})
-      }}
-      className="fixed inset-0 flex items-end sm:items-center justify-center bg-slate-950/75 p-0 sm:p-4 backdrop-blur-xs animate-in fade-in"
-      onClick={() => {
-        if (!isSubmitting) onClose();
-      }}
+      style={vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : undefined}
+      className="fixed inset-0 z-70 flex items-end sm:items-center justify-center bg-slate-950/75 p-0 sm:p-4 backdrop-blur-xs animate-in fade-in"
     >
       <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        onClick={e => e.stopPropagation()}
         style={vv.isKeyboardOpen ? { maxHeight: `${Math.max(280, vv.viewportHeight - 16)}px` } : undefined}
         className="bg-white dark:bg-slate-900 rounded-t-[24px] sm:rounded-2xl shadow-2xl border border-rose-200 dark:border-rose-900/80 w-full max-w-lg max-h-[92dvh] flex flex-col overflow-hidden"
       >
@@ -286,28 +256,6 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
                 />
               </div>
 
-              {progressOp && (
-                <div className="p-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl space-y-1.5">
-                  <div className="flex items-center justify-between text-[11px] font-bold text-slate-800 dark:text-slate-200">
-                    <span>{progressLabel || progressOp.stageLabel}</span>
-                    <span className="font-mono">
-                      {progressOp.processedCount}/{progressOp.totalCount} WO
-                    </span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                    <div
-                      className="h-full bg-rose-600 transition-all duration-300"
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round(((progressOp.processedCount || 0) / Math.max(1, progressOp.totalCount)) * 100)
-                        )}%`
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-
               {error && (
                 <div className="p-2.5 bg-rose-50 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-xl text-xs flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -319,7 +267,7 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
         </div>
 
         {/* Modal Actions */}
-        <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/50 border-t border-slate-200 dark:border-slate-800 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/50 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
@@ -333,24 +281,14 @@ export const ManagementDataDeleteModal: React.FC<ManagementDataDeleteModalProps>
               type="button"
               onClick={handleExecuteDelete}
               disabled={isSubmitting || !reason.trim() || confirmPhrase.trim().toUpperCase() !== 'HAPUS'}
-              className="px-4 py-2 min-h-[44px] sm:min-h-0 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+              className="px-4 py-2 min-h-[44px] sm:min-h-0 bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>
-                {isSubmitting
-                  ? progressOp
-                    ? `Memproses ${progressOp.processedCount}/${progressOp.totalCount}...`
-                    : 'Memproses...'
-                  : progressOp && (progressOp.status === 'processing' || progressOp.status === 'preparing')
-                  ? 'Lanjutkan Hapus WO'
-                  : 'Konfirmasi Hapus WO'}
-              </span>
+              <span>{isSubmitting ? 'Memproses...' : 'Konfirmasi Hapus WO'}</span>
             </button>
           )}
         </div>
       </div>
     </div>
   );
-
-  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

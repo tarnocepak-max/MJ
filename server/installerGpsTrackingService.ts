@@ -197,15 +197,13 @@ export async function getEffectiveGpsTrackingConfig(): Promise<GpsTrackingConfig
     if (isSupabaseMode()) {
       const client = getSupabaseBackendClient();
       if (client) {
-        const { data, error } = await client
+        const { data } = await client
           .from('app_settings')
-          .select('setting_value')
-          .eq('setting_key', 'gps_tracking_config')
+          .select('value')
+          .eq('key', 'gps_tracking_config')
           .maybeSingle();
-        if (error) {
-          console.warn('[InstallerGPS] Failed loading gps_tracking_config from app_settings:', error.message);
-        } else if (data?.setting_value) {
-          return normalizeGpsTrackingConfig(data.setting_value);
+        if (data?.value) {
+          return normalizeGpsTrackingConfig(data.value);
         }
       }
     }
@@ -512,99 +510,12 @@ async function resolveTrackingViewForInstaller(
   return buildInstallerLiveLocationView(installerUser, session, currentLoc, config);
 }
 
-export type TrackingSessionErrorCode =
-  | 'TRACKING_SESSION_INSERT_FAILED'
-  | 'TRACKING_SESSION_INIT_FAILED'
-  | 'RLS_PERMISSION_DENIED'
-  | 'SCHEMA_NOT_INITIALIZED'
-  | 'MONITORING_SYNC_FAILED'
-  | 'GPS_COORDINATE_INVALID'
-  | 'DATABASE_UNAVAILABLE';
-
-export interface TrackingPgDiagnostic {
-  code: string | null;
-  message: string;
-  details: string | null;
-  hint: string | null;
-}
-
-export interface CreateInstallerTrackingSessionResult {
-  success: boolean;
-  session: InstallerSessionRecord | null;
-  code?: TrackingSessionErrorCode;
-  message?: string;
-  failedOperation?: string;
-  pgError?: TrackingPgDiagnostic;
-}
-
-function extractPgDiagnostic(err: any): TrackingPgDiagnostic {
-  return {
-    code: err?.code !== undefined && err?.code !== null ? String(err.code) : null,
-    message: err?.message ? String(err.message) : String(err || 'Database error'),
-    details: err?.details ? String(err.details) : null,
-    hint: err?.hint ? String(err.hint) : null
-  };
-}
-
-function classifyTrackingDbFailure(
-  err: any,
-  defaultCode: TrackingSessionErrorCode,
-  failedOperation: string
-): {
-  code: TrackingSessionErrorCode;
-  message: string;
-  failedOperation: string;
-  pgError: TrackingPgDiagnostic;
-} {
-  const pgError = extractPgDiagnostic(err);
-  const pgCode = (pgError.code || '').toUpperCase();
-  const msgLower = pgError.message.toLowerCase();
-
-  let code: TrackingSessionErrorCode = defaultCode;
-  if (
-    pgCode === '42501' ||
-    msgLower.includes('row-level security') ||
-    msgLower.includes('permission denied')
-  ) {
-    code = 'RLS_PERMISSION_DENIED';
-  } else if (
-    pgCode === '42P01' ||
-    pgCode === '42703' ||
-    pgCode === 'PGRST205' ||
-    pgCode === 'PGRST202' ||
-    msgLower.includes('does not exist') ||
-    msgLower.includes('schema cache')
-  ) {
-    code = 'SCHEMA_NOT_INITIALIZED';
-  }
-
-  let message: string;
-  if (code === 'RLS_PERMISSION_DENIED') {
-    message = `Akses database PostgreSQL ditolak oleh kebijakan RLS/privileges (${pgError.code || '42501'}): ${pgError.message}`;
-  } else if (code === 'SCHEMA_NOT_INITIALIZED') {
-    message = `Skema tabel/RPC Live GPS Installer belum tersedia pada Supabase PostgreSQL (${pgError.code || 'SCHEMA_MISSING'}): ${pgError.message}`;
-  } else if (code === 'MONITORING_SYNC_FAILED') {
-    message = `Gagal menyinkronkan koordinat GPS ke Monitoring Maps pada database PostgreSQL${pgError.code ? ` (${pgError.code})` : ''}: ${pgError.message}`;
-  } else if (code === 'TRACKING_SESSION_INSERT_FAILED') {
-    message = `Gagal menyimpan sesi GPS Installer ke tabel installer_sessions${pgError.code ? ` (${pgError.code})` : ''}: ${pgError.message}`;
-  } else {
-    message = `Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL${pgError.code ? ` (${pgError.code})` : ''}: ${pgError.message}`;
-  }
-
-  return {
-    code,
-    message,
-    failedOperation,
-    pgError
-  };
-}
-
 /**
  * Called automatically when an Installer logs in successfully.
  * Supersedes previous active sessions for this Installer (multi-device isolation)
  * so only the active login session's coordinates are tracked without device mixing.
  */
-export async function createInstallerTrackingSessionDetailed(params: {
+export async function createInstallerTrackingSession(params: {
   installer: {
     id: string;
     name: string;
@@ -617,84 +528,17 @@ export async function createInstallerTrackingSessionDetailed(params: {
   sessionId: string;
   deviceId?: string;
   userAgent?: string;
-}): Promise<CreateInstallerTrackingSessionResult> {
+}): Promise<InstallerSessionRecord | null> {
   if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
-    return {
-      success: false,
-      session: null,
-      code: 'DATABASE_UNAVAILABLE',
-      message: 'Database authoritative Supabase tidak tersedia.',
-      failedOperation: 'CREATE_INSTALLER_TRACKING_SESSION'
-    };
-  }
-
-  const cleanInstallerId = String(params.installer?.id || '').trim();
-  const cleanSessionId = String(params.sessionId || '').trim();
-  if (!cleanInstallerId || !cleanSessionId) {
-    return {
-      success: false,
-      session: null,
-      code: 'TRACKING_SESSION_INIT_FAILED',
-      message: 'Identitas Installer atau sessionId tidak valid untuk inisialisasi sesi tracking GPS.',
-      failedOperation: 'VALIDATE_TRACKING_SESSION_INPUT'
-    };
+    return null;
   }
 
   const nowIso = new Date().toISOString();
-
-  // Idempotency guard: if this exact sessionId is already active for this Installer, reuse it without creating duplicates.
-  const existingLoad = await loadAuthoritativeInstallerSessionDetailed(cleanSessionId);
-  if (
-    existingLoad.error &&
-    !isLocalJsonModeAllowed()
-  ) {
-    const failure = classifyTrackingDbFailure(
-      existingLoad.error,
-      'TRACKING_SESSION_INIT_FAILED',
-      'LOOKUP_INSTALLER_SESSION'
-    );
-    console.error('[InstallerGPS] Failed querying installer_sessions:', {
-      installerId: cleanInstallerId,
-      sessionId: cleanSessionId,
-      ...failure
-    });
-    return { success: false, session: null, ...failure };
-  }
-
-  const existingSameSession = existingLoad.session;
-  if (
-    existingSameSession &&
-    existingSameSession.installerId === cleanInstallerId &&
-    existingSameSession.sessionStatus === 'active'
-  ) {
-    existingSameSession.lastHeartbeatAt = nowIso;
-    existingSameSession.onlineStatus = 'Online';
-    existingSameSession.updatedAt = nowIso;
-    upsertRuntimeSessionCache(existingSameSession);
-    if (isSupabaseMode()) {
-      const client = getSupabaseBackendClient();
-      if (client) {
-        try {
-          await client
-            .from('installer_sessions')
-            .update({
-              last_heartbeat_at: nowIso,
-              online_status: 'Online',
-              updated_at: nowIso
-            })
-            .eq('session_id', cleanSessionId)
-            .eq('installer_id', cleanInstallerId);
-        } catch {}
-      }
-    }
-    return { success: true, session: existingSameSession };
-  }
-
   const recordId = `inst_sess_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
   const newSession: InstallerSessionRecord = {
     id: recordId,
-    installerId: cleanInstallerId,
-    sessionId: cleanSessionId,
+    installerId: params.installer.id,
+    sessionId: params.sessionId,
     deviceId: params.deviceId,
     userAgent: params.userAgent,
     loginAt: nowIso,
@@ -710,20 +554,10 @@ export async function createInstallerTrackingSessionDetailed(params: {
 
   if (isSupabaseMode()) {
     const client = getSupabaseBackendClient();
-    if (!client) {
-      if (!isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          session: null,
-          code: 'DATABASE_UNAVAILABLE',
-          message: 'Koneksi Supabase client backend tidak tersedia.',
-          failedOperation: 'INIT_SUPABASE_CLIENT'
-        };
-      }
-    } else {
+    if (client) {
       try {
         // Supersede older active sessions for same installer so multi-device never mixes coords
-        const { error: supersedeErr } = await client
+        await client
           .from('installer_sessions')
           .update({
             session_status: 'superseded',
@@ -731,23 +565,10 @@ export async function createInstallerTrackingSessionDetailed(params: {
             logout_at: nowIso,
             updated_at: nowIso
           })
-          .eq('installer_id', cleanInstallerId)
+          .eq('installer_id', params.installer.id)
           .eq('session_status', 'active');
-        if (supersedeErr) {
-          console.warn('[InstallerGPS] Failed superseding prior installer sessions:', supersedeErr.message);
-          if (!isLocalJsonModeAllowed()) {
-            const supFail = classifyTrackingDbFailure(
-              supersedeErr,
-              'TRACKING_SESSION_INIT_FAILED',
-              'SUPERSEDE_PRIOR_INSTALLER_SESSIONS'
-            );
-            if (supFail.code === 'RLS_PERMISSION_DENIED' || supFail.code === 'SCHEMA_NOT_INITIALIZED') {
-              return { success: false, session: null, ...supFail };
-            }
-          }
-        }
 
-        const { error: insErr } = await client.from('installer_sessions').insert([
+        await client.from('installer_sessions').insert([
           {
             id: newSession.id,
             installer_id: newSession.installerId,
@@ -766,72 +587,25 @@ export async function createInstallerTrackingSessionDetailed(params: {
           }
         ]);
 
-        if (insErr) {
-          // Concurrency / retry idempotency: if session_id already exists for this installer, reuse cleanly
-          if (String(insErr.code || '') === '23505') {
-            const retryLoad = await loadAuthoritativeInstallerSessionDetailed(cleanSessionId);
-            if (
-              retryLoad.session &&
-              retryLoad.session.installerId === cleanInstallerId &&
-              retryLoad.session.sessionStatus === 'active'
-            ) {
-              upsertRuntimeSessionCache(retryLoad.session);
-              return { success: true, session: retryLoad.session };
-            }
-          }
-
-          const failure = classifyTrackingDbFailure(
-            insErr,
-            'TRACKING_SESSION_INSERT_FAILED',
-            'INSERT_INSTALLER_SESSION'
-          );
-          console.error('[InstallerGPS] Failed inserting installer_sessions row:', {
-            installerId: cleanInstallerId,
-            sessionId: cleanSessionId,
-            pgCode: failure.pgError.code,
-            pgMessage: failure.pgError.message,
-            pgDetails: failure.pgError.details,
-            pgHint: failure.pgError.hint
-          });
-          if (!isLocalJsonModeAllowed()) {
-            return { success: false, session: null, ...failure };
-          }
-        }
-
         // Keep historical last coordinates inactive until fresh GPS coordinates from this session arrive
-        const { error: deactivateLocErr } = await client
+        await client
           .from('installer_current_locations')
           .update({
             is_active: false,
             location_status: 'Location Stale',
             updated_at: nowIso
           })
-          .eq('installer_id', cleanInstallerId);
-        if (deactivateLocErr) {
-          console.warn('[InstallerGPS] Failed marking prior current location inactive:', deactivateLocErr.message);
-        }
+          .eq('installer_id', params.installer.id);
       } catch (err: any) {
-        const failure = classifyTrackingDbFailure(
-          err,
-          'TRACKING_SESSION_INIT_FAILED',
-          'CREATE_INSTALLER_TRACKING_SESSION'
-        );
-        console.error('[InstallerGPS] Supabase createInstallerTrackingSession exception:', {
-          installerId: cleanInstallerId,
-          sessionId: cleanSessionId,
-          ...failure
-        });
-        if (!isLocalJsonModeAllowed()) {
-          return { success: false, session: null, ...failure };
-        }
+        console.warn('[InstallerGPS] Supabase createInstallerTrackingSession warning:', err?.message || err);
       }
     }
   }
 
-  // Mirror in runtime cache so SSE / MonitoringMaps stay in sync with persisted Supabase state
+  // Always mirror in runtime cache so SSE / MonitoringMaps stay reliable even if Supabase tables are unavailable
   const stores = ensureLocalTrackingStores();
   stores.sessions.forEach(s => {
-    if (s.installerId === cleanInstallerId && s.sessionStatus === 'active') {
+    if (s.installerId === params.installer.id && s.sessionStatus === 'active') {
       s.sessionStatus = 'superseded';
       s.onlineStatus = 'Offline';
       s.logoutAt = nowIso;
@@ -839,7 +613,7 @@ export async function createInstallerTrackingSessionDetailed(params: {
     }
   });
   upsertRuntimeSessionCache(newSession);
-  const existingLoc = stores.currentLocations.find(c => c.installerId === cleanInstallerId);
+  const existingLoc = stores.currentLocations.find(c => c.installerId === params.installer.id);
   if (existingLoc) {
     existingLoc.isActive = false;
     existingLoc.locationStatus = 'Location Stale';
@@ -850,30 +624,12 @@ export async function createInstallerTrackingSessionDetailed(params: {
     saveDatabaseToDisk();
   }
 
-  const view = await resolveTrackingViewForInstaller(cleanInstallerId, cleanSessionId, params.installer);
+  const view = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
   if (view) {
     broadcastSupabaseChange('installer_tracking', 'UPSERT', view);
   }
 
-  return { success: true, session: newSession };
-}
-
-export async function createInstallerTrackingSession(params: {
-  installer: {
-    id: string;
-    name: string;
-    username: string;
-    phone?: string;
-    contractor?: string;
-    contractorId?: string;
-    area?: string;
-  };
-  sessionId: string;
-  deviceId?: string;
-  userAgent?: string;
-}): Promise<InstallerSessionRecord | null> {
-  const res = await createInstallerTrackingSessionDetailed(params);
-  return res.session;
+  return newSession;
 }
 
 export async function ensureInstallerTrackingSession(params: {
@@ -893,153 +649,15 @@ export async function ensureInstallerTrackingSession(params: {
   success: boolean;
   session: InstallerSessionRecord | null;
   view: InstallerLiveLocationView | null;
-  code?: TrackingSessionErrorCode;
-  message?: string;
-  failedOperation?: string;
-  pgError?: TrackingPgDiagnostic;
 }> {
-  const loaded = await loadAuthoritativeInstallerSessionDetailed(params.sessionId);
-  if (loaded.error && !isLocalJsonModeAllowed()) {
-    const failure = classifyTrackingDbFailure(
-      loaded.error,
-      'TRACKING_SESSION_INIT_FAILED',
-      'LOOKUP_INSTALLER_SESSION'
-    );
-    return {
-      success: false,
-      session: null,
-      view: null,
-      ...failure
-    };
-  }
-  const existing = loaded.session;
+  const existing = await loadAuthoritativeInstallerSession(params.sessionId);
   if (existing && existing.installerId === params.installer.id && existing.sessionStatus === 'active') {
     const view = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
     return { success: true, session: existing, view };
   }
-  const created = await createInstallerTrackingSessionDetailed(params);
-  if (!created.success || !created.session) {
-    return {
-      success: false,
-      session: null,
-      view: null,
-      code: created.code || 'TRACKING_SESSION_INIT_FAILED',
-      message: created.message || 'Gagal menginisialisasi sesi Live GPS Installer.',
-      failedOperation: created.failedOperation || 'CREATE_INSTALLER_TRACKING_SESSION',
-      pgError: created.pgError
-    };
-  }
+  const created = await createInstallerTrackingSession(params);
   const view = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
-  return { success: true, session: created.session, view };
-}
-
-/**
- * Rebinds an already GPS-verified active Installer tracking session to a rotated auth session ID
- * (e.g., when completing login after pre-login GPS verification or page refresh) without inserting
- * a duplicate row in installer_sessions.
- */
-export async function rebindVerifiedTrackingSessionId(params: {
-  installerId: string;
-  previousSessionId: string;
-  newSessionId: string;
-}): Promise<InstallerSessionRecord | null> {
-  const prevId = String(params.previousSessionId || '').trim();
-  const nextId = String(params.newSessionId || '').trim();
-  if (!prevId || !nextId) return null;
-
-  const existing = await loadAuthoritativeInstallerSession(prevId);
-  if (!existing || existing.installerId !== params.installerId || existing.sessionStatus !== 'active') {
-    return null;
-  }
-  const hasLocationTimestamp = Boolean(
-    existing.lastLocationAt && !Number.isNaN(new Date(existing.lastLocationAt).getTime())
-  );
-  if (!hasLocationTimestamp || existing.locationStatus !== 'Location Fresh') {
-    return null;
-  }
-
-  if (prevId === nextId) {
-    return existing;
-  }
-
-  const nowIso = new Date().toISOString();
-
-  if (isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { error: sessErr } = await client
-          .from('installer_sessions')
-          .update({
-            session_id: nextId,
-            last_heartbeat_at: nowIso,
-            online_status: 'Online',
-            updated_at: nowIso
-          })
-          .eq('session_id', prevId)
-          .eq('installer_id', params.installerId)
-          .eq('session_status', 'active');
-        if (sessErr) {
-          console.warn('[InstallerGPS] Failed rebinding installer_sessions session_id:', sessErr.message);
-          if (!isLocalJsonModeAllowed()) return null;
-        }
-        await client
-          .from('installer_current_locations')
-          .update({
-            session_id: nextId,
-            updated_at: nowIso
-          })
-          .eq('installer_id', params.installerId)
-          .eq('session_id', prevId);
-      } catch (err: any) {
-        console.warn('[InstallerGPS] rebindVerifiedTrackingSessionId warning:', err?.message || err);
-        if (!isLocalJsonModeAllowed()) return null;
-      }
-    }
-  }
-
-  const stores = ensureLocalTrackingStores();
-  const s = stores.sessions.find(
-    row => row.sessionId === prevId && row.installerId === params.installerId && row.sessionStatus === 'active'
-  );
-  if (s) {
-    s.sessionId = nextId;
-    s.lastHeartbeatAt = nowIso;
-    s.onlineStatus = 'Online';
-    s.updatedAt = nowIso;
-  } else {
-    upsertRuntimeSessionCache({
-      ...existing,
-      sessionId: nextId,
-      lastHeartbeatAt: nowIso,
-      onlineStatus: 'Online',
-      updatedAt: nowIso
-    });
-  }
-  const curLoc = stores.currentLocations.find(
-    row => row.installerId === params.installerId && row.sessionId === prevId
-  );
-  if (curLoc) {
-    curLoc.sessionId = nextId;
-    curLoc.updatedAt = nowIso;
-  }
-
-  if (isLocalJsonModeAllowed()) {
-    saveDatabaseToDisk();
-  }
-
-  const updated = (await loadAuthoritativeInstallerSession(nextId)) || {
-    ...existing,
-    sessionId: nextId,
-    lastHeartbeatAt: nowIso,
-    onlineStatus: 'Online',
-    updatedAt: nowIso
-  };
-  const view = await resolveTrackingViewForInstaller(params.installerId, nextId);
-  if (view) {
-    broadcastSupabaseChange('installer_tracking', 'UPSERT', view);
-  }
-  return updated;
+  return { success: Boolean(created), session: created, view };
 }
 
 /**
@@ -1135,9 +753,9 @@ export async function endInstallerTrackingSession(params: {
   return true;
 }
 
-async function loadAuthoritativeInstallerSessionDetailed(
+async function loadAuthoritativeInstallerSession(
   sessionId: string
-): Promise<{ session: InstallerSessionRecord | null; error?: any }> {
+): Promise<InstallerSessionRecord | null> {
   if (isSupabaseMode()) {
     const client = getSupabaseBackendClient();
     if (client) {
@@ -1147,29 +765,16 @@ async function loadAuthoritativeInstallerSessionDetailed(
           .select('*')
           .eq('session_id', sessionId)
           .maybeSingle();
-        if (error) {
-          return { session: null, error };
-        }
-        if (data) {
+        if (!error && data) {
           const mapped = mapRowToInstallerSession(data);
           upsertRuntimeSessionCache(mapped);
-          return { session: mapped };
+          return mapped;
         }
-        return { session: null };
-      } catch (err: any) {
-        return { session: null, error: err };
-      }
+      } catch {}
     }
   }
   const stores = ensureLocalTrackingStores();
-  return { session: stores.sessions.find(s => s.sessionId === sessionId) || null };
-}
-
-async function loadAuthoritativeInstallerSession(
-  sessionId: string
-): Promise<InstallerSessionRecord | null> {
-  const res = await loadAuthoritativeInstallerSessionDetailed(sessionId);
-  return res.session;
+  return stores.sessions.find(s => s.sessionId === sessionId) || null;
 }
 
 function validateSessionOwnershipAndActive(
@@ -1201,96 +806,6 @@ function validateSessionOwnershipAndActive(
     };
   }
   return { valid: true, session };
-}
-
-export async function checkInstallerSessionGpsAccess(
-  user?: { id: string; role: string } | null,
-  session?: { sessionId?: string } | null
-): Promise<{
-  allowed: boolean;
-  hasTrackingSession: boolean;
-  gpsVerified: boolean;
-  locationStatus?: InstallerLocationStatus;
-  lastLocationAt?: string | null;
-  latitude?: number | null;
-  longitude?: number | null;
-  accuracy?: number | null;
-}> {
-  if (!user || user.role !== 'installer') {
-    return { allowed: true, hasTrackingSession: false, gpsVerified: true };
-  }
-  const sessionId = String(session?.sessionId || '').trim();
-  if (!sessionId) {
-    return { allowed: true, hasTrackingSession: false, gpsVerified: false };
-  }
-
-  const existing = await loadAuthoritativeInstallerSession(sessionId);
-  if (!existing) {
-    // No tracking session row created (e.g. non-login test harness sessions)
-    return { allowed: true, hasTrackingSession: false, gpsVerified: false };
-  }
-
-  if (existing.installerId !== user.id || existing.sessionStatus !== 'active') {
-    return {
-      allowed: false,
-      hasTrackingSession: true,
-      gpsVerified: false,
-      locationStatus: existing.locationStatus
-    };
-  }
-
-  const blockedStatuses: ReadonlySet<InstallerLocationStatus> = new Set([
-    'Permission Denied',
-    'GPS Disabled',
-    'Waiting for GPS'
-  ]);
-  const hasLocationTimestamp = Boolean(
-    existing.lastLocationAt && !Number.isNaN(new Date(existing.lastLocationAt).getTime())
-  );
-  const gpsVerified = Boolean(hasLocationTimestamp && !blockedStatuses.has(existing.locationStatus));
-
-  let latitude: number | null = null;
-  let longitude: number | null = null;
-  let accuracy: number | null = null;
-
-  if (gpsVerified) {
-    let currentLoc: InstallerCurrentLocationRecord | null = null;
-    if (isSupabaseMode()) {
-      const client = getSupabaseBackendClient();
-      if (client) {
-        try {
-          const { data, error } = await client
-            .from('installer_current_locations')
-            .select('*')
-            .eq('installer_id', user.id)
-            .maybeSingle();
-          if (!error && data) {
-            currentLoc = mapRowToCurrentLocation(data);
-          }
-        } catch {}
-      }
-    }
-    if (!currentLoc) {
-      const stores = ensureLocalTrackingStores();
-      currentLoc = stores.currentLocations.find(c => c.installerId === user.id) || null;
-    }
-    if (currentLoc && isValidLiveGpsCoordinate(currentLoc.latitude, currentLoc.longitude)) {
-      latitude = currentLoc.latitude;
-      longitude = currentLoc.longitude;
-      accuracy = currentLoc.accuracy ?? null;
-    }
-  }
-
-  return {
-    allowed: gpsVerified,
-    hasTrackingSession: true,
-    gpsVerified,
-    locationStatus: existing.locationStatus,
-    lastLocationAt: existing.lastLocationAt || null,
-    latitude,
-    longitude,
-    accuracy
-  };
 }
 
 export async function recordInstallerLocationStatusUpdate(params: {
@@ -1349,7 +864,7 @@ export async function recordInstallerLocationStatusUpdate(params: {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
-        const { error: sessErr } = await client
+        await client
           .from('installer_sessions')
           .update({
             last_heartbeat_at: nowIso,
@@ -1359,12 +874,9 @@ export async function recordInstallerLocationStatusUpdate(params: {
           })
           .eq('session_id', params.sessionId)
           .eq('installer_id', params.installer.id);
-        if (sessErr) {
-          console.warn('[InstallerGPS] Failed updating installer_sessions fault status:', sessErr.message);
-        }
 
         if (EXPLICIT_FAULT_LOCATION_STATUSES.has(params.locationStatus)) {
-          const { error: locErr } = await client
+          await client
             .from('installer_current_locations')
             .update({
               location_status: params.locationStatus,
@@ -1372,13 +884,8 @@ export async function recordInstallerLocationStatusUpdate(params: {
               updated_at: nowIso
             })
             .eq('installer_id', params.installer.id);
-          if (locErr) {
-            console.warn('[InstallerGPS] Failed updating installer_current_locations fault status:', locErr.message);
-          }
         }
-      } catch (err: any) {
-        console.warn('[InstallerGPS] recordLocationStatusFault Supabase error:', err?.message || err);
-      }
+      } catch {}
     }
   }
 
@@ -1490,7 +997,7 @@ export async function recordInstallerHeartbeat(params: {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
-        const { error: hbErr } = await client
+        await client
           .from('installer_sessions')
           .update({
             last_heartbeat_at: nowIso,
@@ -1500,12 +1007,7 @@ export async function recordInstallerHeartbeat(params: {
           })
           .eq('session_id', params.sessionId)
           .eq('installer_id', params.installer.id);
-        if (hbErr) {
-          console.warn('[InstallerGPS] Failed updating heartbeat in installer_sessions:', hbErr.message);
-        }
-      } catch (err: any) {
-        console.warn('[InstallerGPS] recordInstallerHeartbeat Supabase error:', err?.message || err);
-      }
+      } catch {}
     }
   }
 
@@ -1554,26 +1056,22 @@ export async function recordInstallerLocationUpdate(params: {
   point: LiveLocationPointInput;
   suppressBroadcast?: boolean;
   allowSessionAutoCreate?: boolean;
-  requireFreshVerification?: boolean;
 }): Promise<{
   success: boolean;
   deduplicated?: boolean;
   status?: number;
   code?: string;
   message?: string;
-  failedOperation?: string;
-  pgError?: TrackingPgDiagnostic;
   view?: InstallerLiveLocationView | null;
 }> {
-  const { installer, point, suppressBroadcast, requireFreshVerification } = params;
+  const { installer, point, suppressBroadcast } = params;
 
   if (!isValidLiveGpsCoordinate(point.latitude, point.longitude)) {
     return {
       success: false,
       status: 400,
-      code: 'GPS_COORDINATE_INVALID',
-      message: 'Koordinat GPS tidak valid (di luar rentang atau Null Island 0,0 ditolak).',
-      failedOperation: 'VALIDATE_GPS_COORDINATES'
+      code: 'INVALID_GPS_COORDINATES',
+      message: 'Koordinat GPS tidak valid (di luar rentang atau Null Island 0,0 ditolak).'
     };
   }
 
@@ -1587,23 +1085,9 @@ export async function recordInstallerLocationUpdate(params: {
     };
   }
 
-  const sessionLoad = await loadAuthoritativeInstallerSessionDetailed(point.sessionId);
-  if (sessionLoad.error && !isLocalJsonModeAllowed()) {
-    const failure = classifyTrackingDbFailure(
-      sessionLoad.error,
-      'MONITORING_SYNC_FAILED',
-      'LOOKUP_INSTALLER_SESSION'
-    );
-    return {
-      success: false,
-      status: failure.code === 'RLS_PERMISSION_DENIED' ? 403 : 503,
-      ...failure
-    };
-  }
-
-  let existingSession = sessionLoad.session;
+  let existingSession = await loadAuthoritativeInstallerSession(point.sessionId);
   if (!existingSession && params.allowSessionAutoCreate) {
-    const createdRes = await createInstallerTrackingSessionDetailed({
+    existingSession = await createInstallerTrackingSession({
       installer: {
         id: installer.id,
         name: installer.name || installer.username || 'Installer',
@@ -1615,17 +1099,6 @@ export async function recordInstallerLocationUpdate(params: {
       },
       sessionId: point.sessionId
     });
-    if (!createdRes.success && !isLocalJsonModeAllowed()) {
-      return {
-        success: false,
-        status: createdRes.code === 'RLS_PERMISSION_DENIED' ? 403 : 503,
-        code: createdRes.code || 'TRACKING_SESSION_INIT_FAILED',
-        message: createdRes.message || 'Gagal menginisialisasi sesi tracking Installer.',
-        failedOperation: createdRes.failedOperation,
-        pgError: createdRes.pgError
-      };
-    }
-    existingSession = createdRes.session;
   }
   const check = validateSessionOwnershipAndActive(existingSession, installer.id);
   if (check.valid === false) {
@@ -1648,25 +1121,6 @@ export async function recordInstallerLocationUpdate(params: {
       : null;
 
   const recordedDate = point.timestamp ? new Date(point.timestamp) : new Date();
-  if (requireFreshVerification && point.timestamp) {
-    if (Number.isNaN(recordedDate.getTime())) {
-      return {
-        success: false,
-        status: 400,
-        code: 'INVALID_GPS_TIMESTAMP',
-        message: 'Timestamp koordinat GPS tidak valid.'
-      };
-    }
-    const ageMs = Date.now() - recordedDate.getTime();
-    if (ageMs > 120_000) {
-      return {
-        success: false,
-        status: 400,
-        code: 'STALE_GPS_COORDINATES',
-        message: 'Koordinat GPS sudah usang. Ambil ulang koordinat perangkat yang baru.'
-      };
-    }
-  }
   const recordedIso = Number.isNaN(recordedDate.getTime())
     ? new Date().toISOString()
     : recordedDate.toISOString();
@@ -1733,40 +1187,8 @@ export async function recordInstallerLocationUpdate(params: {
       });
 
       if (rpcErr) {
-        const rpcMsg = String(rpcErr.message || '');
-        if (rpcMsg.includes('INVALID_GPS_COORDINATES') && !isLocalJsonModeAllowed()) {
-          return {
-            success: false,
-            status: 400,
-            code: 'GPS_COORDINATE_INVALID',
-            message: 'Koordinat GPS ditolak oleh validasi database PostgreSQL.',
-            failedOperation: 'RPC_UPSERT_INSTALLER_LIVE_LOCATION',
-            pgError: extractPgDiagnostic(rpcErr)
-          };
-        }
-        if (rpcMsg.includes('SESSION_OWNER_MISMATCH') && !isLocalJsonModeAllowed()) {
-          return {
-            success: false,
-            status: 403,
-            code: 'SESSION_OWNER_MISMATCH',
-            message: 'Sesi GPS bukan milik akun Installer yang sedang login.',
-            failedOperation: 'RPC_UPSERT_INSTALLER_LIVE_LOCATION',
-            pgError: extractPgDiagnostic(rpcErr)
-          };
-        }
-        if (rpcMsg.includes('SESSION_INACTIVE_') && !isLocalJsonModeAllowed()) {
-          return {
-            success: false,
-            status: 409,
-            code: 'SESSION_ENDED',
-            message: 'Sesi GPS sudah tidak aktif di database PostgreSQL.',
-            failedOperation: 'RPC_UPSERT_INSTALLER_LIVE_LOCATION',
-            pgError: extractPgDiagnostic(rpcErr)
-          };
-        }
-
         // Fallback explicit atomic sequence if RPC isn't migrated yet
-        const { error: sessFallbackErr } = await client
+        await client
           .from('installer_sessions')
           .update({
             last_heartbeat_at: nowIso,
@@ -1778,7 +1200,7 @@ export async function recordInstallerLocationUpdate(params: {
           .eq('session_id', point.sessionId)
           .eq('installer_id', installer.id);
 
-        const { error: locFallbackErr } = await client.from('installer_current_locations').upsert(
+        await client.from('installer_current_locations').upsert(
           [
             {
               id: `icl_${installer.id}`,
@@ -1798,28 +1220,8 @@ export async function recordInstallerLocationUpdate(params: {
           { onConflict: 'installer_id' }
         );
 
-        if ((sessFallbackErr || locFallbackErr) && !isLocalJsonModeAllowed()) {
-          const primaryDbErr = locFallbackErr || sessFallbackErr || rpcErr;
-          const failure = classifyTrackingDbFailure(
-            primaryDbErr,
-            'MONITORING_SYNC_FAILED',
-            'UPSERT_INSTALLER_LIVE_LOCATION'
-          );
-          console.error('[InstallerGPS] Fallback DB persistence failed:', {
-            rpcError: rpcErr?.message,
-            sessionError: sessFallbackErr?.message,
-            locationError: locFallbackErr?.message,
-            pgCode: failure.pgError.code
-          });
-          return {
-            success: false,
-            status: failure.code === 'RLS_PERMISSION_DENIED' ? 403 : 503,
-            ...failure
-          };
-        }
-
         if (shouldInsertHistory) {
-          const { error: histErr } = await client.from('installer_location_history').insert([
+          await client.from('installer_location_history').insert([
             {
               id: `ilh_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
               installer_id: installer.id,
@@ -1833,30 +1235,15 @@ export async function recordInstallerLocationUpdate(params: {
               created_at: nowIso
             }
           ]);
-          if (histErr) {
-            console.warn('[InstallerGPS] Failed inserting location history:', histErr.message);
-          }
         }
       }
 
-      // Opportunistic retention cleanup (await in serverless so invocation never freezes mid-RPC)
-      const isServerless = Boolean(
-        process.env.VERCEL === '1' || process.env.VERCEL_ENV || process.env.AWS_LAMBDA_FUNCTION_NAME
-      );
-      const cleanupPromise = Promise.resolve(
+      // Opportunistic retention cleanup
+      Promise.resolve(
         client.rpc('cleanup_expired_installer_location_history', {
           p_retention_days: config.historyRetentionDays
         })
-      ).then(({ error: cleanupErr }) => {
-        if (cleanupErr) {
-          console.warn('[InstallerGPS] Location history retention cleanup warning:', cleanupErr.message);
-        }
-      }).catch((err: any) => {
-        console.warn('[InstallerGPS] Location history retention cleanup exception:', err?.message || err);
-      });
-      if (isServerless) {
-        await cleanupPromise;
-      }
+      ).catch(() => {});
     }
   }
 
@@ -1926,21 +1313,7 @@ export async function recordInstallerLocationUpdate(params: {
   }
 
   const view = await resolveTrackingViewForInstaller(installer.id, point.sessionId, installer);
-  if (
-    !view ||
-    !view.hasValidCoordinates ||
-    !isValidLiveGpsCoordinate(view.latitude, view.longitude) ||
-    (requireFreshVerification && view.locationStatus !== 'Location Fresh')
-  ) {
-    return {
-      success: false,
-      status: 500,
-      code: 'MONITORING_SYNC_FAILED',
-      message: 'Sinkronisasi lokasi ke Monitoring Maps gagal diverifikasi.',
-      failedOperation: 'VERIFY_MONITORING_MAPS_VIEW'
-    };
-  }
-  if (!suppressBroadcast) {
+  if (view && !suppressBroadcast) {
     broadcastSupabaseChange('installer_tracking', 'UPSERT', view);
   }
 
@@ -2051,18 +1424,7 @@ export async function getScopedInstallerLiveLocations(
   const stores = ensureLocalTrackingStores();
   if (isSupabaseMode()) {
     const client = getSupabaseBackendClient();
-    if (!client) {
-      if (!isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          status: 503,
-          code: 'DATABASE_UNAVAILABLE',
-          message: 'Koneksi Supabase tidak tersedia untuk pemantauan lokasi installer.',
-          config,
-          installers: []
-        };
-      }
-    } else {
+    if (client) {
       try {
         const [usersRes, sessRes, locRes] = await Promise.all([
           getUsersFromSupabase(),
@@ -2073,46 +1435,20 @@ export async function getScopedInstallerLiveLocations(
             .limit(500),
           client.from('installer_current_locations').select('*').limit(500)
         ]);
-        if (!usersRes.success || sessRes.error || locRes.error) {
-          if (!isLocalJsonModeAllowed()) {
-            return {
-              success: false,
-              status: 503,
-              code: 'DATABASE_UNAVAILABLE',
-              message:
-                usersRes.error?.message ||
-                sessRes.error?.message ||
-                locRes.error?.message ||
-                'Gagal membaca data lokasi installer dari Supabase.',
-              config,
-              installers: []
-            };
-          }
-        }
         if (usersRes.success && Array.isArray(usersRes.data)) {
           allUsers = usersRes.data;
         }
-        if (!sessRes.error && Array.isArray(sessRes.data)) {
+        if (!sessRes.error && Array.isArray(sessRes.data) && sessRes.data.length > 0) {
           sessions = sessRes.data.map(mapRowToInstallerSession);
-        } else if (isLocalJsonModeAllowed()) {
+        } else {
           sessions = stores.sessions;
         }
-        if (!locRes.error && Array.isArray(locRes.data)) {
+        if (!locRes.error && Array.isArray(locRes.data) && locRes.data.length > 0) {
           currentLocations = locRes.data.map(mapRowToCurrentLocation);
-        } else if (isLocalJsonModeAllowed()) {
+        } else {
           currentLocations = stores.currentLocations;
         }
-      } catch (err: any) {
-        if (!isLocalJsonModeAllowed()) {
-          return {
-            success: false,
-            status: 503,
-            code: 'DATABASE_UNAVAILABLE',
-            message: err?.message || 'Gagal membaca data lokasi installer dari Supabase.',
-            config,
-            installers: []
-          };
-        }
+      } catch {
         allUsers = db.users || [];
         sessions = stores.sessions;
         currentLocations = stores.currentLocations;
@@ -2124,7 +1460,7 @@ export async function getScopedInstallerLiveLocations(
     currentLocations = stores.currentLocations;
   }
 
-  if (allUsers.length === 0 && isLocalJsonModeAllowed() && Array.isArray(db.users)) {
+  if (allUsers.length === 0 && Array.isArray(db.users)) {
     allUsers = db.users;
   }
 

@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
-import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, User } from '../../types';
 import {
   formatAppointmentDateDisplay,
@@ -20,6 +19,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   XCircle,
+  Search,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -50,19 +50,6 @@ import { StatusBadge } from '../common/Badge';
 import { ResponsiveModal } from '../common/ResponsiveModal';
 import { PaginationBar } from '../common/PaginationBar';
 import { matchesKpiFilter, KPI_FILTER_LABELS } from '../../services/woLifecycleService';
-import { AnimatedCount } from '../common/AnimatedCount';
-import {
-  HeaderCategoryDropdown,
-  HeaderSearchPopover,
-  HeaderSortButton,
-  TableResetFilterButton
-} from '../common/InteractiveTableHeader';
-import {
-  SortState,
-  getNextSortDirection,
-  sortDataArray
-} from '../../utils/tableSorting';
-import { ActionDropdownMenu, DropdownActionItem } from '../common/ActionDropdownMenu';
 
 interface LeaderProgressDashboardViewProps {
   onSelectTicket: (ticket: Ticket) => void;
@@ -93,28 +80,19 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     currentUser,
     contractorsList,
     todayWIB,
-    kpiSummary,
-    isKpiLoading,
-    isDataLoading,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
     refreshDatabaseData
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
-  const { triggerRefresh } = useAnimation();
-
-  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [woSearch, setWoSearch] = useState('');
-  const [installerFilter, setInstallerFilter] = useState<string>('ALL');
-  const [areaFilter, setAreaFilter] = useState<string>('ALL');
-  const [workStatusFilter, setWorkStatusFilter] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<StatCategoryFilter>('all');
   const effectiveViewMode: 'cards' | 'table' = isCompactUI ? 'cards' : 'table';
   const [showLifecycleKpi, setShowLifecycleKpi] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
-  const [sortState, setSortState] = useState<SortState>({ column: 'woNumber', direction: 'asc' });
+  const [sortField, setSortField] = useState<string>('woNumber');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [expandedRowIds, setExpandedRowIds] = useState<Record<string, boolean>>({});
   const [rowsPerPage, setRowsPerPage] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -142,14 +120,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const handleManualSync = async () => {
     setIsSyncing(true);
     try {
-      await triggerRefresh(
-        async () => {
-          await refreshDatabaseData();
-        },
-        'Refreshing Leader Progress...',
-        'Menyelaraskan progres tim lapangan dan status Work Order',
-        { mode: 'banner' }
-      );
+      await refreshDatabaseData();
     } finally {
       setIsSyncing(false);
     }
@@ -267,167 +238,94 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     };
   }, [baseLeaderTickets]);
 
-  const scopedInstallerOptions = useMemo(() => {
-    const set = new Set<string>();
-    baseLeaderTickets.forEach(t => {
-      const name = String(t.installerName || '').trim();
-      if (name) set.add(name);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [baseLeaderTickets]);
-
-  const scopedAreaOptions = useMemo(() => {
-    const set = new Set<string>();
-    baseLeaderTickets.forEach(t => {
-      const a = String(t.area || '').trim();
-      if (a) set.add(a);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [baseLeaderTickets]);
-
-  const workStatusOptions = useMemo(() => {
-    const set = new Set<string>();
-    baseLeaderTickets.forEach(t => {
-      const ws = getTicketWorkStatus(t).status;
-      if (ws) set.add(ws);
-    });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [baseLeaderTickets]);
-
-  // Filtered & Sorted Tickets (with strict NULLS LAST via sortDataArray)
-  const filteredTickets = useMemo(() => {
-    return baseLeaderTickets.filter(t => {
-      if (activeKpiDrilldown) {
-        if (activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL') {
-          const tCont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
-          if (tCont !== activeKpiDrilldown.contractor.trim().toLowerCase()) return false;
-        }
-        if (activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL') {
-          const tArea = String(t.area || '').trim().toLowerCase();
-          if (tArea !== activeKpiDrilldown.area.trim().toLowerCase()) return false;
-        }
-        if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
-      }
-
-      if (selectedCategory !== 'all') {
-        const cat = getTicketCategory(t);
-        if (cat !== selectedCategory) return false;
-      }
-
-      if (installerFilter !== 'ALL') {
-        if (String(t.installerName || '').trim().toLowerCase() !== installerFilter.trim().toLowerCase()) {
-          return false;
-        }
-      }
-
-      if (areaFilter !== 'ALL') {
-        if (String(t.area || '').trim().toLowerCase() !== areaFilter.trim().toLowerCase()) {
-          return false;
-        }
-      }
-
-      if (workStatusFilter !== 'ALL') {
-        if (getTicketWorkStatus(t).status !== workStatusFilter) return false;
-      }
-
-      if (woSearch.trim()) {
-        const q = woSearch.trim().toLowerCase();
-        const hay = `${t.woNumber || ''} ${t.idCustomer || ''} ${t.customerName || ''} ${t.clusterName || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const wo = (t.woNumber || '').toLowerCase();
-        const cid = (t.idCustomer || '').toLowerCase();
-        const cname = (t.customerName || '').toLowerCase();
-        const inst = (t.installerName || '').toLowerCase();
-        const addr = (t.address || t.streetName || '').toLowerCase();
-        const cluster = (t.clusterName || (t as any).cluster || '').toLowerCase();
-        const fdt = `${t.fdtCode || ''} ${t.fatCode || ''}`.toLowerCase();
-        return (
-          wo.includes(q) ||
-          cid.includes(q) ||
-          cname.includes(q) ||
-          inst.includes(q) ||
-          addr.includes(q) ||
-          cluster.includes(q) ||
-          fdt.includes(q)
-        );
-      }
-
-      return true;
-    });
-  }, [
-    baseLeaderTickets,
-    activeKpiDrilldown,
-    selectedCategory,
-    installerFilter,
-    areaFilter,
-    workStatusFilter,
-    woSearch,
-    searchQuery
-  ]);
-
-  const handleSort = (field: string) => {
-    setSortState(prev => {
-      const nextDir = getNextSortDirection(prev.column, prev.direction, field);
-      return {
-        column: nextDir ? field : null,
-        direction: nextDir
-      };
-    });
-    setCurrentPage(1);
-  };
-
+  // Filtered & Sorted Tickets
   const displayTickets = useMemo(() => {
-    if (!sortState.column || !sortState.direction) return filteredTickets;
-    return sortDataArray(filteredTickets, sortState, (t: Ticket, col: string) => {
-      switch (col) {
-        case 'installerName':
-          return t.installerName || '';
-        case 'idCustomer':
-          return t.idCustomer || '';
-        case 'woNumber':
-          return t.woNumber || '';
-        case 'area':
-          return t.area || '';
-        case 'contractor':
-          return t.contactorName || t.contractorName || '';
-        case 'checkInAt':
-          return t.checkInAt || '';
-        case 'checkOutAt':
-          return t.checkOutAt || '';
-        case 'workDuration':
-          return t.workDurationMinutes ?? null;
-        case 'workStatus':
-          return getTicketWorkStatus(t).status;
-        default:
-          return (t as any)[col] ?? '';
-      }
-    });
-  }, [filteredTickets, sortState]);
+    return baseLeaderTickets
+      .filter(t => {
+        if (activeKpiDrilldown) {
+          if (activeKpiDrilldown.contractor && activeKpiDrilldown.contractor !== 'ALL') {
+            const tCont = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
+            if (tCont !== activeKpiDrilldown.contractor.trim().toLowerCase()) return false;
+          }
+          if (activeKpiDrilldown.area && activeKpiDrilldown.area !== 'ALL') {
+            const tArea = String(t.area || '').trim().toLowerCase();
+            if (tArea !== activeKpiDrilldown.area.trim().toLowerCase()) return false;
+          }
+          if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
+        }
 
-  const activeFilterCount =
-    (searchQuery.trim() ? 1 : 0) +
-    (woSearch.trim() ? 1 : 0) +
-    (installerFilter !== 'ALL' ? 1 : 0) +
-    (areaFilter !== 'ALL' ? 1 : 0) +
-    (workStatusFilter !== 'ALL' ? 1 : 0) +
-    (selectedCategory !== 'all' ? 1 : 0) +
-    (activeKpiDrilldown ? 1 : 0);
+        if (selectedCategory !== 'all') {
+          const cat = getTicketCategory(t);
+          if (cat !== selectedCategory) return false;
+        }
 
-  const handleResetFilters = () => {
-    setSearchQuery('');
-    setWoSearch('');
-    setInstallerFilter('ALL');
-    setAreaFilter('ALL');
-    setWorkStatusFilter('ALL');
-    setSelectedCategory('all');
-    if (activeKpiDrilldown) setActiveKpiDrilldown(null);
-    setSortState({ column: 'woNumber', direction: 'asc' });
-    setCurrentPage(1);
-  };
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase().trim();
+          const wo = (t.woNumber || '').toLowerCase();
+          const cid = (t.idCustomer || '').toLowerCase();
+          const cname = (t.customerName || '').toLowerCase();
+          const inst = (t.installerName || '').toLowerCase();
+          const addr = (t.address || t.streetName || '').toLowerCase();
+          const cluster = (t.clusterName || (t as any).cluster || '').toLowerCase();
+          const fdt = `${t.fdtCode || ''} ${t.fatCode || ''}`.toLowerCase();
+          return (
+            wo.includes(q) ||
+            cid.includes(q) ||
+            cname.includes(q) ||
+            inst.includes(q) ||
+            addr.includes(q) ||
+            cluster.includes(q) ||
+            fdt.includes(q)
+          );
+        }
+
+        return true;
+      })
+      .sort((a, b) => {
+        let valA: any = '';
+        let valB: any = '';
+        if (sortField === 'installerName') {
+          valA = a.installerName || '';
+          valB = b.installerName || '';
+        } else if (sortField === 'idCustomer') {
+          valA = a.idCustomer || '';
+          valB = b.idCustomer || '';
+        } else if (sortField === 'woNumber') {
+          valA = a.woNumber || '';
+          valB = b.woNumber || '';
+        } else if (sortField === 'area') {
+          valA = a.area || '';
+          valB = b.area || '';
+        } else if (sortField === 'contractor') {
+          valA = a.contactorName || a.contractorName || '';
+          valB = b.contactorName || b.contractorName || '';
+        } else if (sortField === 'checkInAt') {
+          valA = a.checkInAt || '';
+          valB = b.checkInAt || '';
+        } else if (sortField === 'checkOutAt') {
+          valA = a.checkOutAt || '';
+          valB = b.checkOutAt || '';
+        } else if (sortField === 'workDuration') {
+          valA = a.workDurationMinutes || 0;
+          valB = b.workDurationMinutes || 0;
+        } else if (sortField === 'workStatus') {
+          valA = getTicketWorkStatus(a).status;
+          valB = getTicketWorkStatus(b).status;
+        } else {
+          valA = String((a as any)[sortField] || '').toLowerCase();
+          valB = String((b as any)[sortField] || '').toLowerCase();
+        }
+
+        if (typeof valA === 'number' && typeof valB === 'number') {
+          return sortOrder === 'asc' ? valA - valB : valB - valA;
+        }
+        valA = String(valA).toLowerCase();
+        valB = String(valB).toLowerCase();
+        if (valA < valB) return sortOrder === 'asc' ? -1 : 1;
+        if (valA > valB) return sortOrder === 'asc' ? 1 : -1;
+        return 0;
+      });
+  }, [baseLeaderTickets, activeKpiDrilldown, selectedCategory, searchQuery, sortField, sortOrder]);
 
   // Pagination
   const totalPages = rowsPerPage === -1 ? 1 : Math.max(1, Math.ceil(displayTickets.length / rowsPerPage));
@@ -442,6 +340,15 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       ...prev,
       [id]: !prev[id]
     }));
+  };
+
+  const handleSort = (field: string) => {
+    if (sortField === field) {
+      setSortOrder(prev => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortOrder('asc');
+    }
   };
 
   // Export functions
@@ -548,14 +455,14 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         percent: isOnSite ? 75 : 50,
         barColor: 'bg-[#2E7D8B] dark:bg-[#7C3AED]',
         label: ws.status === 'Sedang Dikerjakan' ? 'Sedang Dikerjakan (Checked-In)' : t.statusWOInstaller || 'Dalam Perjalanan / Proses',
-        badgeCls: 'bg-[var(--theme-secondary-soft)] dark:bg-[#2E1B59] text-[#2E7D8B] dark:text-[#DAB9FF] border-[var(--theme-primary-border)] dark:border-[#5B35B1]',
+        badgeCls: 'bg-[#DDF4F4] dark:bg-[#2E1B59] text-[#2E7D8B] dark:text-[#DAB9FF] border-[#BDE4E8] dark:border-[#5B35B1]',
         badgeText: isOnSite ? 'On Site' : 'Sedang Jalan'
       };
     }
     if (cat === 'untouch') {
-      return { percent: 25, barColor: 'bg-[var(--theme-primary)] dark:bg-[#7135B5]', label: 'Ditugaskan — Menunggu Check-in Teknisi', badgeCls: 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#5B35B1]', badgeText: 'Menunggu' };
+      return { percent: 25, barColor: 'bg-[#6657C8] dark:bg-[#7135B5]', label: 'Ditugaskan — Menunggu Check-in Teknisi', badgeCls: 'bg-[#EAE8FF] dark:bg-[#2E1B59] text-[#5145A6] dark:text-[#DAB9FF] border-[#DCE3F2] dark:border-[#5B35B1]', badgeText: 'Menunggu' };
     }
-    return { percent: 0, barColor: 'bg-slate-300 dark:bg-slate-600', label: 'Belum Di-assign ke Teknisi', badgeCls: 'bg-[var(--theme-bg-secondary)] dark:bg-[#261942] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#3E246F]', badgeText: 'Unassign' };
+    return { percent: 0, barColor: 'bg-slate-300 dark:bg-slate-600', label: 'Belum Di-assign ke Teknisi', badgeCls: 'bg-[#EDF3F8] dark:bg-[#261942] text-[#52647A] dark:text-[#CEC0E8] border-[#DDE6F0] dark:border-[#3E246F]', badgeText: 'Unassign' };
   };
 
   const filterChips: { id: StatCategoryFilter; label: string; count: number }[] = [
@@ -584,14 +491,14 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
           <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#2E7D8B] dark:text-[#7C3AED]">
             PEMANTAUAN LAPANGAN
           </div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--theme-text-primary)] dark:text-white leading-tight font-['Plus_Jakarta_Sans',sans-serif]">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#26364A] dark:text-white leading-tight font-['Plus_Jakarta_Sans',sans-serif]">
             Status Pengerjaan WO
           </h1>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--theme-text-secondary)] dark:text-slate-300">
-            <span className="font-semibold text-[var(--theme-primary-deep)] dark:text-[#d0bcff]">{leaderContractor}</span>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#52647A] dark:text-slate-300">
+            <span className="font-semibold text-[#5145A6] dark:text-[#d0bcff]">{leaderContractor}</span>
             {leaderArea && <span>• {leaderArea}</span>}
             <span className="inline-flex items-center gap-1 font-mono text-[11px]">
-              <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#7C3AED]" />
+              <Calendar className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#7C3AED]" />
               {formatAppointmentDateDisplay(todayJakarta)} ({todayJakarta})
             </span>
           </div>
@@ -602,13 +509,14 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             type="button"
             onClick={handleManualSync}
             disabled={isSyncing}
-            className={`mj-btn-leader-neutral inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[var(--theme-text-primary)] dark:text-purple-100 cursor-pointer ${
+            className={`mj-btn-leader-neutral inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[#26364A] dark:text-purple-100 cursor-pointer ${
               isSyncing ? 'mj-btn-loading' : ''
             }`}
-            title="Muat ulang progres lapangan terbaru dari server"
+            title="Sinkronkan progres lapangan terbaru dari server"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#d0bcff] ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Memuat...' : 'Refresh Data'}</span>
+            <span className={`w-2 h-2 rounded-full ${isSyncing ? 'bg-amber-500 animate-ping' : 'bg-emerald-500'}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-[#5145A6] dark:text-[#d0bcff] ${isSyncing ? 'animate-spin' : ''}`} />
+            <span>{isSyncing ? 'Sinkron...' : 'Auto-Sync'}</span>
           </button>
 
           <button
@@ -617,7 +525,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer ${
               showLifecycleKpi
                 ? 'mj-btn-leader-primary'
-                : 'mj-btn-leader-neutral text-[var(--theme-text-secondary)] dark:text-slate-200'
+                : 'mj-btn-leader-neutral text-[#52647A] dark:text-slate-200'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -645,16 +553,16 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
 
       {/* Active KPI Filter Banner */}
       {activeKpiDrilldown && (
-        <div className="rounded-xl bg-gradient-to-r from-[var(--theme-primary-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#1f1638] text-[var(--theme-text-primary)] dark:text-white px-4 py-3 border border-[var(--theme-primary-border)] dark:border-[#3E246F] flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-xl bg-gradient-to-r from-[#EAE8FF] to-[#DDF4F4] dark:bg-none dark:bg-[#1f1638] text-[#26364A] dark:text-white px-4 py-3 border border-[#BDE4E8] dark:border-[#3E246F] flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135B5] text-white font-bold text-[10.5px]">
+            <span className="px-2 py-0.5 rounded-full bg-[#6657C8] dark:bg-[#7135B5] text-white font-bold text-[10.5px]">
               Filter KPI Dashboard
             </span>
             <span className="font-bold">
               {KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}
             </span>
-            <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#E9D5FF] tabular-nums">
-              (<AnimatedCount value={displayTickets.length} suffix=" WO ditemukan" isLoading={showLoadingPlaceholder} />)
+            <span className="font-mono font-bold text-[#5145A6] dark:text-[#E9D5FF] tabular-nums">
+              ({displayTickets.length} WO ditemukan)
             </span>
           </div>
           <button
@@ -663,7 +571,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               setActiveKpiDrilldown(null);
               setCurrentPage(1);
             }}
-            className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[var(--theme-text-primary)] dark:text-white text-xs cursor-pointer"
+            className="mj-btn-leader-neutral mj-btn-xs inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[#26364A] dark:text-white text-xs cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
             <span>Reset Filter KPI</span>
@@ -679,18 +587,18 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             label: 'UNASSIGN',
             count: statCounts.unassign,
             icon: Inbox,
-            barColor: 'bg-[var(--theme-text-muted)] dark:bg-[#7D7484]',
-            badgeColor: 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]',
-            activeCls: 'bg-[var(--theme-bg-secondary)] dark:bg-[#2a174a] border-[var(--theme-primary)] dark:border-[#7135B5] ring-2 ring-[var(--theme-primary)]/25 dark:ring-[#7135B5]/30'
+            barColor: 'bg-[#8492A5] dark:bg-[#7D7484]',
+            badgeColor: 'text-[#52647A] dark:text-[#CEC0E8]',
+            activeCls: 'bg-[#EDF3F8] dark:bg-[#2a174a] border-[#6657C8] dark:border-[#7135B5] ring-2 ring-[#6657C8]/25 dark:ring-[#7135B5]/30'
           },
           {
             key: 'untouch' as const,
             label: 'MENUNGGU',
             count: statCounts.untouch,
             icon: Clock,
-            barColor: 'bg-[var(--theme-primary)] dark:bg-[#58149C]',
-            badgeColor: 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]',
-            activeCls: 'bg-[var(--theme-primary-soft)] dark:bg-[#2a174a] border-[var(--theme-primary)] dark:border-[#58149C] ring-2 ring-[var(--theme-primary)]/25 dark:ring-[#58149C]/30'
+            barColor: 'bg-[#6657C8] dark:bg-[#58149C]',
+            badgeColor: 'text-[#5145A6] dark:text-[#D8B4FE]',
+            activeCls: 'bg-[#EAE8FF] dark:bg-[#2a174a] border-[#6657C8] dark:border-[#58149C] ring-2 ring-[#6657C8]/25 dark:ring-[#58149C]/30'
           },
           {
             key: 'assign' as const,
@@ -699,7 +607,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             icon: RefreshCw,
             barColor: 'bg-[#2E7D8B] dark:bg-[#7C3AED]',
             badgeColor: 'text-[#2E7D8B] dark:text-[#D8B4FE]',
-            activeCls: 'bg-[var(--theme-secondary-soft)] dark:bg-[#2a174a] border-[#2E7D8B] dark:border-[#7C3AED] ring-2 ring-[#2E7D8B]/25 dark:ring-[#7C3AED]/30'
+            activeCls: 'bg-[#DDF4F4] dark:bg-[#2a174a] border-[#2E7D8B] dark:border-[#7C3AED] ring-2 ring-[#2E7D8B]/25 dark:ring-[#7C3AED]/30'
           },
           {
             key: 'complete' as const,
@@ -743,24 +651,24 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               className={`p-3 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
                 isActive
                   ? `${tile.activeCls} shadow-sm`
-                  : 'bg-white dark:bg-[#1A0E2E] border-[var(--theme-border)] dark:border-purple-900/60 hover:border-[var(--theme-primary)]/50 dark:hover:border-[#7135B5]/50'
+                  : 'bg-white dark:bg-[#1A0E2E] border-[#DDE6F0] dark:border-purple-900/60 hover:border-[#6657C8]/50 dark:hover:border-[#7135B5]/50'
               }`}
             >
               <div className="flex items-center justify-between gap-1">
-                <span className="text-[10px] font-extrabold tracking-wider uppercase text-[var(--theme-text-secondary)] dark:text-slate-300 truncate">
+                <span className="text-[10px] font-extrabold tracking-wider uppercase text-[#52647A] dark:text-slate-300 truncate">
                   {tile.label}
                 </span>
                 <IconComp className={`w-3.5 h-3.5 shrink-0 ${tile.badgeColor}`} />
               </div>
               <div className="mt-2 flex items-baseline justify-between gap-1">
-                <span className="text-xl sm:text-2xl font-bold font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                  <AnimatedCount value={tile.count} isLoading={showLoadingPlaceholder} />
+                <span className="text-xl sm:text-2xl font-bold font-mono text-[#26364A] dark:text-white tabular-nums">
+                  {tile.count}
                 </span>
                 <span className={`text-[10px] font-mono font-bold ${tile.badgeColor}`}>
-                  <AnimatedCount value={pct} suffix="%" isLoading={showLoadingPlaceholder} />
+                  {pct}%
                 </span>
               </div>
-              <div className="mt-2 h-1 w-full rounded-full bg-[var(--theme-bg-secondary)] dark:bg-purple-950 overflow-hidden">
+              <div className="mt-2 h-1 w-full rounded-full bg-[#EDF3F8] dark:bg-purple-950 overflow-hidden">
                 <div
                   className={`h-full ${tile.barColor} rounded-full transition-all`}
                   style={{ width: `${pct}%` }}
@@ -771,95 +679,71 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         })}
       </div>
 
-      {/* Compact All-Status Toggle + Reset / Mobile Header Popovers */}
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar flex-1 min-w-0">
+      {/* Search Bar & Horizontal Filter Pills */}
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="w-4 h-4 text-[#8492A5] dark:text-[#7d7484] absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Cari teknisi, No. WO, ID Customer, cluster, atau ODP/FAT..."
+            value={searchQuery}
+            onChange={e => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="tactile-debossed-input w-full pl-10 pr-9 py-2.5 bg-white dark:bg-[#1A0E2E] border border-[#DDE6F0] dark:border-purple-900/60 rounded-2xl text-xs sm:text-sm text-[#26364A] dark:text-white placeholder-[#8492A5] dark:placeholder-[#7d7484] focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7C3AED]"
+          />
+          {searchQuery && (
             <button
               type="button"
               onClick={() => {
-                setSelectedCategory('all');
+                setSearchQuery('');
                 setCurrentPage(1);
               }}
-              className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs cursor-pointer ${
-                selectedCategory === 'all'
-                  ? 'mj-btn-leader-secondary mj-btn-xs'
-                  : 'mj-btn-leader-neutral mj-btn-xs'
-              }`}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+              title="Hapus pencarian"
             >
-              Semua Status (<AnimatedCount value={statCounts.total} isLoading={showLoadingPlaceholder} />)
+              <X className="w-4 h-4" />
             </button>
-          </div>
-
-          <TableResetFilterButton
-            activeCount={activeFilterCount}
-            onReset={handleResetFilters}
-            label="Reset Search/Filter"
-            testId="leader-progress-reset-filters"
-          />
+          )}
         </div>
 
-        {isCompactUI && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <HeaderSearchPopover
-              label="WO / Pelanggan"
-              value={woSearch}
-              onChange={val => {
-                setWoSearch(val);
-                setCurrentPage(1);
-              }}
-              placeholder="Cari WO, ID, atau cluster..."
-              sortActive={sortState.column === 'woNumber'}
-              sortDir={sortState.column === 'woNumber' ? sortState.direction : null}
-              onCycleSort={() => handleSort('woNumber')}
-            />
-            <HeaderCategoryDropdown
-              label="Teknisi"
-              value={installerFilter}
-              defaultValue="ALL"
-              allLabel="Semua Teknisi"
-              options={[
-                { value: 'ALL', label: 'Semua Teknisi' },
-                ...scopedInstallerOptions.map(name => ({ value: name, label: name }))
-              ]}
-              onChange={val => {
-                setInstallerFilter(val);
-                setCurrentPage(1);
-              }}
-              sortActive={sortState.column === 'installerName'}
-              sortDir={sortState.column === 'installerName' ? sortState.direction : null}
-              onCycleSort={() => handleSort('installerName')}
-            />
-            <HeaderCategoryDropdown
-              label="Status"
-              value={workStatusFilter}
-              defaultValue="ALL"
-              allLabel="Semua Status"
-              options={[
-                { value: 'ALL', label: 'Semua Status' },
-                ...workStatusOptions.map(s => ({ value: s, label: s }))
-              ]}
-              onChange={val => {
-                setWorkStatusFilter(val);
-                setCurrentPage(1);
-              }}
-            />
-          </div>
-        )}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+          {filterChips.map(chip => {
+            const active = selectedCategory === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => {
+                  setSelectedCategory(chip.id);
+                  setCurrentPage(1);
+                }}
+                className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs cursor-pointer ${
+                  active
+                    ? 'mj-btn-leader-secondary mj-btn-xs'
+                    : 'mj-btn-leader-neutral mj-btn-xs'
+                }`}
+              >
+                {chip.label} ({chip.count})
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* VIEW MODE 1: STITCH LIVE PROGRESS CARDS */}
       {effectiveViewMode === 'cards' ? (
         <div className="space-y-4">
           {paginatedTickets.length === 0 ? (
-            <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[var(--theme-border)] dark:border-purple-900/60 p-10 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-[var(--theme-primary-soft)] dark:bg-purple-950/60 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] flex items-center justify-center mx-auto">
+            <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[#DDE6F0] dark:border-purple-900/60 p-10 text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-[#EAE8FF] dark:bg-purple-950/60 text-[#5145A6] dark:text-[#dab9ff] flex items-center justify-center mx-auto">
                 <Inbox className="w-6 h-6" />
               </div>
-              <div className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white">
+              <div className="text-sm font-bold text-[#26364A] dark:text-white">
                 Tidak Ada WO Pada Filter Ini
               </div>
-              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-slate-400 max-w-md mx-auto">
+              <p className="text-xs text-[#52647A] dark:text-slate-400 max-w-md mx-auto">
                 Tidak ditemukan Work Order hari ini ({todayJakarta} WIB) yang cocok dengan filter status atau kata kunci pencarian Anda.
               </p>
               {(selectedCategory !== 'all' || searchQuery) && (
@@ -901,7 +785,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                   ? parsedOpm < -25
                     ? { text: 'Redaman Tinggi', cls: 'bg-[#FCE9EB] dark:bg-rose-500/20 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-500/30' }
                     : { text: 'Rx Optimal', cls: 'bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-500/30' }
-                  : { text: 'Terukur', cls: 'bg-[var(--theme-primary-soft)] dark:bg-purple-500/20 text-[var(--theme-primary-deep)] dark:text-purple-200 border-[var(--theme-border)] dark:border-purple-400/30' };
+                  : { text: 'Terukur', cls: 'bg-[#EAE8FF] dark:bg-purple-500/20 text-[#5145A6] dark:text-purple-200 border-[#DCE3F2] dark:border-purple-400/30' };
 
                 const issueReason =
                   (cat === 'uncomplete' || cat === 'cancel')
@@ -915,7 +799,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                 return (
                   <div
                     key={t.id}
-                    className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[var(--theme-border)] dark:border-purple-900/60 p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-3.5"
+                    className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[#DDE6F0] dark:border-purple-900/60 p-4 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-3.5"
                   >
                     <div className="space-y-3">
                       {/* Card Header: Technician, Category & WO Status */}
@@ -926,7 +810,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                               className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs border ${
                                 cat === 'uncomplete' || cat === 'cancel'
                                   ? 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-800'
-                                  : 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1B59] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#4B386B]'
+                                  : 'bg-[#EAE8FF] dark:bg-[#2E1B59] text-[#5145A6] dark:text-[#DAB9FF] border-[#DCE3F2] dark:border-[#4B386B]'
                               }`}
                             >
                               {cat === 'uncomplete' ? <AlertTriangle className="w-5 h-5" /> : installerInitials}
@@ -938,7 +822,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                                     ? 'bg-emerald-500'
                                     : cat === 'uncomplete'
                                     ? 'bg-amber-500'
-                                    : 'bg-[var(--theme-primary)] dark:bg-[#7C3AED]'
+                                    : 'bg-[#6657C8] dark:bg-[#7C3AED]'
                                 }`}
                               />
                             )}
@@ -946,23 +830,23 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
 
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                              <span className="text-sm font-bold text-[#26364A] dark:text-white truncate">
                                 {t.installerName || 'Belum Di-assign'}
                               </span>
                               {installerUser?.username && (
-                                <span className="px-1.5 py-0.5 rounded bg-[var(--theme-bg-secondary)] dark:bg-purple-950 border border-[var(--theme-border)] dark:border-purple-800 text-[10px] font-mono font-bold text-[var(--theme-primary-deep)] dark:text-purple-200 uppercase">
+                                <span className="px-1.5 py-0.5 rounded bg-[#EDF3F8] dark:bg-purple-950 border border-[#DDE6F0] dark:border-purple-800 text-[10px] font-mono font-bold text-[#5145A6] dark:text-purple-200 uppercase">
                                   @{installerUser.username}
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 truncate mt-0.5">
+                            <div className="text-[11px] text-[#52647A] dark:text-slate-300 truncate mt-0.5">
                               {t.ticketCategory || 'Work Order'} • {t.customerName}
                             </div>
                           </div>
                         </div>
 
                         <div className="text-right shrink-0 space-y-1">
-                          <div className="font-mono font-bold text-xs text-[var(--theme-text-primary)] dark:text-purple-200">
+                          <div className="font-mono font-bold text-xs text-[#26364A] dark:text-purple-200">
                             #{t.woNumber}
                           </div>
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badgeCls}`}>
@@ -975,15 +859,15 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                       <button
                         type="button"
                         onClick={() => openCustomerAddressInGoogleMaps(t)}
-                        className="w-full text-left p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#251545]/80 border border-[var(--theme-border)] dark:border-purple-900/50 hover:border-[var(--theme-primary)]/50 dark:hover:border-[#7C3AED]/50 transition-colors flex items-start justify-between gap-2 cursor-pointer"
+                        className="w-full text-left p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#251545]/80 border border-[#DDE6F0] dark:border-purple-900/50 hover:border-[#6657C8]/50 dark:hover:border-[#7C3AED]/50 transition-colors flex items-start justify-between gap-2 cursor-pointer"
                       >
                         <div className="flex items-start gap-2 min-w-0">
-                          <MapPin className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#d0bcff] shrink-0 mt-0.5" />
+                          <MapPin className="w-4 h-4 text-[#5145A6] dark:text-[#d0bcff] shrink-0 mt-0.5" />
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white line-clamp-1">
+                            <div className="text-xs font-semibold text-[#26364A] dark:text-white line-clamp-1">
                               {t.streetName || t.address || t.clusterName || 'Alamat pelanggan'}
                             </div>
-                            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 truncate mt-0.5">
+                            <div className="text-[11px] text-[#52647A] dark:text-slate-300 truncate mt-0.5">
                               {[t.fdtCode || t.fatCode, t.fatPort ? `Port ${t.fatPort}` : '', t.clusterName]
                                 .filter(Boolean)
                                 .join(' • ') || `Area: ${t.area || '-'}`}
@@ -991,7 +875,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                           </div>
                         </div>
                         {t.slotTime && (
-                          <span className="shrink-0 px-2 py-0.5 rounded-lg bg-white dark:bg-[#1A0E2E] border border-[var(--theme-border)] dark:border-purple-800 text-[10px] font-mono font-semibold text-[var(--theme-text-secondary)] dark:text-purple-200">
+                          <span className="shrink-0 px-2 py-0.5 rounded-lg bg-white dark:bg-[#1A0E2E] border border-[#DDE6F0] dark:border-purple-800 text-[10px] font-mono font-semibold text-[#52647A] dark:text-purple-200">
                             {t.slotTime}
                           </span>
                         )}
@@ -1000,41 +884,41 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                       {/* Work Progress Bar & Check-in/out Timestamps */}
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <div className="flex items-center gap-1.5 font-semibold text-[var(--theme-text-primary)] dark:text-slate-200 min-w-0">
+                          <div className="flex items-center gap-1.5 font-semibold text-[#26364A] dark:text-slate-200 min-w-0">
                             <span className={`w-2 h-2 rounded-full shrink-0 ${meta.barColor}`} />
                             <span className="truncate">{meta.label}</span>
                           </div>
-                          <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#d0bcff] shrink-0">
+                          <span className="font-mono font-bold text-[#5145A6] dark:text-[#d0bcff] shrink-0">
                             {meta.percent}%
                           </span>
                         </div>
-                        <div className="h-1.5 w-full rounded-full bg-[var(--theme-bg-secondary)] dark:bg-purple-950 overflow-hidden">
+                        <div className="h-1.5 w-full rounded-full bg-[#EDF3F8] dark:bg-purple-950 overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${meta.barColor}`}
                             style={{ width: `${meta.percent}%` }}
                           />
                         </div>
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[var(--theme-text-secondary)] dark:text-slate-400 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#52647A] dark:text-slate-400 pt-0.5">
                           <span className="inline-flex items-center gap-1">
                             <Clock className="w-3 h-3 text-emerald-600" />
-                            Check-in: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-slate-200">{t.checkInAt ? formatJakartaTimeOnly(t.checkInAt) : '-'}</strong>
+                            Check-in: <strong className="font-mono text-[#26364A] dark:text-slate-200">{t.checkInAt ? formatJakartaTimeOnly(t.checkInAt) : '-'}</strong>
                           </span>
                           <span className="inline-flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3 text-[#2E7D8B] dark:text-[#DAB9FF]" />
-                            Check-out: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-slate-200">{t.checkOutAt ? formatJakartaTimeOnly(t.checkOutAt) : '-'}</strong>
+                            Check-out: <strong className="font-mono text-[#26364A] dark:text-slate-200">{t.checkOutAt ? formatJakartaTimeOnly(t.checkOutAt) : '-'}</strong>
                           </span>
                           <span className="inline-flex items-center gap-1">
-                            <Timer className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#7C3AED]" />
-                            Durasi: <strong className="font-mono text-[var(--theme-text-primary)] dark:text-slate-200">{workStatus.durationFormatted}</strong>
+                            <Timer className="w-3 h-3 text-[#5145A6] dark:text-[#7C3AED]" />
+                            Durasi: <strong className="font-mono text-[#26364A] dark:text-slate-200">{workStatus.durationFormatted}</strong>
                           </span>
                         </div>
                       </div>
 
                       {/* Real OPM Telemetry Box (Shown ONLY if real DB reading exists) */}
                       {realOpm && (
-                        <div className="rounded-xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#1f1638] text-[var(--theme-text-primary)] dark:text-white p-3 flex items-center justify-between gap-3 border border-[var(--theme-primary-border)] dark:border-[#342b4e]">
+                        <div className="rounded-xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-none dark:bg-[#1f1638] text-[#26364A] dark:text-white p-3 flex items-center justify-between gap-3 border border-[#BDE4E8] dark:border-[#342b4e]">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-lg bg-white/80 dark:bg-[#342b4e] border border-[var(--theme-border)] dark:border-transparent flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#d0bcff] shrink-0">
+                            <div className="w-8 h-8 rounded-lg bg-white/80 dark:bg-[#342b4e] border border-[#DCE3F2] dark:border-transparent flex items-center justify-center text-[#5145A6] dark:text-[#d0bcff] shrink-0">
                               <Radio className="w-4 h-4" />
                             </div>
                             <div className="min-w-0">
@@ -1059,7 +943,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                             <span>HAMBATAN LAPANGAN</span>
                             <span>{t.statusWOInstaller}</span>
                           </div>
-                          <p className="text-xs text-[var(--theme-text-primary)] dark:text-amber-100 leading-relaxed line-clamp-3">
+                          <p className="text-xs text-[#26364A] dark:text-amber-100 leading-relaxed line-clamp-3">
                             {issueReason}
                           </p>
                         </div>
@@ -1067,7 +951,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
 
                       {/* Real Field Photo Evidence Strip */}
                       {photos.length > 0 && (
-                        <div className="rounded-xl bg-[var(--theme-bg)] dark:bg-[#251545]/70 border border-[var(--theme-border)] dark:border-purple-900/50 p-2.5 flex items-center justify-between gap-2.5">
+                        <div className="rounded-xl bg-[#F4F7FB] dark:bg-[#251545]/70 border border-[#DDE6F0] dark:border-purple-900/50 p-2.5 flex items-center justify-between gap-2.5">
                           <div className="flex items-center gap-2.5 min-w-0">
                             <button
                               type="button"
@@ -1079,7 +963,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                                   activeIndex: 0
                                 })
                               }
-                              className="w-11 h-11 rounded-lg overflow-hidden border border-[var(--theme-border)] dark:border-[#5B35B1] bg-white shrink-0 relative group cursor-pointer"
+                              className="w-11 h-11 rounded-lg overflow-hidden border border-[#DCE3F2] dark:border-[#5B35B1] bg-white shrink-0 relative group cursor-pointer"
                             >
                               <img
                                 src={photos[0].url}
@@ -1091,11 +975,11 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                               </div>
                             </button>
                             <div className="min-w-0">
-                              <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1">
-                                <ImageIcon className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                              <div className="text-xs font-bold text-[#26364A] dark:text-white flex items-center gap-1">
+                                <ImageIcon className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
                                 <span>Bukti Lapangan ({photos.length} Foto)</span>
                               </div>
-                              <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 truncate">
+                              <div className="text-[11px] text-[#52647A] dark:text-slate-300 truncate">
                                 {photos[0].label}
                               </div>
                             </div>
@@ -1110,7 +994,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                                 activeIndex: 0
                               })
                             }
-                            className="mj-btn-leader-neutral mj-btn-xs shrink-0 px-2.5 py-1 rounded-lg text-[11px] text-[var(--theme-primary-deep)] dark:text-[#d0bcff] cursor-pointer"
+                            className="mj-btn-leader-neutral mj-btn-xs shrink-0 px-2.5 py-1 rounded-lg text-[11px] text-[#5145A6] dark:text-[#d0bcff] cursor-pointer"
                           >
                             Lihat Foto
                           </button>
@@ -1119,13 +1003,13 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                     </div>
 
                     {/* RBAC-Safe Action Row (NO Dispatch Approval or Closing Buttons for Leader!) */}
-                    <div className="pt-2 border-t border-[var(--theme-border)] dark:border-purple-900/40 flex flex-wrap items-center gap-2">
+                    <div className="pt-2 border-t border-[#DDE6F0] dark:border-purple-900/40 flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => openCustomerAddressInGoogleMaps(t)}
-                        className="mj-btn-leader-neutral mj-btn-compact flex-1 min-w-[110px] py-2 px-3 text-xs text-[var(--theme-text-primary)] dark:text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="mj-btn-leader-neutral mj-btn-compact flex-1 min-w-[110px] py-2 px-3 text-xs text-[#26364A] dark:text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <Navigation className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#d0bcff]" />
+                        <Navigation className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#d0bcff]" />
                         <span>Cek Lokasi</span>
                       </button>
 
@@ -1140,7 +1024,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                             }
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="mj-btn-leader-neutral mj-btn-compact flex-1 min-w-[120px] py-2 px-3 text-xs text-[var(--theme-primary-deep)] dark:text-[#d0bcff] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="mj-btn-leader-neutral mj-btn-compact flex-1 min-w-[120px] py-2 px-3 text-xs text-[#5145A6] dark:text-[#d0bcff] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Phone className="w-3.5 h-3.5" />
                             <span>Hubungi Teknisi</span>
@@ -1149,7 +1033,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                           <button
                             type="button"
                             onClick={() => onOpenWhatsApp(t)}
-                            className="mj-btn-leader-neutral mj-btn-compact flex-1 min-w-[120px] py-2 px-3 text-xs text-[var(--theme-primary-deep)] dark:text-[#d0bcff] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                            className="mj-btn-leader-neutral mj-btn-compact flex-1 min-w-[120px] py-2 px-3 text-xs text-[#5145A6] dark:text-[#d0bcff] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Phone className="w-3.5 h-3.5" />
                             <span>Hubungi WA</span>
@@ -1174,7 +1058,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
 
           {/* Cards Pagination */}
           {displayTickets.length > 0 && (
-            <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[var(--theme-border)] dark:border-purple-900/60 overflow-hidden">
+            <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[#DDE6F0] dark:border-purple-900/60 overflow-hidden">
               <PaginationBar
                 currentPage={currentPage}
                 totalPages={totalPages}
@@ -1194,22 +1078,22 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         </div>
       ) : (
         /* VIEW MODE 2: PRESERVED 11-COLUMN FULL TABLE WITH EXPORT & EXPAND */
-        <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[var(--theme-border)] dark:border-purple-900/60 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-[var(--theme-border)] dark:border-purple-900/40 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
-            <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+        <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl border border-[#DDE6F0] dark:border-purple-900/60 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-[#DDE6F0] dark:border-purple-900/40 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <div className="text-xs font-bold text-[#26364A] dark:text-white">
               Tabel Monitoring Lengkap ({displayTickets.length} WO)
             </div>
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <div className="flex items-center gap-1.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] px-2.5 py-1.5 rounded-xl border border-[var(--theme-border)] dark:border-purple-900/60">
-                <span className="text-[var(--theme-text-secondary)] dark:text-slate-400">Tampil:</span>
+              <div className="flex items-center gap-1.5 bg-[#EDF3F8] dark:bg-[#160D29] px-2.5 py-1.5 rounded-xl border border-[#DDE6F0] dark:border-purple-900/60">
+                <span className="text-[#52647A] dark:text-slate-400">Tampil:</span>
                 <select
                   value={rowsPerPage}
                   onChange={e => {
                     setRowsPerPage(Number(e.target.value));
                     setCurrentPage(1);
                   }}
-                  className="bg-transparent font-bold text-[var(--theme-text-primary)] dark:text-slate-200 focus:outline-none"
+                  className="bg-transparent font-bold text-[#26364A] dark:text-slate-200 focus:outline-none"
                 >
                   <option value={10}>10</option>
                   <option value={25}>25</option>
@@ -1226,7 +1110,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                   className="mj-btn-leader-neutral mj-btn-xs px-2.5 py-1 rounded-lg flex items-center gap-1 cursor-pointer"
                   title="Salin Data ke Clipboard"
                 >
-                  <Copy className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+                  <Copy className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
                   <span>{copySuccess ? 'Disalin!' : 'Copy'}</span>
                 </button>
                 <button
@@ -1260,17 +1144,17 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             </div>
           </div>
 
-          <div className="px-4 py-2.5 bg-[var(--theme-bg)] dark:bg-[#160D29] border-b border-[var(--theme-border)] dark:border-purple-900/40 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <div className="flex items-center gap-2 font-bold text-[var(--theme-text-primary)] dark:text-white">
-              <Radio className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
+          <div className="px-4 py-2.5 bg-[#F4F7FB] dark:bg-[#160D29] border-b border-[#DDE6F0] dark:border-purple-900/40 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-2 font-bold text-[#26364A] dark:text-white">
+              <Radio className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE]" />
               <span>Monitoring Progress Live Installer</span>
-              <span className="px-2 py-0.5 rounded-full bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#2E1459] dark:text-[#DAB9FF] font-mono text-[10px]">
+              <span className="px-2 py-0.5 rounded-full bg-[#EAE8FF] text-[#5145A6] dark:bg-[#2E1459] dark:text-[#DAB9FF] font-mono text-[10px]">
                 {statCounts.assign} Aktif
               </span>
             </div>
             <div className="flex items-center gap-3 text-[10.5px] font-semibold">
-              <span className="inline-flex items-center gap-1.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
-                <span className="w-2 h-2 rounded-full bg-[var(--theme-primary)] dark:bg-[#D8B4FE]" />
+              <span className="inline-flex items-center gap-1.5 text-[#5145A6] dark:text-[#D8B4FE]">
+                <span className="w-2 h-2 rounded-full bg-[#6657C8] dark:bg-[#D8B4FE]" />
                 SLA Target &le; 90 mnt
               </span>
               <span className="inline-flex items-center gap-1.5 text-[#9B2C37] dark:text-rose-400">
@@ -1282,104 +1166,71 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
 
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left border-collapse mj-zebra-table">
-              <thead className="bg-[var(--theme-bg-secondary)] dark:bg-[#251545] text-[var(--theme-text-secondary)] dark:text-purple-200 uppercase font-bold text-[10.5px] tracking-wider border-b border-[var(--theme-border)] dark:border-purple-900/60">
+              <thead className="bg-[#EDF3F8] dark:bg-[#251545] text-[#52647A] dark:text-purple-200 uppercase font-bold text-[10.5px] tracking-wider border-b border-[#DDE6F0] dark:border-purple-900/60">
                 <tr>
                   <th className="py-3 px-2 w-8 text-center">#</th>
-                  <th className="py-3 px-3 min-w-[165px]">
-                    <HeaderCategoryDropdown
-                      label="Teknisi & ID"
-                      value={installerFilter}
-                      defaultValue="ALL"
-                      allLabel="Semua Teknisi"
-                      options={[
-                        { value: 'ALL', label: 'Semua Teknisi' },
-                        ...scopedInstallerOptions.map(name => ({ value: name, label: name }))
-                      ]}
-                      onChange={val => {
-                        setInstallerFilter(val);
-                        setCurrentPage(1);
-                      }}
-                      sortActive={sortState.column === 'installerName'}
-                      sortDir={sortState.column === 'installerName' ? sortState.direction : null}
-                      onCycleSort={() => handleSort('installerName')}
-                    />
+                  <th
+                    onClick={() => handleSort('installerName')}
+                    className="py-3 px-3 font-bold cursor-pointer hover:bg-[#DCE3F2]/60 dark:hover:bg-purple-900/40 select-none min-w-[165px]"
+                  >
+                    <div className="flex items-center gap-1">
+                      <span>Teknisi &amp; ID</span>
+                      <ArrowUpDown className="w-3 h-3 text-[#6657C8] dark:text-purple-400" />
+                    </div>
                   </th>
-                  <th className="py-3 px-3 min-w-[180px]">
-                    <HeaderSearchPopover
-                      label="No. WO & Pelanggan"
-                      value={woSearch}
-                      onChange={val => {
-                        setWoSearch(val);
-                        setCurrentPage(1);
-                      }}
-                      placeholder="Cari WO / ID / Pelanggan..."
-                      sortActive={sortState.column === 'woNumber'}
-                      sortDir={sortState.column === 'woNumber' ? sortState.direction : null}
-                      onCycleSort={() => handleSort('woNumber')}
-                    />
+                  <th
+                    onClick={() => handleSort('woNumber')}
+                    className="py-3 px-3 font-bold cursor-pointer hover:bg-[#DCE3F2]/60 dark:hover:bg-purple-900/40 select-none min-w-[180px]"
+                  >
+                    <div className="flex items-center gap-1">
+                      <span>No. WO &amp; Pelanggan</span>
+                      <ArrowUpDown className="w-3 h-3 text-[#6657C8] dark:text-purple-400" />
+                    </div>
                   </th>
-                  <th className="py-3 px-3 min-w-[130px]">
-                    <HeaderCategoryDropdown
-                      label="Area & Mitra"
-                      value={areaFilter}
-                      defaultValue="ALL"
-                      allLabel="Semua Area"
-                      options={[
-                        { value: 'ALL', label: 'Semua Area' },
-                        ...scopedAreaOptions.map(a => ({ value: a, label: a }))
-                      ]}
-                      onChange={val => {
-                        setAreaFilter(val);
-                        setCurrentPage(1);
-                      }}
-                      sortActive={sortState.column === 'area'}
-                      sortDir={sortState.column === 'area' ? sortState.direction : null}
-                      onCycleSort={() => handleSort('area')}
-                    />
+                  <th
+                    onClick={() => handleSort('area')}
+                    className="py-3 px-3 font-bold cursor-pointer hover:bg-[#DCE3F2]/60 dark:hover:bg-purple-900/40 select-none min-w-[130px]"
+                  >
+                    <div className="flex items-center gap-1">
+                      <span>Area &amp; Mitra</span>
+                      <ArrowUpDown className="w-3 h-3 text-[#6657C8] dark:text-purple-400" />
+                    </div>
                   </th>
-                  <th className="py-3 px-3 text-center min-w-[130px]">
-                    <HeaderCategoryDropdown
-                      label="Status Saat Ini"
-                      value={workStatusFilter}
-                      defaultValue="ALL"
-                      allLabel="Semua Status"
-                      options={[
-                        { value: 'ALL', label: 'Semua Status' },
-                        ...workStatusOptions.map(s => ({ value: s, label: s }))
-                      ]}
-                      onChange={val => {
-                        setWorkStatusFilter(val);
-                        setCurrentPage(1);
-                      }}
-                      sortActive={sortState.column === 'workStatus'}
-                      sortDir={sortState.column === 'workStatus' ? sortState.direction : null}
-                      onCycleSort={() => handleSort('workStatus')}
-                    />
+                  <th
+                    onClick={() => handleSort('workStatus')}
+                    className="py-3 px-3 text-center font-bold cursor-pointer hover:bg-[#DCE3F2]/60 dark:hover:bg-purple-900/40 select-none min-w-[125px]"
+                  >
+                    <div className="flex items-center justify-center gap-1">
+                      <span>Status Saat Ini</span>
+                      <ArrowUpDown className="w-3 h-3 text-[#6657C8] dark:text-purple-400" />
+                    </div>
                   </th>
-                  <th className="py-3 px-3 min-w-[125px]">
-                    <HeaderSortButton
-                      label="Check-in & Out"
-                      sortActive={sortState.column === 'checkInAt'}
-                      sortDir={sortState.column === 'checkInAt' ? sortState.direction : null}
-                      onCycleSort={() => handleSort('checkInAt')}
-                    />
+                  <th
+                    onClick={() => handleSort('checkInAt')}
+                    className="py-3 px-3 font-bold cursor-pointer hover:bg-[#DCE3F2]/60 dark:hover:bg-purple-900/40 select-none min-w-[125px]"
+                  >
+                    <div className="flex items-center gap-1">
+                      <span>Check-in &amp; Out</span>
+                      <ArrowUpDown className="w-3 h-3 text-[#6657C8] dark:text-purple-400" />
+                    </div>
                   </th>
-                  <th className="py-3 px-3 min-w-[105px]">
-                    <HeaderSortButton
-                      label="Durasi Kerja"
-                      sortActive={sortState.column === 'workDuration'}
-                      sortDir={sortState.column === 'workDuration' ? sortState.direction : null}
-                      onCycleSort={() => handleSort('workDuration')}
-                    />
+                  <th
+                    onClick={() => handleSort('workDuration')}
+                    className="py-3 px-3 font-bold cursor-pointer hover:bg-[#DCE3F2]/60 dark:hover:bg-purple-900/40 select-none min-w-[105px]"
+                  >
+                    <div className="flex items-center gap-1">
+                      <span>Durasi Kerja</span>
+                      <ArrowUpDown className="w-3 h-3 text-[#6657C8] dark:text-purple-400" />
+                    </div>
                   </th>
                   <th className="py-3 px-3 text-center font-bold min-w-[85px]">Bukti Foto</th>
-                  <th className="py-3 px-3 text-right font-bold min-w-[85px]">ACTION</th>
+                  <th className="py-3 px-3 text-right font-bold min-w-[135px]">Aksi</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--theme-border)] dark:divide-purple-900/30">
+              <tbody className="divide-y divide-[#DDE6F0] dark:divide-purple-900/30">
                 {paginatedTickets.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-12 text-center text-[var(--theme-text-muted)] dark:text-slate-400 text-xs">
+                    <td colSpan={9} className="py-12 text-center text-[#8492A5] dark:text-slate-400 text-xs">
                       Tidak ada Work Order yang sesuai dengan filter atau pencarian aktif.
                     </td>
                   </tr>
@@ -1403,21 +1254,21 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                     return (
                       <React.Fragment key={t.id}>
                         <tr
-                          className={`hover:bg-[var(--theme-bg-secondary)]/70 dark:hover:bg-purple-950/30 transition-colors ${
-                            isExpanded ? 'bg-[var(--theme-primary-soft)]/60 dark:bg-[#251545]/50 font-medium' : ''
+                          className={`hover:bg-[#EDF3F8]/70 dark:hover:bg-purple-950/30 transition-colors ${
+                            isExpanded ? 'bg-[#EAE8FF]/60 dark:bg-[#251545]/50 font-medium' : ''
                           }`}
                         >
                           <td className="py-3 px-2 text-center">
                             <button
                               type="button"
                               onClick={() => toggleRowExpand(t.id)}
-                              className="p-1 rounded-lg text-[var(--theme-text-muted)] hover:text-[var(--theme-primary-deep)] hover:bg-[var(--theme-primary-soft)] dark:text-slate-400 dark:hover:text-[#DAB9FF] dark:hover:bg-purple-900/50 transition-colors cursor-pointer"
+                              className="p-1 rounded-lg text-[#8492A5] hover:text-[#5145A6] hover:bg-[#EAE8FF] dark:text-slate-400 dark:hover:text-[#DAB9FF] dark:hover:bg-purple-900/50 transition-colors cursor-pointer"
                               title={isExpanded ? 'Tutup Rincian' : 'Buka Rincian'}
                             >
                               {isExpanded ? (
-                                <ChevronDown className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+                                <ChevronDown className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
                               ) : (
-                                <ChevronRight className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-slate-400" />
+                                <ChevronRight className="w-4 h-4 text-[#8492A5] dark:text-slate-400" />
                               )}
                             </button>
                           </td>
@@ -1426,17 +1277,17 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                               <div
                                 className={`w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ${
                                   t.installerName
-                                    ? 'bg-[var(--theme-primary)] text-white dark:bg-[#58149C]'
-                                    : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#DAB9FF]'
+                                    ? 'bg-[#6657C8] text-white dark:bg-[#58149C]'
+                                    : 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#DAB9FF]'
                                 }`}
                               >
                                 {installerInitials}
                               </div>
                               <div className="min-w-0">
-                                <div className="font-bold text-[var(--theme-text-primary)] dark:text-slate-100 truncate max-w-[130px]">
+                                <div className="font-bold text-[#26364A] dark:text-slate-100 truncate max-w-[130px]">
                                   {t.installerName || 'Belum Di-assign'}
                                 </div>
-                                <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] font-mono truncate">
+                                <div className="text-[10px] text-[#8492A5] dark:text-[#A79BC0] font-mono truncate">
                                   {t.installerContact || t.installerId || '-'}
                                 </div>
                               </div>
@@ -1444,29 +1295,29 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                           </td>
                           <td className="py-3 px-3">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-purple-300">
+                              <span className="font-mono font-bold text-[#5145A6] dark:text-purple-300">
                                 {t.woNumber}
                               </span>
                               {t.idCustomer && (
-                                <span className="font-mono text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                                <span className="font-mono text-[10px] text-[#8492A5] dark:text-[#A79BC0]">
                                   · {t.idCustomer}
                                 </span>
                               )}
                             </div>
-                            <div className="text-[11px] font-medium text-[var(--theme-text-primary)] dark:text-slate-200 truncate max-w-[190px]">
+                            <div className="text-[11px] font-medium text-[#26364A] dark:text-slate-200 truncate max-w-[190px]">
                               {t.customerName}
                             </div>
                             {(t.streetName || t.clusterName) && (
-                              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate max-w-[190px]">
+                              <div className="text-[10px] text-[#8492A5] dark:text-[#A79BC0] truncate max-w-[190px]">
                                 {t.streetName || t.clusterName}
                               </div>
                             )}
                           </td>
                           <td className="py-3 px-3">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-purple-950 dark:text-purple-300 border border-[var(--theme-primary-border)] dark:border-purple-800">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-[#DDF4F4] text-[#2E7D8B] dark:bg-purple-950 dark:text-purple-300 border border-[#BDE4E8] dark:border-purple-800">
                               {t.area || '-'}
                             </span>
-                            <div className="text-[10.5px] text-[var(--theme-text-secondary)] dark:text-slate-300 truncate max-w-[135px] mt-0.5" title={contractorName}>
+                            <div className="text-[10.5px] text-[#52647A] dark:text-slate-300 truncate max-w-[135px] mt-0.5" title={contractorName}>
                               {contractorName}
                             </div>
                           </td>
@@ -1483,12 +1334,12 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                             />
                           </td>
                           <td className="py-3 px-3 whitespace-nowrap font-mono text-[10.5px] space-y-0.5">
-                            <div className="text-[var(--theme-text-primary)] dark:text-slate-200 font-semibold">
-                              <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">IN: </span>
+                            <div className="text-[#26364A] dark:text-slate-200 font-semibold">
+                              <span className="text-[#8492A5] dark:text-[#A79BC0]">IN: </span>
                               {t.checkInAt ? formatJakartaTimeOnly(t.checkInAt) : '--:--'}
                             </div>
-                            <div className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]">
-                              <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">OUT: </span>
+                            <div className="text-[#5145A6] dark:text-[#D8B4FE]">
+                              <span className="text-[#8492A5] dark:text-[#A79BC0]">OUT: </span>
                               {t.checkOutAt ? formatJakartaTimeOnly(t.checkOutAt) : '--:--'}
                             </div>
                           </td>
@@ -1498,8 +1349,8 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                                 isSlaOverdue
                                   ? 'bg-[#FCE9EB] text-[#9B2C37] border-[#F3C5CA] dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800'
                                   : workStatus.status === 'Belum Check-in'
-                                  ? 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-muted)] border-[var(--theme-border)] dark:bg-[#160D29] dark:text-[#A79BC0] dark:border-[#3B1D78]'
-                                  : 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-border)] dark:bg-[#2E1459] dark:text-[#DAB9FF] dark:border-[#5B35B1]'
+                                  ? 'bg-[#EDF3F8] text-[#8492A5] border-[#DDE6F0] dark:bg-[#160D29] dark:text-[#A79BC0] dark:border-[#3B1D78]'
+                                  : 'bg-[#EAE8FF] text-[#5145A6] border-[#DCE3F2] dark:bg-[#2E1459] dark:text-[#DAB9FF] dark:border-[#5B35B1]'
                               }`}
                             >
                               {isSlaOverdue ? (
@@ -1522,17 +1373,17 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                                     activeIndex: 0
                                   })
                                 }
-                                className="relative inline-flex w-11 h-8 rounded-lg overflow-hidden border border-[var(--theme-border)] dark:border-[#5B35B1] shadow-2xs hover:scale-105 transition-transform cursor-pointer group"
+                                className="relative inline-flex w-11 h-8 rounded-lg overflow-hidden border border-[#DCE3F2] dark:border-[#5B35B1] shadow-2xs hover:scale-105 transition-transform cursor-pointer group"
                                 title={`Lihat ${photos.length} Bukti Foto`}
                               >
                                 <img src={photos[0].url} alt={photos[0].label} className="w-full h-full object-cover" />
-                                <span className="absolute bottom-0 right-0 px-1 bg-[var(--theme-text-primary)]/85 dark:bg-[#160D29]/80 text-white text-[9px] font-mono font-bold">
+                                <span className="absolute bottom-0 right-0 px-1 bg-[#26364A]/85 dark:bg-[#160D29]/80 text-white text-[9px] font-mono font-bold">
                                   {photos.length}
                                 </span>
                               </button>
                             ) : (
                               <span
-                                className="inline-flex w-11 h-8 rounded-lg border border-dashed border-[var(--theme-border)] dark:border-[#3B1D78] bg-[var(--theme-bg)] dark:bg-[#160D29] items-center justify-center text-[var(--theme-text-muted)] dark:text-[#A493C2]"
+                                className="inline-flex w-11 h-8 rounded-lg border border-dashed border-[#DCE3F2] dark:border-[#3B1D78] bg-[#F4F7FB] dark:bg-[#160D29] items-center justify-center text-[#8492A5] dark:text-[#A493C2]"
                                 title="Belum ada bukti foto"
                               >
                                 <ImageIcon className="w-3.5 h-3.5" />
@@ -1540,110 +1391,70 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                             )}
                           </td>
                           <td className="py-3 px-3 text-right whitespace-nowrap">
-                            {(() => {
-                              const progressActions: DropdownActionItem[] = [
-                                {
-                                  id: 'detail_wo',
-                                  label: 'Detail Pekerjaan',
-                                  icon: <Eye className="w-3.5 h-3.5" />,
-                                  tone: 'primary',
-                                  onClick: () => onSelectTicket(t)
-                                },
-                                {
-                                  id: 'toggle_expand',
-                                  label: isExpanded ? 'Tutup Rincian' : 'Buka Rincian',
-                                  icon: isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />,
-                                  onClick: () => toggleRowExpand(t.id)
-                                }
-                              ];
-                              if (onOpenWhatsApp) {
-                                progressActions.push({
-                                  id: 'whatsapp',
-                                  label: 'WhatsApp Pelanggan',
-                                  icon: <MessageSquare className="w-3.5 h-3.5" />,
-                                  tone: 'success',
-                                  onClick: () => onOpenWhatsApp(t)
-                                });
-                              }
-                              progressActions.push({
-                                id: 'maps',
-                                label: 'Buka Google Maps',
-                                icon: <MapPin className="w-3.5 h-3.5" />,
-                                onClick: () => openCustomerAddressInGoogleMaps(t)
-                              });
-                              progressActions.push({
-                                id: 'copy_wo',
-                                label: 'Salin No. WO',
-                                icon: <Copy className="w-3.5 h-3.5" />,
-                                dividerBefore: true,
-                                onClick: () => navigator.clipboard?.writeText(t.woNumber)
-                              });
-                              return (
-                                <div className="inline-flex items-center justify-end">
-                                  <ActionDropdownMenu
-                                    actions={progressActions}
-                                    triggerLabel={`Aksi WO ${t.woNumber}`}
-                                    align="right"
-                                    size="sm"
-                                  />
-                                </div>
-                              );
-                            })()}
+                            <button
+                              type="button"
+                              onClick={() => onSelectTicket(t)}
+                              className="mj-btn-leader-primary mj-btn-xs px-3 py-1 rounded-lg text-[11px] cursor-pointer inline-flex items-center gap-1"
+                              title="Buka Lembar Kerja WO"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>Detail Pekerjaan</span>
+                            </button>
                           </td>
                         </tr>
 
                         {isExpanded && (
-                          <tr className="bg-[var(--theme-bg)] dark:bg-[#1E1238] border-b border-[var(--theme-border)] dark:border-purple-900/60">
+                          <tr className="bg-[#F4F7FB] dark:bg-[#1E1238] border-b border-[#DDE6F0] dark:border-purple-900/60">
                             <td colSpan={9} className="p-4 sm:p-5">
                               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                                <div className="p-3 bg-white dark:bg-[#150A26] rounded-xl border border-[var(--theme-border)] dark:border-purple-900/50 space-y-1">
-                                  <div className="text-[10px] uppercase font-bold text-[var(--theme-text-muted)] dark:text-slate-400">Installer</div>
-                                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-slate-100 flex items-center gap-1.5">
-                                    <UserCheck className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+                                <div className="p-3 bg-white dark:bg-[#150A26] rounded-xl border border-[#DDE6F0] dark:border-purple-900/50 space-y-1">
+                                  <div className="text-[10px] uppercase font-bold text-[#8492A5] dark:text-slate-400">Installer</div>
+                                  <div className="font-bold text-[#26364A] dark:text-slate-100 flex items-center gap-1.5">
+                                    <UserCheck className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
                                     <span>{t.installerName || 'Belum Di-assign'}</span>
                                   </div>
                                   {t.installerContact && (
-                                    <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400 font-mono">
+                                    <div className="text-[11px] text-[#52647A] dark:text-slate-400 font-mono">
                                       Telp: {t.installerContact}
                                     </div>
                                   )}
                                 </div>
 
-                                <div className="p-3 bg-white dark:bg-[#150A26] rounded-xl border border-[var(--theme-border)] dark:border-purple-900/50 space-y-1">
-                                  <div className="text-[10px] uppercase font-bold text-[var(--theme-text-muted)] dark:text-slate-400">Slot Time</div>
-                                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-slate-100 flex items-center gap-1.5">
+                                <div className="p-3 bg-white dark:bg-[#150A26] rounded-xl border border-[#DDE6F0] dark:border-purple-900/50 space-y-1">
+                                  <div className="text-[10px] uppercase font-bold text-[#8492A5] dark:text-slate-400">Slot Time</div>
+                                  <div className="font-bold text-[#26364A] dark:text-slate-100 flex items-center gap-1.5">
                                     <Clock className="w-3.5 h-3.5 text-amber-500" />
                                     <span>{t.slotTime || (t as any).timeSlot || '-'}</span>
                                   </div>
-                                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400">Area: {t.area || '-'}</div>
+                                  <div className="text-[11px] text-[#52647A] dark:text-slate-400">Area: {t.area || '-'}</div>
                                 </div>
 
-                                <div className="p-3 bg-white dark:bg-[#150A26] rounded-xl border border-[var(--theme-border)] dark:border-purple-900/50 space-y-1">
-                                  <div className="text-[10px] uppercase font-bold text-[var(--theme-text-muted)] dark:text-slate-400">WO Agent & Reason</div>
-                                  <div className="font-semibold text-[var(--theme-text-primary)] dark:text-slate-200">
-                                    Status: <strong className="text-[var(--theme-primary-deep)] dark:text-purple-300">{t.statusWOAgent || '-'}</strong>
+                                <div className="p-3 bg-white dark:bg-[#150A26] rounded-xl border border-[#DDE6F0] dark:border-purple-900/50 space-y-1">
+                                  <div className="text-[10px] uppercase font-bold text-[#8492A5] dark:text-slate-400">WO Agent & Reason</div>
+                                  <div className="font-semibold text-[#26364A] dark:text-slate-200">
+                                    Status: <strong className="text-[#5145A6] dark:text-purple-300">{t.statusWOAgent || '-'}</strong>
                                   </div>
-                                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400 truncate">
+                                  <div className="text-[11px] text-[#52647A] dark:text-slate-400 truncate">
                                     Reason: {(t as any).reasonWOAgent || '-'}
                                   </div>
                                 </div>
 
-                                <div className="p-3 bg-white dark:bg-[#150A26] rounded-xl border border-[var(--theme-border)] dark:border-purple-900/50 space-y-1">
-                                  <div className="text-[10px] uppercase font-bold text-[var(--theme-text-muted)] dark:text-slate-400">WO Installer & Remarks</div>
-                                  <div className="font-semibold text-[var(--theme-text-primary)] dark:text-slate-200">
+                                <div className="p-3 bg-white dark:bg-[#150A26] rounded-xl border border-[#DDE6F0] dark:border-purple-900/50 space-y-1">
+                                  <div className="text-[10px] uppercase font-bold text-[#8492A5] dark:text-slate-400">WO Installer & Remarks</div>
+                                  <div className="font-semibold text-[#26364A] dark:text-slate-200">
                                     Status: <strong className="text-[#218A63] dark:text-emerald-400">{t.statusWOInstaller || '-'}</strong>
                                   </div>
-                                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400">
+                                  <div className="text-[11px] text-[#52647A] dark:text-slate-400">
                                     Reason: {(t as any).reasonWOInstaller || '-'}
                                   </div>
-                                  <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-400 italic">
+                                  <div className="text-[11px] text-[#52647A] dark:text-slate-400 italic">
                                     Remarks: {t.remarksWOInstaller || '-'}
                                   </div>
                                 </div>
                               </div>
 
-                              <div className="mt-3 pt-3 border-t border-[var(--theme-border)] dark:border-purple-900/40 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                                <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 flex items-start gap-1.5 flex-1">
+                              <div className="mt-3 pt-3 border-t border-[#DDE6F0] dark:border-purple-900/40 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                                <div className="text-[11px] text-[#52647A] dark:text-slate-300 flex items-start gap-1.5 flex-1">
                                   <MapPin className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
                                   <span className="line-clamp-2">{t.address || 'Alamat tidak tersedia'}</span>
                                 </div>
@@ -1706,16 +1517,16 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       )}
 
       {/* Stitch Bottom Coordination Strip: Broadcast Panduan Lapangan */}
-      <div className="bg-[var(--theme-primary-soft)] dark:bg-[#251545] rounded-2xl border border-[var(--theme-border)] dark:border-purple-800/60 p-3.5 sm:p-4 flex items-center justify-between gap-3">
+      <div className="bg-[#EAE8FF] dark:bg-[#251545] rounded-2xl border border-[#DCE3F2] dark:border-purple-800/60 p-3.5 sm:p-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[var(--theme-primary)] dark:bg-[#58149c] text-white flex items-center justify-center shrink-0 shadow-xs">
+          <div className="w-10 h-10 rounded-xl bg-[#6657C8] dark:bg-[#58149c] text-white flex items-center justify-center shrink-0 shadow-xs">
             <Send className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <div className="text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+            <div className="text-xs sm:text-sm font-bold text-[#26364A] dark:text-white truncate">
               Broadcast Panduan Lapangan
             </div>
-            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-purple-200/80 truncate">
+            <div className="text-[11px] text-[#52647A] dark:text-purple-200/80 truncate">
               Kirim instruksi SOP / peringatan cuaca ke {scopedInstallers.length} teknisi aktif
             </div>
           </div>
@@ -1723,7 +1534,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
         <button
           type="button"
           onClick={() => setIsBroadcastModalOpen(true)}
-          className="mj-btn-leader-neutral mj-btn-compact shrink-0 px-4 py-2 text-[var(--theme-primary-deep)] dark:text-[#d0bcff] text-xs cursor-pointer"
+          className="mj-btn-leader-neutral mj-btn-compact shrink-0 px-4 py-2 text-[#5145A6] dark:text-[#d0bcff] text-xs cursor-pointer"
         >
           Kirim
         </button>
@@ -1746,7 +1557,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       >
         {lightboxData && (
           <div className="space-y-3">
-            <div className="bg-[var(--theme-bg)] dark:bg-[#1f1638] border border-[var(--theme-border)] dark:border-transparent rounded-xl flex items-center justify-center max-h-[60vh] overflow-hidden p-2">
+            <div className="bg-[#F4F7FB] dark:bg-[#1f1638] border border-[#DDE6F0] dark:border-transparent rounded-xl flex items-center justify-center max-h-[60vh] overflow-hidden p-2">
               <img
                 src={lightboxData.photos[lightboxData.activeIndex]?.url}
                 alt={lightboxData.photos[lightboxData.activeIndex]?.label}
@@ -1754,7 +1565,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
               />
             </div>
             {lightboxData.photos.length > 1 && (
-              <div className="p-2.5 rounded-xl flex items-center gap-2 overflow-x-auto bg-[var(--theme-bg-secondary)] dark:bg-[#251545]">
+              <div className="p-2.5 rounded-xl flex items-center gap-2 overflow-x-auto bg-[#EDF3F8] dark:bg-[#251545]">
                 {lightboxData.photos.map((photo, idx) => (
                   <button
                     key={photo.url}
@@ -1763,7 +1574,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                       setLightboxData(prev => (prev ? { ...prev, activeIndex: idx } : null))
                     }
                     className={`w-14 h-14 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer ${
-                      idx === lightboxData.activeIndex ? 'border-[var(--theme-primary)] dark:border-[#58149c]' : 'border-transparent opacity-65'
+                      idx === lightboxData.activeIndex ? 'border-[#6657C8] dark:border-[#58149c]' : 'border-transparent opacity-65'
                     }`}
                   >
                     <img src={photo.url} alt={photo.label} className="w-full h-full object-cover" />
@@ -1797,25 +1608,25 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-slate-200 mb-1.5">
+            <label className="block text-xs font-bold text-[#26364A] dark:text-slate-200 mb-1.5">
               Pesan Instruksi Lapangan
             </label>
             <textarea
               rows={3}
               value={broadcastMessage}
               onChange={e => setBroadcastMessage(e.target.value)}
-              className="tactile-debossed-input w-full rounded-xl border border-[var(--theme-border)] dark:border-purple-800 bg-[var(--theme-bg)] dark:bg-[#251545] p-3 text-xs text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7C3AED]"
+              className="tactile-debossed-input w-full rounded-xl border border-[#DCE3F2] dark:border-purple-800 bg-[#F4F7FB] dark:bg-[#251545] p-3 text-xs text-[#26364A] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7C3AED]"
             />
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-slate-200">
+            <span className="text-xs font-bold text-[#26364A] dark:text-slate-200">
               Kirim ke Teknisi ({scopedInstallers.length})
             </span>
             <button
               type="button"
               onClick={handleCopyBroadcast}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--theme-primary-soft)] hover:bg-[var(--theme-border)] dark:bg-[#251545] dark:hover:bg-[#35105E] text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EAE8FF] hover:bg-[#DCE3F2] dark:bg-[#251545] dark:hover:bg-[#35105E] text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF] cursor-pointer"
             >
               <Copy className="w-3 h-3" />
               <span>{broadcastCopied ? 'Tersalin!' : 'Salin Teks'}</span>
@@ -1824,7 +1635,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
 
           <div className="max-h-52 overflow-y-auto space-y-2 pr-1">
             {scopedInstallers.length === 0 ? (
-              <div className="text-xs text-[var(--theme-text-muted)] dark:text-slate-500 py-4 text-center">
+              <div className="text-xs text-[#8492A5] dark:text-slate-500 py-4 text-center">
                 Belum ada teknisi aktif terdaftar pada scope mitra ini.
               </div>
             ) : (
@@ -1833,13 +1644,13 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                 return (
                   <div
                     key={inst.id}
-                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#251545] border border-[var(--theme-border)] dark:border-purple-900/50"
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#251545] border border-[#DDE6F0] dark:border-purple-900/50"
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                      <div className="text-xs font-bold text-[#26364A] dark:text-white truncate">
                         {inst.name}
                       </div>
-                      <div className="text-[10.5px] font-mono text-[var(--theme-text-secondary)] dark:text-slate-300">
+                      <div className="text-[10.5px] font-mono text-[#52647A] dark:text-slate-300">
                         {inst.phone || 'Nomor WA belum diisi'}
                       </div>
                     </div>
@@ -1854,7 +1665,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
                         <span>Kirim WA</span>
                       </a>
                     ) : (
-                      <span className="text-[10px] text-[var(--theme-text-muted)] dark:text-slate-400">No WA N/A</span>
+                      <span className="text-[10px] text-[#8492A5] dark:text-slate-400">No WA N/A</span>
                     )}
                   </div>
                 );

@@ -10,7 +10,7 @@ interface UploadAssignModalProps {
   onClose: () => void;
   contractorTickets: Ticket[];
   myInstallers: User[];
-  onExecuteBulkAssign: (assignments: { ticketId: string; installerName: string; installerId?: string; slotTime?: string }[]) => void;
+  onExecuteBulkAssign: (assignments: { ticketId: string; installerName: string; slotTime?: string }[]) => void;
 }
 
 export const UploadAssignModal: React.FC<UploadAssignModalProps> = ({
@@ -27,7 +27,6 @@ export const UploadAssignModal: React.FC<UploadAssignModalProps> = ({
   const [parsedRows, setParsedRows] = useState<{
     woNumber: string;
     installerName: string;
-    installerId?: string;
     slotTime?: string;
     isValid: boolean;
     ticketId?: string;
@@ -35,11 +34,11 @@ export const UploadAssignModal: React.FC<UploadAssignModalProps> = ({
   }[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const activeInstallers = myInstallers.filter(inst => inst.active !== false && !inst.isArchived && !inst.isDeleted);
-  const installerMap = new Map<string, User>();
+  const activeInstallers = myInstallers.filter(inst => inst.active !== false && !inst.isArchived);
+  const installerNamesMap = new Map<string, string>();
   activeInstallers.forEach(inst => {
-    installerMap.set(inst.name.toLowerCase().trim(), inst);
-    installerMap.set(inst.username.toLowerCase().trim(), inst);
+    installerNamesMap.set(inst.name.toLowerCase().trim(), inst.name);
+    installerNamesMap.set(inst.username.toLowerCase().trim(), inst.name);
   });
 
   const ticketsByWo = new Map<string, Ticket>();
@@ -64,7 +63,7 @@ export const UploadAssignModal: React.FC<UploadAssignModalProps> = ({
       }
 
       const matchedTicket = ticketsByWo.get(woCandidate);
-      const matchedInstaller = installerMap.get(installerCandidate);
+      const matchedInstaller = installerNamesMap.get(installerCandidate);
 
       if (!matchedTicket) {
         results.push({
@@ -85,8 +84,7 @@ export const UploadAssignModal: React.FC<UploadAssignModalProps> = ({
       } else {
         results.push({
           woNumber: matchedTicket.woNumber,
-          installerName: matchedInstaller.name,
-          installerId: matchedInstaller.id,
+          installerName: matchedInstaller,
           slotTime: slotCandidate || matchedTicket.slotTime,
           isValid: true,
           ticketId: matchedTicket.id
@@ -134,7 +132,6 @@ export const UploadAssignModal: React.FC<UploadAssignModalProps> = ({
       validOnes.map(r => ({
         ticketId: r.ticketId!,
         installerName: r.installerName,
-        installerId: r.installerId,
         slotTime: r.slotTime
       }))
     );
@@ -213,7 +210,7 @@ export const UploadAssignModal: React.FC<UploadAssignModalProps> = ({
               setPasteData(e.target.value);
               parseLines(e.target.value);
             }}
-            className="tactile-debossed-input w-full p-2.5 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl font-mono text-[11px] text-[var(--theme-text-primary)] dark:text-white"
+            className="tactile-debossed-input w-full p-2.5 bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#4B386B] rounded-xl font-mono text-[11px] text-[#26364A] dark:text-white"
           />
         </div>
 

@@ -1,219 +1,59 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { MoraRocketMark } from './branding/MoraRocketMark';
-import {
-  RocketScene3DInstance,
-  createRocketScene3D
-} from './animations/RocketScene3D';
-import { spaceLoop } from './animations/SpaceScene';
-
-export type RefreshDisplayMode = 'overlay' | 'banner';
+import React from 'react';
+import { MoraJawsLogo } from './MoraJawsLogo';
+import { MoraRepublicRocket } from './MoraRepublicBrandVisuals';
+import { Sparkles } from 'lucide-react';
 
 export interface GlobalRefreshAnimationProps {
   isVisible: boolean;
-  mode?: RefreshDisplayMode;
-  isDone?: boolean;
   message?: string;
   subMessage?: string;
-  steps?: string[];
-  onDismiss?: () => void;
 }
-
-const DEFAULT_REFRESH_STEPS = [
-  'Menghubungkan ke server',
-  'Mengambil data terbaru',
-  'Menggabungkan perubahan',
-  'Memperbarui tampilan'
-];
 
 export const GlobalRefreshAnimation: React.FC<GlobalRefreshAnimationProps> = ({
   isVisible,
-  mode = 'overlay',
-  isDone = false,
-  message = 'Refreshing data...',
-  subMessage,
-  steps,
-  onDismiss
+  message = 'MEMPERBARUI DATA...',
+  subMessage = 'Menyelaraskan data Work Order & Schedule'
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const sceneRef = useRef<RocketScene3DInstance | null>(null);
-  const [useFallback, setUseFallback] = useState(false);
-  const [liveSubText, setLiveSubText] = useState<string>(
-    subMessage || DEFAULT_REFRESH_STEPS[0]
-  );
-
-  const stateRef = useRef<{
-    on: boolean;
-    done: boolean;
-    t: number;
-    hideSceneTimer: number | null;
-    steps: string[];
-  }>({
-    on: false,
-    done: false,
-    t: 0,
-    hideSceneTimer: null,
-    steps: DEFAULT_REFRESH_STEPS
-  });
-
-  stateRef.current.steps =
-    steps && steps.length > 0
-      ? steps
-      : subMessage
-      ? [subMessage, ...DEFAULT_REFRESH_STEPS.slice(1)]
-      : DEFAULT_REFRESH_STEPS;
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    let cancelled = false;
-
-    void createRocketScene3D(canvas, 'mini', {
-      onFallback: () => {
-        if (!cancelled) {
-          setUseFallback(true);
-        }
-      }
-    }).then(scene => {
-      if (!scene) {
-        if (!cancelled) setUseFallback(true);
-        return;
-      }
-      if (cancelled) {
-        scene.dispose();
-        return;
-      }
-      sceneRef.current = scene;
-      setUseFallback(false);
-      const st = stateRef.current;
-      if (st.on) {
-        scene.reset();
-        scene.calm = st.done ? 1 : 0;
-        scene.resize();
-        scene.active = true;
-        spaceLoop.wake();
-      }
-    });
-
-    const unsubTick = spaceLoop.subscribeTick(dt => {
-      const st = stateRef.current;
-      if (!st.on || st.done) return;
-      st.t += dt;
-      const list = st.steps;
-      const idx = Math.floor(st.t / 1.8) % list.length;
-      const dots = '.'.repeat(1 + (Math.floor(st.t * 2.5) % 3));
-      const cleanBase = list[idx].replace(/\.+$/, '');
-      const next = `${cleanBase}${dots}`;
-      setLiveSubText(prev => (prev === next ? prev : next));
-    });
-
-    return () => {
-      cancelled = true;
-      if (stateRef.current.hideSceneTimer !== null) {
-        window.clearTimeout(stateRef.current.hideSceneTimer);
-      }
-      unsubTick();
-      sceneRef.current?.dispose();
-      sceneRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const st = stateRef.current;
-    const scene = sceneRef.current;
-
-    if (st.hideSceneTimer !== null) {
-      window.clearTimeout(st.hideSceneTimer);
-      st.hideSceneTimer = null;
-    }
-
-    if (isVisible) {
-      const wasOff = !st.on;
-      if (wasOff) {
-        st.t = 0;
-      }
-      st.on = true;
-      st.done = isDone;
-      if (scene) {
-        if (wasOff) {
-          scene.reset();
-        }
-        scene.calm = isDone ? 1 : 0;
-        scene.resize();
-        scene.active = true;
-      }
-      spaceLoop.wake();
-      if (isDone) {
-        setLiveSubText('Semua perubahan sudah sinkron');
-      } else {
-        setLiveSubText(st.steps[0]);
-      }
-    } else {
-      st.on = false;
-      st.done = false;
-      if (scene) {
-        scene.calm = 0;
-      }
-      st.hideSceneTimer = window.setTimeout(() => {
-        if (sceneRef.current && !stateRef.current.on) {
-          sceneRef.current.active = false;
-        }
-      }, 500);
-    }
-  }, [isVisible, isDone, mode]);
-
-  const titleText = isDone ? 'Data diperbarui' : message;
-  const isBanner = mode === 'banner';
+  if (!isVisible) return null;
 
   return (
     <div
-      className={`mj-global-refresh ${isBanner ? 'banner' : ''} ${
-        isVisible ? 'show' : ''
-      } ${isDone ? 'done' : ''}`}
       role="status"
       aria-live="polite"
-      aria-hidden={!isVisible}
-      data-testid="global-refresh-animation"
-      data-refresh-mode={mode}
-      data-fallback={useFallback ? 'true' : 'false'}
+      className="fixed inset-0 z-[9997] flex items-center justify-center p-4 bg-[#F4F7FB]/65 dark:bg-[#070B24]/70 backdrop-blur-sm pointer-events-none transition-opacity duration-300 animate-in fade-in"
     >
-      <div className="mj-r-card">
-        <div className="mj-r-cv">
-          <canvas
-            ref={canvasRef}
-            aria-hidden="true"
-            style={useFallback ? { display: 'none' } : undefined}
-          />
-          {useFallback && (
-            <div
-              className="mj-fb mj-fb-mini"
-              data-testid="global-refresh-fallback"
-              aria-hidden="true"
-            >
-              <MoraRocketMark
-                size={isBanner ? 34 : 84}
-                orientation="upright"
-                withTrail={!isBanner}
-                showEngineFlame={true}
-                engineState={isDone ? 'idle' : 'descending'}
-                ariaLabel=""
-              />
-            </div>
-          )}
+      <div className="relative overflow-hidden flex flex-col items-center justify-center text-center p-6 sm:p-7 rounded-2xl bg-white/95 dark:bg-[#120C2F]/92 border border-[#D8CCF3] dark:border-purple-400/35 shadow-[0_24px_56px_-12px_rgba(79,70,229,0.22)] dark:shadow-2xl max-w-xs sm:max-w-sm w-full mx-auto select-none pointer-events-auto transform animate-in zoom-in-95 duration-200">
+        <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#22D3EE] via-[#8B5CF6] to-[#EC4899]" />
+
+        {/* Pulsating Logo Symbol */}
+        <div className="relative flex items-center justify-center my-2">
+          <MoraJawsLogo variant="symbol" size="lg" isRotating={true} withGlow={true} />
         </div>
-        <div className="mj-r-body">
-          <div className="mj-r-title">{titleText}</div>
-          <div className="mj-r-sub">{liveSubText}</div>
-          <div className="mj-indet" />
-          {!isBanner && onDismiss && !isDone && (
-            <button
-              type="button"
-              className="mj-load-chip"
-              onClick={onDismiss}
-            >
-              Sembunyikan
-            </button>
-          )}
+
+        {/* Brand Text */}
+        <div className="mt-3 space-y-1">
+          <div className="flex items-center justify-center gap-1.5 text-[#6D28D9] dark:text-cyan-300 text-[10.5px] font-mono tracking-widest uppercase font-bold">
+            <Sparkles className="w-3 h-3 text-[#0891B2] dark:text-cyan-300 animate-spin" />
+            <span>MORAJAWS FIBER SYNC</span>
+          </div>
+          <h4 className="text-xs sm:text-sm font-black tracking-wider text-[#1E1B3A] dark:text-white uppercase">
+            {message}
+          </h4>
+          <p className="text-[11px] text-[#52647A] dark:text-purple-200/80 font-medium">
+            {subMessage}
+          </p>
+        </div>
+
+        {/* Neon Fiber Optic Sweep Bar */}
+        <div className="w-full mt-4 h-1.5 bg-[#EDF3F8] dark:bg-black/40 rounded-full overflow-hidden border border-[#DDE6F0] dark:border-purple-500/30">
+          <div className="w-full h-full mj-shimmer bg-gradient-to-r from-[#22D3EE] via-[#8B5CF6] to-[#EC4899] rounded-full" />
+        </div>
+
+        <div className="mt-3 flex items-center justify-center gap-1.5 opacity-80">
+          <MoraRepublicRocket size="xs" withTrail={false} />
+          <span className="text-[9px] font-bold tracking-wider uppercase text-[#6657C8] dark:text-purple-300">
+            MoraRepublic Sync Engine
+          </span>
         </div>
       </div>
     </div>

@@ -2,65 +2,47 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowRightLeft,
+  ArrowUp,
   Calendar,
-  CalendarClock,
   Clock,
-  Copy,
   Download,
   Eye,
   Filter,
   History,
-  MapPin,
   MessageCircle,
   MessageSquare,
   RefreshCw,
   RotateCcw,
+  Search,
   ShieldAlert,
+  Trash2,
   Wrench,
-  CheckCircle2
+  CheckCircle2,
+  X
 } from 'lucide-react';
 import { OverdueDurationBucket, Ticket } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
-import { useAnimation } from '../../context/AnimationContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { supabaseDb } from '../../services/supabaseDb';
 import {
   getOverdueBucketLabel,
   getOverdueDurationLabel
 } from '../../services/woClassificationService';
-import {
-  formatAppointmentDateDisplay,
-  getJakartaDateString,
-  getTicketAppointmentDate,
-  parseAppointmentDate
-} from '../../services/appointmentDateParser';
-import {
-  isInstallerActiveCheckedInUnfinished,
-  isTicketClosed
-} from '../../services/woLifecycleService';
-import { isTicketInLeaderScope } from '../../services/assignmentClientHelpers';
+import { formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
+import { isTicketClosed } from '../../services/woLifecycleService';
 import {
   buildTechnicianCapacitySummaries,
   DEFAULT_LEADER_QUOTA_CONFIG,
-  fetchLeaderTechnicianCapacity,
+  fetchLeaderQuotaConfig,
   LeaderQuotaConfig
 } from '../../services/leaderQuotaService';
 import { StatusAgentBadge, StatusApprovalBadge, StatusInstallerBadge } from '../common/Badge';
 import { PaginationBar } from '../common/PaginationBar';
-import { ResponsiveModal } from '../common/ResponsiveModal';
 import { LeaderTwoStepReassignModal } from '../portals/LeaderTwoStepReassignModal';
-import { openCustomerAddressInGoogleMaps } from '../../services/mapsService';
-import {
-  HeaderCategoryDropdown,
-  HeaderDateSortFilterPopover,
-  HeaderSearchPopover,
-  HeaderSortButton,
-  TableResetFilterButton
-} from '../common/InteractiveTableHeader';
-import { ActionDropdownMenu, DropdownActionItem } from '../common/ActionDropdownMenu';
-import { getNextSortDirection, sortDataArray, SortDirection } from '../../utils/tableSorting';
+import { ManagementDataDeleteModal } from '../portals/ManagementDataDeleteModal';
 
 interface OverdueWorkOrdersViewProps {
   onSelectTicket: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
@@ -81,8 +63,8 @@ const DURATION_BUCKET_CARDS: Array<{
     label: 'Total Overdue WO',
     hint: 'Semua WO melewati jadwal',
     countKey: 'totalOverdue',
-    toneClass: 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]',
-    activeRing: 'border-[var(--theme-primary)] ring-2 ring-[var(--theme-primary)]/20 bg-[var(--theme-primary-soft)] dark:border-[#58149C] dark:ring-[#58149C]/20 dark:bg-[#261942]'
+    toneClass: 'text-[#5145A6] dark:text-[#DAB9FF]',
+    activeRing: 'border-[#6657C8] ring-2 ring-[#6657C8]/20 bg-[#EAE8FF] dark:border-[#58149C] dark:ring-[#58149C]/20 dark:bg-[#261942]'
   },
   {
     key: '1_day',
@@ -160,8 +142,6 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     overdueSummary,
     refreshOverdueTickets,
     reassignTicketPersonnel,
-    rescheduleOverdueAppointment,
-    hasPermission,
     contractorsList,
     areasList
   } = useApp();
@@ -171,51 +151,18 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   const canViewExceptions = currentUser.role === 'super_admin';
   const isLeaderRole = currentUser.role === 'leader';
 
-  const canRoleRescheduleOverdue = useMemo(() => {
-    if (currentUser.role === 'installer') return false;
-    if (currentUser.role === 'super_admin') return true;
-    if (currentUser.role === 'dispatch') {
-      return hasPermission('edit_wo_data') || hasPermission('manage_leader_schedule');
-    }
-    if (currentUser.role === 'leader') {
-      return hasPermission('edit_wo_data') || hasPermission('manage_leader_schedule');
-    }
-    return false;
-  }, [currentUser.role, hasPermission]);
-
-  const canRescheduleTicket = (ticket: Ticket): boolean => {
-    if (!canRoleRescheduleOverdue) return false;
-    if (!ticket || ticket.isDeleted || ticket.isArchived) return false;
-    if (isTicketClosed(ticket)) return false;
-    if (ticket.rescheduledToWoId || ticket.rescheduledToWoNumber || ticket.isRescheduledSuperseded) return false;
-    if (currentUser.role === 'leader' && !isTicketInLeaderScope(ticket, currentUser)) {
-      return false;
-    }
-    return true;
-  };
-
   const [viewMode, setViewMode] = useState<'overdue' | 'exception'>('overdue');
-  const [woSearch, setWoSearch] = useState('');
-  const [customerIdSearch, setCustomerIdSearch] = useState('');
-  const [customerNameSearch, setCustomerNameSearch] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [contractorFilter, setContractorFilter] = useState('ALL');
   const [areaFilter, setAreaFilter] = useState('ALL');
+  const [leaderFilter, setLeaderFilter] = useState('ALL');
   const [installerFilter, setInstallerFilter] = useState('ALL');
   const [durationFilter, setDurationFilter] = useState<'ALL' | OverdueDurationBucket>('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [exactAppointmentDate, setExactAppointmentDate] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [sortColumn, setSortColumn] = useState<string>('appointmentDate');
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number | 'ALL'>(25);
-
-  const { withFloatingLoading } = useAnimation();
-  const refreshInFlightRef = useRef(false);
-  const reassignInFlightRef = useRef(false);
-  const rescheduleInFlightRef = useRef(false);
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -223,15 +170,9 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
   // Leader two-step reassign modal state
   const [reassignTicket, setReassignTicket] = useState<Ticket | null>(null);
   const [isReassignSubmitting, setIsReassignSubmitting] = useState(false);
-
-  // Overdue Reschedule Appointment Date modal state
-  const [rescheduleTarget, setRescheduleTarget] = useState<Ticket | null>(null);
-  const [rescheduleNewDate, setRescheduleNewDate] = useState('');
-  const [rescheduleReason, setRescheduleReason] = useState('');
-  const [rescheduleError, setRescheduleError] = useState<string | null>(null);
-  const [rescheduleIdempotencyKey, setRescheduleIdempotencyKey] = useState('');
-  const [isRescheduleSubmitting, setIsRescheduleSubmitting] = useState(false);
-
+  const [selectedTicketIds, setSelectedTicketIds] = useState<string[]>([]);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   const [quotaConfig, setQuotaConfig] = useState<LeaderQuotaConfig>(() => ({
     ...DEFAULT_LEADER_QUOTA_CONFIG,
     contractorName: currentUser.contractor || contractorsList?.[0] || ''
@@ -261,7 +202,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     if (!isLeaderRole) return;
     let active = true;
     const contractorScope = currentUser.contractor || contractorsList?.[0] || '';
-    fetchLeaderTechnicianCapacity(contractorScope)
+    fetchLeaderQuotaConfig(contractorScope)
       .then(res => {
         if (active && res.success && res.config) {
           setQuotaConfig(res.config);
@@ -318,21 +259,17 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     };
   }, [activePool, contractorsList, areasList, isLeaderRole]);
 
-  const handleCycleSort = (colKey: string) => {
-    const nextDir = getNextSortDirection(sortColumn, sortDirection, colKey);
-    setSortColumn(nextDir ? colKey : 'appointmentDate');
-    setSortDirection(nextDir);
-  };
-
   const filteredTickets = useMemo(() => {
-    const qWo = woSearch.trim().toLowerCase();
-    const qCid = customerIdSearch.trim().toLowerCase();
-    const qCname = customerNameSearch.trim().toLowerCase();
-
+    const q = searchQuery.trim().toLowerCase();
     const list = activePool.filter(t => {
-      if (qWo && !String(t.woNumber || '').toLowerCase().includes(qWo)) return false;
-      if (qCid && !String(t.idCustomer || t.customerId || '').toLowerCase().includes(qCid)) return false;
-      if (qCname && !String(t.customerName || '').toLowerCase().includes(qCname)) return false;
+      if (q) {
+        const wo = String(t.woNumber || '').toLowerCase();
+        const cid = String(t.idCustomer || t.customerId || '').toLowerCase();
+        const cname = String(t.customerName || '').toLowerCase();
+        if (!wo.includes(q) && !cid.includes(q) && !cname.includes(q)) {
+          return false;
+        }
+      }
 
       if (contractorFilter !== 'ALL') {
         const c = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
@@ -342,6 +279,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
       if (areaFilter !== 'ALL') {
         const a = String(t.area || '').trim().toLowerCase();
         if (a !== areaFilter.trim().toLowerCase()) return false;
+      }
+
+      if (leaderFilter !== 'ALL') {
+        const l = String(t.leaderName || t.corlapName || '').trim().toLowerCase();
+        if (l !== leaderFilter.trim().toLowerCase()) return false;
       }
 
       if (installerFilter !== 'ALL') {
@@ -360,58 +302,27 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         if (sa !== target && si !== target) return false;
       }
 
-      if (exactAppointmentDate || dateFrom || dateTo) {
-        const normalizedDate = getTicketAppointmentDate(t) || '';
-        if (!normalizedDate) return false;
-        if (exactAppointmentDate && normalizedDate !== exactAppointmentDate) return false;
-        if (dateFrom && normalizedDate < dateFrom) return false;
-        if (dateTo && normalizedDate > dateTo) return false;
-      }
-
       return true;
     });
 
-    if (!sortDirection) return list;
-
-    return sortDataArray(
-      list,
-      sortColumn,
-      sortDirection,
-      (item, col) => {
-        if (col === 'woNumber') return item.woNumber || '';
-        if (col === 'idCustomer') return item.idCustomer || item.customerId || '';
-        if (col === 'customerName') return item.customerName || '';
-        if (col === 'contractor') return item.contactorName || item.contractorName || '';
-        if (col === 'area') return item.area || '';
-        if (col === 'appointmentDate') return getTicketAppointmentDate(item) || item.appointmentDate || '';
-        if (col === 'installerName') return item.installerName || '';
-        if (col === 'status') return item.statusWOInstaller || item.statusWOAgent || '';
-        if (col === 'overdueDays') return item.overdueDays ?? null;
-        if (col === 'updatedAt') return item.updatedAt || item.createdAt || '';
-        return (item as any)[col];
+    return [...list].sort((a, b) => {
+      const da = String(a.appointmentDate || '');
+      const db = String(b.appointmentDate || '');
+      if (da !== db) {
+        return sortDirection === 'asc' ? da.localeCompare(db) : db.localeCompare(da);
       }
-    ).sort((a, b) => {
-      if (sortColumn !== 'appointmentDate') return 0;
-      const da = getTicketAppointmentDate(a) || a.appointmentDate || '';
-      const db = getTicketAppointmentDate(b) || b.appointmentDate || '';
-      if (da !== db) return 0;
       return String(a.woNumber || '').localeCompare(String(b.woNumber || ''));
     });
   }, [
     activePool,
-    woSearch,
-    customerIdSearch,
-    customerNameSearch,
+    searchQuery,
     contractorFilter,
     areaFilter,
+    leaderFilter,
     installerFilter,
     viewMode,
     durationFilter,
     statusFilter,
-    exactAppointmentDate,
-    dateFrom,
-    dateTo,
-    sortColumn,
     sortDirection
   ]);
 
@@ -420,18 +331,13 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     setCurrentPage(1);
   }, [
     viewMode,
-    woSearch,
-    customerIdSearch,
-    customerNameSearch,
+    searchQuery,
     contractorFilter,
     areaFilter,
+    leaderFilter,
     installerFilter,
     durationFilter,
     statusFilter,
-    exactAppointmentDate,
-    dateFrom,
-    dateTo,
-    sortColumn,
     sortDirection
   ]);
 
@@ -445,6 +351,54 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     const start = (currentPage - 1) * pageSize;
     return filteredTickets.slice(start, start + pageSize);
   }, [filteredTickets, currentPage, pageSize]);
+
+  // Clear selection when switching overdue/exception view modes and prune stale IDs
+  useEffect(() => {
+    setSelectedTicketIds([]);
+  }, [viewMode]);
+
+  useEffect(() => {
+    const validIds = new Set(filteredTickets.map(t => t.id));
+    setSelectedTicketIds(prev => {
+      const next = prev.filter(id => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [filteredTickets]);
+
+  const selectedIdSet = useMemo(() => new Set(selectedTicketIds), [selectedTicketIds]);
+
+  const selectedTicketsList = useMemo(
+    () => filteredTickets.filter(t => selectedIdSet.has(t.id)),
+    [filteredTickets, selectedIdSet]
+  );
+
+  const visibleTicketIds = useMemo(() => paginatedTickets.map(t => t.id), [paginatedTickets]);
+  const allVisibleSelected =
+    visibleTicketIds.length > 0 && visibleTicketIds.every(id => selectedIdSet.has(id));
+  const someVisibleSelected =
+    visibleTicketIds.some(id => selectedIdSet.has(id)) && !allVisibleSelected;
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = someVisibleSelected;
+    }
+  }, [someVisibleSelected]);
+
+  const toggleSelectOne = (ticketId: string) => {
+    setSelectedTicketIds(prev =>
+      prev.includes(ticketId) ? prev.filter(id => id !== ticketId) : [...prev, ticketId]
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (visibleTicketIds.length === 0) return;
+    if (allVisibleSelected) {
+      const visibleSet = new Set(visibleTicketIds);
+      setSelectedTicketIds(prev => prev.filter(id => !visibleSet.has(id)));
+    } else {
+      setSelectedTicketIds(prev => Array.from(new Set([...prev, ...visibleTicketIds])));
+    }
+  };
 
   const leaderInstallers = useMemo(() => {
     if (!isLeaderRole) return [];
@@ -481,69 +435,42 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
     });
   }, [isLeaderRole, leaderInstallers, tickets, currentUser.contractor, quotaConfig, todayWIB]);
 
-  const activeFilterCount = useMemo(() => {
-    let c = 0;
-    if (woSearch.trim()) c++;
-    if (customerIdSearch.trim()) c++;
-    if (customerNameSearch.trim()) c++;
-    if (contractorFilter !== 'ALL') c++;
-    if (areaFilter !== 'ALL') c++;
-    if (installerFilter !== 'ALL') c++;
-    if (durationFilter !== 'ALL') c++;
-    if (statusFilter !== 'ALL') c++;
-    if (exactAppointmentDate || dateFrom || dateTo) c++;
-    return c;
-  }, [
-    woSearch,
-    customerIdSearch,
-    customerNameSearch,
-    contractorFilter,
-    areaFilter,
-    installerFilter,
-    durationFilter,
-    statusFilter,
-    exactAppointmentDate,
-    dateFrom,
-    dateTo
-  ]);
-
-  const hasActiveFilters = activeFilterCount > 0;
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() ||
+      contractorFilter !== 'ALL' ||
+      areaFilter !== 'ALL' ||
+      leaderFilter !== 'ALL' ||
+      installerFilter !== 'ALL' ||
+      durationFilter !== 'ALL' ||
+      statusFilter !== 'ALL'
+  );
 
   const resetFilters = () => {
-    setWoSearch('');
-    setCustomerIdSearch('');
-    setCustomerNameSearch('');
+    setSearchQuery('');
     setContractorFilter('ALL');
     setAreaFilter('ALL');
+    setLeaderFilter('ALL');
     setInstallerFilter('ALL');
     setDurationFilter('ALL');
     setStatusFilter('ALL');
-    setExactAppointmentDate('');
-    setDateFrom('');
-    setDateTo('');
-    setSortColumn('appointmentDate');
     setSortDirection('asc');
   };
 
   const handleManualRefresh = async () => {
-    if (refreshInFlightRef.current || isSyncing) return;
-    refreshInFlightRef.current = true;
+    if (isSyncing) return;
     setIsSyncing(true);
     setServerError(null);
     try {
-      await withFloatingLoading('overdue_refresh', 'Menyegarkan data Overdue WO...', async () => {
-        await refreshOverdueTickets();
-        const res = await supabaseDb.fetchOverdueWorkOrders();
-        if (!res.success && res.error) {
-          setServerError(res.error.message);
-        } else {
-          toast.success('Daftar Overdue WO diperbarui dari server.', 'Sinkronisasi Selesai');
-        }
-      });
+      await refreshOverdueTickets();
+      const res = await supabaseDb.fetchOverdueWorkOrders();
+      if (!res.success && res.error) {
+        setServerError(res.error.message);
+      } else {
+        toast.success('Daftar Overdue WO diperbarui dari server.', 'Sinkronisasi Selesai');
+      }
     } catch (err: any) {
       setServerError(err?.message || 'Gagal memperbarui Overdue WO');
     } finally {
-      refreshInFlightRef.current = false;
       setIsSyncing(false);
     }
   };
@@ -591,205 +518,47 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
 
   const handleConfirmReassign = async (payload: {
     ticket: Ticket;
-    targetInstallerId: string;
     targetInstallerName: string;
     reason: string;
     prepareWhatsAppNotice: boolean;
   }) => {
-    if (reassignInFlightRef.current || isReassignSubmitting) return;
-    reassignInFlightRef.current = true;
     setIsReassignSubmitting(true);
     try {
-      await withFloatingLoading(`overdue_reassign_${payload.ticket.id}`, 'Menyimpan pengalihan teknisi...', async () => {
-        const result = await reassignTicketPersonnel(
-          payload.ticket.id,
-          payload.targetInstallerName,
-          payload.reason,
-          payload.targetInstallerId
+      const result = reassignTicketPersonnel(
+        payload.ticket.id,
+        payload.targetInstallerName,
+        payload.reason
+      );
+      if (result.success) {
+        toast.success(
+          `WO ${payload.ticket.woNumber} berhasil dialihkan ke ${payload.targetInstallerName}. Status Overdue dan riwayat audit tetap terjaga.`,
+          'Reassign Berhasil'
         );
-        if (result.success) {
-          setReassignTicket(null);
-          await refreshOverdueTickets().catch(() => {});
-        }
-      });
+        setReassignTicket(null);
+      } else {
+        toast.error(result.error || 'Gagal melakukan reassign WO.', 'Reassign Gagal');
+      }
     } finally {
-      reassignInFlightRef.current = false;
       setIsReassignSubmitting(false);
     }
-  };
-
-  const tomorrowWIB = useMemo(() => getJakartaDateString(1), [todayWIB]);
-
-  const handleOpenReschedule = (ticket: Ticket) => {
-    if (ticket.rescheduledToWoId || ticket.rescheduledToWoNumber || ticket.isRescheduledSuperseded) {
-      toast.warning(
-        `WO ${ticket.woNumber} sudah di-reschedule menjadi ${ticket.rescheduledToWoNumber || ticket.rescheduledToWoId}.`,
-        'Sudah Di-Reschedule'
-      );
-      return;
-    }
-    if (!canRescheduleTicket(ticket)) {
-      toast.error('Anda tidak memiliki izin memproses reschedule pada Work Order ini.', 'Akses Ditolak');
-      return;
-    }
-    if (isInstallerActiveCheckedInUnfinished(ticket)) {
-      toast.warning(
-        `WO ${ticket.woNumber} sedang aktif dikerjakan (Check-In belum Check-Out) dan tidak dapat dijadwalkan ulang sebelum proses pekerjaan selesai.`,
-        'WO Sedang Check-In'
-      );
-      return;
-    }
-    setRescheduleTarget(ticket);
-    setRescheduleNewDate(todayWIB);
-    setRescheduleReason('');
-    setRescheduleError(null);
-    setRescheduleIdempotencyKey(`rs_${ticket.id}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`);
-  };
-
-  const handleSubmitReschedule = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rescheduleTarget || rescheduleInFlightRef.current || isRescheduleSubmitting) return;
-    setRescheduleError(null);
-
-    const parsed = parseAppointmentDate(rescheduleNewDate);
-    const normalized = parsed.isValid && !parsed.isEmpty ? parsed.date : null;
-    if (!normalized) {
-      setRescheduleError('Pilih tanggal Schedule Appointment yang valid (YYYY-MM-DD).');
-      return;
-    }
-    const currentAppt = getTicketAppointmentDate(rescheduleTarget);
-    if (currentAppt && normalized === currentAppt) {
-      setRescheduleError('Tanggal baru sama dengan Appointment Date WO lama.');
-      return;
-    }
-    if (isInstallerActiveCheckedInUnfinished(rescheduleTarget)) {
-      setRescheduleError(
-        'Work Order sedang aktif Check-In di lapangan dan tidak dapat dijadwalkan ulang sebelum Check-Out selesai.'
-      );
-      return;
-    }
-
-    rescheduleInFlightRef.current = true;
-    setIsRescheduleSubmitting(true);
-    try {
-      await withFloatingLoading(`overdue_reschedule_${rescheduleTarget.id}`, 'Membuat WO baru hasil reschedule...', async () => {
-        const res = await rescheduleOverdueAppointment(
-          rescheduleTarget.id,
-          normalized,
-          rescheduleReason,
-          rescheduleIdempotencyKey
-        );
-        if (res.success) {
-          setRescheduleTarget(null);
-          setRescheduleNewDate('');
-          setRescheduleReason('');
-          setRescheduleError(null);
-          setRescheduleIdempotencyKey('');
-          await refreshOverdueTickets().catch(() => {});
-        } else {
-          setRescheduleError(res.error || 'Gagal memproses reschedule Overdue Work Order.');
-        }
-      });
-    } finally {
-      rescheduleInFlightRef.current = false;
-      setIsRescheduleSubmitting(false);
-    }
-  };
-
-  const renderRowActionMenu = (ticket: Ticket, canReassign: boolean) => {
-    const overdueActions: DropdownActionItem[] = [
-      {
-        id: 'detail_wo',
-        label: 'Buka Detail & Laporan',
-        icon: <Eye className="w-3.5 h-3.5" />,
-        tone: 'primary',
-        onClick: () => onSelectTicket(ticket, 'overview')
-      },
-      {
-        id: 'history_wo',
-        label: 'Activity History',
-        icon: <History className="w-3.5 h-3.5" />,
-        onClick: () => onSelectTicket(ticket, 'history')
-      },
-      {
-        id: 'livechat_wo',
-        label: 'Buka LiveChat WO',
-        icon: <MessageSquare className="w-3.5 h-3.5" />,
-        onClick: () => onSelectTicket(ticket, 'chat')
-      }
-    ];
-    if (canRescheduleTicket(ticket)) {
-      overdueActions.push({
-        id: 'reschedule_appointment',
-        label: 'Reschedule (Buat WO Baru)',
-        icon: <CalendarClock className="w-3.5 h-3.5" />,
-        tone: 'primary',
-        dividerBefore: true,
-        onClick: () => handleOpenReschedule(ticket)
-      });
-    }
-    if (canReassign) {
-      overdueActions.push({
-        id: 'reassign_wo',
-        label: 'Reassign Teknisi',
-        icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
-        tone: 'warning',
-        onClick: () => handleOpenReassign(ticket)
-      });
-    }
-    if (onOpenWhatsApp && ticket.customerPhone) {
-      overdueActions.push({
-        id: 'whatsapp',
-        label: 'WhatsApp Pelanggan',
-        icon: <MessageCircle className="w-3.5 h-3.5" />,
-        tone: 'success',
-        onClick: () => onOpenWhatsApp(ticket)
-      });
-    }
-    overdueActions.push({
-      id: 'maps',
-      label: 'Buka Google Maps',
-      icon: <MapPin className="w-3.5 h-3.5" />,
-      onClick: () => openCustomerAddressInGoogleMaps(ticket)
-    });
-    overdueActions.push({
-      id: 'copy_wo',
-      label: 'Salin No. WO',
-      icon: <Copy className="w-3.5 h-3.5" />,
-      dividerBefore: true,
-      onClick: () => {
-        navigator.clipboard?.writeText(ticket.woNumber);
-        toast.info(`Nomor WO ${ticket.woNumber} disalin.`);
-      }
-    });
-    return (
-      <div className="inline-flex items-center justify-end">
-        <ActionDropdownMenu
-          actions={overdueActions}
-          triggerLabel={`Aksi WO ${ticket.woNumber}`}
-          align="right"
-          size="sm"
-        />
-      </div>
-    );
   };
 
   return (
     <div className="space-y-5 pb-10">
       {/* Page Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl p-4 sm:p-5 shadow-xs dark:shadow-none">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl p-4 sm:p-5 shadow-xs dark:shadow-none">
         <div className="space-y-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-9 h-9 rounded-xl bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[#9B2C37] dark:text-rose-300 flex items-center justify-center shrink-0">
               <AlertTriangle className="w-4 h-4" />
             </div>
             <div>
-              <h1 className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-tight">
+              <h1 className="font-display text-lg sm:text-xl font-extrabold text-[#26364A] dark:text-white leading-tight">
                 OVERDUE WO
               </h1>
-              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+              <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
                 Work Order belum selesai yang melewati Appointment Date · Acuan tanggal{' '}
-                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] tabular-nums">
+                <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
                   {formatAppointmentDateDisplay(todayWIB) || todayWIB} (WIB)
                 </span>
               </p>
@@ -802,7 +571,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             <div
               role="tablist"
               aria-label="Mode Klasifikasi WO"
-              className="inline-flex items-center p-1 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E]"
+              className="inline-flex items-center p-1 rounded-xl bg-[#EDF3F8] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E]"
             >
               <button
                 type="button"
@@ -811,8 +580,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 onClick={() => setViewMode('overdue')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === 'overdue'
-                    ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
-                    : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
+                    ? 'bg-[#6657C8] dark:bg-[#58149C] text-white'
+                    : 'text-[#52647A] dark:text-[#CEC0E8] hover:text-[#26364A] dark:hover:text-white'
                 }`}
               >
                 Overdue WO ({overdueSummary.totalOverdue})
@@ -824,8 +593,8 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 onClick={() => setViewMode('exception')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === 'exception'
-                    ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white'
-                    : 'text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
+                    ? 'bg-[#6657C8] dark:bg-[#58149C] text-white'
+                    : 'text-[#52647A] dark:text-[#CEC0E8] hover:text-[#26364A] dark:hover:text-white'
                 }`}
               >
                 Exception Tanggal ({exceptionTickets.length})
@@ -837,12 +606,10 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
             type="button"
             onClick={handleManualRefresh}
             disabled={isSyncing}
-            className={`btn-3d-secondary px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-              isSyncing ? 'mj-btn-loading' : ''
-            }`}
+            className="btn-3d-secondary px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Menyinkronkan...' : 'Refresh'}</span>
+            <span>Refresh</span>
           </button>
 
           <button
@@ -865,13 +632,10 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           </div>
           <button
             type="button"
-            disabled={isSyncing}
             onClick={handleManualRefresh}
-            className={`px-2.5 py-1 rounded-lg bg-white dark:bg-[#261942] border border-[#F2CF95] dark:border-[#FCD34D] text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50 ${
-              isSyncing ? 'mj-btn-loading' : ''
-            }`}
+            className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#261942] border border-[#F2CF95] dark:border-[#FCD34D] text-[11px] font-bold shrink-0 cursor-pointer"
           >
-            {isSyncing ? 'Memuat...' : 'Coba Lagi'}
+            Coba Lagi
           </button>
         </div>
       )}
@@ -890,11 +654,11 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 className={`text-left rounded-2xl p-3.5 border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                   isSelected
                     ? card.activeRing
-                    : 'bg-white/95 dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E] hover:border-[var(--theme-primary)]/50 dark:hover:border-[#A78BFA]'
+                    : 'bg-white/95 dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E] hover:border-[#6657C8]/50 dark:hover:border-[#A78BFA]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                  <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8] truncate">
                     {card.label}
                   </span>
                   <Clock className={`w-3.5 h-3.5 shrink-0 ${card.toneClass}`} />
@@ -902,7 +666,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                 <div className={`font-display text-2xl font-extrabold tabular-nums leading-none ${card.toneClass}`}>
                   {count}
                 </div>
-                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+                <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] truncate">
                   {card.hint}
                 </span>
               </button>
@@ -923,32 +687,221 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         </div>
       )}
 
-      {/* Compact Reset Filter Strip (no separate filter bar above table) */}
-      {hasActiveFilters && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <TableResetFilterButton
-            activeCount={activeFilterCount}
-            onReset={resetFilters}
-            label="Reset Search/Filter"
-            testId="overdue-reset-filters"
-          />
+      {/* Search & Comprehensive Filter Bar */}
+      <div className="bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl p-4 space-y-3 shadow-xs dark:shadow-none">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#8492A5] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Cari WO Number, Customer ID, atau Customer Name..."
+              className="w-full pl-9 pr-8 py-2 min-h-[38px] rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#4B386B] text-xs text-[#26364A] dark:text-white placeholder:text-[#8492A5] dark:placeholder:text-[#7D7484] focus:outline-hidden focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#58149C]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Bersihkan pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8492A5] hover:text-[#26364A] dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSortDirection(prev => (prev === 'asc' ? 'desc' : 'asc'))}
+              className="btn-3d-secondary px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              title="Urutkan berdasarkan Appointment Date"
+            >
+              {sortDirection === 'asc' ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowDown className="w-3.5 h-3.5" />}
+              <span>
+                Appointment Date ({sortDirection === 'asc' ? 'Terlama Dulu' : 'Terbaru Dulu'})
+              </span>
+            </button>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="px-3 py-2 rounded-xl text-xs font-bold border border-[#DDE6F0] dark:border-[#4B386B] text-[#5145A6] dark:text-[#DAB9FF] hover:bg-[#EAE8FF] dark:hover:bg-[#261942] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Filter</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Multi-attribute Dropdown Filters */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-1">
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] mb-1">
+              Contractor / Vendor
+            </label>
+            <select
+              value={contractorFilter}
+              onChange={e => setContractorFilter(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#4B386B] text-xs text-[#26364A] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#58149C]"
+            >
+              <option value="ALL">Semua Contractor</option>
+              {filterOptions.contractors.map(c => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] mb-1">
+              Area
+            </label>
+            <select
+              value={areaFilter}
+              onChange={e => setAreaFilter(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#4B386B] text-xs text-[#26364A] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#58149C]"
+            >
+              <option value="ALL">Semua Area</option>
+              {filterOptions.areas.map(a => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] mb-1">
+              Leader
+            </label>
+            <select
+              value={leaderFilter}
+              onChange={e => setLeaderFilter(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#4B386B] text-xs text-[#26364A] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#58149C]"
+            >
+              <option value="ALL">Semua Leader</option>
+              {filterOptions.leaders.map(l => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] mb-1">
+              Installer
+            </label>
+            <select
+              value={installerFilter}
+              onChange={e => setInstallerFilter(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#4B386B] text-xs text-[#26364A] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#58149C]"
+            >
+              <option value="ALL">Semua Installer</option>
+              {filterOptions.installers.map(inst => (
+                <option key={inst} value={inst}>
+                  {inst}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] mb-1">
+              Durasi Overdue
+            </label>
+            <select
+              disabled={viewMode === 'exception'}
+              value={durationFilter}
+              onChange={e => setDurationFilter(e.target.value as 'ALL' | OverdueDurationBucket)}
+              className="w-full px-2.5 py-1.5 rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#4B386B] text-xs text-[#26364A] dark:text-white disabled:opacity-50 focus:outline-hidden focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#58149C]"
+            >
+              <option value="ALL">Semua Durasi</option>
+              <option value="1_day">1 Hari</option>
+              <option value="2_3_days">2–3 Hari</option>
+              <option value="4_7_days">4–7 Hari</option>
+              <option value="gt_7_days">Critical (&gt;7 Hari)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] mb-1">
+              Status WO Asli
+            </label>
+            <select
+              value={statusFilter}
+              onChange={e => setStatusFilter(e.target.value)}
+              className="w-full px-2.5 py-1.5 rounded-xl bg-[#F8FAFD] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#4B386B] text-xs text-[#26364A] dark:text-white focus:outline-hidden focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#58149C]"
+            >
+              <option value="ALL">Semua Status</option>
+              {filterOptions.statuses.map(st => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Bulk Selection Action Toolbar */}
+      {selectedTicketIds.length > 0 && (
+        <div className="bg-[#EAE8FF] dark:bg-[#22123F] border border-[#DCE3F2] dark:border-[#5B35B1] rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#6657C8] dark:bg-[#58149C] text-white font-mono font-extrabold tabular-nums">
+              {selectedTicketIds.length} WO Overdue dipilih
+            </span>
+            {filteredTickets.length > selectedTicketIds.length && (
+              <button
+                type="button"
+                onClick={() => setSelectedTicketIds(filteredTickets.map(t => t.id))}
+                className="text-xs font-bold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+              >
+                Pilih semua ({filteredTickets.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setSelectedTicketIds([])}
+              className="text-xs font-semibold text-[#52647A] dark:text-[#CEC0E8] hover:text-[#26364A] dark:hover:text-white cursor-pointer"
+            >
+              Batal Pilih
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={isDeleteModalOpen}
+              onClick={() => setIsDeleteModalOpen(true)}
+              className="btn-3d-crimson px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Hapus WO Overdue ({selectedTicketIds.length})</span>
+            </button>
+          </div>
         </div>
       )}
 
       {/* Results Area */}
       {filteredTickets.length === 0 ? (
-        <div className="bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl p-10 text-center space-y-3">
+        <div className="bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl p-10 text-center space-y-3">
           <div className="w-12 h-12 rounded-2xl bg-[#E4F5EC] dark:bg-emerald-950/60 border border-[#B7E4CC] dark:border-emerald-800 text-[#218A63] dark:text-emerald-300 flex items-center justify-center mx-auto">
             {hasActiveFilters ? <Filter className="w-5 h-5" /> : <CheckCircle2 className="w-6 h-6" />}
           </div>
-          <h3 className="font-display text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
+          <h3 className="font-display text-base font-bold text-[#26364A] dark:text-white">
             {hasActiveFilters
               ? 'Tidak Ada Work Order Sesuai Filter'
               : viewMode === 'exception'
               ? 'Tidak Ada Exception Tanggal Appointment'
               : 'Tidak Ada Work Order Overdue'}
           </h3>
-          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] max-w-md mx-auto">
+          <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] max-w-md mx-auto">
             {hasActiveFilters
               ? 'Coba ubah kata kunci atau reset filter untuk melihat seluruh Work Order dalam cakupan Anda.'
               : viewMode === 'exception'
@@ -968,76 +921,23 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
         </div>
       ) : isCompactUI ? (
         <div className="space-y-3">
-          {/* Compact Mobile Header Filter & Sort Strip */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-              <HeaderSearchPopover
-                label="WO"
-                value={woSearch}
-                onChange={setWoSearch}
-                placeholder="Cari WO Number..."
-                sortActive={sortColumn === 'woNumber'}
-                sortDir={sortColumn === 'woNumber' ? sortDirection : null}
-                onCycleSort={() => handleCycleSort('woNumber')}
+          <div className="flex items-center justify-between px-1 text-xs">
+            <label className="inline-flex items-center gap-2 font-bold text-[#52647A] dark:text-[#CEC0E8] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleSelectAllVisible}
+                aria-label="Pilih semua WO overdue pada halaman ini"
+                className="w-4 h-4 rounded border-[#CFDCE8] dark:border-[#B7A9CE] accent-[#6657C8] dark:accent-[#58149C] cursor-pointer"
               />
-            </div>
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-              <HeaderDateSortFilterPopover
-                label="Appointment"
-                sortActive={sortColumn === 'appointmentDate'}
-                sortDir={sortColumn === 'appointmentDate' ? sortDirection : null}
-                onCycleSort={() => handleCycleSort('appointmentDate')}
-                exactDate={exactAppointmentDate}
-                dateFrom={dateFrom}
-                dateTo={dateTo}
-                onChangeDates={({ exactDate, dateFrom: df, dateTo: dt }) => {
-                  setExactAppointmentDate(exactDate);
-                  setDateFrom(df);
-                  setDateTo(dt);
-                }}
-              />
-            </div>
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-              <HeaderCategoryDropdown
-                label="Contractor"
-                value={contractorFilter}
-                defaultValue="ALL"
-                allLabel="Semua Contractor"
-                options={[
-                  { value: 'ALL', label: 'Semua Contractor' },
-                  ...filterOptions.contractors.map(c => ({ value: c, label: c }))
-                ]}
-                onChange={setContractorFilter}
-              />
-            </div>
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-              <HeaderCategoryDropdown
-                label="Area"
-                value={areaFilter}
-                defaultValue="ALL"
-                allLabel="Semua Area"
-                options={[
-                  { value: 'ALL', label: 'Semua Area' },
-                  ...filterOptions.areas.map(a => ({ value: a, label: a }))
-                ]}
-                onChange={setAreaFilter}
-              />
-            </div>
-            <div className="shrink-0 inline-flex items-center px-2 py-1 rounded-xl bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-              <HeaderCategoryDropdown
-                label="Status"
-                value={statusFilter}
-                defaultValue="ALL"
-                allLabel="Semua Status"
-                options={[
-                  { value: 'ALL', label: 'Semua Status' },
-                  ...filterOptions.statuses.map(st => ({ value: st, label: st }))
-                ]}
-                onChange={setStatusFilter}
-              />
-            </div>
+              <span>Pilih Semua di Halaman ({visibleTicketIds.length})</span>
+            </label>
+            {selectedTicketIds.length > 0 && (
+              <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
+                {selectedTicketIds.length} dipilih
+              </span>
+            )}
           </div>
-
           {paginatedTickets.map(ticket => {
             const canReassign =
               isLeaderRole &&
@@ -1045,58 +945,71 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
               Boolean(ticket.installerName) &&
               !isTicketClosed(ticket);
             const contractor = ticket.contactorName || ticket.contractorName || '-';
+            const isSelected = selectedIdSet.has(ticket.id);
             return (
               <article
                 key={ticket.id}
-                className="@container rounded-2xl p-4 space-y-3 border transition-colors bg-white/95 dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E]"
+                className={`rounded-2xl p-4 space-y-3 border transition-colors ${
+                  isSelected
+                    ? 'bg-[#EAE8FF]/85 dark:bg-[#2C1A4E] border-[#6657C8] dark:border-[#7135B5] ring-2 ring-[#6657C8]/25 dark:ring-[#7135B5]/25'
+                    : 'bg-white/95 dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E]'
+                }`}
               >
-                <div className="grid grid-cols-1 @[420px]:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
-                  <div className="min-w-0 flex items-center gap-2 flex-wrap @[420px]:col-start-1 @[420px]:row-start-1">
-                    <button
-                      type="button"
-                      onClick={() => onSelectTicket(ticket, 'overview')}
-                      className="font-mono text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline cursor-pointer break-words"
+                <div className="flex items-start justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelectOne(ticket.id)}
+                      aria-label={`Pilih ${ticket.woNumber}`}
+                      className="mt-0.5 w-4 h-4 rounded border-[#CFDCE8] dark:border-[#B7A9CE] accent-[#6657C8] dark:accent-[#58149C] cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => onSelectTicket(ticket, 'overview')}
+                          className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+                        >
+                          {ticket.woNumber}
+                        </button>
+                        <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">
+                          ID: {ticket.idCustomer || ticket.customerId || '-'}
+                        </span>
+                      </div>
+                      <h3 className="font-bold text-sm text-[#26364A] dark:text-white truncate mt-0.5">
+                        {ticket.customerName}
+                      </h3>
+                    </div>
+                  </div>
+
+                  {viewMode === 'overdue' ? (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border whitespace-nowrap shrink-0 tabular-nums ${getDurationTextBadgeClass(
+                        ticket.overdueDurationBucket
+                      )}`}
                     >
-                      {ticket.woNumber}
-                    </button>
-                    <span className="font-mono text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
-                      ID: {ticket.idCustomer || ticket.customerId || '-'}
+                      {getOverdueDurationLabel(ticket.overdueDays || 0)}
                     </span>
-                  </div>
-
-                  <h3 className="min-w-0 @[420px]:col-span-2 @[420px]:row-start-2 font-bold text-sm text-[var(--theme-text-primary)] dark:text-white leading-snug whitespace-normal break-words">
-                    {ticket.customerName}
-                  </h3>
-
-                  <div className="min-w-0 flex flex-wrap items-center gap-1.5 @[420px]:col-start-2 @[420px]:row-start-1 @[420px]:justify-end">
-                    {viewMode === 'overdue' ? (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border whitespace-nowrap shrink-0 tabular-nums ${getDurationTextBadgeClass(
-                          ticket.overdueDurationBucket
-                        )}`}
-                      >
-                        {getOverdueDurationLabel(ticket.overdueDays || 0)}
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap shrink-0 bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-orange-950/60 dark:text-orange-200 dark:border-orange-800">
-                        EXCEPTION
-                      </span>
-                    )}
-                  </div>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-[#FFF2D9] text-[#9D661F] border-[#F2CF95] dark:bg-orange-950/60 dark:text-orange-200 dark:border-orange-800">
+                      EXCEPTION
+                    </span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
                   <div>
-                    <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Contractor &amp; Area</span>
-                    <strong className="text-[var(--theme-text-primary)] dark:text-white block truncate">{contractor}</strong>
-                    <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate block">{ticket.area || '-'}</span>
+                    <span className="text-[#8492A5] dark:text-[#A79BC0] block">Contractor &amp; Area</span>
+                    <strong className="text-[#26364A] dark:text-white block truncate">{contractor}</strong>
+                    <span className="text-[#52647A] dark:text-[#CEC0E8] truncate block">{ticket.area || '-'}</span>
                   </div>
                   <div>
-                    <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Appointment &amp; Teknisi</span>
-                    <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white block tabular-nums">
+                    <span className="text-[#8492A5] dark:text-[#A79BC0] block">Appointment &amp; Teknisi</span>
+                    <strong className="font-mono text-[#26364A] dark:text-white block tabular-nums">
                       {ticket.appointmentDate || 'Tidak Valid'}
                     </strong>
-                    <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate block">
+                    <span className="text-[#52647A] dark:text-[#CEC0E8] truncate block">
                       {ticket.installerName || 'Unassigned'}
                     </span>
                   </div>
@@ -1106,189 +1019,87 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                   <StatusAgentBadge status={ticket.statusWOAgent || 'Pending'} />
                   <StatusInstallerBadge status={ticket.statusWOInstaller || 'Assigned'} />
                   {ticket.approvalStatus && ticket.approvalStatus !== 'NONE' && (
-                    <StatusApprovalBadge
-                      status={ticket.approvalStatus}
-                      dispatchApprovalStatus={ticket.dispatchApprovalStatus}
-                      woAgentStatus={ticket.statusWOAgent}
-                      reportStatus={ticket.reportStatusLabel}
-                    />
+                    <StatusApprovalBadge status={ticket.approvalStatus} />
                   )}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
-                  <span className="text-[10.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#A79BC0] tabular-nums">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
+                  <span className="text-[10.5px] font-mono text-[#8492A5] dark:text-[#A79BC0] tabular-nums">
                     Update: {formatLastUpdatedJakarta(ticket.updatedAt || ticket.createdAt)}
                   </span>
-                  {renderRowActionMenu(ticket, canReassign)}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSelectTicket(ticket, 'overview')}
+                      className="btn-3d-secondary px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Detail</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTicket(ticket, 'history')}
+                      className="btn-3d-secondary px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      title="Riwayat Aktivitas"
+                    >
+                      <History className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTicket(ticket, 'chat')}
+                      className="btn-3d-secondary px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      title="LiveChat Komunikasi"
+                    >
+                      <MessageSquare className="w-3.5 h-3.5" />
+                    </button>
+                    {canReassign && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenReassign(ticket)}
+                        className="btn-3d-primary px-2.5 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ArrowRightLeft className="w-3.5 h-3.5" />
+                        <span>Reassign</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </article>
             );
           })}
         </div>
       ) : (
-        <div className="bg-white/95 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
+        <div className="bg-white/95 dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] rounded-2xl overflow-hidden shadow-xs dark:shadow-none">
           <div className="overflow-x-auto">
             <table className="mj-zebra-table w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] border-b border-[var(--theme-border)] dark:border-[#35105E] text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                  <th className="px-3.5 py-3 whitespace-nowrap">
-                    <HeaderSearchPopover
-                      label="WO Number"
-                      value={woSearch}
-                      onChange={setWoSearch}
-                      placeholder="Cari WO Number..."
-                      sortActive={sortColumn === 'woNumber'}
-                      sortDir={sortColumn === 'woNumber' ? sortDirection : null}
-                      onCycleSort={() => handleCycleSort('woNumber')}
-                      testId="overdue-hdr-wo"
+                <tr className="bg-[#EDF3F8] dark:bg-[#22123F] border-b border-[#DDE6F0] dark:border-[#35105E] text-[10.5px] font-bold uppercase tracking-wider text-[#52647A] dark:text-[#CEC0E8]">
+                  <th className="pl-3.5 pr-2 py-3 w-10 text-center">
+                    <input
+                      ref={selectAllCheckboxRef}
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      onChange={toggleSelectAllVisible}
+                      aria-label="Pilih semua WO overdue pada tabel ini"
+                      className="w-4 h-4 rounded border-[#CFDCE8] dark:border-[#B7A9CE] accent-[#6657C8] dark:accent-[#58149C] cursor-pointer align-middle"
                     />
                   </th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">WO Number</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Customer ID</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Customer Name</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Contractor / Vendor</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Area</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Appointment Date</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Installer / Technician</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Current Progress</th>
                   <th className="px-3.5 py-3 whitespace-nowrap">
-                    <HeaderSearchPopover
-                      label="Customer ID"
-                      value={customerIdSearch}
-                      onChange={setCustomerIdSearch}
-                      placeholder="Cari ID Customer..."
-                      sortActive={sortColumn === 'idCustomer'}
-                      sortDir={sortColumn === 'idCustomer' ? sortDirection : null}
-                      onCycleSort={() => handleCycleSort('idCustomer')}
-                      testId="overdue-hdr-cid"
-                    />
+                    {viewMode === 'exception' ? 'Exception Reason' : 'Overdue Duration'}
                   </th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">
-                    <HeaderSearchPopover
-                      label="Customer Name"
-                      value={customerNameSearch}
-                      onChange={setCustomerNameSearch}
-                      placeholder="Cari Nama Pelanggan..."
-                      sortActive={sortColumn === 'customerName'}
-                      sortDir={sortColumn === 'customerName' ? sortDirection : null}
-                      onCycleSort={() => handleCycleSort('customerName')}
-                      testId="overdue-hdr-cname"
-                    />
-                  </th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">
-                    <HeaderCategoryDropdown
-                      label="Contractor"
-                      value={contractorFilter}
-                      defaultValue="ALL"
-                      allLabel="Semua Contractor"
-                      options={[
-                        { value: 'ALL', label: 'Semua Contractor' },
-                        ...filterOptions.contractors.map(c => ({ value: c, label: c }))
-                      ]}
-                      onChange={setContractorFilter}
-                      sortActive={sortColumn === 'contractor'}
-                      sortDir={sortColumn === 'contractor' ? sortDirection : null}
-                      onCycleSort={() => handleCycleSort('contractor')}
-                      testId="overdue-hdr-contractor"
-                    />
-                  </th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">
-                    <HeaderCategoryDropdown
-                      label="Area"
-                      value={areaFilter}
-                      defaultValue="ALL"
-                      allLabel="Semua Area"
-                      options={[
-                        { value: 'ALL', label: 'Semua Area' },
-                        ...filterOptions.areas.map(a => ({ value: a, label: a }))
-                      ]}
-                      onChange={setAreaFilter}
-                      sortActive={sortColumn === 'area'}
-                      sortDir={sortColumn === 'area' ? sortDirection : null}
-                      onCycleSort={() => handleCycleSort('area')}
-                      testId="overdue-hdr-area"
-                    />
-                  </th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">
-                    <HeaderDateSortFilterPopover
-                      label="Appointment Date"
-                      sortActive={sortColumn === 'appointmentDate'}
-                      sortDir={sortColumn === 'appointmentDate' ? sortDirection : null}
-                      onCycleSort={() => handleCycleSort('appointmentDate')}
-                      exactDate={exactAppointmentDate}
-                      dateFrom={dateFrom}
-                      dateTo={dateTo}
-                      onChangeDates={({ exactDate, dateFrom: df, dateTo: dt }) => {
-                        setExactAppointmentDate(exactDate);
-                        setDateFrom(df);
-                        setDateTo(dt);
-                      }}
-                      testId="overdue-hdr-date"
-                    />
-                  </th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">
-                    <HeaderCategoryDropdown
-                      label="Installer"
-                      value={installerFilter}
-                      defaultValue="ALL"
-                      allLabel="Semua Installer"
-                      options={[
-                        { value: 'ALL', label: 'Semua Installer' },
-                        ...filterOptions.installers.map(inst => ({ value: inst, label: inst }))
-                      ]}
-                      onChange={setInstallerFilter}
-                      sortActive={sortColumn === 'installerName'}
-                      sortDir={sortColumn === 'installerName' ? sortDirection : null}
-                      onCycleSort={() => handleCycleSort('installerName')}
-                      testId="overdue-hdr-installer"
-                    />
-                  </th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">
-                    <HeaderCategoryDropdown
-                      label="Current Progress"
-                      value={statusFilter}
-                      defaultValue="ALL"
-                      allLabel="Semua Status"
-                      options={[
-                        { value: 'ALL', label: 'Semua Status' },
-                        ...filterOptions.statuses.map(st => ({ value: st, label: st }))
-                      ]}
-                      onChange={setStatusFilter}
-                      sortActive={sortColumn === 'status'}
-                      sortDir={sortColumn === 'status' ? sortDirection : null}
-                      onCycleSort={() => handleCycleSort('status')}
-                      testId="overdue-hdr-status"
-                    />
-                  </th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">
-                    {viewMode === 'exception' ? (
-                      'Exception Reason'
-                    ) : (
-                      <HeaderCategoryDropdown
-                        label="Overdue Duration"
-                        value={durationFilter}
-                        defaultValue="ALL"
-                        allLabel="Semua Durasi"
-                        options={[
-                          { value: 'ALL', label: 'Semua Durasi' },
-                          { value: '1_day', label: '1 Hari' },
-                          { value: '2_3_days', label: '2–3 Hari' },
-                          { value: '4_7_days', label: '4–7 Hari' },
-                          { value: 'gt_7_days', label: 'Critical (>7 Hari)' }
-                        ]}
-                        onChange={v => setDurationFilter(v as 'ALL' | OverdueDurationBucket)}
-                        sortActive={sortColumn === 'overdueDays'}
-                        sortDir={sortColumn === 'overdueDays' ? sortDirection : null}
-                        onCycleSort={() => handleCycleSort('overdueDays')}
-                        testId="overdue-hdr-duration"
-                      />
-                    )}
-                  </th>
-                  <th className="px-3.5 py-3 whitespace-nowrap">
-                    <HeaderSortButton
-                      label="Last Updated"
-                      sortActive={sortColumn === 'updatedAt'}
-                      sortDir={sortColumn === 'updatedAt' ? sortDirection : null}
-                      onCycleSort={() => handleCycleSort('updatedAt')}
-                      testId="overdue-hdr-updated"
-                    />
-                  </th>
-                  <th className="px-3.5 py-3 text-right whitespace-nowrap">ACTION</th>
+                  <th className="px-3.5 py-3 whitespace-nowrap">Last Updated</th>
+                  <th className="px-3.5 py-3 text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--theme-border)] dark:divide-[#35105E]">
+              <tbody className="divide-y divide-[#DDE6F0] dark:divide-[#35105E]">
                 {paginatedTickets.map(ticket => {
                   const contractor = ticket.contactorName || ticket.contractorName || '-';
                   const leaderLabel = ticket.leaderName || ticket.corlapName;
@@ -1297,58 +1108,72 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                     viewMode === 'overdue' &&
                     Boolean(ticket.installerName) &&
                     !isTicketClosed(ticket);
+                  const isSelected = selectedIdSet.has(ticket.id);
 
                   return (
                     <tr
                       key={ticket.id}
-                      className="transition-colors hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#1E1238]/70"
+                      className={`transition-colors ${
+                        isSelected
+                          ? 'bg-[#EAE8FF]/85 dark:bg-[#2C1A4E]'
+                          : 'hover:bg-[#F0EDFF]/65 dark:hover:bg-[#1E1238]/70'
+                      }`}
                     >
+                      <td className="pl-3.5 pr-2 py-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectOne(ticket.id)}
+                          aria-label={`Pilih ${ticket.woNumber}`}
+                          className="w-4 h-4 rounded border-[#CFDCE8] dark:border-[#B7A9CE] accent-[#6657C8] dark:accent-[#58149C] cursor-pointer align-middle"
+                        />
+                      </td>
                       <td className="px-3.5 py-3 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => onSelectTicket(ticket, 'overview')}
-                          className="font-mono font-extrabold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline cursor-pointer"
+                          className="font-mono font-extrabold text-[#5145A6] dark:text-[#DAB9FF] hover:underline cursor-pointer"
                         >
                           {ticket.woNumber}
                         </button>
                       </td>
-                      <td className="px-3.5 py-3 font-mono text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] whitespace-nowrap tabular-nums">
+                      <td className="px-3.5 py-3 font-mono text-[#52647A] dark:text-[#CEC0E8] whitespace-nowrap tabular-nums">
                         {ticket.idCustomer || ticket.customerId || '-'}
                       </td>
                       <td className="px-3.5 py-3 max-w-[200px]">
-                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                        <div className="font-bold text-[#26364A] dark:text-white truncate">
                           {ticket.customerName}
                         </div>
                         {ticket.clusterName && (
-                          <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+                          <div className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] truncate">
                             {ticket.clusterName}
                           </div>
                         )}
                       </td>
-                      <td className="px-3.5 py-3 max-w-[170px] truncate font-medium text-[var(--theme-text-primary)] dark:text-slate-200">
+                      <td className="px-3.5 py-3 max-w-[170px] truncate font-medium text-[#26364A] dark:text-slate-200">
                         {contractor}
                       </td>
-                      <td className="px-3.5 py-3 whitespace-nowrap text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                      <td className="px-3.5 py-3 whitespace-nowrap text-[#52647A] dark:text-[#CEC0E8]">
                         {ticket.area || '-'}
                       </td>
                       <td className="px-3.5 py-3 whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5 font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                          <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-[#DAB9FF]" />
+                        <div className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#26364A] dark:text-white tabular-nums">
+                          <Calendar className="w-3.5 h-3.5 text-[#6657C8] dark:text-[#DAB9FF]" />
                           <span>{ticket.appointmentDate || 'Kosong / Invalid'}</span>
                         </div>
                         {ticket.slotTime && (
-                          <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] font-mono">
+                          <div className="text-[10px] text-[#8492A5] dark:text-[#A79BC0] font-mono">
                             {ticket.slotTime}
                           </div>
                         )}
                       </td>
                       <td className="px-3.5 py-3 max-w-[180px]">
-                        <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white truncate flex items-center gap-1">
+                        <div className="font-semibold text-[#26364A] dark:text-white truncate flex items-center gap-1">
                           <Wrench className="w-3 h-3 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0" />
                           <span className="truncate">{ticket.installerName || 'Unassigned'}</span>
                         </div>
                         {leaderLabel && (
-                          <div className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] truncate">
+                          <div className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] truncate">
                             Leader: {leaderLabel}
                           </div>
                         )}
@@ -1358,12 +1183,7 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                           <StatusAgentBadge status={ticket.statusWOAgent || 'Pending'} />
                           <StatusInstallerBadge status={ticket.statusWOInstaller || 'Assigned'} />
                           {ticket.approvalStatus && ticket.approvalStatus !== 'NONE' && (
-                            <StatusApprovalBadge
-                              status={ticket.approvalStatus}
-                              dispatchApprovalStatus={ticket.dispatchApprovalStatus}
-                              woAgentStatus={ticket.statusWOAgent}
-                              reportStatus={ticket.reportStatusLabel}
-                            />
+                            <StatusApprovalBadge status={ticket.approvalStatus} />
                           )}
                         </div>
                       </td>
@@ -1381,17 +1201,63 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
                             >
                               {getOverdueDurationLabel(ticket.overdueDays || 0)}
                             </span>
-                            <div className="text-[10px] font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                            <div className="text-[10px] font-semibold text-[#8492A5] dark:text-[#A79BC0]">
                               {getOverdueBucketLabel(ticket.overdueDurationBucket)}
                             </div>
                           </div>
                         )}
                       </td>
-                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tabular-nums">
+                      <td className="px-3.5 py-3 whitespace-nowrap font-mono text-[11px] text-[#52647A] dark:text-[#CEC0E8] tabular-nums">
                         {formatLastUpdatedJakarta(ticket.updatedAt || ticket.createdAt)}
                       </td>
                       <td className="px-3.5 py-3 whitespace-nowrap text-right">
-                        {renderRowActionMenu(ticket, canReassign)}
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onSelectTicket(ticket, 'overview')}
+                            title="Buka Detail & Laporan Teknisi"
+                            className="p-1.5 rounded-lg border border-[#DDE6F0] dark:border-[#4B386B] text-[#5145A6] dark:text-[#DAB9FF] hover:bg-[#EAE8FF] dark:hover:bg-[#261942] cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSelectTicket(ticket, 'history')}
+                            title="Lihat Activity History"
+                            className="p-1.5 rounded-lg border border-[#DDE6F0] dark:border-[#4B386B] text-[#52647A] dark:text-[#CEC0E8] hover:bg-[#EAE8FF] dark:hover:bg-[#261942] cursor-pointer"
+                          >
+                            <History className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSelectTicket(ticket, 'chat')}
+                            title="Buka LiveChat Komunikasi"
+                            className="p-1.5 rounded-lg border border-[#DDE6F0] dark:border-[#4B386B] text-[#52647A] dark:text-[#CEC0E8] hover:bg-[#EAE8FF] dark:hover:bg-[#261942] cursor-pointer"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
+                          {onOpenWhatsApp && ticket.customerPhone && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenWhatsApp(ticket)}
+                              title="Kirim WhatsApp Pelanggan"
+                              className="p-1.5 rounded-lg border border-[#B7E4CC] dark:border-emerald-800 text-[#218A63] dark:text-emerald-300 hover:bg-[#E4F5EC] dark:hover:bg-emerald-950/50 cursor-pointer"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canReassign && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenReassign(ticket)}
+                              title="Reassign Teknisi (Tetap Pertahankan Riwayat & Appointment)"
+                              className="btn-3d-primary px-2.5 py-1 rounded-lg text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ArrowRightLeft className="w-3 h-3" />
+                              <span>Reassign</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1435,225 +1301,18 @@ export const OverdueWorkOrdersView: React.FC<OverdueWorkOrdersViewProps> = ({
           onConfirmReassign={handleConfirmReassign}
         />
       )}
-
-      {/* Overdue WO Reschedule -> Create New Unassigned WO Modal */}
-      <ResponsiveModal
-        isOpen={Boolean(rescheduleTarget)}
-        onClose={() => {
-          if (!isRescheduleSubmitting) {
-            setRescheduleTarget(null);
-            setRescheduleError(null);
-            setRescheduleIdempotencyKey('');
-          }
+      {/* Authorized Soft Delete Confirmation Modal for Overdue WO */}
+      <ManagementDataDeleteModal
+        isOpen={isDeleteModalOpen}
+        onClose={() => setIsDeleteModalOpen(false)}
+        ticket={selectedTicketsList.length === 1 ? selectedTicketsList[0] : null}
+        selectedTickets={selectedTicketsList.length > 1 ? selectedTicketsList : []}
+        contextLabel={viewMode === 'exception' ? 'Exception WO' : 'Overdue WO'}
+        onSuccess={() => {
+          setSelectedTicketIds([]);
+          void refreshOverdueTickets();
         }}
-        title="Reschedule Overdue WO (Buat WO Baru)"
-        subtitle={rescheduleTarget ? `${rescheduleTarget.woNumber} · ${rescheduleTarget.customerName}` : undefined}
-        icon={<CalendarClock className="w-4 h-4" />}
-        size="md"
-        mobileVariant="sheet"
-        zIndexClass="z-70"
-        closeOnBackdropClick={!isRescheduleSubmitting}
-        footer={
-          <>
-            <button
-              type="button"
-              disabled={isRescheduleSubmitting}
-              onClick={() => {
-                setRescheduleTarget(null);
-                setRescheduleError(null);
-                setRescheduleIdempotencyKey('');
-              }}
-              className="btn-3d-secondary px-4 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              form="overdue-reschedule-form"
-              disabled={isRescheduleSubmitting || !rescheduleNewDate}
-              data-testid="overdue-reschedule-submit"
-              className={`btn-3d-primary px-5 py-2 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50 ${
-                isRescheduleSubmitting ? 'mj-btn-loading' : ''
-              }`}
-            >
-              {isRescheduleSubmitting ? 'Membuat WO Baru...' : 'Konfirmasi Reschedule'}
-            </button>
-          </>
-        }
-      >
-        {rescheduleTarget && (
-          <form id="overdue-reschedule-form" onSubmit={handleSubmitReschedule} className="space-y-4">
-            {/* Section 1: Old WO Historical Summary */}
-            <div className="rounded-xl p-3.5 border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg)] dark:bg-[#22123F]/75 space-y-2.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2 py-0.5 rounded-md bg-[#FCE9EB] dark:bg-rose-950/60 border border-[#F3C5CA] dark:border-rose-800 text-[10px] font-bold uppercase tracking-wider text-[#9B2C37] dark:text-rose-200">
-                    WO Lama (Histori)
-                  </span>
-                  <span className="font-mono font-extrabold text-sm text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                    {rescheduleTarget.woNumber}
-                  </span>
-                </div>
-                <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                  Customer ID: {rescheduleTarget.idCustomer || rescheduleTarget.customerId || '-'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
-                <div>
-                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Pelanggan · Contractor · Area</span>
-                  <strong className="text-[var(--theme-text-primary)] dark:text-white block truncate">
-                    {rescheduleTarget.customerName}
-                  </strong>
-                  <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate block">
-                    {rescheduleTarget.contactorName || rescheduleTarget.contractorName || '-'} · {rescheduleTarget.area || '-'}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Installer Lama</span>
-                  <strong className="text-[var(--theme-text-primary)] dark:text-white block truncate">
-                    {rescheduleTarget.installerName || 'Unassigned'}
-                  </strong>
-                  <span className="inline-block mt-0.5 text-[10.5px] font-semibold text-[#9B2C37] dark:text-rose-300">
-                    Tidak disalin ke WO baru
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
-                <div>
-                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Appointment Date Lama</span>
-                  <span className="font-mono font-bold text-[#9B2C37] dark:text-rose-300 tabular-nums">
-                    {rescheduleTarget.appointmentDate || 'Kosong / Invalid'}
-                  </span>
-                </div>
-                <div>
-                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Durasi Overdue</span>
-                  <span className="font-mono font-bold text-[#9D661F] dark:text-amber-300 tabular-nums">
-                    {getOverdueDurationLabel(rescheduleTarget.overdueDays || 0)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Section 2: New WO Preview & Target Appointment Date */}
-            <div className="rounded-xl p-3.5 border border-[var(--theme-primary-border)] dark:border-[#8648F5]/45 bg-[var(--theme-primary-soft)]/55 dark:bg-[#2C1A4E]/75 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                  WO Baru Hasil Reschedule
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white/90 dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8] text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
-                  Tanpa Installer (Unassigned)
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E]">
-                  <span className="block text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">WO Number Baru</span>
-                  <strong className="font-mono text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] block mt-0.5">
-                    Otomatis ({String(rescheduleTarget.woNumber || '').replace(/-RS\d+$/i, '')}-RS...)
-                  </strong>
-                  <span className="block text-[10px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5">
-                    Masuk antrean Unassigned Leader sesuai Contractor &amp; Area
-                  </span>
-                </div>
-
-                <div className="rounded-lg p-2.5 bg-white/85 dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#5424A8]">
-                  <label
-                    htmlFor="overdue-reschedule-date-input"
-                    className="block text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]"
-                  >
-                    Appointment Date Baru (WIB)
-                  </label>
-                  <input
-                    id="overdue-reschedule-date-input"
-                    data-testid="overdue-reschedule-date-input"
-                    type="date"
-                    required
-                    value={rescheduleNewDate}
-                    onChange={e => {
-                      setRescheduleNewDate(e.target.value);
-                      if (rescheduleError) setRescheduleError(null);
-                    }}
-                    disabled={isRescheduleSubmitting}
-                    className="mt-1 w-full px-2.5 py-1.5 rounded-lg border border-[var(--theme-border-strong)] dark:border-[#5424A8] bg-white dark:bg-[#160D29] text-xs font-mono font-bold text-[var(--theme-text-primary)] dark:text-white focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A78BFA]"
-                  />
-                </div>
-              </div>
-
-              {/* Quick Date Shortcuts */}
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                <span className="font-semibold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Pilih cepat:</span>
-                <button
-                  type="button"
-                  disabled={isRescheduleSubmitting}
-                  onClick={() => {
-                    setRescheduleNewDate(todayWIB);
-                    setRescheduleError(null);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
-                    rescheduleNewDate === todayWIB
-                      ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white border-[var(--theme-primary)] dark:border-[#8648F5]'
-                      : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-primary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
-                  }`}
-                >
-                  Hari Ini ({todayWIB})
-                </button>
-                <button
-                  type="button"
-                  disabled={isRescheduleSubmitting}
-                  onClick={() => {
-                    setRescheduleNewDate(tomorrowWIB);
-                    setRescheduleError(null);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg border font-mono font-bold cursor-pointer transition-colors ${
-                    rescheduleNewDate === tomorrowWIB
-                      ? 'bg-[var(--theme-primary)] dark:bg-[#58149C] text-white border-[var(--theme-primary)] dark:border-[#8648F5]'
-                      : 'bg-white dark:bg-[#22123F] text-[var(--theme-text-primary)] dark:text-[#CEC0E8] border-[var(--theme-border)] dark:border-[#35105E]'
-                  }`}
-                >
-                  Besok ({tomorrowWIB})
-                </button>
-              </div>
-            </div>
-
-            {/* Confirmation Notice */}
-            <div className="rounded-xl px-3.5 py-2.5 border border-[var(--theme-primary-border)] dark:border-[#4B386B] bg-[var(--theme-bg-secondary)]/80 dark:bg-[#261942] text-xs text-[var(--theme-text-primary)] dark:text-[#E9D5FF] font-semibold">
-              Reschedule akan membuat Work Order baru tanpa assignment Installer. WO lama tetap disimpan sebagai histori dan tidak dihapus.
-            </div>
-
-            {/* Alasan Reschedule */}
-            <div>
-              <label
-                htmlFor="overdue-reschedule-reason"
-                className="block text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-1"
-              >
-                Alasan Reschedule (Opsional)
-              </label>
-              <textarea
-                id="overdue-reschedule-reason"
-                rows={2}
-                maxLength={400}
-                value={rescheduleReason}
-                onChange={e => setRescheduleReason(e.target.value)}
-                disabled={isRescheduleSubmitting}
-                placeholder="Contoh: Pelanggan minta kunjungan ulang pada tanggal baru"
-                className="w-full px-3 py-2 rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] bg-white dark:bg-[#160D29] text-xs text-[var(--theme-text-primary)] dark:text-white placeholder:text-[var(--theme-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#A78BFA]"
-              />
-            </div>
-
-            {rescheduleError && (
-              <div
-                role="alert"
-                data-testid="overdue-reschedule-error"
-                className="rounded-xl px-3.5 py-2.5 bg-[#FCE9EB] dark:bg-rose-950/50 border border-[#F3C5CA] dark:border-rose-800 text-xs font-semibold text-[#9B2C37] dark:text-rose-200"
-              >
-                {rescheduleError}
-              </div>
-            )}
-          </form>
-        )}
-      </ResponsiveModal>
+      />
     </div>
   );
 };

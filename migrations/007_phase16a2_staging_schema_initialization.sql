@@ -793,15 +793,6 @@ CREATE TABLE IF NOT EXISTS public.system_error_logs (
 -- Idempotent column check for system_error_logs
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'firebase_error_code') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN firebase_error_code text;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'module') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN module text NOT NULL DEFAULT 'SYSTEM';
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'operation') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN operation text NOT NULL DEFAULT 'GENERAL';
-  END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'source') THEN
     ALTER TABLE public.system_error_logs ADD COLUMN source text DEFAULT 'system';
   END IF;
@@ -811,50 +802,17 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'http_method') THEN
     ALTER TABLE public.system_error_logs ADD COLUMN http_method text;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'technical_details') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN technical_details text;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'stack_trace') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN stack_trace text;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'severity') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN severity text NOT NULL DEFAULT 'MEDIUM';
-  END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'username') THEN
     ALTER TABLE public.system_error_logs ADD COLUMN username text;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'user_role') THEN
     ALTER TABLE public.system_error_logs ADD COLUMN user_role text;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'request_id') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN request_id text;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'status') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN status text NOT NULL DEFAULT 'OPEN';
-  END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'is_resolved') THEN
     ALTER TABLE public.system_error_logs ADD COLUMN is_resolved boolean NOT NULL DEFAULT false;
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'resolved_at') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN resolved_at timestamptz;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'resolved_by') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN resolved_by text;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'resolution_notes') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN resolution_notes text;
-  END IF;
   IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'metadata') THEN
     ALTER TABLE public.system_error_logs ADD COLUMN metadata jsonb NOT NULL DEFAULT '{}'::jsonb;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'payload') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN payload jsonb NOT NULL DEFAULT '{}'::jsonb;
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'created_at') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN created_at timestamptz NOT NULL DEFAULT now();
-  END IF;
-  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'system_error_logs' AND column_name = 'updated_at') THEN
-    ALTER TABLE public.system_error_logs ADD COLUMN updated_at timestamptz NOT NULL DEFAULT now();
   END IF;
 END $$;
 

@@ -1,10 +1,7 @@
-import React, { useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
-import { useModalLayer } from '../../hooks/useModalLayer';
-import type { ModalLayerTier } from '../../utils/modalStack';
 
 export interface ResponsiveModalProps {
   isOpen: boolean;
@@ -20,11 +17,7 @@ export interface ResponsiveModalProps {
   children: React.ReactNode;
   closeOnBackdropClick?: boolean;
   zIndexClass?: string;
-  layerTier?: ModalLayerTier;
-  hidesBottomNav?: boolean;
   variant?: 'default' | 'dark_purple';
-  bodyClassName?: string;
-  dialogClassName?: string;
 }
 
 const SIZE_MAX_WIDTH: Record<NonNullable<ResponsiveModalProps['size']>, string> = {
@@ -48,17 +41,11 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
   footer,
   children,
   closeOnBackdropClick = true,
-  zIndexClass,
-  layerTier = 'modal',
-  hidesBottomNav = true,
-  variant = 'default',
-  bodyClassName,
-  dialogClassName = ''
+  zIndexClass = 'z-60',
+  variant = 'default'
 }) => {
   const { isCompactUI } = useResponsiveViewport();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const vvMetrics = useVisualViewportModal(isOpen, dialogRef);
-  const layerZ = useModalLayer(isOpen, { tier: layerTier, hidesBottomNav });
+  const vvMetrics = useVisualViewportModal(isOpen);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -77,48 +64,44 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
 
   const modalHeightStyle: React.CSSProperties | undefined = vvMetrics.isKeyboardOpen
     ? {
-        maxHeight: `${Math.max(260, vvMetrics.viewportHeight - (isFullscreenMobile ? 0 : 12))}px`
+        maxHeight: `${Math.max(280, vvMetrics.viewportHeight - (isFullscreenMobile ? 0 : 12))}px`
       }
     : undefined;
 
-  const content = (
+  return (
     <div
-      style={{
-        ...(zIndexClass ? {} : { zIndex: layerZ }),
-        ...(vvMetrics.keyboardInset > 0 ? { paddingBottom: `${vvMetrics.keyboardInset}px` } : {})
-      }}
-      className={`fixed inset-0 ${zIndexClass || ''} flex ${
+      style={vvMetrics.keyboardInset > 0 ? { paddingBottom: `${vvMetrics.keyboardInset}px` } : undefined}
+      className={`fixed inset-0 ${zIndexClass} flex ${
         isSheetMobile
           ? 'items-end justify-center p-0'
           : isFullscreenMobile
           ? 'items-stretch justify-center p-0'
           : 'items-center justify-center p-3 sm:p-5'
-      } bg-[var(--theme-text-primary)]/35 dark:bg-black/70 backdrop-blur-[4px] transition-opacity`}
+      } bg-[#26364A]/35 dark:bg-black/70 backdrop-blur-[4px] transition-opacity`}
       onClick={() => {
         if (closeOnBackdropClick) onClose();
       }}
     >
       <div
-        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         style={modalHeightStyle}
         onClick={e => e.stopPropagation()}
         className={`relative w-full border shadow-2xl flex flex-col overflow-hidden ${
           isDarkTech
-            ? 'bg-white/95 dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-white border-[var(--theme-border)] dark:border-[#8648F5]/35 shadow-[0_24px_56px_-12px_rgba(var(--theme-text-rgb),0.22)] dark:shadow-[0_24px_56px_rgba(8,3,20,0.72)]'
-            : 'bg-white/95 dark:bg-[#190C30]/95 backdrop-blur-xl border-[var(--theme-border)] dark:border-[#8648F5]/30 shadow-[0_24px_56px_-12px_rgba(var(--theme-text-rgb),0.22)] dark:shadow-[0_24px_56px_rgba(0,0,0,0.72)]'
+            ? 'bg-white/95 dark:bg-[#160D29] text-[#26364A] dark:text-white border-[#DDE6F0] dark:border-[#8648F5]/35 shadow-[0_24px_56px_-12px_rgba(38,54,74,0.22)] dark:shadow-[0_24px_56px_rgba(8,3,20,0.72)]'
+            : 'bg-white/95 dark:bg-[#190C30]/95 backdrop-blur-xl border-[#DDE6F0] dark:border-[#8648F5]/30 shadow-[0_24px_56px_-12px_rgba(38,54,74,0.22)] dark:shadow-[0_24px_56px_rgba(0,0,0,0.72)]'
         } ${
           isFullscreenMobile
             ? 'h-dvh rounded-none'
             : isSheetMobile
             ? 'max-h-[92dvh] rounded-t-[22px] mj-sheet-enter'
-            : `${SIZE_MAX_WIDTH[size]} max-h-[92dvh] rounded-[20px] ${dialogClassName}`
+            : `${SIZE_MAX_WIDTH[size]} max-h-[92dvh] rounded-[20px]`
         }`}
       >
         {isSheetMobile && (
           <div className="pt-2.5 pb-1 flex justify-center shrink-0">
-            <div className={`w-10 h-1 rounded-full ${isDarkTech ? 'bg-[var(--theme-border-strong)] dark:bg-[#8648F5]' : 'bg-[var(--theme-border-strong)] dark:bg-[#5424A8]'}`} />
+            <div className={`w-10 h-1 rounded-full ${isDarkTech ? 'bg-[#CFDCE8] dark:bg-[#8648F5]' : 'bg-[#CFDCE8] dark:bg-[#5424A8]'}`} />
           </div>
         )}
 
@@ -126,8 +109,8 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
           <div
             className={`px-4 sm:px-5 py-3.5 border-b flex items-start justify-between gap-3 shrink-0 ${
               isDarkTech
-                ? 'border-[var(--theme-border)] dark:border-[#3D1D72] bg-gradient-to-r from-[var(--theme-primary-soft)] via-[var(--theme-bg)] to-[var(--theme-secondary-soft)] dark:from-[#30104B] dark:via-[#5424A8] dark:to-[#30104B] text-[var(--theme-text-primary)] dark:text-white'
-                : 'border-[var(--theme-border)] dark:border-[#3D1D72] bg-[var(--theme-surface-soft)]/95 dark:bg-[#1E0E3B]'
+                ? 'border-[#DDE6F0] dark:border-[#3D1D72] bg-gradient-to-r from-[#EAE8FF] via-[#F4F7FB] to-[#DDF4F4] dark:from-[#30104B] dark:via-[#5424A8] dark:to-[#30104B] text-[#26364A] dark:text-white'
+                : 'border-[#DDE6F0] dark:border-[#3D1D72] bg-[#F8FAFD]/95 dark:bg-[#1E0E3B]'
             }`}
           >
             <div className="flex items-center gap-3 min-w-0">
@@ -135,8 +118,8 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
                 <div
                   className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
                     isDarkTech
-                      ? 'bg-white text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:bg-white/15 dark:text-[#EEE5FF] dark:border-white/25'
-                      : 'bg-[var(--theme-secondary-soft)] dark:bg-[#341668] text-[var(--theme-primary-deep)] dark:text-[#DEC8FF] border border-[var(--theme-border)] dark:border-[#8648F5]/45'
+                      ? 'bg-white text-[#5145A6] border border-[#C5BEEF] dark:bg-white/15 dark:text-[#EEE5FF] dark:border-white/25'
+                      : 'bg-[#DDF4F4] dark:bg-[#341668] text-[#5145A6] dark:text-[#DEC8FF] border border-[#DDE6F0] dark:border-[#8648F5]/45'
                   }`}
                 >
                   {icon}
@@ -144,14 +127,18 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
               )}
               <div className="min-w-0">
                 {title && (
-                  <h2 className="font-display font-extrabold text-sm sm:text-base truncate text-[var(--theme-text-primary)] dark:text-white">
+                  <h2
+                    className={`font-display font-extrabold text-sm sm:text-base truncate ${
+                      isDarkTech ? 'text-[#26364A] dark:text-white' : 'text-[#26364A] dark:text-white'
+                    }`}
+                  >
                     {title}
                   </h2>
                 )}
                 {subtitle && (
                   <p
                     className={`text-[11px] truncate mt-0.5 ${
-                      isDarkTech ? 'text-[var(--theme-text-secondary)] dark:text-[#EEE5FF]/85' : 'text-[var(--theme-text-secondary)] dark:text-[#BFB2DC]'
+                      isDarkTech ? 'text-[#52647A] dark:text-[#EEE5FF]/85' : 'text-[#52647A] dark:text-[#BFB2DC]'
                     }`}
                   >
                     {subtitle}
@@ -195,13 +182,17 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
           </div>
         )}
 
-        <div className={bodyClassName || 'flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5'}>
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5">
           {children}
         </div>
 
         {footer && (
           <div
-            className="px-4 sm:px-5 py-3 border-t flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-end gap-2 shrink-0 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-[var(--theme-border)] bg-[var(--theme-surface-soft)]/95 dark:border-[#3D1D72] dark:bg-[#190C30]"
+            className={`px-4 sm:px-5 py-3 border-t flex flex-wrap items-center justify-end gap-2 shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))] ${
+              isDarkTech
+                ? 'border-[#DDE6F0] bg-[#F8FAFD]/95 dark:border-[#3D1D72] dark:bg-[#190C30]'
+                : 'border-[#DDE6F0] dark:border-[#3D1D72] bg-[#F8FAFD]/95 dark:bg-[#190C30]'
+            }`}
           >
             {footer}
           </div>
@@ -209,6 +200,4 @@ export const ResponsiveModal: React.FC<ResponsiveModalProps> = ({
       </div>
     </div>
   );
-
-  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };

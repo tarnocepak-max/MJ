@@ -2,10 +2,8 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useUIConfig } from '../../context/UIConfigContext';
 import { useToast } from '../../context/ToastContext';
-import { useAnimation } from '../../context/AnimationContext';
 import {
   Sliders,
-  SlidersHorizontal,
   Users,
   Shield,
   List,
@@ -24,15 +22,14 @@ import {
   ShieldAlert,
   Clock,
   RefreshCw,
+  ChevronDown,
   ChevronRight,
-  Mail,
-  Palette,
-  MapPin,
-  Satellite
+  Cpu,
+  Mail
 } from 'lucide-react';
 
 // Sub-components
-import { SystemSettings, SystemSettingsSection } from '../settings/SystemSettings';
+import { SystemSettings } from '../settings/SystemSettings';
 import { UserManagementView } from '../users/UserManagementView';
 import { ManagementRoleView } from '../users/ManagementRoleView';
 import { DroplistManagementView } from '../settings/DroplistManagementView';
@@ -48,37 +45,22 @@ import { AuditLogViewer } from '../audit/AuditLogViewer';
 import { LoginLogView } from '../audit/LoginLogView';
 import { NavigationConfigView } from './NavigationConfigView';
 import { EmailNotificationCenterView } from '../settings/EmailNotificationCenterView';
-import { OfflineSyncCenterView } from '../offline/OfflineSyncCenterView';
-import { AppSettingNavDropdown, AppSettingNavItem } from './AppSettingNavDropdown';
-import { buildAppSettingCategories } from '../../utils/uiLayoutHelpers';
-import { RealtimeSyncIndicator } from '../common/RealtimeSyncIndicator';
 
 export type SetupTabKey =
   | 'app_config'
   | 'master_data'
   | 'general'
   | 'nav_config'
-  | 'ui_builder'
-  | 'interface_behavior'
-  | 'branding'
-  | 'ops_telemetry'
-  | 'db_monitoring'
-  | 'offline_sync'
-  | 'sheets_sync'
-  | 'workflows'
+  | 'users'
+  | 'roles'
+  | 'droplists'
   | 'whatsapp'
   | 'sound'
   | 'email_notifications'
-  | 'health_logs'
-  | 'health_audit'
-  | 'health_login'
-  | 'contractors'
-  | 'coverage'
-  | 'header_mapping'
-  | 'droplists'
-  | 'users'
-  | 'roles'
-  | 'database';
+  | 'ui_builder'
+  | 'database'
+  | 'workflows'
+  | 'health_logs';
 
 interface SetupCategoryDef {
   id: string;
@@ -89,112 +71,76 @@ interface SetupCategoryDef {
 
 const SETUP_CATEGORIES: SetupCategoryDef[] = [
   {
-    id: 'cat_general',
-    code: '01 — GENERAL & APPLICATION',
-    title: 'General & Application',
-    tabKeys: ['app_config']
+    id: 'cat_system',
+    code: '01 — SYSTEM CONFIGURATION',
+    title: 'Konfigurasi Sistem & UI',
+    tabKeys: ['app_config', 'nav_config', 'ui_builder']
   },
   {
-    id: 'cat_navigation_ui',
-    code: '02 — NAVIGATION & INTERFACE',
-    title: 'Navigation & Interface',
-    tabKeys: ['nav_config', 'ui_builder', 'interface_behavior']
+    id: 'cat_data',
+    code: '02 — DATA & INTEGRATION',
+    title: 'Database & Sinkronisasi',
+    tabKeys: ['database']
   },
   {
-    id: 'cat_branding_theme',
-    code: '03 — BRANDING & THEME',
-    title: 'Branding & Theme',
-    tabKeys: ['branding']
+    id: 'cat_users',
+    code: '03 — USERS & ACCESS CONTROL',
+    title: 'Pengguna & RBAC',
+    tabKeys: ['users', 'roles']
   },
   {
-    id: 'cat_ops_telemetry',
-    code: '04 — OPERATIONAL CORE & TELEMETRY',
-    title: 'Operational Core & Telemetry',
-    tabKeys: [
-      'ops_telemetry',
-      'db_monitoring',
-      'offline_sync',
-      'sheets_sync',
-      'workflows',
-      'whatsapp',
-      'sound',
-      'email_notifications',
-      'health_logs',
-      'health_audit',
-      'health_login'
-    ]
+    id: 'cat_ops',
+    code: '04 — OPERATIONAL CONFIGURATION',
+    title: 'Operasional, WA & Otomasi',
+    tabKeys: ['droplists', 'whatsapp', 'workflows']
   },
   {
-    id: 'cat_master_system',
-    code: '05 — MASTER DATA & SYSTEM MANAGEMENT',
-    title: 'Master Data & System Management',
-    tabKeys: [
-      'contractors',
-      'coverage',
-      'header_mapping',
-      'droplists',
-      'users',
-      'roles',
-      'database'
-    ]
+    id: 'cat_pref',
+    code: '05 — PREFERENCES & MONITORING',
+    title: 'Notifikasi, Audio & Kesehatan Sistem',
+    tabKeys: ['sound', 'email_notifications', 'health_logs']
   }
 ];
 
 interface SetupHubViewProps {
   initialTab?: SetupTabKey;
-  initialDbSubTab?: 'management' | 'monitoring' | 'sheets' | 'offline_sync';
   onNavigateTab?: (tab: string) => void;
-}
-
-function resolveNormalizedTab(
-  initialTab: SetupTabKey,
-  initialDbSubTab?: 'management' | 'monitoring' | 'sheets' | 'offline_sync'
-): SetupTabKey {
-  if (initialTab === 'master_data' || initialTab === 'general') {
-    return 'app_config';
-  }
-  if (initialTab === 'database') {
-    if (initialDbSubTab === 'monitoring') return 'db_monitoring';
-    if (initialDbSubTab === 'sheets') return 'sheets_sync';
-    if (initialDbSubTab === 'offline_sync') return 'offline_sync';
-    return 'database';
-  }
-  return initialTab;
 }
 
 export const SetupHubView: React.FC<SetupHubViewProps> = ({
   initialTab = 'app_config',
-  initialDbSubTab = 'management',
   onNavigateTab
 }) => {
   const {
     currentUser,
     users,
     contractors,
-    coverageAreas,
-    headerMappings,
     rootCauseCategories,
     databaseStatus,
-    globalSyncStatus,
-    lastSyncTime,
+    syncStatus,
     refreshDatabaseData
   } = useApp();
   const {
     config,
+    cloudSyncStatus,
+    isCloudSyncing,
     lastCloudSyncTime,
     standaloneMenus,
     submenuItems
   } = useUIConfig();
   const { toast } = useToast();
-  const { triggerRefresh } = useAnimation();
 
-  const normalizedInitialTab = resolveNormalizedTab(initialTab, initialDbSubTab);
+  const normalizedInitialTab: SetupTabKey =
+    initialTab === 'master_data' || initialTab === 'general' ? 'app_config' : initialTab;
   const [activeTab, setActiveTab] = useState<SetupTabKey>(normalizedInitialTab);
+  const [dbSubTab, setDbSubTab] = useState<'management' | 'monitoring' | 'sheets'>('management');
+  const [logSubTab, setLogSubTab] = useState<'health' | 'audit' | 'login'>('health');
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [isRefreshingCloud, setIsRefreshingCloud] = useState(false);
 
   useEffect(() => {
-    setActiveTab(resolveNormalizedTab(initialTab, initialDbSubTab));
-  }, [initialTab, initialDbSubTab]);
+    setActiveTab(normalizedInitialTab);
+  }, [normalizedInitialTab]);
 
   const userRole = currentUser?.role || 'installer';
 
@@ -208,30 +154,31 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
   }, [standaloneMenus, submenuItems]);
 
   const accessibleTabs = useMemo(() => {
-    const tabs: AppSettingNavItem<SetupTabKey>[] = [];
+    const tabs: {
+      key: SetupTabKey;
+      label: string;
+      shortLabel: string;
+      icon: React.ElementType;
+      badge?: string;
+    }[] = [];
 
     if (!canAccessSetupHub) {
       return tabs;
     }
 
-    // 01. General & Application (Superadmin)
+    // 1. Konfigurasi Sistem & Master Data (Superadmin)
     if (isSuperadmin) {
       tabs.push({
         key: 'app_config',
-        label: 'Konfigurasi Umum & Sesi',
-        shortLabel: 'Konfigurasi Umum',
-        description: 'Identitas white-label, tanggal operasional WIB & sesi staf',
-        icon: Sliders
+        label: 'Konfigurasi Sistem',
+        shortLabel: 'Konfigurasi',
+        icon: Building2,
+        badge: contractors.length > 0 ? String(contractors.length) : undefined
       });
-    }
-
-    // 02. Navigation & Interface (Superadmin)
-    if (isSuperadmin) {
       tabs.push({
         key: 'nav_config',
         label: 'Menu Navigasi',
         shortLabel: 'Navigasi',
-        description: 'Struktur menu sidebar, ikon & visibilitas per role',
         icon: FolderTree,
         badge: totalNavMenusCount > 0 ? String(totalNavMenusCount) : undefined
       });
@@ -239,162 +186,23 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         key: 'ui_builder',
         label: 'Kolom & Tampilan UI',
         shortLabel: 'Tampilan UI',
-        description: 'Konfigurasi kolom tabel WO, tampilan kartu & detail tiket',
         icon: LayoutTemplate,
         badge: `${config.ticketsTable.columns.length}`
       });
       tabs.push({
-        key: 'interface_behavior',
-        label: 'Preferensi Tampilan & Tabel',
-        shortLabel: 'Preferensi UI',
-        description: 'Kepadatan baris tabel WO, field kosong & perilaku sidebar mobile',
-        icon: SlidersHorizontal
+        key: 'database',
+        label: 'Database & Sync',
+        shortLabel: 'Database',
+        icon: Database
       });
     }
 
-    // 03. Branding & Theme (Superadmin)
-    if (isSuperadmin) {
-      tabs.push({
-        key: 'branding',
-        label: 'Branding & Tema',
-        shortLabel: 'Branding & Tema',
-        description: 'Mode Light/Dark & palet aksen Light Mode dengan live preview',
-        icon: Palette
-      });
-    }
-
-    // 04. Operational Core & Telemetry
-    if (isSuperadmin) {
-      tabs.push({
-        key: 'ops_telemetry',
-        label: 'Operasional Core & Live GPS',
-        shortLabel: 'Telemetri & GPS',
-        description: 'Node cluster health /api/health, SSE heartbeat & GPS Installer',
-        icon: Satellite
-      });
-      tabs.push({
-        key: 'db_monitoring',
-        label: 'Monitoring Realtime Sync',
-        shortLabel: 'Realtime Sync',
-        description: 'Pemantauan koneksi database, latensi & aliran sinkronisasi',
-        icon: Server
-      });
-      tabs.push({
-        key: 'offline_sync',
-        label: 'Offline Sync Engine',
-        shortLabel: 'Offline Sync',
-        description: 'Antrean sinkronisasi offline, rekonsiliasi & pemulihan',
-        icon: RefreshCw
-      });
-      tabs.push({
-        key: 'sheets_sync',
-        label: 'Google Sheets Live Sync',
-        shortLabel: 'Sheets Sync',
-        description: 'Integrasi spreadsheet, jadwal sinkronisasi & log ekspor',
-        icon: FileSpreadsheet
-      });
-    }
-
-    if (isSuperadmin || isDispatch) {
-      tabs.push({
-        key: 'workflows',
-        label: 'Workflows & Otomasi',
-        shortLabel: 'Workflows',
-        description: 'Aturan distribusi WO, eskalasi & otomasi status operasional',
-        icon: GitBranch
-      });
-      tabs.push({
-        key: 'whatsapp',
-        label: 'Template WhatsApp',
-        shortLabel: 'WhatsApp',
-        description: 'Template pesan dinamis Leader, Installer & konfirmasi pelanggan',
-        icon: MessageSquare
-      });
-      tabs.push({
-        key: 'sound',
-        label: 'Notifikasi & Audio',
-        shortLabel: 'Notifikasi & Audio',
-        description: 'Preferensi suara notifikasi, volume & alert operasional',
-        icon: Volume2
-      });
-    }
-
-    if (isSuperadmin) {
-      tabs.push({
-        key: 'email_notifications',
-        label: 'Email Notification',
-        shortLabel: 'Email Alert',
-        description: 'Pusat pengiriman email otomatis, penerima & log dispatch',
-        icon: Mail
-      });
-      tabs.push({
-        key: 'health_logs',
-        label: 'Status Kesehatan Sistem',
-        shortLabel: 'Kesehatan Sistem',
-        description: 'Diagnostik runtime server, memori & ketersediaan layanan',
-        icon: Activity
-      });
-      tabs.push({
-        key: 'health_audit',
-        label: 'Audit Trail Log',
-        shortLabel: 'Audit Log',
-        description: 'Jejak audit perubahan konfigurasi & aktivitas Work Order',
-        icon: Shield
-      });
-      tabs.push({
-        key: 'health_login',
-        label: 'Riwayat Sesi & Login',
-        shortLabel: 'Login Log',
-        description: 'Log autentikasi pengguna, perangkat & aktivitas sesi',
-        icon: Lock
-      });
-    }
-
-    // 05. Master Data & System Management
-    if (isSuperadmin) {
-      tabs.push({
-        key: 'contractors',
-        label: 'Master Kontraktor',
-        shortLabel: 'Kontraktor',
-        description: 'Daftar vendor kontraktor resmi, kode & kontak operasional',
-        icon: Building2,
-        badge: contractors.length > 0 ? String(contractors.length) : undefined
-      });
-      tabs.push({
-        key: 'coverage',
-        label: 'Coverage Area & Cluster',
-        shortLabel: 'Coverage Area',
-        description: 'Pengaturan wilayah cakupan kerja & daftar cluster FTTH',
-        icon: MapPin,
-        badge: coverageAreas.length > 0 ? String(coverageAreas.length) : undefined
-      });
-      tabs.push({
-        key: 'header_mapping',
-        label: 'Alias Header Impor',
-        shortLabel: 'Alias Header',
-        description: 'Kamus alias kolom untuk auto-mapping impor Excel/CSV/WebCC',
-        icon: FileSpreadsheet,
-        badge: headerMappings.length > 0 ? String(headerMappings.length) : undefined
-      });
-    }
-
-    if (isSuperadmin || isDispatch) {
-      tabs.push({
-        key: 'droplists',
-        label: 'Kategori Report',
-        shortLabel: 'Kategori',
-        description: 'Taksonomi status laporan, alasan kendala & root cause WO',
-        icon: List,
-        badge: rootCauseCategories.length > 0 ? String(rootCauseCategories.length) : undefined
-      });
-    }
-
+    // 2. Users & Roles (Superadmin only)
     if (isSuperadmin) {
       tabs.push({
         key: 'users',
         label: 'Pengguna & Akun',
         shortLabel: 'Pengguna',
-        description: 'Kelola akun Superadmin, Dispatch, Leader & Installer',
         icon: Users,
         badge: users.length > 0 ? String(users.length) : undefined
       });
@@ -402,16 +210,63 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         key: 'roles',
         label: 'Role & Permission',
         shortLabel: 'RBAC',
-        description: 'Matriks izin granular RBAC & pengawasan scope per role',
         icon: Shield,
         badge: '4'
       });
+    }
+
+    // 3. Kategori Report (Superadmin & Dispatch)
+    if (isSuperadmin || isDispatch) {
       tabs.push({
-        key: 'database',
-        label: 'Database & Backup',
-        shortLabel: 'Database & Backup',
-        description: 'Manajemen database, snapshot backup & pembersihan data WO',
-        icon: Database
+        key: 'droplists',
+        label: 'Kategori Report',
+        shortLabel: 'Kategori',
+        icon: List,
+        badge: rootCauseCategories.length > 0 ? String(rootCauseCategories.length) : undefined
+      });
+    }
+
+    // 4. WhatsApp Templates & Workflows (Superadmin & Dispatch)
+    if (isSuperadmin || isDispatch) {
+      tabs.push({
+        key: 'whatsapp',
+        label: 'Template WhatsApp',
+        shortLabel: 'WhatsApp',
+        icon: MessageSquare
+      });
+      tabs.push({
+        key: 'workflows',
+        label: 'Workflows & Otomasi',
+        shortLabel: 'Workflows',
+        icon: GitBranch
+      });
+    }
+
+    // 5. Notifikasi & Audio (Allowed Setup Hub roles)
+    tabs.push({
+      key: 'sound',
+      label: 'Notifikasi & Audio',
+      shortLabel: 'Audio',
+      icon: Volume2
+    });
+
+    // 5b. Automated Email Notification Center (Superadmin only)
+    if (isSuperadmin) {
+      tabs.push({
+        key: 'email_notifications',
+        label: 'Email Notification',
+        shortLabel: 'Email',
+        icon: Mail
+      });
+    }
+
+    // 6. System Health & Logs (Superadmin only)
+    if (isSuperadmin) {
+      tabs.push({
+        key: 'health_logs',
+        label: 'Kesehatan & Log',
+        shortLabel: 'Kesehatan',
+        icon: Activity
       });
     }
 
@@ -423,8 +278,6 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
     totalNavMenusCount,
     config.ticketsTable.columns.length,
     contractors.length,
-    coverageAreas.length,
-    headerMappings.length,
     users.length,
     rootCauseCategories.length
   ]);
@@ -435,11 +288,11 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         <div className="w-12 h-12 bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 rounded-2xl flex items-center justify-center mx-auto shadow-xs">
           <ShieldAlert className="w-6 h-6" />
         </div>
-        <h3 className="font-display font-extrabold text-[var(--theme-text-primary)] dark:text-white text-base">
-          Akses Ditolak: APP SETTING
+        <h3 className="font-display font-extrabold text-[#26364A] dark:text-white text-base">
+          Akses Ditolak: SETUP TERPUSAT MORAJAWS
         </h3>
-        <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] leading-relaxed">
-          Halaman App Setting MoraJaws dilindungi dan tidak dapat diakses oleh peran <strong>{userRole}</strong>.
+        <p className="text-xs text-[#52647A] dark:text-[#CABDE8] leading-relaxed">
+          Pusat Setup Terpusat MoraJaws dilindungi dan tidak dapat diakses oleh peran <strong>{userRole}</strong>.
         </p>
       </div>
     );
@@ -449,27 +302,28 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
   const currentTab = accessibleTabs.some(t => t.key === activeTab) ? activeTab : (accessibleTabs[0]?.key || 'sound');
   const activeTabMeta = accessibleTabs.find(t => t.key === currentTab) || accessibleTabs[0];
 
-  // Build grouped categories strictly filtered by accessibleTabs (empty categories omitted)
+  // Build grouped categories strictly filtered by accessibleTabs
   const visibleCategories = useMemo(() => {
-    return buildAppSettingCategories(accessibleTabs, SETUP_CATEGORIES);
+    return SETUP_CATEGORIES.map(cat => ({
+      ...cat,
+      items: cat.tabKeys
+        .map(k => accessibleTabs.find(t => t.key === k))
+        .filter((t): t is NonNullable<typeof t> => Boolean(t))
+    })).filter(cat => cat.items.length > 0);
   }, [accessibleTabs]);
 
   const activeCategoryMeta = useMemo(() => {
     return visibleCategories.find(c => c.items.some(i => i.key === currentTab)) || visibleCategories[0];
   }, [visibleCategories, currentTab]);
 
-  // Global numbered index lookup following grouped display order
+  // Global numbered index lookup (01..11) for accessible items
   const tabNumberMap = useMemo(() => {
     const map = new Map<SetupTabKey, string>();
-    let idx = 0;
-    visibleCategories.forEach(cat => {
-      cat.items.forEach(item => {
-        idx += 1;
-        map.set(item.key, String(idx).padStart(2, '0'));
-      });
+    accessibleTabs.forEach((t, idx) => {
+      map.set(t.key, String(idx + 1).padStart(2, '0'));
     });
     return map;
-  }, [visibleCategories]);
+  }, [accessibleTabs]);
 
   const formattedLastModified = lastCloudSyncTime
     ? `${new Date(lastCloudSyncTime).toLocaleTimeString('id-ID', {
@@ -481,36 +335,21 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
   const handleManualCloudRefresh = async () => {
     setIsRefreshingCloud(true);
     try {
-      await triggerRefresh(
-        async () => {
-          await refreshDatabaseData();
-        },
-        'Refreshing System Configuration...',
-        'Menyegarkan status konfigurasi & database dari Supabase PostgreSQL',
-        { mode: 'banner' }
-      );
+      await refreshDatabaseData();
       toast.success('Status konfigurasi & database berhasil disegarkan dari Supabase PostgreSQL.');
     } finally {
       setIsRefreshingCloud(false);
     }
   };
 
-  const handleOpenSystemSettingsSection = (section: SystemSettingsSection) => {
-    if (section === 'general_identity') setActiveTab('app_config');
-    else if (section === 'interface_behavior') setActiveTab('interface_behavior');
-    else if (section === 'branding') setActiveTab('branding');
-    else if (section === 'ops_telemetry') setActiveTab('ops_telemetry');
-    else if (section === 'contractors') setActiveTab('contractors');
-    else if (section === 'coverage') setActiveTab('coverage');
-    else if (section === 'header_mapping') setActiveTab('header_mapping');
-  };
-
   return (
     <div className="space-y-4 sm:space-y-5">
-      {/* MOBILE CLUSTER STATUS STRIP */}
-      <div className="lg:hidden flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#3B1D78] shadow-xs text-[11px]">
+      {/* ================================================================ */}
+      {/* MOBILE CLUSTER STATUS STRIP (STITCH TEMPLATE 3)                  */}
+      {/* ================================================================ */}
+      <div className="lg:hidden flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#3B1D78] shadow-xs text-[11px]">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1.5 font-mono font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+          <span className="inline-flex items-center gap-1.5 font-mono font-bold text-[#26364A] dark:text-white truncate">
             <span
               className={`w-2 h-2 rounded-full shrink-0 ${
                 databaseStatus === 'connected' ? 'bg-emerald-500' : 'bg-amber-500'
@@ -518,9 +357,9 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
             />
             {databaseStatus === 'connected' ? 'PostgreSQL Connected' : 'Mode Lokal'}
           </span>
-          <span className="text-[var(--theme-border-strong)] dark:text-[#4B386B]">·</span>
-          <span className="font-mono font-semibold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
-            {isRefreshingCloud ? 'Syncing...' : globalSyncStatus.label}
+          <span className="text-[#CBD5E1] dark:text-[#4B386B]">·</span>
+          <span className="font-mono font-semibold text-[#5145A6] dark:text-[#DAB9FF] truncate">
+            {isCloudSyncing || isRefreshingCloud ? 'Syncing...' : cloudSyncStatus === 'synced' ? 'SSE Active' : 'Lokal'}
           </span>
         </div>
 
@@ -535,28 +374,42 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
         </button>
       </div>
 
-      {/* ZONE A: COMPACT APP SETTING HERO HEADER */}
-      <div className="card-3d-lavender rounded-2xl px-4 sm:px-6 py-4 sm:py-5 text-[var(--theme-text-primary)] dark:text-white">
+      {/* ================================================================ */}
+      {/* ZONE A: SETUP HUB HERO HEADER (STITCH TEMPLATES 1 & 3)           */}
+      {/* ================================================================ */}
+      <div className="card-3d-lavender rounded-2xl px-4 sm:px-6 py-4 sm:py-5 text-[#26364A] dark:text-white">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
+            {/* Badges & Breadcrumb */}
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border border-[var(--theme-primary-border)] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white dark:shadow-[0_2px_0_#260112] whitespace-nowrap">
-                {currentUser?.role?.replace('_', ' ')} · {accessibleTabs.length} MODUL
+              <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#EAE8FF] text-[#5145A6] border border-[#C5BEEF] dark:border-transparent dark:bg-gradient-to-b dark:from-[#6b103b] dark:to-[#480123] dark:text-white dark:shadow-[0_2px_0_#260112] whitespace-nowrap">
+                {currentUser?.role?.replace('_', ' ')} · {accessibleTabs.length}-TAB
               </span>
-              <RealtimeSyncIndicator
-                state={isRefreshingCloud ? 'syncing' : globalSyncStatus.state}
-                lastUpdatedAt={lastSyncTime}
-                showTime
-                variant="pill"
-                title={globalSyncStatus.detailLabel}
-                labels={{
-                  polling: globalSyncStatus.label,
-                  reconnecting: globalSyncStatus.label
-                }}
-              />
+              <span
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border whitespace-nowrap ${
+                  isCloudSyncing || isRefreshingCloud
+                    ? 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-[#2E1459] dark:text-[#DAB9FF] dark:border-[#5B35B1]'
+                    : cloudSyncStatus === 'synced'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                    : cloudSyncStatus === 'error'
+                    ? 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800'
+                    : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800'
+                }`}
+              >
+                {(isCloudSyncing || isRefreshingCloud) && <RefreshCw className="w-3 h-3 animate-spin" />}
+                <span>
+                  {isCloudSyncing || isRefreshingCloud
+                    ? 'Sinkronisasi SSE...'
+                    : cloudSyncStatus === 'synced'
+                    ? 'SSE Live Sync Active'
+                    : cloudSyncStatus === 'error'
+                    ? 'SSE Sync Error'
+                    : 'Mode Lokal'}
+                </span>
+              </span>
 
               {activeCategoryMeta && (
-                <span className="hidden sm:inline-flex items-center gap-1 text-[10.5px] font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] bg-[var(--theme-primary-soft)] dark:bg-[#2A164F] px-2.5 py-0.5 rounded-md border border-[var(--theme-primary-border)] dark:border-[#4A258D]">
+                <span className="hidden sm:inline-flex items-center gap-1 text-[10.5px] font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] bg-[#EAE8FF] dark:bg-[#2A164F] px-2.5 py-0.5 rounded-md border border-[#C5BEEF] dark:border-[#4A258D]">
                   <span>{activeCategoryMeta.code}</span>
                   <ChevronRight className="w-3 h-3" />
                   <span>{activeTabMeta?.label}</span>
@@ -564,25 +417,31 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
               )}
             </div>
 
-            <h1 className="font-display text-lg sm:text-2xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">
-              APP SETTING
+            <h1 className="font-display text-lg sm:text-2xl font-extrabold tracking-tight text-[#26364A] dark:text-white">
+              SETUP TERPUSAT MORAJAWS
             </h1>
 
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">
+            {/* Metadata Strip */}
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-[#52647A] dark:text-[#CABDE8]">
               <span className="inline-flex items-center gap-1.5">
-                <Database className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+                <Database className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
                 <span>Supabase PostgreSQL (</span>
-                <strong className="font-mono text-[var(--theme-text-primary)] dark:text-white">
+                <strong className="font-mono text-[#26364A] dark:text-white">
                   {databaseStatus === 'connected' ? 'Terhubung' : 'Mode Lokal'}
                 </strong>
                 <span>)</span>
               </span>
-              <span className="text-[var(--theme-border-strong)] dark:text-[#4B386B]">·</span>
+              <span className="text-[#CBD5E1] dark:text-[#4B386B]">·</span>
               <span className="inline-flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-[#CABDE8]" />
+                <Sliders className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Sinkronisasi Otomatis {cloudSyncStatus === 'synced' ? 'Aktif' : 'Siaga'}</span>
+              </span>
+              <span className="text-[#CBD5E1] dark:text-[#4B386B]">·</span>
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-[#8492A5] dark:text-[#CABDE8]" />
                 <span>
                   Last Modified: <span className="font-mono tabular-nums">{formattedLastModified}</span> oleh{' '}
-                  <strong className="text-[var(--theme-text-primary)] dark:text-white">
+                  <strong className="text-[#26364A] dark:text-white">
                     {currentUser?.name || 'Super Admin'}
                   </strong>
                 </span>
@@ -590,11 +449,12 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
             </div>
           </div>
 
+          {/* Right Quick Status & Actions (Desktop) */}
           <div className="hidden lg:flex items-center gap-2.5 shrink-0">
-            <div className="flex items-center gap-2 bg-[var(--theme-bg)] dark:bg-[#160D29] px-3.5 py-2 rounded-xl border border-[var(--theme-border)] dark:border-[#3B1D78] text-xs shadow-[inset_0_1px_2px_rgba(var(--theme-text-rgb),0.04)]">
-              <ShieldCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
-              <span className="text-[var(--theme-text-secondary)] dark:text-[#CABDE8]">Hak Akses:</span>
-              <span className="font-extrabold font-mono uppercase text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+            <div className="flex items-center gap-2 bg-[#F4F7FB] dark:bg-[#160D29] px-3.5 py-2 rounded-xl border border-[#DDE6F0] dark:border-[#3B1D78] text-xs shadow-[inset_0_1px_2px_rgba(38,54,74,0.04)]">
+              <ShieldCheck className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
+              <span className="text-[#52647A] dark:text-[#CABDE8]">Hak Akses:</span>
+              <span className="font-extrabold font-mono uppercase text-[#5145A6] dark:text-[#DAB9FF]">
                 {currentUser?.role?.replace('_', ' ')}
               </span>
             </div>
@@ -604,7 +464,7 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
               onClick={handleManualCloudRefresh}
               disabled={isRefreshingCloud}
               className="mj-btn-superadmin-lilac px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold gap-1.5 cursor-pointer"
-              title="Segarkan seluruh data App Setting dari Supabase PostgreSQL"
+              title="Segarkan seluruh data Setup dari Supabase PostgreSQL"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingCloud ? 'animate-spin' : ''}`} />
               <span>Sync Cloud</span>
@@ -622,110 +482,422 @@ export const SetupHubView: React.FC<SetupHubViewProps> = ({
             )}
           </div>
         </div>
+
+        {/* ============================================================== */}
+        {/* MOBILE COLLAPSIBLE CATEGORY DRAWER + HORIZONTAL 3D TABS        */}
+        {/* ============================================================== */}
+        <div className="mt-3.5 lg:hidden space-y-2.5">
+          {/* Collapsible Modul Terpilih Accordion */}
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen(prev => !prev)}
+            className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#4A258D] text-left cursor-pointer"
+          >
+            <div className="min-w-0">
+              <div className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF] truncate">
+                Modul Terpilih · {activeCategoryMeta?.code}
+              </div>
+              <div className="text-xs font-extrabold text-[#26364A] dark:text-white flex items-center gap-1.5 mt-0.5">
+                {activeTabMeta && (
+                  <>
+                    <activeTabMeta.icon className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
+                    <span>{activeTabMeta.label}</span>
+                  </>
+                )}
+              </div>
+            </div>
+            <ChevronDown
+              className={`w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0 transition-transform ${
+                mobileDrawerOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </button>
+
+          {mobileDrawerOpen && (
+            <div className="p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#3B1D78] space-y-3">
+              {visibleCategories.map(cat => (
+                <div key={cat.id} className="space-y-1.5">
+                  <div className="text-[10px] font-mono font-extrabold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] px-1">
+                    {cat.code}
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {cat.items.map(tab => {
+                      const Icon = tab.icon;
+                      const isActive = currentTab === tab.key;
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(tab.key);
+                            setMobileDrawerOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2 min-h-[42px] rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                            isActive
+                              ? 'btn-3d-primary text-white'
+                              : 'bg-white dark:bg-[#1E1238] text-[#26364A] dark:text-[#EEDBFF] border border-[#DDE6F0] dark:border-[#35105E]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span className={`font-mono text-[10px] ${isActive ? 'text-white/85 dark:text-[#EEDBFF]' : 'text-[#8492A5]'}`}>
+                              {tabNumberMap.get(tab.key)}
+                            </span>
+                            <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-white' : 'text-[#5145A6] dark:text-[#DAB9FF]'}`} />
+                            <span className="truncate">{tab.label}</span>
+                          </span>
+                          {tab.badge && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#DAB9FF]'
+                              }`}
+                            >
+                              {tab.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Horizontal Scrollable 3D Module Tabs */}
+          <div className="mj-tactile-tab-bar p-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {accessibleTabs.map((tab, idx) => {
+              const Icon = tab.icon;
+              const isActive = currentTab === tab.key;
+              const tabNumber = String(idx + 1).padStart(2, '0');
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setActiveTab(tab.key)}
+                  className={`flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-lg text-xs whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'btn-3d-primary font-bold'
+                      : 'text-[#52647A] dark:text-[#CABDE8] font-semibold hover:text-[#26364A] dark:hover:text-white hover:bg-white/75 dark:hover:bg-[#261942]'
+                  }`}
+                >
+                  <span
+                    className={`font-mono text-[10.5px] font-bold tabular-nums ${
+                      isActive ? 'text-white/85 dark:text-[#EEDBFF]' : 'text-[#8492A5] dark:text-[#A79BC0]'
+                    }`}
+                  >
+                    {tabNumber}
+                  </span>
+                  <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-white/95 dark:text-[#EEDBFF]' : 'text-[#5145A6] dark:text-[#DAB9FF]'}`} />
+                  <span>{tab.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
-      {/* ZONE B: SINGLE 3D LIGHT NEON GLASSMORPHISM NAVIGATION DROPDOWN */}
-      <AppSettingNavDropdown<SetupTabKey>
-        categories={visibleCategories}
-        activeKey={currentTab}
-        onSelect={key => setActiveTab(key)}
-        tabNumberMap={tabNumberMap}
-        totalModules={accessibleTabs.length}
-      />
+      {/* ================================================================ */}
+      {/* DESKTOP 12-COLUMN SPLIT: ZONE B (VERTICAL TREE) + ZONE C (MAIN)  */}
+      {/* ================================================================ */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* ZONE B: Desktop Vertical 5-Category Navigation + Edge Node Telemetry */}
+        <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 space-y-4 sticky top-4">
+          <div className="card-3d-lavender rounded-2xl p-3.5 space-y-4">
+            <div className="flex items-center justify-between px-1.5 pb-2 border-b border-[#E2E8F0] dark:border-[#35105E]">
+              <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+                Kategori Setup
+              </span>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#EAE8FF] text-[#5145A6] dark:bg-[#2E1459] dark:text-[#DAB9FF]">
+                {accessibleTabs.length} Modul
+              </span>
+            </div>
 
-      {/* ZONE C: FULL-WIDTH CONTENT WORKSPACE */}
-      <div className="w-full min-w-0 transition-all">
-        {/* 01. General & Application */}
-        {currentTab === 'app_config' && isSuperadmin && (
-          <SystemSettings
-            controlledSection="general_identity"
-            embeddedInSetupHub
-            onOpenSection={handleOpenSystemSettingsSection}
-          />
-        )}
+            <div className="space-y-4">
+              {visibleCategories.map(cat => (
+                <div key={cat.id} className="space-y-1.5">
+                  <div className="px-1.5 text-[10px] font-mono font-extrabold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0]">
+                    {cat.code}
+                  </div>
+                  <div className="space-y-1.5">
+                    {cat.items.map(tab => {
+                      const Icon = tab.icon;
+                      const isActive = currentTab === tab.key;
+                      const num = tabNumberMap.get(tab.key);
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          onClick={() => setActiveTab(tab.key)}
+                          className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs transition-all cursor-pointer text-left ${
+                            isActive
+                              ? 'btn-3d-primary font-bold text-white'
+                              : 'bg-[#F4F7FB]/85 dark:bg-[#160D29]/80 hover:bg-white dark:hover:bg-[#261942] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#EEDBFF] font-semibold'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`font-mono text-[10px] font-bold tabular-nums shrink-0 ${
+                                isActive ? 'text-white/85 dark:text-[#EEDBFF]' : 'text-[#8492A5] dark:text-[#A79BC0]'
+                              }`}
+                            >
+                              {num}
+                            </span>
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
+                                isActive ? 'text-white' : 'text-[#5145A6] dark:text-[#DAB9FF]'
+                              }`}
+                            />
+                            <span className="truncate">{tab.label}</span>
+                          </span>
 
-        {/* 02. Navigation & Interface */}
-        {currentTab === 'nav_config' && isSuperadmin && <NavigationConfigView />}
+                          {tab.badge && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums shrink-0 ${
+                                isActive
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-white dark:bg-[#2B1A4B] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DDE6F0] dark:border-[#4A258D]'
+                              }`}
+                            >
+                              {tab.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
 
-        {currentTab === 'ui_builder' && isSuperadmin && (
-          <UIConfigurationBuilder
-            onNavigateToTickets={onNavigateTab ? () => onNavigateTab('tickets') : undefined}
-          />
-        )}
+          {/* Edge Node Telemetry Card (Soft Crystal Mist in Light Mode, Preserved Dark Purple in Night Mode) */}
+          <div className="bg-gradient-to-br from-[#EAE8FF] via-[#F4F7FB] to-[#DDF4F4] dark:from-[#160D29] dark:via-[#160D29] dark:to-[#160D29] text-[#26364A] dark:text-white rounded-2xl border border-[#C5BEEF] dark:border-[#35105E] p-4 shadow-[0_4px_0_#D2DAEA] dark:shadow-[0_4px_0_#0d061b] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-white dark:bg-[#35105E] border border-[#C5BEEF] dark:border-[#7135B5]/50 flex items-center justify-center text-[#5145A6] dark:text-[#DAB9FF] shrink-0">
+                  <Cpu className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-[#5145A6] dark:text-[#A78BFA]">
+                    Database Status
+                  </div>
+                  <div className="text-xs font-extrabold text-[#26364A] dark:text-white truncate">
+                    {databaseStatus === 'connected' ? 'PostgreSQL Realtime' : 'Mode Offline / Lokal'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[9.5px] font-mono font-extrabold uppercase shrink-0 ${
+                  databaseStatus === 'connected'
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/40'
+                    : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/40'
+                }`}
+              >
+                {databaseStatus === 'connected' ? 'LIVE' : 'LOCAL'}
+              </span>
+            </div>
 
-        {currentTab === 'interface_behavior' && isSuperadmin && (
-          <SystemSettings
-            controlledSection="interface_behavior"
-            embeddedInSetupHub
-            onOpenSection={handleOpenSystemSettingsSection}
-          />
-        )}
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
+              <div className="p-2 rounded-xl bg-white/80 dark:bg-[#22123F] border border-[#DDE6F0] dark:border-[#35105E]">
+                <div className="text-[9.5px] text-[#52647A] dark:text-[#A78BFA] uppercase font-bold">Sync Queue</div>
+                <div className="font-mono font-bold text-[#26364A] dark:text-white truncate mt-0.5">{syncStatus}</div>
+              </div>
+              <div className="p-2 rounded-xl bg-white/80 dark:bg-[#22123F] border border-[#DDE6F0] dark:border-[#35105E]">
+                <div className="text-[9.5px] text-[#52647A] dark:text-[#A78BFA] uppercase font-bold">Cloud State</div>
+                <div className="font-mono font-bold text-emerald-700 dark:text-emerald-300 truncate mt-0.5">
+                  {cloudSyncStatus}
+                </div>
+              </div>
+            </div>
 
-        {/* 03. Branding & Theme */}
-        {currentTab === 'branding' && isSuperadmin && (
-          <SystemSettings
-            controlledSection="branding"
-            embeddedInSetupHub
-            onOpenSection={handleOpenSystemSettingsSection}
-          />
-        )}
+            {isSuperadmin && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('health_logs')}
+                className="w-full py-2 px-3 rounded-xl bg-white hover:bg-[#EDF3F8] border border-[#C5BEEF] text-[#5145A6] dark:bg-[#2E1459] dark:hover:bg-[#3F1C78] dark:border-[#7135B5]/50 dark:text-[#EEDBFF] text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                <span>Buka Kesehatan &amp; Audit Log</span>
+              </button>
+            )}
+          </div>
+        </aside>
 
-        {/* 04. Operational Core & Telemetry */}
-        {currentTab === 'ops_telemetry' && isSuperadmin && (
-          <SystemSettings
-            controlledSection="ops_telemetry"
-            embeddedInSetupHub
-            onOpenSection={handleOpenSystemSettingsSection}
-          />
-        )}
+        {/* ZONE C: MAIN TAB CONTENT WORKSPACE */}
+        <div className="lg:col-span-8 xl:col-span-9 min-w-0 transition-all">
+          {/* 1. Konfigurasi Sistem & Master Data Terpusat */}
+          {currentTab === 'app_config' && isSuperadmin && (
+            <div className="space-y-4">
+              <SystemSettings defaultTab="core_config" embeddedInSetupHub />
+            </div>
+          )}
 
-        {currentTab === 'db_monitoring' && isSuperadmin && <DatabaseSyncMonitoringView />}
-        {currentTab === 'offline_sync' && isSuperadmin && <OfflineSyncCenterView />}
-        {currentTab === 'sheets_sync' && isSuperadmin && <GoogleSheetsSyncView />}
+          {/* 1B. Konfigurasi Menu Navigasi */}
+          {currentTab === 'nav_config' && (
+            <div className="space-y-4">
+              <NavigationConfigView />
+            </div>
+          )}
 
-        {currentTab === 'workflows' && (isSuperadmin || isDispatch) && <WorkflowManager />}
-        {currentTab === 'whatsapp' && (isSuperadmin || isDispatch) && <TemplateBuilder />}
-        {currentTab === 'sound' && (isSuperadmin || isDispatch) && (
-          <SoundSettingsView
-            onNavigateTab={onNavigateTab}
-            onOpenEmailNotifications={isSuperadmin ? () => setActiveTab('email_notifications') : undefined}
-          />
-        )}
-        {currentTab === 'email_notifications' && isSuperadmin && <EmailNotificationCenterView />}
-        {currentTab === 'health_logs' && isSuperadmin && <SystemHealthView />}
-        {currentTab === 'health_audit' && isSuperadmin && <AuditLogViewer />}
-        {currentTab === 'health_login' && isSuperadmin && <LoginLogView />}
+          {/* 2. Manajemen Pengguna */}
+          {currentTab === 'users' && isSuperadmin && (
+            <div className="space-y-4">
+              <UserManagementView onOpenRolesTab={() => setActiveTab('roles')} />
+            </div>
+          )}
 
-        {/* 05. Master Data & System Management */}
-        {currentTab === 'contractors' && isSuperadmin && (
-          <SystemSettings
-            controlledSection="contractors"
-            embeddedInSetupHub
-            onOpenSection={handleOpenSystemSettingsSection}
-          />
-        )}
-        {currentTab === 'coverage' && isSuperadmin && (
-          <SystemSettings
-            controlledSection="coverage"
-            embeddedInSetupHub
-            onOpenSection={handleOpenSystemSettingsSection}
-          />
-        )}
-        {currentTab === 'header_mapping' && isSuperadmin && (
-          <SystemSettings
-            controlledSection="header_mapping"
-            embeddedInSetupHub
-            onOpenSection={handleOpenSystemSettingsSection}
-          />
-        )}
-        {currentTab === 'droplists' && (isSuperadmin || isDispatch) && <DroplistManagementView />}
-        {currentTab === 'users' && isSuperadmin && (
-          <UserManagementView onOpenRolesTab={() => setActiveTab('roles')} />
-        )}
-        {currentTab === 'roles' && isSuperadmin && (
-          <ManagementRoleView onJumpSetupTab={tab => setActiveTab(tab as SetupTabKey)} />
-        )}
-        {currentTab === 'database' && isSuperadmin && <DatabaseManagementView />}
+          {/* 3. Role & Otoritas */}
+          {currentTab === 'roles' && isSuperadmin && (
+            <div className="space-y-4">
+              <ManagementRoleView onJumpSetupTab={tab => setActiveTab(tab as SetupTabKey)} />
+            </div>
+          )}
+
+          {/* 4. Droplist Management */}
+          {currentTab === 'droplists' && (
+            <div className="space-y-4">
+              <DroplistManagementView />
+            </div>
+          )}
+
+          {/* 5. Template WhatsApp */}
+          {currentTab === 'whatsapp' && (
+            <div className="space-y-4">
+              <TemplateBuilder />
+            </div>
+          )}
+
+          {/* 6. Notifikasi & Audio */}
+          {currentTab === 'sound' && (
+            <div className="space-y-4">
+              <SoundSettingsView
+                onNavigateTab={onNavigateTab}
+                onOpenEmailNotifications={isSuperadmin ? () => setActiveTab('email_notifications') : undefined}
+              />
+            </div>
+          )}
+
+          {/* 6b. Automated Email Notification Center (Superadmin only) */}
+          {currentTab === 'email_notifications' && isSuperadmin && (
+            <div className="space-y-4">
+              <EmailNotificationCenterView />
+            </div>
+          )}
+
+          {/* 7. Kolom & Tampilan UI */}
+          {currentTab === 'ui_builder' && (
+            <div className="space-y-4">
+              <UIConfigurationBuilder
+                onNavigateToTickets={onNavigateTab ? () => onNavigateTab('tickets') : undefined}
+              />
+            </div>
+          )}
+
+          {/* 8. Database & Sinkronisasi */}
+          {currentTab === 'database' && isSuperadmin && (
+            <div className="space-y-4">
+              <div className="mj-tactile-tab-bar rounded-xl flex items-center gap-1.5 p-1.5 text-xs font-semibold overflow-x-auto no-scrollbar">
+                <button
+                  type="button"
+                  onClick={() => setDbSubTab('management')}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[34px] rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    dbSubTab === 'management'
+                      ? 'btn-3d-primary font-bold'
+                      : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-[#261942]'
+                  }`}
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>Database &amp; Backup</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDbSubTab('monitoring')}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[34px] rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    dbSubTab === 'monitoring'
+                      ? 'btn-3d-primary font-bold'
+                      : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-[#261942]'
+                  }`}
+                >
+                  <Server className="w-3.5 h-3.5" />
+                  <span>Monitoring Realtime Sync</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDbSubTab('sheets')}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[34px] rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    dbSubTab === 'sheets'
+                      ? 'btn-3d-primary font-bold'
+                      : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-[#261942]'
+                  }`}
+                >
+                  <FileSpreadsheet className={`w-3.5 h-3.5 ${dbSubTab === 'sheets' ? 'text-white/95 dark:text-[#EEDBFF]' : 'text-emerald-600 dark:text-emerald-400'}`} />
+                  <span>Google Sheets Live Sync</span>
+                </button>
+              </div>
+
+              {dbSubTab === 'management' && <DatabaseManagementView />}
+              {dbSubTab === 'monitoring' && <DatabaseSyncMonitoringView />}
+              {dbSubTab === 'sheets' && <GoogleSheetsSyncView />}
+            </div>
+          )}
+
+          {/* 9. Workflows & Otomasi */}
+          {currentTab === 'workflows' && (isSuperadmin || isDispatch) && (
+            <div className="space-y-4">
+              <WorkflowManager />
+            </div>
+          )}
+
+          {/* 10. Kesehatan & Log Sistem */}
+          {currentTab === 'health_logs' && isSuperadmin && (
+            <div className="space-y-4">
+              <div className="mj-tactile-tab-bar rounded-xl flex items-center gap-1.5 p-1.5 text-xs font-semibold overflow-x-auto no-scrollbar">
+                <button
+                  type="button"
+                  onClick={() => setLogSubTab('health')}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[34px] rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    logSubTab === 'health'
+                      ? 'btn-3d-primary font-bold'
+                      : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-[#261942]'
+                  }`}
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  <span>Status Kesehatan Sistem</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLogSubTab('audit')}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[34px] rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    logSubTab === 'audit'
+                      ? 'btn-3d-primary font-bold'
+                      : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-[#261942]'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>Audit Trail Log</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLogSubTab('login')}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] sm:min-h-[34px] rounded-lg transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    logSubTab === 'login'
+                      ? 'btn-3d-primary font-bold'
+                      : 'text-[#52647A] dark:text-[#CABDE8] hover:text-[#26364A] dark:hover:text-white hover:bg-white/60 dark:hover:bg-[#261942]'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Riwayat Sesi &amp; Login</span>
+                </button>
+              </div>
+
+              {logSubTab === 'health' && <SystemHealthView />}
+              {logSubTab === 'audit' && <AuditLogViewer />}
+              {logSubTab === 'login' && <LoginLogView />}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

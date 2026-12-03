@@ -1,105 +1,55 @@
-import React, { useState, useEffect } from 'react';
-import { WifiOff, AlertTriangle } from 'lucide-react';
+import React from 'react';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
-import { useApp } from '../../context/AppContext';
+import { WifiOff, RefreshCw } from 'lucide-react';
 import { NotificationSnackbar } from '../notification/NotificationSnackbar';
-import { canAccessOfflineSyncCenter } from '../../services/offlineSyncEngineHelpers';
 
-interface OfflineBannerProps {
-  onOpenSyncCenter?: () => void;
-}
+export const OfflineBanner: React.FC = () => {
+  const { isOnline, isSimulatedOffline, pendingCount, setIsOfflineModalOpen, syncNow, isSyncing } = useOfflineSync();
 
-export const OfflineBanner: React.FC<OfflineBannerProps> = ({ onOpenSyncCenter }) => {
-  const {
-    isOnline,
-    isSyncing,
-    activePendingCount,
-    failedCount,
-    syncVisualState,
-    retryFailed,
-    syncNow
-  } = useOfflineSync();
-  const { currentUser } = useApp();
-  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const visible = !isOnline || pendingCount > 0;
+  if (!visible) return null;
 
-  const isSuperadmin = canAccessOfflineSyncCenter(currentUser?.role);
-  const totalQueued = activePendingCount + failedCount;
-  const isErrorState = syncVisualState.status === 'SYNC_ERROR';
-  const isOfflineWithQueue = !isOnline && totalQueued > 0;
+  const title = !isOnline
+    ? isSimulatedOffline
+      ? 'Mode Simulasi Offline'
+      : 'Mode Offline Aktif'
+    : `Tersambung · ${pendingCount} Antrean Sync`;
 
-  const currentAlertKey = isErrorState
-    ? `err_${failedCount}_${syncVisualState.connectivity}`
-    : isOfflineWithQueue
-    ? `off_${totalQueued}`
-    : null;
-
-  useEffect(() => {
-    if (!currentAlertKey) {
-      setDismissedKey(null);
-    }
-  }, [currentAlertKey]);
-
-  if (!currentAlertKey || dismissedKey === currentAlertKey) {
-    return null;
-  }
-
-  const handleRetry = async () => {
-    if (failedCount > 0) {
-      await retryFailed();
-    } else {
-      await syncNow('manual');
-    }
-  };
-
-  if (isErrorState) {
-    return (
-      <NotificationSnackbar
-        visible
-        variant="danger"
-        icon={<AlertTriangle className="w-4 h-4" />}
-        title={
-          failedCount > 0
-            ? `${failedCount} data gagal disinkronkan`
-            : 'Koneksi server terganggu'
-        }
-        description={syncVisualState.detail}
-        action={{
-          label: isSyncing ? 'Mengulang...' : 'Retry',
-          disabled: isSyncing || !isOnline,
-          onClick: handleRetry
-        }}
-        secondaryAction={
-          isSuperadmin && onOpenSyncCenter
-            ? { label: 'Sync Center', onClick: onOpenSyncCenter }
-            : undefined
-        }
-        onDismiss={() => setDismissedKey(currentAlertKey)}
-      />
-    );
-  }
+  const description = !isOnline
+    ? pendingCount > 0
+      ? `${pendingCount} perubahan lapangan disimpan aman di cache lokal.`
+      : 'Perubahan lapangan akan disimpan lokal sampai koneksi pulih.'
+    : `${pendingCount} perubahan operasional siap disinkronkan ke server.`;
 
   return (
     <NotificationSnackbar
-      visible
-      variant="warning"
-      icon={<WifiOff className="w-4 h-4" />}
-      title={`Offline · ${totalQueued} perubahan tersimpan lokal`}
-      description="Akan disinkronkan otomatis di latar belakang saat koneksi kembali aktif."
+      visible={visible}
+      variant={!isOnline ? 'warning' : 'violet'}
+      icon={
+        !isOnline ? (
+          <WifiOff className="w-4 h-4" />
+        ) : (
+          <RefreshCw className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
+        )
+      }
+      title={title}
+      description={description}
       action={
-        isOnline
+        isOnline && pendingCount > 0
           ? {
-              label: isSyncing ? 'Sync...' : 'Sync',
-              disabled: isSyncing,
-              onClick: () => void syncNow('manual')
-            }
-          : isSuperadmin && onOpenSyncCenter
-          ? {
-              label: 'Sync Center',
-              onClick: onOpenSyncCenter
+              label: isSyncing ? 'Sync...' : 'Sync Sekarang',
+              onClick: () => {
+                void syncNow();
+              },
+              disabled: isSyncing
             }
           : undefined
       }
-      onDismiss={() => setDismissedKey(currentAlertKey)}
+      secondaryAction={{
+        label: 'Detail',
+        onClick: () => setIsOfflineModalOpen(true)
+      }}
     />
   );
 };
+

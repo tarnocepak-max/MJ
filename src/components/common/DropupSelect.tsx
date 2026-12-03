@@ -7,20 +7,13 @@ export interface DropupSelectOption {
   label: string;
   badgeText?: string;
   description?: string;
-  color?: string;
 }
 
 interface DropupSelectProps {
   value: string;
   options: DropupSelectOption[];
   placeholder?: string;
-  compactPlaceholder?: string;
-  menuTitle?: string;
-  compact?: boolean;
   disabled?: boolean;
-  allowClear?: boolean;
-  clearLabel?: string;
-  resetKey?: string;
   onChange: (value: string) => void;
   ariaLabel?: string;
   className?: string;
@@ -38,7 +31,7 @@ interface FloatingMenuPosition {
 }
 
 const MIN_MENU_HEIGHT_UP = 112;
-const PREFERRED_MENU_HEIGHT = 276;
+const PREFERRED_MENU_HEIGHT = 260;
 const EDGE_MARGIN = 10;
 const MENU_GAP = 8;
 
@@ -46,13 +39,7 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
   value,
   options,
   placeholder = 'Pilih Kategori...',
-  compactPlaceholder = 'Kategori',
-  menuTitle,
-  compact = false,
   disabled = false,
-  allowClear = false,
-  clearLabel = 'Umum (Tanpa Tag)',
-  resetKey,
   onChange,
   ariaLabel = 'Pilih Kategori Chat',
   className = '',
@@ -64,11 +51,6 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const listboxId = useId();
-
-  // Always start closed when switching conversation/ticket
-  useEffect(() => {
-    setIsOpen(false);
-  }, [resetKey]);
 
   const selectedOption = options.find(
     opt => opt.value === value || opt.value.toUpperCase() === String(value || '').trim().toUpperCase()
@@ -94,8 +76,8 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
     const availableSpace = openUpward ? spaceAbove : spaceBelow;
     const maxHeight = Math.max(96, Math.min(PREFERRED_MENU_HEIGHT, Math.floor(availableSpace)));
 
-    const desiredWidth = Math.max(rect.width, compact ? 256 : 230);
-    const clampedWidth = Math.min(desiredWidth, Math.max(192, vvWidth - EDGE_MARGIN * 2));
+    const desiredWidth = Math.max(rect.width, 200);
+    const clampedWidth = Math.min(desiredWidth, Math.max(180, vvWidth - EDGE_MARGIN * 2));
     const maxLeft = vvLeft + vvWidth - clampedWidth - EDGE_MARGIN;
     const clampedLeft = Math.max(vvLeft + EDGE_MARGIN, Math.min(rect.left, maxLeft));
 
@@ -118,7 +100,7 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
         top: topOffset
       });
     }
-  }, [compact]);
+  }, []);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
@@ -173,8 +155,6 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
     setIsOpen(false);
   };
 
-  const optionCountLabel = allowClear ? options.length + 1 : options.length;
-
   return (
     <div className={`relative ${className}`} data-testid={testId}>
       <button
@@ -185,39 +165,27 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
         aria-expanded={isOpen}
         aria-controls={isOpen ? listboxId : undefined}
         aria-label={ariaLabel}
-        title={selectedOption ? `${ariaLabel}: ${selectedOption.label}` : placeholder}
         onClick={handleToggle}
-        className={`${
-          compact
-            ? 'h-8 sm:h-9 min-h-[32px] sm:min-h-[36px] px-2.5 max-w-[144px] sm:max-w-[192px] shrink-0 gap-1.5 rounded-xl'
-            : 'w-full min-h-[44px] h-[44px] sm:h-[38px] sm:min-h-[38px] px-3 justify-between gap-2 rounded-xl'
-        } border text-left inline-flex items-center transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
+        className={`w-full min-h-[44px] h-[44px] sm:h-[38px] sm:min-h-[38px] px-3 rounded-xl border text-left flex items-center justify-between gap-2 transition-all cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
           isOpen
-            ? 'border-[#38BDF8] dark:border-[#A855F7] ring-2 ring-[#38BDF8]/25 dark:ring-[#A855F7]/30 bg-white dark:bg-[#1E2B4A]'
-            : 'border-[var(--theme-border)] dark:border-[#2B3D63] bg-white/95 dark:bg-[#15223D] text-[var(--theme-text-primary)] dark:text-[#F1F5F9] hover:border-[#94A3B8] dark:hover:border-[#475569]'
+            ? 'border-[#6657C8] dark:border-[#9E7DF5] ring-2 ring-[#6657C8]/20 dark:ring-[#7135b5]/25 bg-white dark:bg-[#1E1238]'
+            : 'border-[#DDE6F0] dark:border-[#3D1D72] bg-white dark:bg-[#160D29] text-[#26364A] dark:text-[#f5eeff] hover:border-[#9E95DE] dark:hover:border-[#6A3CC7]'
         } ${triggerClassName}`}
       >
-        <span className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
-          {selectedOption?.color ? (
-            <span
-              className="w-2 h-2 rounded-full shrink-0"
-              style={{ backgroundColor: selectedOption.color }}
-            />
-          ) : (
-            <Tag className="w-3.5 h-3.5 text-current opacity-85 shrink-0" />
-          )}
-          <span className="text-[11px] font-bold truncate leading-none">
-            {selectedOption ? (
-              selectedOption.label
-            ) : compact ? (
-              compactPlaceholder
-            ) : (
-              placeholder
-            )}
+        <span className="flex items-center gap-1.5 min-w-0 flex-1">
+          <Tag className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
+          <span
+            className={`text-xs font-bold truncate ${
+              selectedOption
+                ? 'text-[#26364A] dark:text-[#f5eeff]'
+                : 'text-[#8492A5] dark:text-[#A79BC0]'
+            }`}
+          >
+            {selectedOption ? selectedOption.label : placeholder}
           </span>
         </span>
         <ChevronUp
-          className={`w-3.5 h-3.5 text-current opacity-80 shrink-0 transition-transform duration-200 ${
+          className={`w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0 transition-transform duration-200 ${
             isOpen ? 'rotate-180' : 'rotate-0'
           }`}
         />
@@ -231,11 +199,8 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
             ref={menuRef}
             id={listboxId}
             role="listbox"
-            data-testid={`${testId}-menu`}
-            data-dropup-portal="true"
             aria-label={ariaLabel}
             data-dropup-direction={menuPos.openDirection}
-            onClick={e => e.stopPropagation()}
             style={{
               position: 'fixed',
               left: `${menuPos.left}px`,
@@ -246,45 +211,14 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
                 : { top: `${menuPos.top}px` }),
               zIndex: 10050
             }}
-            className={`rounded-2xl border border-[#DCE6F2] dark:border-[#293B61] bg-white/98 dark:bg-[#0F1B33]/98 backdrop-blur-xl shadow-[0_18px_40px_-8px_rgba(15,23,42,0.28)] dark:shadow-[0_20px_48px_rgba(2,6,23,0.82)] overflow-y-auto overscroll-contain p-1.5 space-y-1 transition-all duration-150 ${
+            className={`rounded-xl border border-[#DCE3F2] dark:border-[#3D1D72] bg-white/98 dark:bg-[#190C30]/98 backdrop-blur-xl shadow-[0_14px_38px_-8px_rgba(38,54,74,0.24)] dark:shadow-[0_18px_42px_rgba(8,3,20,0.72)] overflow-y-auto overscroll-contain p-1.5 space-y-1 transition-all duration-150 ${
               menuPos.openDirection === 'up'
                 ? 'origin-bottom animate-in fade-in slide-in-from-bottom-2 duration-150'
                 : 'origin-top animate-in fade-in slide-in-from-top-2 duration-150'
             }`}
           >
-            {menuTitle && (
-              <div className="px-2.5 py-1.5 border-b border-[var(--theme-bg-secondary)] dark:border-[#1E2E4E] flex items-center justify-between gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#475569] dark:text-[#93C5FD]">
-                  {menuTitle}
-                </span>
-                <span className="text-[10px] font-mono text-[#64748B] dark:text-[#94A3B8] tabular-nums">
-                  {optionCountLabel} opsi
-                </span>
-              </div>
-            )}
-            {allowClear && (
-              <button
-                type="button"
-                role="option"
-                aria-selected={!selectedOption}
-                onClick={() => handleSelect('')}
-                className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                  !selectedOption
-                    ? 'bg-[#EFF6FF] dark:bg-[#1D3158] text-[#1D4ED8] dark:text-[#93C5FD] border border-[#BFDBFE] dark:border-[#3B82F6]/40 font-bold'
-                    : 'text-[#334155] dark:text-[#CBD5E1] hover:bg-[#F8FAFC] dark:hover:bg-[#162442] border border-transparent font-medium'
-                }`}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs truncate">{clearLabel}</div>
-                  <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate mt-0.5">
-                    Kirim pesan tanpa mengubah tag kategori
-                  </div>
-                </div>
-                {!selectedOption && <Check className="w-4 h-4 shrink-0" />}
-              </button>
-            )}
             {options.length === 0 ? (
-              <div className="px-3 py-3 text-center text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+              <div className="px-3 py-3 text-center text-[11px] text-[#8492A5] dark:text-[#C5B3DF]">
                 Tidak ada kategori aktif.
               </div>
             ) : (
@@ -299,30 +233,22 @@ export const DropupSelect: React.FC<DropupSelectProps> = ({
                     role="option"
                     aria-selected={isSelected}
                     onClick={() => handleSelect(opt.value)}
-                    className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                    className={`w-full min-h-[42px] px-3 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-[#EFF6FF] dark:bg-[#1D3158] text-[#1D4ED8] dark:text-[#E0F2FE] border border-[#BFDBFE] dark:border-[#38BDF8]/40 font-bold'
-                        : 'text-[#1E293B] dark:text-[#E2E8F0] hover:bg-[#F8FAFC] dark:hover:bg-[#162442] border border-transparent font-medium'
+                        ? 'bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#EEE5FF] border border-[#C5BEEF] dark:border-[#8648F5]/50 font-bold'
+                        : 'text-[#26364A] dark:text-[#E8DDFF] hover:bg-[#F3F8FC] dark:hover:bg-[#241145] border border-transparent font-medium'
                     }`}
                   >
-                    <div className="flex items-start gap-2 min-w-0 flex-1">
-                      {opt.color && (
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0 mt-1"
-                          style={{ backgroundColor: opt.color }}
-                        />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs truncate">{opt.label}</div>
+                      {opt.description && (
+                        <div className="text-[10px] text-[#52647A] dark:text-[#B6A5D8] truncate mt-0.5">
+                          {opt.description}
+                        </div>
                       )}
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs truncate">{opt.label}</div>
-                        {opt.description && (
-                          <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate mt-0.5">
-                            {opt.description}
-                          </div>
-                        )}
-                      </div>
                     </div>
                     {isSelected && (
-                      <Check className="w-4 h-4 text-[#2563EB] dark:text-[#38BDF8] shrink-0" />
+                      <Check className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
                     )}
                   </button>
                 );

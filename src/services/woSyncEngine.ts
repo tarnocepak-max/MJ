@@ -28,16 +28,10 @@ export function dedupedFetch<T>(key: string, fetcher: () => Promise<T>): Promise
   const promise = Promise.resolve()
     .then(fetcher)
     .finally(() => {
-      if (inFlightRequests.get(key) === promise) {
-        inFlightRequests.delete(key);
-      }
+      inFlightRequests.delete(key);
     });
   inFlightRequests.set(key, promise);
   return promise;
-}
-
-export function clearInFlightFetch(key: string): void {
-  inFlightRequests.delete(key);
 }
 
 export function getWoCache<T = any>(key: string): WoCacheEntry<T> | null {
@@ -158,34 +152,20 @@ export function mergeDeltaTickets(
       orderedIds.unshift(idStr);
       changedCount++;
     } else {
-      // Preserve full secondary fields (especially technicalReport.photoSlots) if incoming update is partial critical snapshot
-      const merged: Ticket =
+      // Preserve full secondary fields if incoming update is partial critical snapshot
+      const merged =
         (upd as any)._isCriticalPartial && !(prev as any)._isCriticalPartial
-          ? ({
+          ? {
               ...prev,
               ...upd,
-              technicalReport:
-                prev.technicalReport || upd.technicalReport
-                  ? ({
-                      ...(prev.technicalReport || {}),
-                      ...(upd.technicalReport || {}),
-                      photoSlots:
-                        Array.isArray(upd.technicalReport?.photoSlots) && upd.technicalReport!.photoSlots!.length > 0
-                          ? upd.technicalReport!.photoSlots
-                          : prev.technicalReport?.photoSlots,
-                      photos:
-                        Array.isArray(upd.technicalReport?.photos) && upd.technicalReport!.photos!.length > 0
-                          ? upd.technicalReport!.photos
-                          : prev.technicalReport?.photos
-                    } as Ticket['technicalReport'])
-                  : undefined,
+              technicalReport: upd.technicalReport || prev.technicalReport,
               workSessions: prev.workSessions,
               progressReports:
                 Array.isArray(prev.progressReports) && prev.progressReports.length > (upd.progressReports?.length || 0)
                   ? prev.progressReports
                   : upd.progressReports,
               _isCriticalPartial: false
-            } as Ticket)
+            }
           : upd;
       existingMap.set(idStr, merged);
       changedCount++;
@@ -210,94 +190,26 @@ export function mergeDeltaTickets(
 
 /**
  * Merges Phase 2 full ticket payloads on top of Phase 1 critical partial snapshots
- * while safeguarding actively edited rows and preserving any previously loaded rows
- * not included in a partial chunk/page response.
+ * while safeguarding actively edited rows.
  */
 export function mergeProgressiveHydration(
   current: Ticket[],
   fullTickets: Ticket[],
   protectedIds: Set<string> = editingTicketIds
 ): Ticket[] {
-  if (!Array.isArray(fullTickets) || fullTickets.length === 0) {
-    return Array.isArray(current) ? current : [];
-  }
   if (!Array.isArray(current) || current.length === 0) {
     return fullTickets;
   }
-
-  const nextMap = new Map<string, Ticket>();
-  const orderedIds: string[] = [];
-
-  for (const t of current) {
-    if (!t?.id) continue;
-    const idStr = String(t.id);
-    if (!nextMap.has(idStr)) {
-      orderedIds.push(idStr);
-    }
-    nextMap.set(idStr, t);
-  }
-
-  for (const ft of fullTickets) {
-    if (!ft?.id) continue;
-    const idStr = String(ft.id);
-    if (protectedIds.has(idStr) && nextMap.has(idStr)) {
-      continue;
-    }
-    if (!nextMap.has(idStr)) {
-      orderedIds.push(idStr);
-    }
-    nextMap.set(idStr, ft);
-  }
-
-  return orderedIds
-    .map(id => nextMap.get(id))
-    .filter((t): t is Ticket => Boolean(t));
-}
-
-/**
- * Reconciles local React ticket state against a COMPLETE authoritative full server
- * snapshot (e.g., after all pages of `/api/work-orders/progressive?phase=full` succeed).
- * Prunes any stale or soft-deleted rows absent from the authoritative active snapshot
- * while protecting rows currently open in an active edit form/modal.
- */
-export function reconcileFullTicketSnapshot(
-  current: Ticket[],
-  authoritativeTickets: Ticket[],
-  protectedIds: Set<string> = editingTicketIds
-): Ticket[] {
   const currentMap = new Map<string, Ticket>();
-  for (const t of Array.isArray(current) ? current : []) {
+  for (const t of current) {
     if (t?.id) currentMap.set(String(t.id), t);
   }
 
-  const nextMap = new Map<string, Ticket>();
-  const orderedIds: string[] = [];
-
-  for (const ft of Array.isArray(authoritativeTickets) ? authoritativeTickets : []) {
-    if (!ft?.id || ft.isDeleted) continue;
-    const idStr = String(ft.id);
-    if (protectedIds.has(idStr) && currentMap.has(idStr)) {
-      nextMap.set(idStr, currentMap.get(idStr)!);
-    } else {
-      nextMap.set(idStr, ft);
+  return fullTickets.map(ft => {
+    if (!ft?.id) return ft;
+    if (protectedIds.has(String(ft.id))) {
+      return currentMap.get(String(ft.id)) || ft;
     }
-    if (!orderedIds.includes(idStr)) {
-      orderedIds.push(idStr);
-    }
-  }
-
-  // Keep protected rows even if momentarily absent, unless explicitly marked deleted
-  for (const protId of protectedIds) {
-    if (!nextMap.has(protId) && currentMap.has(protId)) {
-      const existing = currentMap.get(protId)!;
-      if (!existing.isDeleted) {
-        nextMap.set(protId, existing);
-        orderedIds.unshift(protId);
-      }
-    }
-  }
-
-  return orderedIds
-    .map(id => nextMap.get(id))
-    .filter((t): t is Ticket => Boolean(t));
+    return ft;
+  });
 }

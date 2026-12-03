@@ -33,6 +33,7 @@ import {
   Send,
   ShieldCheck,
   Sliders,
+  Sparkles,
   TrendingUp,
   UserCheck,
   Users2,
@@ -42,7 +43,6 @@ import {
 import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
-import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, User, WOKpiFilterKey } from '../../types/index.ts';
 import { getTicketAppointmentDate, formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
@@ -53,12 +53,11 @@ import {
   isTicketCheckedIn,
   isTicketClosed
 } from '../../services/woLifecycleService';
-import { getNeonBadgeToneClasses } from '../common/Badge';
 import {
   buildTechnicianCapacitySummaries,
+  computeAutoBalancePlan,
   DEFAULT_LEADER_QUOTA_CONFIG,
   fetchLeaderQuotaConfig,
-  fetchLeaderTechnicianCapacity,
   LeaderQuotaConfig,
   normalizeSlotIndex,
   TechnicianCapacitySummary
@@ -66,12 +65,6 @@ import {
 import { buildWhatsAppClickToChatUrl, isValidPhoneNumber } from '../../services/whatsappService';
 import { getTicketRegisteredCoordinates, isValidCoordinatePair } from '../../services/mapsService';
 import { ResponsiveModal } from '../common/ResponsiveModal';
-import {
-  SearchableInstallerSelect,
-  type SearchableInstallerOption
-} from '../common/SearchableInstallerSelect';
-import { AnimatedCount } from '../common/AnimatedCount';
-import { DashboardCommandHub } from '../dashboard/DashboardCommandHub';
 
 export interface StitchLeaderCommandHubProps {
   onNavigate: (tab: string) => void;
@@ -212,36 +205,36 @@ const SectorGeofenceMiniRadar: React.FC<{
   }, [pinSignature, pins]);
 
   return (
-    <div className="relative w-full h-64 rounded-xl overflow-hidden shadow-inner bg-[var(--theme-bg-secondary)] dark:bg-[#120926] border border-[var(--theme-border)] dark:border-[#35105E]">
+    <div className="relative w-full h-64 rounded-xl overflow-hidden shadow-inner bg-[#EDF3F8] dark:bg-[#120926] border border-[#DDE6F0] dark:border-[#35105E]">
       {pins.length > 0 ? (
         <div ref={mapElRef} className="w-full h-full z-0" />
       ) : (
-        <div className="w-full h-full flex flex-col items-center justify-center text-center px-6 bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:from-[#1B1033] dark:to-[#120A22]">
-          <Compass className="w-8 h-8 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] mb-2 opacity-80" />
-          <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
+        <div className="w-full h-full flex flex-col items-center justify-center text-center px-6 bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:from-[#1B1033] dark:to-[#120A22]">
+          <Compass className="w-8 h-8 text-[#5145A6] dark:text-[#dab9ff] mb-2 opacity-80" />
+          <div className="text-xs font-bold text-[#26364A] dark:text-white">
             Menunggu Koordinat Geotag Lapangan
           </div>
-          <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#CEC0E8] mt-1">
+          <div className="text-[11px] text-[#8492A5] dark:text-[#CEC0E8] mt-1">
             Pin GIS akan muncul otomatis setelah teknisi mengirim Check-In Camera / GPS rumah pelanggan.
           </div>
         </div>
       )}
 
       {/* Tactical HUD Overlay */}
-      <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-[var(--theme-text-primary)]/85 via-[var(--theme-text-primary)]/15 dark:from-[#1f1638]/85 dark:via-[#1f1638]/15 to-transparent flex flex-col justify-between p-3 z-[400]">
+      <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-[#26364A]/85 via-[#26364A]/15 dark:from-[#1f1638]/85 dark:via-[#1f1638]/15 to-transparent flex flex-col justify-between p-3 z-[400]">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="px-2 py-1 rounded bg-black/65 backdrop-blur-sm text-white font-mono text-[10px] font-bold flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
             RADAR: {sectorLabel.toUpperCase()} ({pins.length > 0 ? 'ACTIVE' : 'STANDBY'})
           </span>
-          <span className="px-2 py-0.5 rounded bg-[var(--theme-primary)]/90 dark:bg-[#58149c]/90 backdrop-blur-sm text-white font-mono text-[10px] font-bold">
+          <span className="px-2 py-0.5 rounded bg-[#6657C8]/90 dark:bg-[#58149c]/90 backdrop-blur-sm text-white font-mono text-[10px] font-bold">
             {avgDbmLabel !== '-' ? `AVG RX: ${avgDbmLabel}` : `${pins.length} PIN GIS`}
           </span>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2 bg-black/75 backdrop-blur-md p-2 rounded-lg border border-[var(--theme-border)]/45 dark:border-[#a380fe]/45 text-white">
-            <Camera className="w-4 h-4 text-[var(--theme-secondary-soft)] dark:text-[#dab9ff] shrink-0" />
+          <div className="flex items-center gap-2 bg-black/75 backdrop-blur-md p-2 rounded-lg border border-[#DCE3F2]/45 dark:border-[#a380fe]/45 text-white">
+            <Camera className="w-4 h-4 text-[#DDF4F4] dark:text-[#dab9ff] shrink-0" />
             <div className="min-w-0">
               <div className="text-[11px] font-bold leading-tight truncate">
                 {verifiedHouseCount} Rumah Terverifikasi Foto Geotag
@@ -277,9 +270,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     todayWIB,
     contractorsList,
     areasList,
-    kpiSummary,
-    isKpiLoading,
-    isDataLoading,
+    databaseStatus,
+    syncStatus,
+    lastSyncTime,
+    realtimeConnectionState,
     refreshActiveTickets,
     refreshDatabaseData,
     assignTicketPersonnel,
@@ -288,11 +282,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     setKpiContractorFilter,
     setKpiAreaFilter
   } = useApp();
-
-  const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
   const { toast } = useToast();
   const { isCompactUI } = useResponsiveViewport();
-  const { triggerRefresh } = useAnimation();
 
   const leaderContractor = currentUser?.contractor || '';
   const leaderArea = currentUser?.area || '';
@@ -303,25 +294,23 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     ...DEFAULT_LEADER_QUOTA_CONFIG,
     contractorName: displayContractor
   }));
+  const [autoRefresh15s, setAutoRefresh15s] = useState(false);
   const [isRefreshingNow, setIsRefreshingNow] = useState(false);
   const [feedFilter, setFeedFilter] = useState<'all' | 'checkin' | 'issue' | 'complete'>('all');
 
-  // Instant Disposition Modal state
+  // Instant Disposition / Auto-Balance Modal state
   const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignModalMode, setAssignModalMode] = useState<'manual' | 'auto'>('manual');
   const [modalTicketId, setModalTicketId] = useState<string>('');
   const [modalInstallerName, setModalInstallerName] = useState<string>('');
   const [modalSlotTime, setModalSlotTime] = useState<string>('');
   const [isSubmittingAssign, setIsSubmittingAssign] = useState(false);
 
-  // Load technician capacity limits (Superadmin reads quota-config; Leader reads read-only technician-capacity)
+  // Load Leader Quota config from real backend API
   useEffect(() => {
     let active = true;
     const scope = leaderContractor || displayContractor;
-    const fetcher =
-      currentUser.role === 'super_admin'
-        ? fetchLeaderQuotaConfig(scope)
-        : fetchLeaderTechnicianCapacity(scope);
-    fetcher
+    fetchLeaderQuotaConfig(scope)
       .then(res => {
         if (active && res.success && res.config) {
           setQuotaConfig(res.config);
@@ -331,7 +320,17 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     return () => {
       active = false;
     };
-  }, [currentUser.role, leaderContractor, displayContractor]);
+  }, [leaderContractor, displayContractor]);
+
+  // Fallback 15-second Live Feed polling ONLY when SSE is not connected and tab is visible
+  useEffect(() => {
+    if (!autoRefresh15s || realtimeConnectionState === 'connected') return;
+    const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      refreshActiveTickets().catch(() => {});
+    }, 15000);
+    return () => window.clearInterval(id);
+  }, [autoRefresh15s, realtimeConnectionState, refreshActiveTickets]);
 
   // Scoped active tickets (today WIB)
   const sectorTicketsAll = useMemo(() => {
@@ -843,6 +842,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     };
   }, [todayTickets, technicianSummaries]);
 
+  // Auto-balance plan preview computed cleanly from canonical service
+  const autoBalancePlan = useMemo(() => {
+    return computeAutoBalancePlan({
+      targetTickets: metrics.unassignedTickets,
+      installers: myInstallers,
+      existingTodayTickets: todayTickets,
+      quotaConfig
+    });
+  }, [metrics.unassignedTickets, myInstallers, todayTickets, quotaConfig]);
+
   // Navigation Helpers
   const navigateWithDrilldown = (
     filterKey: WOKpiFilterKey,
@@ -874,14 +883,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     if (isRefreshingNow) return;
     setIsRefreshingNow(true);
     try {
-      await triggerRefresh(
-        async () => {
-          await refreshDatabaseData();
-        },
-        'Refreshing Sector Telemetry...',
-        'Menyinkronkan kapasitas teknisi dan antrean sektor',
-        { mode: 'banner' }
-      );
+      await refreshDatabaseData();
       toast.success('Telemetri sektor & data Work Order berhasil disinkronkan.', 'Sinkronisasi Sukses');
     } catch {
       toast.error('Gagal menyinkronkan data ke cloud.', 'Sync Error');
@@ -941,12 +943,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     }
   };
 
-  const openQuickAssignModal = (opts?: { ticketId?: string; installerName?: string }) => {
+  const openQuickAssignModal = (opts?: { ticketId?: string; installerName?: string; mode?: 'manual' | 'auto' }) => {
     const defaultTicketId = opts?.ticketId || metrics.unassignedTickets[0]?.id || '';
     const firstAvailTech =
       technicianSummaries.find(s => !s.isFull)?.installer.name ||
       myInstallers[0]?.name ||
       '';
+    setAssignModalMode(opts?.mode || 'manual');
     setModalTicketId(defaultTicketId);
     setModalInstallerName(opts?.installerName || firstAvailTech);
     const chosenT = todayTickets.find(t => t.id === defaultTicketId);
@@ -955,7 +958,6 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   };
 
   const handleConfirmManualAssign = async () => {
-    if (isSubmittingAssign) return;
     if (currentUser.role !== 'leader') {
       toast.error('Hanya akun Leader yang dapat melakukan disposisi penugasan teknisi.', 'Akses Ditolak');
       return;
@@ -968,20 +970,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
     if (!targetTicket) return;
 
     const techSummary = technicianSummaries.find(
-      s =>
-        s.installer.name.toLowerCase().trim() === modalInstallerName.toLowerCase().trim() ||
-        s.installer.id === modalInstallerName
+      s => s.installer.name.toLowerCase().trim() === modalInstallerName.toLowerCase().trim()
     );
-    if (!techSummary || !techSummary.installer?.id) {
+    if (techSummary && quotaConfig.enforceStrictLimit && techSummary.isFull) {
       toast.error(
-        `Akun teknisi "${modalInstallerName}" tidak ditemukan atau tidak memiliki ID akun aktif.`,
-        'Teknisi Tidak Valid'
-      );
-      return;
-    }
-    if (quotaConfig.enforceStrictLimit && techSummary.isFull) {
-      toast.error(
-        `Kuota harian ${techSummary.installer.name} penuh (${techSummary.assignedCount}/${techSummary.maxLimit} WO).`,
+        `Kuota harian ${modalInstallerName} penuh (${techSummary.assignedCount}/${techSummary.maxLimit} WO).`,
         'Batas Kuota Tercapai'
       );
       return;
@@ -989,25 +982,40 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
     setIsSubmittingAssign(true);
     try {
-      const res =
-        modalSlotTime && modalSlotTime !== targetTicket.slotTime
-          ? await bulkAssignPersonnel(
-              [targetTicket.id],
-              currentUser.name,
-              techSummary.installer.name,
-              modalSlotTime,
-              undefined,
-              techSummary.installer.id
-            )
-          : await assignTicketPersonnel(
-              targetTicket.id,
-              currentUser.name,
-              techSummary.installer.name,
-              techSummary.installer.id
-            );
-      if (res.success) {
-        setAssignModalOpen(false);
+      if (modalSlotTime && modalSlotTime !== targetTicket.slotTime) {
+        bulkAssignPersonnel([targetTicket.id], currentUser.name, modalInstallerName, modalSlotTime);
+      } else {
+        assignTicketPersonnel(targetTicket.id, currentUser.name, modalInstallerName);
       }
+      toast.success(
+        `WO ${targetTicket.woNumber} berhasil didisposisikan ke ${modalInstallerName}.`,
+        'Disposisi Berhasil'
+      );
+      setAssignModalOpen(false);
+    } finally {
+      setIsSubmittingAssign(false);
+    }
+  };
+
+  const handleExecuteAutoBalance = async () => {
+    if (currentUser.role !== 'leader') {
+      toast.error('Hanya akun Leader yang dapat menjalankan Auto-Balance.', 'Akses Ditolak');
+      return;
+    }
+    if (autoBalancePlan.planned.length === 0) {
+      toast.warning('Tidak ada pasangan WO & teknisi tersedia untuk Auto-Balance.', 'Tidak Ada Rencana');
+      return;
+    }
+    setIsSubmittingAssign(true);
+    try {
+      autoBalancePlan.planned.forEach(item => {
+        assignTicketPersonnel(item.ticket.id, currentUser.name, item.installer.name);
+      });
+      toast.success(
+        `${autoBalancePlan.planned.length} Work Order berhasil didistribusikan otomatis ke tim teknisi.`,
+        'Auto-Balance Sukses'
+      );
+      setAssignModalOpen(false);
     } finally {
       setIsSubmittingAssign(false);
     }
@@ -1036,13 +1044,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   const gradeInfo = useMemo(() => {
     const pct = metrics.slaPct;
     if (metrics.total === 0) {
-      return { grade: 'STANDBY', cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#dab9ff]' };
+      return { grade: 'STANDBY', cls: 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#dab9ff]' };
     }
     if (pct >= 95) return { grade: 'GRADE A+', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300' };
     if (pct >= 85) return { grade: 'GRADE A', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300' };
     if (pct >= 70) return { grade: 'GRADE B', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300' };
     return { grade: 'GRADE C', cls: 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300' };
   }, [metrics.slaPct, metrics.total]);
+
+  const lastSyncDisplay = useMemo(() => {
+    if (!lastSyncTime) return 'BELUM SINKRON';
+    return `SYNC: ${formatJakartaTimeOnly(lastSyncTime)}`;
+  }, [lastSyncTime]);
 
   const topTechRows = richTechRows.slice(0, 5);
   const compactTechRows = richTechRows.slice(5);
@@ -1058,85 +1071,138 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
   return (
     <div className="flex flex-col w-full space-y-4 pb-6">
       {/* ==================================================================== */}
-      {/* 1. UNIVERSAL LEADER COMMAND HUB (Emerald / Teal Field Command)       */}
+      {/* 1. LEADER COMMAND HUB HEADER SUB-BAR & SCOPE BANNER                  */}
       {/* ==================================================================== */}
-      <DashboardCommandHub
-        role="leader"
-        headline={`Vendor ${displayContractor} · Sektor ${displayArea}`}
-        metadataItems={[
-          formatAppointmentDateDisplay(todayWIB),
-          metrics.clusterNames.length > 0 ? metrics.clusterNames.slice(0, 3).join(', ') : null,
-          `RBAC Leader ${displayArea}`
-        ]}
-        isSyncing={isRefreshingNow}
-        onSyncClick={handleManualSync}
-        primaryAction={{
-          id: 'leader_quick_assign',
-          label: 'Disposisi Instan WO',
-          icon: <Plus className="w-4 h-4" />,
-          badgeCount: metrics.unassignedTickets.length,
-          badgeSuffix: ' New',
-          onClick: () => openQuickAssignModal()
-        }}
-        quickActions={[
-          {
-            id: 'leader_maps',
-            label: 'Monitoring Maps',
-            icon: <MapIcon className="w-3.5 h-3.5" />,
-            onClick: () => onNavigate('monitoring_maps')
-          },
-          {
-            id: 'leader_recap',
-            label: 'Rekap Harian',
-            icon: <ExternalLink className="w-3.5 h-3.5" />,
-            onClick: handleExportDailyRecap
-          },
-          {
-            id: 'leader_assign_page',
-            label: 'Assign WO',
-            icon: <UserCheck className="w-3.5 h-3.5" />,
-            onClick: () =>
-              onSwitchLeaderTab
-                ? onSwitchLeaderTab('wo_assignment', 'unassigned')
-                : onNavigate('wo_assignment')
-          },
-          {
-            id: 'leader_reassign_page',
-            label: 'Reassign',
-            icon: <ArrowRightLeft className="w-3.5 h-3.5" />,
-            onClick: () =>
-              onSwitchLeaderTab ? onSwitchLeaderTab('reassign_wo') : onNavigate('reassign_wo')
-          }
-        ]}
-        summaryMetrics={[
-          {
-            id: 'leader_techs',
-            label: 'Teknisi Bertugas',
-            value: myInstallers.length,
-            hint: `${metrics.houseValidCount} Foto Valid`,
-            tone: 'accent',
-            isLoading: showLoadingPlaceholder
-          },
-          {
-            id: 'leader_quota',
-            label: 'Kuota Terisi',
-            value: metrics.capacityFillPct,
-            valueSuffix: '%',
-            hint: `${metrics.assignedCount}/${metrics.totalDailyCapacity} WO`,
-            tone: metrics.capacityFillPct >= 90 ? 'warning' : 'success',
-            isLoading: showLoadingPlaceholder
-          },
-          {
-            id: 'leader_unassigned',
-            label: 'Belum Assign',
-            value: metrics.unassignedTickets.length,
-            hint: metrics.unassignedTickets.length > 0 ? 'Perlu Disposisi' : 'Semua Terbagi',
-            tone: metrics.unassignedTickets.length > 0 ? 'warning' : 'default',
-            isLoading: showLoadingPlaceholder,
-            onClick: () => navigateWithDrilldown('unassigned', 'unassigned')
-          }
-        ]}
-      />
+      <section className="w-full bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(38,54,74,0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.05),0_8px_18px_-4px_rgba(53,16,94,0.07)] border border-[#DDE6F0] dark:border-[#35105E]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-[#DDF4F4] dark:bg-[#2B174D] flex items-center justify-center text-[#2E7D8B] dark:text-[#dab9ff] shadow-[inset_0_1px_2px_rgba(255,255,255,0.9),0_2px_6px_rgba(46,125,139,0.12)] shrink-0">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10.5px] uppercase font-extrabold tracking-wider px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105E] text-[#5145A6] dark:text-[#dab9ff]">
+                  LEADER COMMAND HUB
+                </span>
+                <span className="text-xs text-[#52647A] dark:text-[#CEC0E8] flex items-center gap-1.5 font-medium">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      realtimeConnectionState === 'connected'
+                        ? 'bg-emerald-500 animate-pulse'
+                        : realtimeConnectionState === 'reconnecting' || realtimeConnectionState === 'connecting'
+                        ? 'bg-amber-500 animate-pulse'
+                        : 'bg-rose-500'
+                    }`}
+                  />
+                  {realtimeConnectionState === 'connected'
+                    ? 'Live Geofence & SSE Telemetry'
+                    : realtimeConnectionState === 'reconnecting'
+                    ? 'Menghubungkan Ulang SSE...'
+                    : realtimeConnectionState === 'connecting'
+                    ? 'Menyambung SSE...'
+                    : 'SSE Terputus'}
+                </span>
+                <span className="text-[11px] font-mono text-[#8492A5] dark:text-[#A78BFA] hidden sm:inline">
+                  · {formatAppointmentDateDisplay(todayWIB)}
+                </span>
+              </div>
+              <h1
+                className="text-base sm:text-lg font-extrabold text-[#26364A] dark:text-white tracking-tight mt-0.5 truncate"
+                style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
+              >
+                Vendor {displayContractor} • Sektor {displayArea}
+                {metrics.clusterNames.length > 0 && ` (${metrics.clusterNames.slice(0, 3).join(', ')})`}
+              </h1>
+            </div>
+          </div>
+
+          {/* 3D Tactile Quick Actions */}
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <button
+              type="button"
+              onClick={() => openQuickAssignModal({ mode: metrics.unassignedTickets.length > 1 ? 'auto' : 'manual' })}
+              className="mj-btn-leader-primary px-4 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Disposisi Instan WO</span>
+              <span className="ml-0.5 px-1.5 py-0.5 bg-white/20 rounded-full text-[10.5px] font-mono tabular-nums">
+                {metrics.unassignedTickets.length} New
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('monitoring_maps')}
+              className="mj-btn-leader-neutral px-3.5 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <MapIcon className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
+              <span>Buka Monitoring Maps</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportDailyRecap}
+              className="mj-btn-leader-neutral px-3.5 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <ExternalLink className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
+              <span>Ekspor Rekap Harian</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Sub-bar Operational Notice Tag */}
+        <div className="mt-3.5 pt-3 border-t border-[#DDE6F0] dark:border-[#35105E]/80 flex flex-wrap items-center justify-between text-xs text-[#52647A] dark:text-[#CEC0E8] gap-2">
+          <div className="flex items-center gap-3 sm:gap-4 flex-wrap">
+            <span className="flex items-center gap-1.5">
+              <Users2 className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
+              <strong className="text-[#26364A] dark:text-white tabular-nums">
+                {myInstallers.length} Teknisi Bertugas
+              </strong>
+              <span className="text-[11px] text-[#8492A5] dark:text-[#A78BFA]">
+                ({metrics.houseValidCount} Check-In Foto Valid)
+              </span>
+            </span>
+
+            <span className="text-[#CBD5E1] dark:text-[#5B35B1] hidden sm:inline">•</span>
+
+            <span className="flex items-center gap-1.5">
+              <PieChart className="w-4 h-4 text-[#2E7D8B] dark:text-[#A78BFA]" />
+              <span>
+                Kuota Sektor:{' '}
+                <strong className="text-[#26364A] dark:text-white tabular-nums">
+                  {metrics.assignedCount} / {metrics.totalDailyCapacity} WO
+                </strong>
+              </span>
+              <span className="px-1.5 py-0.5 text-[10.5px] rounded bg-[#DDF4F4] dark:bg-[#35105E] text-[#2E7D8B] dark:text-[#dab9ff] font-bold tabular-nums">
+                {metrics.capacityFillPct}% Terisi
+              </span>
+            </span>
+
+            <span className="text-[#CBD5E1] dark:text-[#5B35B1] hidden sm:inline">•</span>
+
+            <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-300 font-semibold">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>RBAC Leader {displayArea} Active</span>
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleManualSync}
+            disabled={isRefreshingNow}
+            className="font-mono text-[11px] text-[#52647A] dark:text-[#A78BFA] hover:text-[#5145A6] dark:hover:text-white flex items-center gap-1.5 cursor-pointer"
+            title="Sinkronkan ulang data telemetri"
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                syncStatus === 'SAVED' ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'
+              }`}
+            />
+            <span>{isRefreshingNow ? 'MENYINKRONKAN...' : lastSyncDisplay}</span>
+            <RefreshCw className={`w-3 h-3 ${isRefreshingNow ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </section>
 
       {/* ==================================================================== */}
       {/* 2. PRIMARY 3D FLOATING KPI GRID (6 Tactile Cards)                    */}
@@ -1145,30 +1211,30 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         {/* Card 1: TOTAL MASUK */}
         <div
           onClick={() => navigateWithDrilldown('total_today', 'all')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05),inset_0_1px_0_rgba(255,255,255,0.95)] hover:shadow-[0_6px_16px_rgba(var(--theme-primary-deep-rgb),0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-[var(--theme-primary-border)] dark:border-b-[#d0bcff] cursor-pointer"
+          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(38,54,74,0.05),inset_0_1px_0_rgba(255,255,255,0.95)] hover:shadow-[0_6px_16px_rgba(81,69,166,0.12)] transition-all duration-200 flex flex-col justify-between border border-[#DDE6F0] dark:border-[#35105E] border-b-2 border-b-[#9E94E2] dark:border-b-[#d0bcff] cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10.5px] uppercase font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tracking-wider">
+            <span className="text-[10.5px] uppercase font-bold text-[#52647A] dark:text-[#CEC0E8] tracking-wider">
               Total Masuk
             </span>
-            <Inbox className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+            <Inbox className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff]" />
           </div>
           <div className="my-2">
             <div
-              className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tracking-tight tabular-nums"
+              className="text-2xl font-extrabold text-[#26364A] dark:text-white leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              <AnimatedCount value={metrics.total} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#A78BFA]">WO</span>
+              {String(metrics.total).padStart(2, '0')}{' '}
+              <span className="text-xs font-medium text-[#8492A5] dark:text-[#A78BFA]">WO</span>
             </div>
             <div className="text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center gap-1 mt-1.5">
               <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-              <span>Kapasitas Sektor: <AnimatedCount value={metrics.totalDailyCapacity} suffix=" WO" isLoading={showLoadingPlaceholder} /></span>
+              <span>Kapasitas Sektor: {metrics.totalDailyCapacity} WO</span>
             </div>
           </div>
-          <div className="w-full bg-[var(--theme-primary-soft)] dark:bg-[#2A1650] rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-[#EAE8FF] dark:bg-[#2A1650] rounded-full h-1.5 overflow-hidden">
             <div
-              className="bg-[var(--theme-primary)] dark:bg-[#A78BFA] h-1.5 rounded-full transition-all"
+              className="bg-[#6657C8] dark:bg-[#A78BFA] h-1.5 rounded-full transition-all"
               style={{
                 width: `${
                   metrics.totalDailyCapacity > 0
@@ -1182,19 +1248,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
         {/* Card 2: UNASSIGNED */}
         <div
-          role="button"
-          tabIndex={0}
-          onClick={() => navigateWithDrilldown('unassigned', 'unassigned')}
-          onKeyDown={e => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              navigateWithDrilldown('unassigned', 'unassigned');
-            }
-          }}
-          className={`bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 transition-all duration-200 flex flex-col justify-between border relative overflow-hidden cursor-pointer hover:-translate-y-0.5 ${
+          className={`bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 transition-all duration-200 flex flex-col justify-between border relative overflow-hidden ${
             metrics.unassignedTickets.length > 0
               ? 'border-amber-200 dark:border-amber-700/60 border-b-2 border-b-amber-400 shadow-[0_2px_10px_rgba(245,158,11,0.12)]'
-              : 'border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-emerald-400 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)]'
+              : 'border-[#DDE6F0] dark:border-[#35105E] border-b-2 border-b-emerald-400 shadow-[0_2px_10px_rgba(38,54,74,0.05)]'
           }`}
         >
           <div className="flex items-center justify-between">
@@ -1220,8 +1277,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               }`}
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              <AnimatedCount value={metrics.unassignedTickets.length} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">WO</span>
+              {String(metrics.unassignedTickets.length).padStart(2, '0')}{' '}
+              <span className="text-xs font-medium text-[#8492A5] dark:text-[#CEC0E8]">WO</span>
             </div>
             <div className="text-[11px] text-amber-900 dark:text-amber-200/90 font-medium flex items-center gap-1 mt-1.5">
               <Clock className="w-3 h-3 text-amber-600 shrink-0" />
@@ -1234,14 +1291,11 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           </div>
           <button
             type="button"
-            onClick={e => {
-              e.stopPropagation();
-              if (metrics.unassignedTickets.length > 0) {
-                openQuickAssignModal();
-              } else {
-                navigateWithDrilldown('assigned', 'assigned');
-              }
-            }}
+            onClick={() =>
+              metrics.unassignedTickets.length > 0
+                ? openQuickAssignModal({ mode: 'manual' })
+                : navigateWithDrilldown('assigned', 'assigned')
+            }
             className={`w-full py-1.5 text-[11px] text-center cursor-pointer ${
               metrics.unassignedTickets.length > 0
                 ? 'mj-btn-leader-warning mj-btn-xs'
@@ -1255,33 +1309,29 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         {/* Card 3: PROGRESS LAPANGAN */}
         <div
           onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)] hover:shadow-[0_6px_16px_rgba(46,125,139,0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-[#5BB5C5] dark:border-b-[#a380fe] cursor-pointer"
+          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(38,54,74,0.05)] hover:shadow-[0_6px_16px_rgba(46,125,139,0.12)] transition-all duration-200 flex flex-col justify-between border border-[#DDE6F0] dark:border-[#35105E] border-b-2 border-b-[#5BB5C5] dark:border-b-[#a380fe] cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10.5px] uppercase font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tracking-wider">
+            <span className="text-[10.5px] uppercase font-bold text-[#52647A] dark:text-[#CEC0E8] tracking-wider">
               Progress Lapangan
             </span>
-            <span className="w-2.5 h-2.5 rounded-full bg-[#2E7D8B] dark:bg-[#7135B5] ring-4 ring-[var(--theme-secondary-soft)] dark:ring-[#35105E]" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#2E7D8B] dark:bg-[#7135B5] ring-4 ring-[#DDF4F4] dark:ring-[#35105E]" />
           </div>
           <div className="my-2">
             <div
-              className="text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none tracking-tight tabular-nums"
+              className="text-2xl font-extrabold text-[#26364A] dark:text-white leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              <AnimatedCount value={metrics.progressLapanganTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#A78BFA]">WO</span>
+              {String(metrics.progressLapanganTotal).padStart(2, '0')}{' '}
+              <span className="text-xs font-medium text-[#8492A5] dark:text-[#A78BFA]">WO</span>
             </div>
             <div className="text-[11px] text-[#2E7D8B] dark:text-[#dab9ff] flex items-center gap-1 mt-1.5 truncate">
-              <strong className="text-[#2E7D8B] dark:text-[#dab9ff]">
-                <AnimatedCount value={metrics.checkedInProgress} suffix=" Check-In" isLoading={showLoadingPlaceholder} />
-              </strong>
-              <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
-                • <AnimatedCount value={metrics.otwAssigned} suffix=" Assigned/OTW" isLoading={showLoadingPlaceholder} />
-              </span>
+              <strong className="text-[#2E7D8B] dark:text-[#dab9ff]">{metrics.checkedInProgress} Check-In</strong>
+              <span className="text-[#8492A5] dark:text-[#CEC0E8]">• {metrics.otwAssigned} Assigned/OTW</span>
             </div>
           </div>
-          <div className="flex items-center justify-between text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-            <span>Foto Rumah Valid: <AnimatedCount value={metrics.houseGeotagPct} suffix="%" isLoading={showLoadingPlaceholder} /></span>
+          <div className="flex items-center justify-between text-[11px] text-[#52647A] dark:text-[#CEC0E8]">
+            <span>Foto Rumah Valid: {metrics.houseGeotagPct}%</span>
             <Camera className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
           </div>
         </div>
@@ -1289,29 +1339,29 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         {/* Card 4: VERIFIKASI NOC */}
         <div
           onClick={() => navigateWithDrilldown('butuh_approval', 'all')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(var(--theme-text-rgb),0.05)] hover:shadow-[0_6px_16px_rgba(var(--theme-primary-deep-rgb),0.12)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-[var(--theme-primary-border)] dark:border-b-[#a380fe] cursor-pointer"
+          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(38,54,74,0.05)] hover:shadow-[0_6px_16px_rgba(81,69,166,0.12)] transition-all duration-200 flex flex-col justify-between border border-[#DDE6F0] dark:border-[#35105E] border-b-2 border-b-[#9E94E2] dark:border-b-[#a380fe] cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[10.5px] uppercase font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] tracking-wider">
+            <span className="text-[10.5px] uppercase font-bold text-[#52647A] dark:text-[#CEC0E8] tracking-wider">
               Verifikasi NOC
             </span>
-            <ClipboardCheck className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#A78BFA]" />
+            <ClipboardCheck className="w-4 h-4 text-[#5145A6] dark:text-[#A78BFA]" />
           </div>
           <div className="my-2">
             <div
-              className="text-2xl font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] leading-none tracking-tight tabular-nums"
+              className="text-2xl font-extrabold text-[#5145A6] dark:text-[#dab9ff] leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              <AnimatedCount value={metrics.butuhApproval} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#A78BFA]">WO</span>
+              {String(metrics.butuhApproval).padStart(2, '0')}{' '}
+              <span className="text-xs font-medium text-[#8492A5] dark:text-[#A78BFA]">WO</span>
             </div>
-            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1.5">
+            <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] mt-1.5">
               QC OPM &amp; Redaman Dispatch
             </div>
           </div>
-          <div className="w-full bg-[var(--theme-primary-soft)] dark:bg-[#2A1650] rounded-full h-1.5 overflow-hidden">
+          <div className="w-full bg-[#EAE8FF] dark:bg-[#2A1650] rounded-full h-1.5 overflow-hidden">
             <div
-              className="bg-[var(--theme-primary)] dark:bg-[#A78BFA] h-1.5 rounded-full transition-all"
+              className="bg-[#6657C8] dark:bg-[#A78BFA] h-1.5 rounded-full transition-all"
               style={{
                 width: `${metrics.total > 0 ? Math.min(100, Math.round((metrics.butuhApproval / metrics.total) * 100)) : 0}%`
               }}
@@ -1322,7 +1372,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         {/* Card 5: COMPLETE */}
         <div
           onClick={() => navigateWithDrilldown('approved', 'completed')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(16,185,129,0.08)] hover:shadow-[0_6px_14px_rgba(16,185,129,0.16)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-emerald-400 cursor-pointer"
+          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(16,185,129,0.08)] hover:shadow-[0_6px_14px_rgba(16,185,129,0.16)] transition-all duration-200 flex flex-col justify-between border border-[#DDE6F0] dark:border-[#35105E] border-b-2 border-b-emerald-400 cursor-pointer"
         >
           <div className="flex items-center justify-between">
             <span className="text-[10.5px] uppercase font-bold text-emerald-800 dark:text-emerald-300 tracking-wider">
@@ -1335,12 +1385,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              <AnimatedCount value={metrics.complete} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
+              {String(metrics.complete).padStart(2, '0')}{' '}
               <span className="text-xs font-medium text-emerald-800/70 dark:text-emerald-200/80">WO</span>
             </div>
             <div className="text-[11px] text-emerald-800 dark:text-emerald-200 flex items-center justify-between mt-1.5 tabular-nums">
               <span>
-                SLA: <strong><AnimatedCount value={metrics.slaPct} suffix="%" isLoading={showLoadingPlaceholder} /></strong>
+                SLA: <strong>{metrics.slaPct}%</strong>
               </span>
               <span>
                 Avg: <strong>{metrics.avgDurationLabel}</strong>
@@ -1355,8 +1405,8 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
         {/* Card 6: KENDALA / REVISI */}
         <div
-          onClick={() => navigateWithDrilldown('kendala_revisi', 'all')}
-          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_8px_rgba(239,68,68,0.08)] hover:shadow-[0_6px_14px_rgba(239,68,68,0.14)] transition-all duration-200 flex flex-col justify-between border border-[var(--theme-border)] dark:border-[#35105E] border-b-2 border-b-rose-400 cursor-pointer"
+          onClick={() => navigateWithDrilldown('revision_rejected', 'pending')}
+          className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-3.5 shadow-[0_2px_8px_rgba(239,68,68,0.08)] hover:shadow-[0_6px_14px_rgba(239,68,68,0.14)] transition-all duration-200 flex flex-col justify-between border border-[#DDE6F0] dark:border-[#35105E] border-b-2 border-b-rose-400 cursor-pointer"
         >
           <div className="flex items-center justify-between">
             <span className="text-[10.5px] uppercase font-bold text-rose-800 dark:text-rose-300 tracking-wider">
@@ -1369,15 +1419,15 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               className="text-2xl font-extrabold text-rose-600 dark:text-rose-300 leading-none tracking-tight tabular-nums"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
-              <AnimatedCount value={metrics.kendalaRevisiTotal} padStart={2} isLoading={showLoadingPlaceholder} />{' '}
-              <span className="text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">WO</span>
+              {String(metrics.kendalaRevisiTotal).padStart(2, '0')}{' '}
+              <span className="text-xs font-medium text-[#8492A5] dark:text-[#CEC0E8]">WO</span>
             </div>
             <div className="text-[11px] flex flex-col gap-0.5 mt-1.5">
               <span className="text-amber-700 dark:text-amber-300 font-semibold">
-                <AnimatedCount value={metrics.revisionCount} suffix=" Revisi QC" isLoading={showLoadingPlaceholder} />
+                {metrics.revisionCount} Revisi QC
               </span>
               <span className="text-rose-700 dark:text-rose-300 font-semibold">
-                <AnimatedCount value={metrics.pendingTechnicalCount} suffix=" Pending / Batal" isLoading={showLoadingPlaceholder} />
+                {metrics.pendingTechnicalCount} Pending / Batal
               </span>
             </div>
           </div>
@@ -1397,114 +1447,95 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       {/* ==================================================================== */}
       {/* 3. SECONDARY METRIC STRIP (Capacity, Balance, Geotag, Splicing FTR)  */}
       {/* ==================================================================== */}
-      <section className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#22123F] rounded-2xl p-2.5 shadow-[inset_0_1px_2px_rgba(var(--theme-text-rgb),0.04)] border border-[var(--theme-border)] dark:border-[#35105E]">
+      <section className="w-full bg-[#EDF3F8] dark:bg-[#22123F] rounded-2xl p-2.5 shadow-[inset_0_1px_2px_rgba(38,54,74,0.04)] border border-[#DDE6F0] dark:border-[#35105E]">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (onSwitchLeaderTab) onSwitchLeaderTab('installer_mgmt');
-              else onNavigate('installer_mgmt');
-            }}
-            className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[var(--theme-primary)]/40 transition-all cursor-pointer text-left"
-          >
-            <div className="w-8 h-8 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0">
+          <div className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs">
+            <div className="w-8 h-8 rounded-full bg-[#EAE8FF] dark:bg-[#35105E] flex items-center justify-center text-[#5145A6] dark:text-[#dab9ff] shrink-0">
               <Users2 className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
+              <div className="text-[10px] text-[#8492A5] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
                 Kapasitas Armada
               </div>
-              <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums truncate">
-                <AnimatedCount value={myInstallers.length} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={allScopedInstallersIncludingInactive.length || myInstallers.length} isLoading={showLoadingPlaceholder} /> Teknisi Aktif{' '}
+              <div className="text-xs sm:text-sm text-[#26364A] dark:text-white font-bold tabular-nums truncate">
+                {myInstallers.length}/{allScopedInstallersIncludingInactive.length || myInstallers.length} Teknisi Aktif{' '}
                 <span className="text-emerald-600 dark:text-emerald-300 text-[11px] font-semibold">
-                  (<AnimatedCount value={metrics.availableTechsCount} suffix=" Siap Slot" isLoading={showLoadingPlaceholder} />)
+                  ({metrics.availableTechsCount} Siap Slot)
                 </span>
               </div>
             </div>
-          </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => navigateWithDrilldown('assigned', 'assigned')}
-            className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[#2E7D8B]/40 transition-all cursor-pointer text-left"
-          >
-            <div className="w-8 h-8 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#35105E] flex items-center justify-center text-[#2E7D8B] dark:text-[#dab9ff] shrink-0">
+          <div className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs">
+            <div className="w-8 h-8 rounded-full bg-[#DDF4F4] dark:bg-[#35105E] flex items-center justify-center text-[#2E7D8B] dark:text-[#dab9ff] shrink-0">
               <Scale className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
+              <div className="text-[10px] text-[#8492A5] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
                 Rata-rata Beban
               </div>
-              <div className="text-xs sm:text-sm text-[var(--theme-text-primary)] dark:text-white font-bold tabular-nums truncate">
-                <AnimatedCount value={metrics.avgLoadPerTech} decimals={1} suffix=" WO / Teknisi" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] text-[11px] font-normal">
+              <div className="text-xs sm:text-sm text-[#26364A] dark:text-white font-bold tabular-nums truncate">
+                {metrics.avgLoadPerTech} WO / Teknisi{' '}
+                <span className="text-[#8492A5] dark:text-[#CEC0E8] text-[11px] font-normal">
                   (Maks {quotaConfig.defaultMaxDailyQuota}.0)
                 </span>
               </div>
             </div>
-          </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => navigateWithDrilldown('checked_in_progress', 'in_progress')}
-            className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-[var(--theme-primary)]/40 transition-all cursor-pointer text-left"
-          >
-            <div className="w-8 h-8 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] flex items-center justify-center text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0">
+          <div className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs">
+            <div className="w-8 h-8 rounded-full bg-[#EAE8FF] dark:bg-[#35105E] flex items-center justify-center text-[#5145A6] dark:text-[#dab9ff] shrink-0">
               <Camera className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
+              <div className="text-[10px] text-[#8492A5] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
                 Geotag Photo Rate
               </div>
-              <div className="text-xs sm:text-sm text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-bold tabular-nums truncate">
-                <AnimatedCount value={metrics.houseGeotagPct} suffix="% Valid" isLoading={showLoadingPlaceholder} />{' '}
+              <div className="text-xs sm:text-sm text-[#5145A6] dark:text-[#dab9ff] font-bold tabular-nums truncate">
+                {metrics.houseGeotagPct}% Valid{' '}
                 <span className="text-emerald-700 dark:text-emerald-300 text-[11px] font-medium">
-                  (<AnimatedCount value={metrics.houseValidCount} isLoading={showLoadingPlaceholder} />/<AnimatedCount value={metrics.houseEligibleCount} isLoading={showLoadingPlaceholder} /> Rumah)
+                  ({metrics.houseValidCount}/{metrics.houseEligibleCount} Rumah)
                 </span>
               </div>
             </div>
-          </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => navigateWithDrilldown('approved', 'completed')}
-            className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs hover:ring-1 hover:ring-emerald-500/40 transition-all cursor-pointer text-left"
-          >
+          <div className="flex items-center gap-3 px-3 py-2 bg-white dark:bg-[#1A0E2E] rounded-xl shadow-xs">
             <div className="w-8 h-8 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-800 dark:text-emerald-300 shrink-0">
               <Wrench className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="text-[10px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
+              <div className="text-[10px] text-[#8492A5] dark:text-[#A78BFA] uppercase font-bold tracking-wider">
                 Splicing 1st-Time Right
               </div>
               <div className="text-xs sm:text-sm text-emerald-700 dark:text-emerald-300 font-bold tabular-nums truncate">
-                <AnimatedCount value={metrics.ftrRatePct} suffix="%" isLoading={showLoadingPlaceholder} />{' '}
-                <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] text-[11px] font-normal">
+                {metrics.ftrRatePct}%{' '}
+                <span className="text-[#8492A5] dark:text-[#CEC0E8] text-[11px] font-normal">
                   ({metrics.avgRxLabel !== '-' ? `${metrics.avgRxLabel} avg` : 'OPM Standby'})
                 </span>
               </div>
             </div>
-          </button>
+          </div>
         </div>
       </section>
 
       {/* ==================================================================== */}
       {/* 3B. SLOT APPOINTMENT & DISTRIBUSI JADWAL (PAGI / SIANG / SORE)       */}
       {/* ==================================================================== */}
-      <section className="w-full bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
+      <section className="w-full bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(38,54,74,0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[#DDE6F0] dark:border-[#35105E]">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
           <div>
             <h2
-              className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold tracking-tight"
+              className="text-sm sm:text-base text-[#26364A] dark:text-white font-extrabold tracking-tight"
               style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
             >
               Slot Appointment &amp; Distribusi Jadwal
             </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+            <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
               Monitoring load slot pelanggan per shift lapangan hari ini ({todayTickets.length} WO terdaftar).
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-[#2B174D] border border-[var(--theme-primary-border)] dark:border-[#5B35B1] text-[10.5px] font-mono font-bold text-[#2E7D8B] dark:text-[#dab9ff]">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#DDF4F4] dark:bg-[#2B174D] border border-[#BDE4E8] dark:border-[#5B35B1] text-[10.5px] font-mono font-bold text-[#2E7D8B] dark:text-[#dab9ff]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#2E7D8B] dark:bg-[#7135B5]" />
             TIMEZONE: WIB (GMT+7)
           </span>
@@ -1517,42 +1548,42 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               type="button"
               onClick={() => {
                 if (slot.unassigned > 0) {
-                  openQuickAssignModal();
+                  openQuickAssignModal({ mode: 'manual' });
                 } else if (onSwitchLeaderTab) {
                   onSwitchLeaderTab('wo_assignment', 'all');
                 } else {
                   onNavigate('wo_assignment');
                 }
               }}
-              className="text-left p-3.5 rounded-2xl bg-[var(--theme-bg)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#3E246F] hover:border-[var(--theme-primary)] dark:hover:border-[#7135B5] transition-all cursor-pointer space-y-2.5"
+              className="text-left p-3.5 rounded-2xl bg-[#F4F7FB] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#3E246F] hover:border-[#6657C8] dark:hover:border-[#7135B5] transition-all cursor-pointer space-y-2.5"
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--theme-text-primary)] dark:text-white">
-                    <Clock className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff]" />
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#26364A] dark:text-white">
+                    <Clock className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#dab9ff]" />
                     <span>{slot.title}</span>
                   </div>
-                  <div className="text-[10.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#A78BFA] mt-0.5">
+                  <div className="text-[10.5px] font-mono text-[#8492A5] dark:text-[#A78BFA] mt-0.5">
                     {slot.windowLabel}
                   </div>
                 </div>
-                <span className="text-base font-extrabold font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                  <AnimatedCount value={slot.total} isLoading={showLoadingPlaceholder} /> <span className="text-[11px] font-semibold text-[var(--theme-text-muted)]">WO</span>
+                <span className="text-base font-extrabold font-mono text-[#26364A] dark:text-white tabular-nums">
+                  {slot.total} <span className="text-[11px] font-semibold text-[#8492A5]">WO</span>
                 </span>
               </div>
 
               <div className="flex items-center justify-between text-[11px] font-bold">
                 {slot.unassigned > 0 ? (
                   <span className="text-[#BA1A1A] dark:text-rose-300">
-                    • <AnimatedCount value={slot.unassigned} suffix=" Belum Assign" isLoading={showLoadingPlaceholder} />
+                    • {slot.unassigned} Belum Assign
                   </span>
                 ) : (
-                  <span className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                  <span className="text-[#5145A6] dark:text-[#dab9ff]">
                     Progress Eksekusi
                   </span>
                 )}
-                <span className="font-mono text-[var(--theme-text-primary)] dark:text-white tabular-nums">
-                  <AnimatedCount value={slot.progressPct} suffix="% Terjadwal" isLoading={showLoadingPlaceholder} />
+                <span className="font-mono text-[#26364A] dark:text-white tabular-nums">
+                  {slot.progressPct}% Terjadwal
                 </span>
               </div>
 
@@ -1561,15 +1592,15 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   <div className="bg-emerald-500 h-full transition-all" style={{ width: `${slot.donePct}%` }} />
                 )}
                 {slot.runPct > 0 && (
-                  <div className="bg-[var(--theme-primary)] dark:bg-[#7135B5] h-full transition-all" style={{ width: `${slot.runPct}%` }} />
+                  <div className="bg-[#6657C8] dark:bg-[#7135B5] h-full transition-all" style={{ width: `${slot.runPct}%` }} />
                 )}
               </div>
 
               <div className="flex items-center justify-between text-[10.5px] font-semibold tabular-nums pt-0.5">
-                <span className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">● <AnimatedCount value={slot.inProgress} suffix=" Berjalan" isLoading={showLoadingPlaceholder} /></span>
-                <span className="text-emerald-700 dark:text-emerald-300">● <AnimatedCount value={slot.done} suffix=" Selesai" isLoading={showLoadingPlaceholder} /></span>
-                <span className={slot.unassigned > 0 ? 'text-[#BA1A1A] dark:text-rose-300' : 'text-[var(--theme-text-muted)] dark:text-[#A78BFA]'}>
-                  ● <AnimatedCount value={slot.unassigned} suffix=" Unassigned" isLoading={showLoadingPlaceholder} />
+                <span className="text-[#5145A6] dark:text-[#dab9ff]">● {slot.inProgress} Berjalan</span>
+                <span className="text-emerald-700 dark:text-emerald-300">● {slot.done} Selesai</span>
+                <span className={slot.unassigned > 0 ? 'text-[#BA1A1A] dark:text-rose-300' : 'text-[#8492A5] dark:text-[#A78BFA]'}>
+                  ● {slot.unassigned} Unassigned
                 </span>
               </div>
             </button>
@@ -1584,16 +1615,16 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
         {/* LEFT COLUMN (col-span-7) */}
         <div className="lg:col-span-7 flex flex-col gap-4">
           {/* a. Workload & Assignment Distribution Matrix */}
-          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E] mb-3.5">
+          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(38,54,74,0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[#DDE6F0] dark:border-[#35105E]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E] mb-3.5">
               <div>
                 <h2
-                  className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold tracking-tight"
+                  className="text-sm sm:text-base text-[#26364A] dark:text-white font-extrabold tracking-tight"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
                   Distribusi Beban Kerja Teknisi ({myInstallers.length} Personil)
                 </h2>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
                   Monitoring utilisasi kuota pengerjaan dan status live di Sektor {displayArea}.
                 </p>
               </div>
@@ -1607,9 +1638,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             </div>
 
             {richTechRows.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] space-y-2">
-                <Users2 className="w-8 h-8 mx-auto opacity-50 text-[var(--theme-primary)]" />
-                <div className="font-semibold text-[var(--theme-text-primary)] dark:text-white">
+              <div className="py-8 text-center text-xs text-[#52647A] dark:text-[#CEC0E8] space-y-2">
+                <Users2 className="w-8 h-8 mx-auto opacity-50 text-[#6657C8]" />
+                <div className="font-semibold text-[#26364A] dark:text-white">
                   Belum ada teknisi aktif terdaftar untuk {displayContractor}
                 </div>
                 <button
@@ -1630,18 +1661,18 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   const cardBorderCls = hasIssue
                     ? 'border border-amber-300 dark:border-amber-700/70'
                     : isFull
-                    ? 'border border-[var(--theme-primary-border)] dark:border-[#5B35B1]'
-                    : 'border border-[var(--theme-border)] dark:border-[#35105E]';
+                    ? 'border border-[#C5BEEF] dark:border-[#5B35B1]'
+                    : 'border border-[#DDE6F0] dark:border-[#35105E]';
 
                   const barColor = hasIssue
                     ? 'bg-amber-500'
                     : isFull
-                    ? 'bg-[var(--theme-primary-deep)]'
+                    ? 'bg-[#5145A6]'
                     : summary.liveTone === 'onsite'
                     ? 'bg-emerald-500'
                     : summary.liveTone === 'enroute'
                     ? 'bg-[#2E7D8B]'
-                    : 'bg-[var(--theme-primary)]';
+                    : 'bg-[#6657C8]';
 
                   const statusPill = hasIssue
                     ? {
@@ -1651,7 +1682,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                     : isFull
                     ? {
                         label: `Kapasitas Penuh (${summary.assignedCount}/${summary.maxLimit})`,
-                        cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-purple-950/70 dark:text-purple-200'
+                        cls: 'bg-[#EAE8FF] text-[#5145A6] dark:bg-purple-950/70 dark:text-purple-200'
                       }
                     : summary.liveTone === 'onsite'
                     ? {
@@ -1661,7 +1692,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                     : summary.liveTone === 'enroute'
                     ? {
                         label: `On Field (${summary.assignedCount}/${summary.maxLimit})`,
-                        cls: 'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-[#35105E] dark:text-[#dab9ff]'
+                        cls: 'bg-[#DDF4F4] text-[#2E7D8B] dark:bg-[#35105E] dark:text-[#dab9ff]'
                       }
                     : {
                         label: `Tersedia (${summary.assignedCount}/${summary.maxLimit})`,
@@ -1671,32 +1702,32 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   return (
                     <div
                       key={inst.id}
-                      className={`p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#2A1650] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${cardBorderCls}`}
+                      className={`p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#22123F] hover:bg-[#EDF3F8] dark:hover:bg-[#2A1650] transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${cardBorderCls}`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#35105E] flex items-center justify-center font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-xs shadow-inner shrink-0">
+                        <div className="w-9 h-9 rounded-full bg-[#EAE8FF] dark:bg-[#35105E] flex items-center justify-center font-extrabold text-[#5145A6] dark:text-[#dab9ff] text-xs shadow-inner shrink-0">
                           {getInitials(inst.name)}
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm text-[var(--theme-text-primary)] dark:text-white font-bold truncate">
+                            <span className="text-sm text-[#26364A] dark:text-white font-bold truncate">
                               {inst.name}
                             </span>
-                            <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-[#E4ECF5] dark:bg-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-semibold">
+                            <span className="font-mono text-[10.5px] px-1.5 py-0.5 rounded bg-[#E4ECF5] dark:bg-[#35105E] text-[#52647A] dark:text-[#CEC0E8] font-semibold">
                               @{inst.username}
                             </span>
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${statusPill.cls}`}>
                               {statusPill.label}
                             </span>
                           </div>
-                          <div className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <div className="text-[11.5px] text-[#52647A] dark:text-[#CEC0E8] mt-0.5 flex items-center gap-1.5 flex-wrap">
                             <span className="text-emerald-700 dark:text-emerald-300 font-semibold">
                               {doneCount} Selesai
                             </span>
                             {checkedInCount + otwAssignedCount > 0 && (
                               <>
                                 <span>•</span>
-                                <span className="text-[var(--theme-primary-deep)] dark:text-[#dab9ff] font-medium">
+                                <span className="text-[#5145A6] dark:text-[#dab9ff] font-medium">
                                   {checkedInCount > 0
                                     ? `${checkedInCount} On Progress (${summary.liveLocationLabel})`
                                     : `${otwAssignedCount} Terjadwal`}
@@ -1757,13 +1788,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                             type="button"
                             onClick={() =>
                               openQuickAssignModal({
+                                mode: 'manual',
                                 installerName: inst.name
                               })
                             }
                             className={`px-3 py-1.5 text-[11px] flex items-center gap-1 cursor-pointer ${
                               summary.assignedCount <= Math.floor(summary.maxLimit / 2)
                                 ? 'mj-btn-leader-primary mj-btn-xs'
-                                : 'mj-btn-leader-neutral mj-btn-xs text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
+                                : 'mj-btn-leader-neutral mj-btn-xs text-[#5145A6] dark:text-[#dab9ff]'
                             }`}
                           >
                             <Send className="w-3 h-3" />
@@ -1783,19 +1815,19 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       return (
                         <div
                           key={s.installer.id}
-                          className={`p-2.5 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] border flex items-center justify-between gap-2 ${
+                          className={`p-2.5 rounded-xl bg-[#F4F7FB] dark:bg-[#22123F] border flex items-center justify-between gap-2 ${
                             s.isFull
                               ? 'border-emerald-300 dark:border-emerald-800'
                               : s.liveTone === 'enroute' || s.liveTone === 'onsite'
-                              ? 'border-[var(--theme-primary-border)] dark:border-[#5B35B1]'
-                              : 'border-[var(--theme-border)] dark:border-[#35105E]'
+                              ? 'border-[#9E94E2] dark:border-[#5B35B1]'
+                              : 'border-[#DDE6F0] dark:border-[#35105E]'
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                            <div className="text-xs font-bold text-[#26364A] dark:text-white truncate">
                               {s.installer.name}
                             </div>
-                            <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate tabular-nums">
+                            <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate tabular-nums">
                               @{s.installer.username} • {s.assignedCount}/{s.maxLimit} WO ({s.liveStatusLabel})
                             </div>
                           </div>
@@ -1806,7 +1838,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                           ) : (
                             <button
                               type="button"
-                              onClick={() => openQuickAssignModal({ installerName: s.installer.name })}
+                              onClick={() => openQuickAssignModal({ mode: 'manual', installerName: s.installer.name })}
                               className="mj-btn-leader-primary mj-btn-xs px-2.5 py-0.5 text-[10px] shrink-0 cursor-pointer"
                             >
                               Assign
@@ -1822,18 +1854,37 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           </div>
 
           {/* b. Live Feed Tiket & Progres Pelanggan */}
-          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E] mb-3">
+          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(38,54,74,0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[#DDE6F0] dark:border-[#35105E]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-[#DDE6F0] dark:border-[#35105E] mb-3">
               <div>
                 <h2
-                  className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold tracking-tight"
+                  className="text-sm sm:text-base text-[#26364A] dark:text-white font-extrabold tracking-tight"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
                   Live Feed Tiket &amp; Progres Pelanggan
                 </h2>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
                   Work order aktif sektor {displayArea} ({todayTickets.length} WO hari ini).
                 </p>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setAutoRefresh15s(prev => !prev)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                    autoRefresh15s
+                      ? 'bg-[#DDF4F4] dark:bg-[#2E1B59] border-[#BDE4E8] dark:border-[#7135B5] text-[#2E7D8B] dark:text-[#dab9ff]'
+                      : 'bg-[#F4F7FB] dark:bg-[#22123F] border-[#DDE6F0] dark:border-[#35105E] text-[#52647A] dark:text-[#CEC0E8]'
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      autoRefresh15s ? 'bg-[#2E7D8B] dark:bg-[#dab9ff] animate-pulse' : 'bg-[#8492A5]'
+                    }`}
+                  />
+                  <span>Auto-Refresh 15s</span>
+                </button>
               </div>
             </div>
 
@@ -1841,10 +1892,10 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             <div className="flex items-center gap-1.5 flex-wrap mb-3">
               {(
                 [
-                  { id: 'all', label: 'Semua', count: todayTickets.length },
-                  { id: 'checkin', label: 'Check-In', count: metrics.checkedInProgress },
-                  { id: 'issue', label: 'Kendala/Revisi', count: metrics.kendalaRevisiTotal },
-                  { id: 'complete', label: 'Selesai', count: metrics.complete }
+                  { id: 'all', label: `Semua (${todayTickets.length})` },
+                  { id: 'checkin', label: `Check-In (${metrics.checkedInProgress})` },
+                  { id: 'issue', label: `Kendala/Revisi (${metrics.kendalaRevisiTotal})` },
+                  { id: 'complete', label: `Selesai (${metrics.complete})` }
                 ] as const
               ).map(tab => (
                 <button
@@ -1857,17 +1908,17 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       : 'mj-btn-leader-neutral mj-btn-xs'
                   }`}
                 >
-                  {tab.label} (<AnimatedCount value={tab.count} isLoading={showLoadingPlaceholder} />)
+                  {tab.label}
                 </button>
               ))}
             </div>
 
             {liveFeedTickets.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+              <div className="py-8 text-center text-xs text-[#52647A] dark:text-[#CEC0E8]">
                 Tidak ada Work Order pada kategori filter ini.
               </div>
             ) : (
-              <div className="flex flex-col divide-y divide-[var(--theme-border)] dark:divide-[#35105E]/70">
+              <div className="flex flex-col divide-y divide-[#E2E8F0] dark:divide-[#35105E]/70">
                 {liveFeedTickets.map(t => {
                   const approval = getTicketCanonicalApprovalStatus(t);
                   const rep = getTicketCanonicalReportStatus(t);
@@ -1875,75 +1926,53 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   const checkedIn = isTicketCheckedIn(t);
                   const assigned = isTicketAssigned(t);
 
-                  const outcomeUpper = String(
-                    t.dispatchApprovalStatus || t.statusWOAgent || ''
-                  ).toUpperCase();
-
-                  const assignedStyle = getNeonBadgeToneClasses('violet_glass');
                   let pill = {
                     label: 'ASSIGNED',
-                    dot: assignedStyle.dot,
-                    cls: assignedStyle.container
+                    dot: 'bg-[#6657C8]',
+                    cls: 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-[#35105E] dark:text-[#dab9ff] dark:border-[#5B35B1]'
                   };
 
                   if (!assigned) {
-                    const neutralStyle = getNeonBadgeToneClasses('slate_neutral');
                     pill = {
                       label: 'UNASSIGNED',
-                      dot: neutralStyle.dot,
-                      cls: neutralStyle.container
-                    };
-                  } else if (approval === 'REVISION') {
-                    const crimsonStyle = getNeonBadgeToneClasses('crimson_neon');
-                    pill = {
-                      label: 'REQUESTED (REVISI)',
-                      dot: crimsonStyle.dot,
-                      cls: crimsonStyle.container
-                    };
-                  } else if (rep === 'RESCHEDULE' || outcomeUpper.includes('RESCHEDULE')) {
-                    const blueStyle = getNeonBadgeToneClasses('blue_neon');
-                    pill = {
-                      label: 'RESCHEDULE',
-                      dot: blueStyle.dot,
-                      cls: blueStyle.container
-                    };
-                  } else if (rep === 'CANCEL' || outcomeUpper.includes('CANCEL')) {
-                    const crimsonStyle = getNeonBadgeToneClasses('crimson_neon');
-                    pill = {
-                      label: 'CANCEL',
-                      dot: crimsonStyle.dot,
-                      cls: crimsonStyle.container
-                    };
-                  } else if (
-                    t.statusWOInstaller === 'Pending Technical' ||
-                    rep === 'PENDING' ||
-                    (approval === 'APPROVED' && outcomeUpper.includes('PENDING'))
-                  ) {
-                    const amberStyle = getNeonBadgeToneClasses('amber_neon');
-                    pill = {
-                      label: 'PENDING LAPANGAN',
-                      dot: amberStyle.dot,
-                      cls: amberStyle.container
+                      dot: 'bg-amber-500',
+                      cls: 'bg-amber-50 text-amber-800 border-amber-300/60 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-700'
                     };
                   } else if (closed || approval === 'APPROVED' || t.statusWOInstaller === 'Completed') {
-                    const emeraldStyle = getNeonBadgeToneClasses('emerald_neon');
                     pill = {
                       label: 'COMPLETE (SELESAI)',
-                      dot: emeraldStyle.dot,
-                      cls: emeraldStyle.container
+                      dot: 'bg-[#10b981]',
+                      cls: 'bg-[#ecfdf5] text-[#065f46] border-[#10b981]/40 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    };
+                  } else if (approval === 'REVISION') {
+                    pill = {
+                      label: 'REQUESTED (REVISI)',
+                      dot: 'bg-[#f59e0b]',
+                      cls: 'bg-[#fffbeb] text-[#92400e] border-[#f59e0b]/40 dark:bg-amber-950/60 dark:text-amber-300'
+                    };
+                  } else if (rep === 'RESCHEDULE') {
+                    pill = {
+                      label: 'RESCHEDULE',
+                      dot: 'bg-[#6657C8]',
+                      cls: 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-purple-950/60 dark:text-purple-300'
+                    };
+                  } else if (t.statusWOInstaller === 'Pending Technical' || rep === 'PENDING') {
+                    pill = {
+                      label: 'PENDING LAPANGAN',
+                      dot: 'bg-[#eab308]',
+                      cls: 'bg-[#fefce8] text-[#854d0e] border-[#eab308]/40 dark:bg-amber-950/60 dark:text-amber-300'
                     };
                   } else if (approval === 'BUTUH APPROVAL') {
-                    const amberStyle = getNeonBadgeToneClasses('amber_neon');
                     pill = {
                       label: 'MENUNGGU QC DISPATCH',
-                      dot: amberStyle.dot,
-                      cls: amberStyle.container
+                      dot: 'bg-[#5145A6]',
+                      cls: 'bg-[#EAE8FF] text-[#5145A6] border-[#C5BEEF] dark:bg-[#35105E] dark:text-[#dab9ff]'
                     };
                   } else if (checkedIn) {
                     pill = {
                       label: 'CHECK-IN VALID',
-                      dot: assignedStyle.dot,
-                      cls: assignedStyle.container
+                      dot: 'bg-[#2E7D8B]',
+                      cls: 'bg-[#DDF4F4] text-[#2E7D8B] border-[#BDE4E8] dark:bg-[#2E1B59] dark:text-[#dab9ff] dark:border-[#7135B5]'
                     };
                   }
 
@@ -1960,34 +1989,34 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   return (
                     <div
                       key={t.id}
-                      className="py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[var(--theme-bg)] dark:hover:bg-[#22123F]/60 px-2 rounded-xl transition-colors"
+                      className="py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 hover:bg-[#F4F7FB] dark:hover:bg-[#22123F]/60 px-2 rounded-xl transition-colors"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-xs font-extrabold text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
+                          <span className="font-mono text-xs font-extrabold text-[#5145A6] dark:text-[#dab9ff]">
                             {t.woNumber}
                           </span>
-                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border transition-all duration-200 backdrop-blur-sm ${pill.cls}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${pill.dot}`} />
-                            <span>{pill.label}</span>
+                          <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${pill.cls}`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${pill.dot}`} />
+                            {pill.label}
                           </span>
                           {odpText && (
-                            <span className="text-[11px] font-mono text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
+                            <span className="text-[11px] font-mono text-[#8492A5] dark:text-[#A78BFA]">
                               {odpText}
                             </span>
                           )}
                         </div>
 
-                        <div className="text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white mt-1 truncate">
+                        <div className="text-xs sm:text-sm font-bold text-[#26364A] dark:text-white mt-1 truncate">
                           {t.customerName}{' '}
-                          <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-normal">
+                          <span className="text-[#52647A] dark:text-[#CEC0E8] font-normal">
                             — {addressText || '-'}
                           </span>
                         </div>
 
-                        <div className="text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] flex items-center gap-2.5 mt-0.5 flex-wrap">
+                        <div className="text-[11.5px] text-[#52647A] dark:text-[#CEC0E8] flex items-center gap-2.5 mt-0.5 flex-wrap">
                           <span className="flex items-center gap-1">
-                            <UserCheck className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#A78BFA]" />
+                            <UserCheck className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#A78BFA]" />
                             {t.installerName || 'Belum Ditugaskan'}
                           </span>
                           {typeof accMeters === 'number' && (
@@ -2019,14 +2048,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                       </div>
 
                       <div className="flex md:flex-col items-center md:items-end justify-between gap-1.5 shrink-0">
-                        <span className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A78BFA] tabular-nums">
+                        <span className="font-mono text-[11px] text-[#8492A5] dark:text-[#A78BFA] tabular-nums">
                           {timeWib} WIB
                         </span>
                         <div className="flex items-center gap-1.5">
                           {!assigned && (
                             <button
                               type="button"
-                              onClick={() => openQuickAssignModal({ ticketId: t.id })}
+                              onClick={() => openQuickAssignModal({ ticketId: t.id, mode: 'manual' })}
                               className="mj-btn-leader-primary mj-btn-xs px-2.5 py-1 text-[11px] cursor-pointer"
                             >
                               Assign
@@ -2069,13 +2098,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
               <div>
                 <div
-                  className="text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-snug"
+                  className="text-sm font-extrabold text-[#26364A] dark:text-white leading-snug"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
                   {urgentReassignInfo.topTicket.woNumber} •{' '}
                   {urgentReassignInfo.topTicket.clusterName || urgentReassignInfo.topTicket.area}
                 </div>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#F5D0D6] mt-1 line-clamp-2">
+                <p className="text-xs text-[#52647A] dark:text-[#F5D0D6] mt-1 line-clamp-2">
                   {urgentReassignInfo.topTicket.rejectionReason ||
                     urgentReassignInfo.topTicket.remarksWOInstaller ||
                     `Status ${urgentReassignInfo.topTicket.statusWOInstaller} pada teknisi ${urgentReassignInfo.topTicket.installerName}.`}
@@ -2084,7 +2113,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
 
               <div className="p-2.5 rounded-xl bg-white dark:bg-[#1A0E2E] border border-[#FCA5A5]/60 dark:border-[#93000A]/60 grid grid-cols-2 gap-2 text-[11px]">
                 <div className="min-w-0">
-                  <span className="text-[10px] uppercase font-bold text-[var(--theme-text-muted)] dark:text-[#CEC0E8] block">
+                  <span className="text-[10px] uppercase font-bold text-[#8492A5] dark:text-[#CEC0E8] block">
                     Teknisi Saat Ini
                   </span>
                   <strong className="text-[#93000A] dark:text-rose-300 truncate block">
@@ -2092,7 +2121,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   </strong>
                 </div>
                 <div className="min-w-0 text-right">
-                  <span className="text-[10px] uppercase font-bold text-[var(--theme-text-muted)] dark:text-[#CEC0E8] block">
+                  <span className="text-[10px] uppercase font-bold text-[#8492A5] dark:text-[#CEC0E8] block">
                     Rekomendasi Teknisi
                   </span>
                   <strong className="text-[#15803D] dark:text-emerald-300 truncate block">
@@ -2117,12 +2146,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           )}
 
           {/* a. Radar Geofence Sektor */}
-          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
+          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(38,54,74,0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[#DDE6F0] dark:border-[#35105E]">
             <div className="flex items-center justify-between pb-1.5 mb-1">
               <div className="flex items-center gap-2 min-w-0">
-                <MapPin className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
+                <MapPin className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff] shrink-0" />
                 <h3
-                  className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold truncate"
+                  className="text-sm sm:text-base text-[#26364A] dark:text-white font-extrabold truncate"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
                   Radar Geofence {displayArea}
@@ -2138,7 +2167,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 {radarPins.length > 0 ? `${radarPins.length} Pin GIS Aktif` : 'Menunggu Pin GPS'}
               </span>
             </div>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mb-3">
+            <p className="text-xs text-[#52647A] dark:text-[#CEC0E8] mb-3">
               Distribusi real-time {myInstallers.length} armada teknisi dan pin rumah check-in valid kamera di GIS.
             </p>
 
@@ -2154,7 +2183,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('monitoring_maps')}
-                className="mj-btn-leader-neutral w-full py-2.5 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] text-xs flex items-center justify-center gap-2 cursor-pointer"
+                className="mj-btn-leader-neutral w-full py-2.5 text-[#5145A6] dark:text-[#dab9ff] text-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <ArrowUpRight className="w-4 h-4" />
                 <span>Perbesar ke Monitoring Maps &amp; Cluster ODP</span>
@@ -2163,14 +2192,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
           </div>
 
           {/* b. Leader Attention: Unassigned Tickets Ready for Disposition */}
-          <div className="bg-gradient-to-br from-white to-[var(--theme-bg)] dark:from-[#1A0E2E] dark:to-[#22123F] rounded-2xl p-4 sm:p-5 shadow-[0_4px_14px_rgba(245,158,11,0.12)] border border-amber-300/80 dark:border-amber-700/60">
+          <div className="bg-gradient-to-br from-white to-[#F4F7FB] dark:from-[#1A0E2E] dark:to-[#22123F] rounded-2xl p-4 sm:p-5 shadow-[0_4px_14px_rgba(245,158,11,0.12)] border border-amber-300/80 dark:border-amber-700/60">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-amber-500/15 flex items-center justify-center text-amber-600 dark:text-amber-300 shrink-0">
                   <AlertCircle className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-sm text-[var(--theme-text-primary)] dark:text-white font-extrabold leading-tight">
+                  <h3 className="text-sm text-[#26364A] dark:text-white font-extrabold leading-tight">
                     Leader Attention: {metrics.unassignedTickets.length} WO Siap Disposisi
                   </h3>
                   <p className="text-xs text-amber-900 dark:text-amber-200/90 mt-0.5">
@@ -2187,19 +2216,19 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 {metrics.unassignedTickets.slice(0, 3).map(t => (
                   <div
                     key={t.id}
-                    className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between gap-2 text-xs"
+                    className="p-2.5 rounded-xl bg-white dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between gap-2 text-xs"
                   >
                     <div className="min-w-0">
-                      <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                      <div className="font-bold text-[#26364A] dark:text-white truncate">
                         {t.woNumber} • {t.clusterName || t.streetName || t.area}
                       </div>
-                      <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] truncate">
+                      <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate">
                         {[t.fatCode || t.fat || t.area, t.slotTime || 'Standar', `Antre ${formatWaitElapsed(t.importedAt || t.createdAt)}`].join(' • ')}
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => openQuickAssignModal({ ticketId: t.id })}
+                      onClick={() => openQuickAssignModal({ ticketId: t.id, mode: 'manual' })}
                       className="mj-btn-leader-primary mj-btn-xs px-2.5 py-1 text-[10.5px] shrink-0 cursor-pointer"
                     >
                       Disposisi
@@ -2213,7 +2242,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               type="button"
               onClick={() =>
                 metrics.unassignedTickets.length > 0
-                  ? openQuickAssignModal()
+                  ? openQuickAssignModal({ mode: 'auto' })
                   : onSwitchLeaderTab
                   ? onSwitchLeaderTab('wo_assignment', 'all')
                   : onNavigate('wo_assignment')
@@ -2223,23 +2252,23 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
               <Bolt className="w-4 h-4" />
               <span>
                 {metrics.unassignedTickets.length > 0
-                  ? `Buka Modal Assign Manual (${metrics.unassignedTickets.length} Tiket)`
+                  ? `Buka Modal Auto/Manual Assign (${metrics.unassignedTickets.length} Tiket)`
                   : 'Buka Matriks Penugasan Assign WO'}
               </span>
             </button>
           </div>
 
           {/* c. Kuota Sub-Area Sektor */}
-          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[var(--theme-border)] dark:border-[#35105E]">
-            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+          <div className="bg-white dark:bg-[#1A0E2E] rounded-2xl p-4 sm:p-5 shadow-[0_4px_20px_-4px_rgba(38,54,74,0.06)] dark:shadow-[0_1px_3px_rgba(33,24,58,0.04),0_8px_16px_-4px_rgba(53,16,94,0.06)] border border-[#DDE6F0] dark:border-[#35105E]">
+            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-[#DDE6F0] dark:border-[#35105E]">
               <div>
                 <h3
-                  className="text-sm sm:text-base text-[var(--theme-text-primary)] dark:text-white font-extrabold"
+                  className="text-sm sm:text-base text-[#26364A] dark:text-white font-extrabold"
                   style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
                 >
                   Kuota Sub-Area {displayArea}
                 </h3>
-                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
+                <p className="text-xs text-[#52647A] dark:text-[#CEC0E8]">
                   Distribusi kapasitas harian berdasarkan cluster / sub-area aktif.
                 </p>
               </div>
@@ -2254,7 +2283,7 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             </div>
 
             {subAreaBreakdown.length === 0 ? (
-              <div className="py-5 text-center text-xs text-[var(--theme-text-muted)] dark:text-[#CEC0E8]">
+              <div className="py-5 text-center text-xs text-[#8492A5] dark:text-[#CEC0E8]">
                 Belum ada distribusi WO per cluster hari ini.
               </div>
             ) : (
@@ -2262,13 +2291,13 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                 {subAreaBreakdown.map((area, idx) => {
                   const barCls =
                     idx === 0
-                      ? 'from-[var(--theme-primary)] to-[var(--theme-primary-deep)]'
+                      ? 'from-[#6657C8] to-[#5145A6]'
                       : idx === 1
                       ? 'from-[#2E7D8B] to-[#5BB5C5]'
                       : 'from-emerald-500 to-emerald-400';
                   const textCls =
                     idx === 0
-                      ? 'text-[var(--theme-primary-deep)] dark:text-[#dab9ff]'
+                      ? 'text-[#5145A6] dark:text-[#dab9ff]'
                       : idx === 1
                       ? 'text-[#2E7D8B] dark:text-[#A78BFA]'
                       : 'text-emerald-700 dark:text-emerald-300';
@@ -2276,12 +2305,12 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                   return (
                     <div key={area.name}>
                       <div className="flex justify-between items-baseline mb-1 gap-2">
-                        <span className="text-xs sm:text-sm font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                        <span className="text-xs sm:text-sm font-bold text-[#26364A] dark:text-white truncate">
                           {area.name}
                         </span>
                         <span className={`font-mono text-[11px] font-bold shrink-0 tabular-nums ${textCls}`}>
                           {area.assigned} / {area.capacity} WO{' '}
-                          <span className="text-[var(--theme-text-muted)] dark:text-[#CEC0E8] font-normal">({area.pct}%)</span>
+                          <span className="text-[#8492A5] dark:text-[#CEC0E8] font-normal">({area.pct}%)</span>
                         </span>
                       </div>
                       <div className="w-full bg-[#E4ECF5] dark:bg-[#2A1650] rounded-full h-2.5 overflow-hidden shadow-inner">
@@ -2290,9 +2319,9 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
                           style={{ width: `${area.pct}%` }}
                         />
                       </div>
-                      <div className="flex justify-between items-center text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] mt-1">
+                      <div className="flex justify-between items-center text-[11px] text-[#52647A] dark:text-[#CEC0E8] mt-1">
                         <span>
-                          Sisa Slot: <strong className="text-[var(--theme-text-primary)] dark:text-white">{area.spare} WO</strong>
+                          Sisa Slot: <strong className="text-[#26364A] dark:text-white">{area.spare} WO</strong>
                           {area.unassigned > 0 ? ` (${area.unassigned} Unassigned)` : ''}
                         </span>
                         {area.issues > 0 ? (
@@ -2312,14 +2341,14 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
             )}
 
             {/* Sector SLA Target Summary Box */}
-            <div className="mt-4 p-3 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] flex items-center justify-between gap-2 border border-[var(--theme-border)] dark:border-[#35105E]">
+            <div className="mt-4 p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#22123F] flex items-center justify-between gap-2 border border-[#DDE6F0] dark:border-[#35105E]">
               <div className="flex items-center gap-2.5 min-w-0">
-                <Sliders className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#dab9ff] shrink-0" />
+                <Sliders className="w-4 h-4 text-[#5145A6] dark:text-[#dab9ff] shrink-0" />
                 <div className="text-xs min-w-0">
-                  <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                  <div className="font-bold text-[#26364A] dark:text-white truncate">
                     Target Harian {displayContractor}
                   </div>
-                  <div className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] text-[11px] tabular-nums">
+                  <div className="text-[#52647A] dark:text-[#CEC0E8] text-[11px] tabular-nums">
                     SLA Penyelesaian Saat Ini: {metrics.slaPct}% (Target &ge;95%)
                   </div>
                 </div>
@@ -2333,123 +2362,208 @@ export const StitchLeaderCommandHub: React.FC<StitchLeaderCommandHubProps> = ({
       </section>
 
       {/* ==================================================================== */}
-      {/* 5. INSTANT DISPOSITION MODAL (MANUAL ASSIGNMENT)                     */}
+      {/* 5. INSTANT DISPOSITION & AUTO-BALANCE MODAL                          */}
       {/* ==================================================================== */}
       <ResponsiveModal
         isOpen={assignModalOpen}
-        onClose={() => {
-          if (!isSubmittingAssign) setAssignModalOpen(false);
-        }}
+        onClose={() => setAssignModalOpen(false)}
         title="Disposisi Instan Work Order"
         subtitle={`Sektor ${displayArea} • ${metrics.unassignedTickets.length} WO menunggu penugasan`}
         size="lg"
       >
         <div className="space-y-4">
-          {metrics.unassignedTickets.length === 0 ? (
-            <div className="p-6 text-center rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] space-y-2">
-              <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
-              <div className="font-bold text-[var(--theme-text-primary)] dark:text-white">
-                Semua Work Order Hari Ini Telah Di-assign
-              </div>
-              <p>Anda dapat mengelola Reassign atau melihat jadwal slot pada menu Assign WO.</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setAssignModalOpen(false);
-                  if (onSwitchLeaderTab) onSwitchLeaderTab('wo_assignment', 'all');
-                  else onNavigate('wo_assignment');
-                }}
-                className="mj-btn-leader-primary mj-btn-compact px-4 py-2 text-xs cursor-pointer"
-              >
-                Buka Matriks Assign WO
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-[var(--theme-text-primary)] dark:text-white mb-1">
-                  1. Pilih Work Order Unassigned ({metrics.unassignedTickets.length})
-                </label>
-                <select
-                  value={modalTicketId}
-                  onChange={e => {
-                    const id = e.target.value;
-                    setModalTicketId(id);
-                    const found = todayTickets.find(t => t.id === id);
-                    if (found) setModalSlotTime(found.slotTime || '');
-                  }}
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white font-medium"
-                >
-                  {metrics.unassignedTickets.map(t => (
-                    <option key={t.id} value={t.id}>
-                      {t.woNumber} — {t.customerName} ({t.clusterName || t.area} • {t.slotTime || 'Standar'})
-                    </option>
-                  ))}
-                </select>
-              </div>
+          {/* Mode Tabs */}
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#EDF3F8] dark:bg-[#22123F] border border-[#DDE6F0] dark:border-[#35105E]">
+            <button
+              type="button"
+              onClick={() => setAssignModalMode('manual')}
+              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                assignModalMode === 'manual'
+                  ? 'bg-white dark:bg-[#35105E] text-[#5145A6] dark:text-white shadow-xs'
+                  : 'text-[#52647A] dark:text-[#CEC0E8]'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>Disposisi Manual</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAssignModalMode('auto')}
+              className={`py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                assignModalMode === 'auto'
+                  ? 'bg-white dark:bg-[#35105E] text-[#5145A6] dark:text-white shadow-xs'
+                  : 'text-[#52647A] dark:text-[#CEC0E8]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Smart Auto-Balance ({autoBalancePlan.planned.length})</span>
+            </button>
+          </div>
 
-              <div>
-                <label className="block font-bold text-[var(--theme-text-primary)] dark:text-white mb-1">
-                  2. Pilih Teknisi Pelaksana ({myInstallers.length} Aktif)
-                </label>
-                <SearchableInstallerSelect
-                  value={modalInstallerName}
-                  onChange={val => setModalInstallerName(val)}
-                  options={technicianSummaries.map<SearchableInstallerOption>(s => ({
-                    id: s.installer.id,
-                    name: s.installer.name,
-                    username: s.installer.username,
-                    assignedCount: s.assignedCount,
-                    maxLimit: s.maxLimit,
-                    isFull: s.isFull,
-                    statusLabel: s.liveStatusLabel,
-                    area: s.installer.area
-                  }))}
-                  placeholder="Pilih Teknisi Pelaksana..."
-                  searchPlaceholder="Cari nama atau username installer..."
-                  isLoading={isDataLoading}
-                  disableFullOptions={quotaConfig.enforceStrictLimit}
-                  ariaLabel="Pilih teknisi pelaksana"
-                  testId="hub-assign-modal-installer-select"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-[var(--theme-text-primary)] dark:text-white mb-1">
-                  3. Slot Jadwal Kunjungan
-                </label>
-                <select
-                  value={modalSlotTime}
-                  onChange={e => setModalSlotTime(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-[var(--theme-bg)] dark:bg-[#22123F] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-white font-medium"
-                >
-                  <option value="">Pertahankan Slot Bawaan WO</option>
-                  <option value="09:00 - 11:00 WIB">Slot 1 (09:00 - 11:00 WIB)</option>
-                  <option value="11:00 - 13:00 WIB">Slot 2 (11:00 - 13:00 WIB)</option>
-                  <option value="13:00 - 15:00 WIB">Slot 3 (13:00 - 15:00 WIB)</option>
-                  <option value="15:00 - 17:00 WIB">Slot 4 (15:00 - 17:00 WIB)</option>
-                </select>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+          {assignModalMode === 'manual' ? (
+            metrics.unassignedTickets.length === 0 ? (
+              <div className="p-6 text-center rounded-xl bg-[#F4F7FB] dark:bg-[#22123F] text-xs text-[#52647A] dark:text-[#CEC0E8] space-y-2">
+                <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+                <div className="font-bold text-[#26364A] dark:text-white">
+                  Semua Work Order Hari Ini Telah Di-assign
+                </div>
+                <p>Anda dapat mengelola Reassign atau melihat jadwal slot pada menu Assign WO.</p>
                 <button
                   type="button"
-                  disabled={isSubmittingAssign}
-                  onClick={() => setAssignModalOpen(false)}
-                  className="mj-btn-leader-neutral px-4 py-2 cursor-pointer disabled:opacity-50"
+                  onClick={() => {
+                    setAssignModalOpen(false);
+                    if (onSwitchLeaderTab) onSwitchLeaderTab('wo_assignment', 'all');
+                    else onNavigate('wo_assignment');
+                  }}
+                  className="mj-btn-leader-primary mj-btn-compact px-4 py-2 text-xs cursor-pointer"
                 >
-                  Batal
+                  Buka Matriks Assign WO
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-bold text-[#26364A] dark:text-white mb-1">
+                    1. Pilih Work Order Unassigned ({metrics.unassignedTickets.length})
+                  </label>
+                  <select
+                    value={modalTicketId}
+                    onChange={e => {
+                      const id = e.target.value;
+                      setModalTicketId(id);
+                      const found = todayTickets.find(t => t.id === id);
+                      if (found) setModalSlotTime(found.slotTime || '');
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F4F7FB] dark:bg-[#22123F] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-white font-medium"
+                  >
+                    {metrics.unassignedTickets.map(t => (
+                      <option key={t.id} value={t.id}>
+                        {t.woNumber} — {t.customerName} ({t.clusterName || t.area} • {t.slotTime || 'Standar'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#26364A] dark:text-white mb-1">
+                    2. Pilih Teknisi Pelaksana ({myInstallers.length} Aktif)
+                  </label>
+                  <select
+                    value={modalInstallerName}
+                    onChange={e => setModalInstallerName(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F4F7FB] dark:bg-[#22123F] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-white font-medium"
+                  >
+                    {technicianSummaries.map(s => (
+                      <option key={s.installer.id} value={s.installer.name}>
+                        {s.installer.name} ({s.assignedCount}/{s.maxLimit} WO • {s.liveStatusLabel})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-[#26364A] dark:text-white mb-1">
+                    3. Slot Jadwal Kunjungan
+                  </label>
+                  <select
+                    value={modalSlotTime}
+                    onChange={e => setModalSlotTime(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#F4F7FB] dark:bg-[#22123F] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-white font-medium"
+                  >
+                    <option value="">Pertahankan Slot Bawaan WO</option>
+                    <option value="09:00 - 11:00 WIB">Slot 1 (09:00 - 11:00 WIB)</option>
+                    <option value="11:00 - 13:00 WIB">Slot 2 (11:00 - 13:00 WIB)</option>
+                    <option value="13:00 - 15:00 WIB">Slot 3 (13:00 - 15:00 WIB)</option>
+                    <option value="15:00 - 17:00 WIB">Slot 4 (15:00 - 17:00 WIB)</option>
+                  </select>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
+                  <button
+                    type="button"
+                    onClick={() => setAssignModalOpen(false)}
+                    className="mj-btn-leader-neutral px-4 py-2 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmittingAssign || !modalTicketId || !modalInstallerName}
+                    onClick={handleConfirmManualAssign}
+                    className={`mj-btn-leader-primary px-4 py-2 flex items-center gap-1.5 cursor-pointer ${
+                      isSubmittingAssign ? 'mj-btn-loading' : ''
+                    }`}
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Konfirmasi Disposisi</span>
+                  </button>
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div className="p-3 rounded-xl bg-[#F4F7FB] dark:bg-[#22123F] border border-[#DDE6F0] dark:border-[#35105E]">
+                <div className="font-bold text-[#26364A] dark:text-white">
+                  Rencana Auto-Balance: {autoBalancePlan.planned.length} WO Siap Didistribusikan
+                </div>
+                <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] mt-0.5">
+                  Algoritma memilih teknisi cakupan area dengan beban terendah dan bebas bentrok slot jadwal.
+                </div>
+              </div>
+
+              {autoBalancePlan.planned.length === 0 ? (
+                <div className="p-4 text-center text-[#8492A5] dark:text-[#CEC0E8]">
+                  Tidak ada WO unassigned atau seluruh teknisi area telah mencapai batas kuota harian.
+                </div>
+              ) : (
+                <div className="max-h-60 overflow-y-auto divide-y divide-[#E2E8F0] dark:divide-[#35105E] border border-[#DDE6F0] dark:border-[#35105E] rounded-xl">
+                  {autoBalancePlan.planned.map(item => (
+                    <div key={item.ticket.id} className="p-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono font-bold text-[#5145A6] dark:text-[#dab9ff]">
+                          {item.ticket.woNumber}
+                        </div>
+                        <div className="text-[11px] text-[#52647A] dark:text-[#CEC0E8] truncate">
+                          {item.ticket.customerName} • {item.ticket.clusterName || item.ticket.area}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-bold text-emerald-700 dark:text-emerald-300">
+                          → {item.installer.name}
+                        </div>
+                        <div className="text-[10px] text-[#8492A5]">
+                          {item.slotIndex ? `Slot S${item.slotIndex}` : item.ticket.slotTime || 'Fleksibel'}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {autoBalancePlan.skipped.length > 0 && (
+                <div className="text-[11px] text-amber-800 dark:text-amber-300 font-medium">
+                  {autoBalancePlan.skipped.length} WO dilewati karena kuota teknisi area penuh.
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E]">
+                <button
+                  type="button"
+                  onClick={() => setAssignModalOpen(false)}
+                  className="mj-btn-leader-neutral px-4 py-2 cursor-pointer"
+                >
+                  Tutup
                 </button>
                 <button
                   type="button"
-                  disabled={isSubmittingAssign || !modalTicketId || !modalInstallerName}
-                  onClick={handleConfirmManualAssign}
+                  disabled={isSubmittingAssign || autoBalancePlan.planned.length === 0}
+                  onClick={handleExecuteAutoBalance}
                   className={`mj-btn-leader-primary px-4 py-2 flex items-center gap-1.5 cursor-pointer ${
                     isSubmittingAssign ? 'mj-btn-loading' : ''
                   }`}
                 >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Konfirmasi Disposisi</span>
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Eksekusi Auto-Balance ({autoBalancePlan.planned.length} WO)</span>
                 </button>
               </div>
             </div>

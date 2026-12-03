@@ -1,10 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { UserRole } from '../../types';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
-import { useModalLayer } from '../../hooks/useModalLayer';
-import { MoraRocketMark } from '../common/branding/MoraRocketMark';
 import {
   ShieldCheck,
   Shield,
@@ -40,18 +37,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
-  const vv = useVisualViewportModal(isOpen, dialogRef);
-  const layerZ = useModalLayer(isOpen, { tier: 'modal' });
-
-  useEffect(() => {
-    if (!isOpen || !onClose) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !loading) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, loading, onClose]);
+  const vv = useVisualViewportModal(isOpen);
 
   if (!isOpen) return null;
 
@@ -80,25 +66,14 @@ export const LoginModal: React.FC<LoginModalProps> = ({
     }
   };
 
-  const modalContent = (
-    <div
-      style={{
-        zIndex: layerZ,
-        ...(vv.keyboardInset > 0 ? { paddingBottom: `${vv.keyboardInset}px` } : {})
-      }}
-      onClick={() => {
-        if (onClose && !loading) onClose();
-      }}
-      className="fixed inset-0 flex items-end sm:items-center justify-center bg-slate-950/70 p-0 sm:p-4 backdrop-blur-xs"
-    >
+  return (
+    <div className="fixed inset-0 z-70 flex items-end sm:items-center justify-center bg-slate-950/70 p-0 sm:p-4 backdrop-blur-xs">
       <div
-        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        onClick={e => e.stopPropagation()}
         style={
           vv.viewportHeight
-            ? { maxHeight: `${Math.max(300, vv.viewportHeight - (vv.isKeyboardOpen ? 8 : 20))}px` }
+            ? { maxHeight: `${Math.max(320, vv.viewportHeight - (vv.isKeyboardOpen ? 8 : 20))}px` }
             : undefined
         }
         className="bg-white dark:bg-slate-900 rounded-t-[24px] sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150"
@@ -107,8 +82,8 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         <div className="px-5 sm:px-6 py-4 sm:py-5 bg-gradient-to-r from-indigo-900 via-slate-900 to-indigo-950 text-white relative shrink-0">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#261442] border border-[#A380FE]/40 flex items-center justify-center shadow-md shrink-0">
-                <MoraRocketMark size={24} orientation="angled" withTrail={true} showEngineFlame={true} engineState="idle" />
+              <div className="w-10 h-10 rounded-xl bg-indigo-600 flex items-center justify-center font-bold text-lg text-white shadow-md shrink-0">
+                M
               </div>
               <div className="min-w-0">
                 <h3 className="font-bold text-sm sm:text-base tracking-tight truncate">MoraJaws Security Portal</h3>
@@ -204,13 +179,11 @@ export const LoginModal: React.FC<LoginModalProps> = ({
         </div>
 
         {/* Footer info */}
-        <div className="px-5 sm:px-6 py-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 shrink-0">
+        <div className="px-5 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 shrink-0">
           <span>Sesi Aktif: 8 Jam (Token Berenkripsi)</span>
           <span>Audit Log Login: Tercatat Otomatis</span>
         </div>
       </div>
     </div>
   );
-
-  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };

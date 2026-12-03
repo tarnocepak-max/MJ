@@ -202,8 +202,6 @@ export interface TechnicalReport {
   verifiedByDispatch?: boolean;
   verifiedAt?: string;
   verifiedBy?: string;
-  verifiedById?: string;
-  verificationNotes?: string;
   submittedBy: string;
   submittedAt: string;
   updatedAt?: string;
@@ -330,8 +328,7 @@ export type TicketStatusWOAgent =
   | 'Reschedule'
   | 'Cancel'
   | 'Cancelled'
-  | 'Closed'
-  | (string & {});
+  | 'Closed';
 
 export type TicketStatusWOInstaller =
   | 'Unassigned'
@@ -508,7 +505,6 @@ export interface Ticket {
   dispatchApprovalStatus?: DispatchApprovalOutcome | string;
   ticketResult?: 'Closed' | 'Open' | string;
   approvalNotes?: string;
-  verificationNotes?: string;
   approvedAt?: string;
   approvedBy?: string;
   approvedById?: string;
@@ -516,8 +512,6 @@ export interface Ticket {
   rejectedBy?: string;
   rejectedById?: string;
   rejectionReason?: string;
-  approvalHistory?: DispatchApprovalHistoryEntry[];
-  verificationHistory?: VerificationHistoryEntry[];
 
   // --- I. Closure & Completion ---
   closedAt?: string;
@@ -525,11 +519,6 @@ export interface Ticket {
   closedById?: string;
   closeNotes?: string;
   reopenReason?: string;
-  reopenedAt?: string;
-  reopenedBy?: string;
-  reopenedById?: string;
-  reopenCount?: number;
-  reopenHistory?: ReopenHistoryEntry[];
 
   // --- J. Live Chat Indicators ---
   chatMessagesCount?: number;
@@ -592,20 +581,6 @@ export interface Ticket {
   overdueDays?: number;
   overdueDurationBucket?: OverdueDurationBucket | null;
   classificationDateWIB?: string;
-
-  // --- P.1 Overdue Reschedule Lineage (New WO Replacement Tracking) ---
-  rescheduledFromWoId?: string;
-  rescheduledFromWoNumber?: string;
-  originalWoId?: string;
-  originalWoNumber?: string;
-  rescheduledToWoId?: string;
-  rescheduledToWoNumber?: string;
-  rescheduledAt?: string;
-  rescheduledBy?: string;
-  rescheduledById?: string;
-  rescheduleReason?: string;
-  isRescheduledReplacement?: boolean;
-  isRescheduledSuperseded?: boolean;
 }
 
 export interface WOAssignmentHistory {
@@ -626,60 +601,6 @@ export interface WOAssignmentHistory {
   previousStatus?: string;
   newStatus?: string;
   sourceAction: 'initial_assignment' | 'reassign';
-}
-
-export interface DispatchApprovalHistoryEntry {
-  id: string;
-  timestamp: string;
-  approvedBy: string;
-  approvedById?: string;
-  approvalStatus: 'APPROVED';
-  dispatchApprovalStatus: DispatchApprovalOutcome | string;
-  woAgentStatus: DispatchApprovalWoAgentStatus | string;
-  ticketResult: 'Closed' | string;
-  approvalNotes?: string;
-  reportStatusLabel?: string;
-  reportVersionNumber?: number;
-  actionType?: 'APPROVED' | 'VERIFIED' | 'REVISION_REQUESTED' | string;
-  previousStatus?: string;
-  newStatus?: string;
-  actorUserId?: string;
-  actorUsername?: string;
-  actorRole?: UserRole | string;
-}
-
-export interface VerificationHistoryEntry {
-  id: string;
-  ticketId: string;
-  woNumber: string;
-  actionType: 'VERIFIED' | 'APPROVED' | 'REVISION_REQUESTED';
-  previousStatus: string;
-  newStatus: string;
-  remarks: string;
-  actorUserId: string;
-  actorUsername: string;
-  actorName: string;
-  actorRole: UserRole | string;
-  timestamp: string;
-}
-
-export interface ReopenHistoryEntry {
-  id: string;
-  timestamp: string;
-  performedBy: string;
-  performedById?: string;
-  performedByRole?: UserRole | string;
-  reason: string;
-  previousApprovalStatus?: string;
-  previousDispatchApprovalStatus?: string;
-  previousWoAgentStatus?: string;
-  previousTicketResult?: string;
-  previousApprovedAt?: string;
-  previousApprovedBy?: string;
-  previousApprovalNotes?: string;
-  newApprovalStatus?: WOApprovalStatus;
-  newWoAgentStatus?: TicketStatusWOAgent;
-  newTicketResult?: string;
 }
 
 export interface TicketActivity {
@@ -1064,7 +985,6 @@ export interface ParsedRowData {
   validationErrors: string[];
   isDuplicate: boolean;
   unrecognizedColumns: string[];
-  ignoredColumns?: string[];
   appointmentDateMeta?: {
     date: string | null;
     rawValue: string;
@@ -1088,30 +1008,6 @@ export interface DetectedImportContractor {
   woCount: number;
 }
 
-export interface ImportMergePreviewSummary {
-  totalSourceRows: number;
-  validRows: number;
-  invalidRows: number;
-  matchedCustomerIdCount: number;
-  matchedWoCount: number;
-  fieldsToFillCount: number;
-  unchangedPopulatedFieldsCount: number;
-  ignoredHeadersCount: number;
-  ignoredHeaders: string[];
-  duplicateWoCount: number;
-  missingCustomerIdCount: number;
-  missingWoNumberCount: number;
-  rowDetails?: Array<{
-    rowNumber: number;
-    woNumber: string;
-    idCustomer: string;
-    matchedExistingWo: boolean;
-    matchedExistingCustomerCount: number;
-    fieldsToFill: string[];
-    unchangedFieldsCount: number;
-  }>;
-}
-
 export interface TextToTableResult {
   totalDetected: number;
   validCount: number;
@@ -1119,15 +1015,12 @@ export interface TextToTableResult {
   duplicateCount: number;
   readyToImportCount?: number;
   unrecognizedHeaders: string[];
-  ignoredHeaders?: string[];
-  duplicateHeaders?: string[];
   detectedHeaders: string[];
   missingMandatoryHeaders?: string[];
   headerCheckPassed?: boolean;
   parsedRows: ParsedRowData[];
   detectedContractors?: DetectedImportContractor[];
   newCoverageAreas?: string[];
-  mergePreview?: ImportMergePreviewSummary;
 }
 
 export interface AuditLog {
@@ -1348,8 +1241,6 @@ export type WOKpiFilterKey =
   | 'approved_reschedule'
   | 'approved_cancel'
   | 'revision_rejected'
-  | 'revision_unassigned'
-  | 'kendala_revisi'
   | 'closed'
   | 'unmapped_distribution'
   | 'field_checkin'
@@ -1358,26 +1249,6 @@ export type WOKpiFilterKey =
   | 'field_reschedule'
   | 'field_pending'
   | 'field_cancel';
-
-export interface WOKpiDrilldownFilter {
-  filterKey: WOKpiFilterKey;
-  dateWIB?: string;
-  contractor?: string;
-  area?: string;
-  installerName?: string;
-}
-
-export interface ActiveImportBatchFilter {
-  jobId: string;
-  sourceFile?: string;
-  templateType?: string;
-  importedAt?: string;
-  totalRows?: number;
-  successfulRows?: number;
-  updatedRows?: number;
-  duplicateRows?: number;
-  failedRows?: number;
-}
 
 export interface WOKpiVendorBreakdown {
   contractorId?: string;
@@ -1510,15 +1381,8 @@ export interface ProgressReportHistoryItem {
   dispatchApproverId?: string;
   approvalTimestamp?: string;
   approvalNotes?: string;
-  verificationNotes?: string;
   revisionReason?: string;
   finalWoStatus: string;
-  actionType?: 'VERIFIED' | 'APPROVED' | 'REVISION_REQUESTED' | 'REPORT_SUBMITTED' | string;
-  previousStatus?: string;
-  newStatus?: string;
-  actorUserId?: string;
-  actorUsername?: string;
-  actorRole?: string;
 }
 
 export type WoClassification = 'TODAY' | 'UPCOMING' | 'OVERDUE' | 'COMPLETED' | 'EXCEPTION';
@@ -1658,8 +1522,6 @@ export interface RealtimeDiagnosticLog {
 
 export interface RealtimeStatusInfo {
   state: RealtimeConnectionState;
-  transport?: 'sse' | 'delta_polling';
-  recommendedPollMs?: number;
   reconnectAttempt: number;
   lastEventId: string | null;
   lastConnectedAt: string | null;
@@ -1688,113 +1550,4 @@ export interface TypingIndicatorInfo {
   isTyping: boolean;
   expiresAt: string;
 }
-
-export type ImportJobStatus =
-  | 'staging'
-  | 'queued'
-  | 'processing'
-  | 'paused'
-  | 'completed'
-  | 'completed_with_errors'
-  | 'failed'
-  | 'cancelled';
-
-export type ImportBatchStatus =
-  | 'pending'
-  | 'processing'
-  | 'completed'
-  | 'failed'
-  | 'cancelled';
-
-export type ImportTemplateType =
-  | 'BASE_DATA_WO'
-  | 'WO_KORLAP'
-  | 'INSTALLER_WO'
-  | 'ASSIGNED_TEKNISI'
-  | 'CUSTOM';
-
-export interface ImportBatchSummary {
-  id: string;
-  jobId: string;
-  batchNumber: number;
-  startRow: number;
-  endRow: number;
-  rowCount: number;
-  processedRows: number;
-  successfulRows: number;
-  duplicateRows: number;
-  failedRows: number;
-  status: ImportBatchStatus;
-  retryCount: number;
-  errorMessage?: string | null;
-  durationMs?: number | null;
-  startedAt?: string | null;
-  processedAt?: string | null;
-}
-
-export interface ImportJobSummary {
-  id: string;
-  importName: string;
-  sourceFile: string;
-  sourceFormat: string;
-  templateType: ImportTemplateType | string;
-  duplicatePolicy: 'skip' | 'update_allowed';
-  autoRegisterContractors: boolean;
-  batchSize: number;
-  totalRows: number;
-  stagedRows: number;
-  processedRows: number;
-  successfulRows: number;
-  updatedRows: number;
-  duplicateRows: number;
-  failedRows: number;
-  totalBatches: number;
-  completedBatches: number;
-  currentBatch: number;
-  progressPercent: number;
-  status: ImportJobStatus;
-  errorSummary?: string | null;
-  createdBy: string;
-  createdById?: string | null;
-  createdAt: string;
-  startedAt?: string | null;
-  updatedAt: string;
-  completedAt?: string | null;
-  cancelledAt?: string | null;
-  durationMs?: number | null;
-  batches?: ImportBatchSummary[];
-  hasFailedBatches?: boolean;
-  canResume?: boolean;
-  canCancel?: boolean;
-  canRetry?: boolean;
-}
-
-export interface ImportRowErrorRecord {
-  id: string;
-  jobId: string;
-  batchNumber?: number | null;
-  rowNumber: number;
-  woNumber?: string | null;
-  errorCode: string;
-  errorMessage: string;
-  rawPayload?: Record<string, any>;
-  createdAt: string;
-}
-
-export interface ImportHistoryRecord {
-  id: string;
-  jobId: string;
-  importName?: string | null;
-  sourceFile?: string | null;
-  importedBy: string;
-  importedById?: string | null;
-  totalRows: number;
-  successCount: number;
-  duplicateCount: number;
-  failedCount: number;
-  status: string;
-  durationMs?: number | null;
-  createdAt: string;
-}
-
 

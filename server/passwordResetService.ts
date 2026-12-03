@@ -16,7 +16,7 @@ import {
   checkPasswordNotReused,
   checkPasswordEndpointRateLimit
 } from './customAuthService.ts';
-import { db, saveDatabaseToDisk, isLocalJsonModeAllowed, isServerlessRuntime, logServerAuditAsync, type ServerUser } from '../server.ts';
+import { db, saveDatabaseToDisk, isLocalJsonModeAllowed, logServerAuditAsync, type ServerUser } from '../server.ts';
 
 // ==============================================================================
 // MORAJAWS ENTERPRISE PASSWORD RESET & MASS CREDENTIAL ROTATION SERVICE
@@ -153,9 +153,8 @@ export function sanitizeJobForClient(job: MassResetJob, includeItems = true): Om
   };
 }
 
-async function loadJobsStore(forceReload = false): Promise<void> {
-  const shouldReloadFromSupabase = isSupabaseAvailable() && (forceReload || isServerlessRuntime());
-  if (jobsHydrated && !shouldReloadFromSupabase) return;
+async function loadJobsStore(): Promise<void> {
+  if (jobsHydrated) return;
   jobsHydrated = true;
 
   if (isSupabaseAvailable()) {
@@ -163,27 +162,11 @@ async function loadJobsStore(forceReload = false): Promise<void> {
       const res = await getAppSettingFromSupabase(APP_SETTING_JOBS_KEY);
       if (res.success && Array.isArray(res.data)) {
         for (const j of res.data) {
-          if (j && j.id) {
-            const existing = MEMORY_JOBS.get(j.id);
-            if (existing && Array.isArray(j.items)) {
-              const snapByItemId = new Map(existing.items.map(it => [it.id, it._rollbackSnapshot]));
-              for (const item of j.items) {
-                if (!item._rollbackSnapshot && snapByItemId.has(item.id)) {
-                  item._rollbackSnapshot = snapByItemId.get(item.id);
-                }
-              }
-            }
-            MEMORY_JOBS.set(j.id, j);
-          }
+          if (j && j.id) MEMORY_JOBS.set(j.id, j);
         }
         return;
       }
-      if (!res.success && res.error && !res.error.isNotFound) {
-        console.warn('[PasswordResetService] Failed loading jobs store from Supabase:', res.error.message);
-      }
-    } catch (err: any) {
-      console.warn('[PasswordResetService] Exception loading jobs store from Supabase:', err?.message || err);
-    }
+    } catch {}
   }
 
   const localList = db.appSettings?.[APP_SETTING_JOBS_KEY];
@@ -211,18 +194,13 @@ async function persistJobsStore(): Promise<void> {
   }
 
   if (isSupabaseAvailable()) {
-    const saveRes = await saveAppSettingToSupabase(
-      APP_SETTING_JOBS_KEY,
-      serialized,
-      'Mass password reset orchestration metadata (no plaintext passwords)'
-    );
-    if (!saveRes.success) {
-      const msg = saveRes.error?.message || 'Gagal menyimpan state mass password reset ke Supabase.';
-      console.warn('[PasswordResetService] persistJobsStore Supabase warning:', msg);
-      if (!isLocalJsonModeAllowed()) {
-        throw new Error(msg);
-      }
-    }
+    try {
+      await saveAppSettingToSupabase(
+        APP_SETTING_JOBS_KEY,
+        serialized,
+        'Mass password reset orchestration metadata (no plaintext passwords)'
+      );
+    } catch {}
   }
 }
 
@@ -546,12 +524,8 @@ export async function createAndStartMassResetJob(input: CreateMassResetJobInput)
     return { job, deduplicated: false };
   }
 
-  if (isServerlessRuntime()) {
-    await processJobBatches(job.id, simFailSet);
-  } else {
-    // Run batch processing asynchronously on persistent Node servers for live progress polling
-    void processJobBatches(job.id, simFailSet);
-  }
+  // Run batch processing asynchronously so HTTP creation returns immediately for live progress polling
+  void processJobBatches(job.id, simFailSet);
 
   return { job, deduplicated: false };
 }
@@ -609,11 +583,7 @@ export async function retryFailedJobItems(
     { level: 'critical' }
   );
 
-  if (isServerlessRuntime()) {
-    await processJobBatches(job.id);
-  } else {
-    void processJobBatches(job.id);
-  }
+  void processJobBatches(job.id);
   return { success: true, job, retriedCount: failedItems.length };
 }
 
