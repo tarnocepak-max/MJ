@@ -320,6 +320,7 @@ const ITEM_TO_PALETTE_KEY: Record<string, NavColorCategoryKey> = {
   ui_builder: 'admin',
   audit_logs: 'admin',
   login_logs: 'admin',
+  staff_attendance: 'admin',
   system_health: 'admin',
   templates: 'admin',
   workflows: 'admin',

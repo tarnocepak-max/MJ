@@ -44,6 +44,9 @@ import { useBottomNavVisibility } from './hooks/useModalLayer';
 import type { DeletionNavContext } from './services/deletionManagementService';
 import { canAccessVerificationDesk } from './services/authService';
 import { countLeaderUnsignWorkOrders } from './services/assignmentClientHelpers';
+import { StaffAttendanceDialog } from './components/attendance/StaffAttendanceDialog';
+import { fetchTodayAttendance } from './services/staffAttendanceService';
+import { useStaffPresenceHeartbeat } from './hooks/useStaffPresenceHeartbeat';
 
 const DashboardOverview = lazyWithChunkRetry(
   () => import('./components/dashboard/DashboardOverview').then(m => ({ default: m.DashboardOverview })),
@@ -161,6 +164,13 @@ const MonitoringMapsView = lazyWithChunkRetry(
 const ManagementInstallerView = lazyWithChunkRetry(
   () => import('./components/users/ManagementInstallerView').then(m => ({ default: m.ManagementInstallerView })),
   'ManagementInstallerView'
+);
+const StaffAttendanceMonitoringView = lazyWithChunkRetry(
+  () =>
+    import('./components/attendance/StaffAttendanceMonitoringView').then(m => ({
+      default: m.StaffAttendanceMonitoringView
+    })),
+  'StaffAttendanceMonitoringView'
 );
 
 interface AccessDeniedRedirectViewProps {
@@ -301,6 +311,86 @@ const MainLayout: React.FC = () => {
         gpsSnapshot.locationStatus !== 'GPS Disabled')
   );
 
+  // Lightweight independent Online/Offline staff presence heartbeat
+  useStaffPresenceHeartbeat({
+    enabled: Boolean(
+      isLoggedIn &&
+        currentUser?.id &&
+        currentUser?.mustChangePassword !== true
+    ),
+    userId: currentUser?.id
+  });
+
+  // Daily WIB Staff Attendance gate (checked once per workday after login, password change & installer GPS gate)
+  const attendanceKey = isLoggedIn && currentUser?.id ? `${currentUser.id}:${todayWIB}` : '';
+  const [attendanceGate, setAttendanceGate] = useState<{
+    key: string;
+    status: 'idle' | 'checking' | 'required' | 'verified' | 'error';
+    attendanceDateWIB?: string;
+    errorMessage?: string;
+  }>({ key: '', status: 'idle' });
+  const [attendanceCheckNonce, setAttendanceCheckNonce] = useState(0);
+
+  const isAttendanceEligibleGate = Boolean(
+    isLoggedIn &&
+      currentUser?.id &&
+      currentUser?.mustChangePassword !== true &&
+      (!isInstaller || isInstallerGpsConnected)
+  );
+
+  const isAttendanceCleared = Boolean(
+    attendanceKey &&
+      attendanceGate.key === attendanceKey &&
+      attendanceGate.status === 'verified'
+  );
+
+  useEffect(() => {
+    if (!isLoggedIn || !currentUser?.id) {
+      setAttendanceGate({ key: '', status: 'idle' });
+      return;
+    }
+    if (!isAttendanceEligibleGate || !attendanceKey) {
+      return;
+    }
+
+    let cancelled = false;
+    setAttendanceGate(prev =>
+      prev.key === attendanceKey && prev.status === 'verified'
+        ? prev
+        : { key: attendanceKey, status: 'checking' }
+    );
+
+    fetchTodayAttendance()
+      .then(res => {
+        if (cancelled) return;
+        if (res.requireAttendance === false || res.hasCheckedInToday) {
+          setAttendanceGate({
+            key: attendanceKey,
+            status: 'verified',
+            attendanceDateWIB: res.attendanceDateWIB || todayWIB
+          });
+        } else {
+          setAttendanceGate({
+            key: attendanceKey,
+            status: 'required',
+            attendanceDateWIB: res.attendanceDateWIB || todayWIB
+          });
+        }
+      })
+      .catch(err => {
+        if (cancelled) return;
+        setAttendanceGate({
+          key: attendanceKey,
+          status: 'error',
+          errorMessage: err?.message || 'Gagal memverifikasi status absensi harian.'
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, currentUser?.id, isAttendanceEligibleGate, attendanceKey, todayWIB, attendanceCheckNonce]);
+
   useEffect(() => {
     if (!isLoggedIn || currentUser?.mustChangePassword || currentUser?.role !== 'super_admin') {
       return;
@@ -326,7 +416,7 @@ const MainLayout: React.FC = () => {
       return;
     }
 
-    if (isInstaller && !isInstallerGpsConnected) {
+    if ((isInstaller && !isInstallerGpsConnected) || !isAttendanceCleared) {
       return;
     }
 
@@ -348,6 +438,7 @@ const MainLayout: React.FC = () => {
     currentUser?.mustChangePassword,
     isInstaller,
     isInstallerGpsConnected,
+    isAttendanceCleared,
     databaseLoading,
     tickets.length,
     isLoading,
@@ -857,6 +948,79 @@ const MainLayout: React.FC = () => {
             </p>
             <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-white/65 truncate mt-0.5">
               Portal Installer MoraJaws
+            </p>
+          </div>
+          <div className="w-4 h-4 border-2 border-[#7C3AED]/25 border-t-[#7C3AED] dark:border-cyan-300/25 dark:border-t-cyan-300 rounded-full animate-spin shrink-0" />
+        </div>
+      </div>
+    );
+  }
+
+  // Mandatory Daily Staff Attendance Gate (WIB workday): Block portal access until checked in
+  if (!isAttendanceCleared) {
+    if (attendanceGate.key === attendanceKey && attendanceGate.status === 'required') {
+      return (
+        <StaffAttendanceDialog
+          user={currentUser}
+          attendanceDateWIB={attendanceGate.attendanceDateWIB || todayWIB}
+          onAttendanceCompleted={() => {
+            setAttendanceGate({
+              key: attendanceKey,
+              status: 'verified',
+              attendanceDateWIB: attendanceGate.attendanceDateWIB || todayWIB
+            });
+            toast.success('Absensi harian berhasil dicatat. Selamat bertugas!', 'Absensi Tercatat');
+          }}
+          onLogout={logout}
+        />
+      );
+    }
+
+    if (attendanceGate.key === attendanceKey && attendanceGate.status === 'error') {
+      return (
+        <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-4 relative overflow-hidden">
+          <ThemeBrandBackground variant="login" />
+          <div className="relative z-10 w-full max-w-sm rounded-2xl bg-white/95 dark:bg-[#0F0B2E]/95 border border-rose-200 dark:border-rose-500/35 shadow-2xl backdrop-blur-xl p-5 space-y-3 text-center">
+            <h2 className="text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
+              Verifikasi Absensi Gagal
+            </h2>
+            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-white/75 leading-relaxed">
+              {attendanceGate.errorMessage || 'Tidak dapat menghubungi layanan absensi harian.'}
+            </p>
+            <div className="flex items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="btn-3d-lilac px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Keluar
+              </button>
+              <button
+                type="button"
+                onClick={() => setAttendanceCheckNonce(n => n + 1)}
+                className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Coba Lagi
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-4 relative overflow-hidden">
+        <ThemeBrandBackground variant="login" />
+        <div className="relative z-10 w-full max-w-sm rounded-2xl bg-white/90 dark:bg-[#0F0B2E]/90 border border-[#DDD6FE] dark:border-violet-400/25 shadow-[0_20px_50px_rgba(76,29,149,0.22)] backdrop-blur-xl px-5 py-5 flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-xl bg-[#F4F1FF] dark:bg-violet-500/20 border border-[#DDD6FE] dark:border-violet-400/30 flex items-center justify-center shrink-0">
+            <Navigation className="w-5 h-5 text-[#7C3AED] dark:text-cyan-300 animate-pulse" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-bold text-[#1E1B3A] dark:text-white truncate">
+              Memeriksa status absensi harian...
+            </p>
+            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-white/65 truncate mt-0.5">
+              Portal Staf MoraJaws · {todayWIB} WIB
             </p>
           </div>
           <div className="w-4 h-4 border-2 border-[#7C3AED]/25 border-t-[#7C3AED] dark:border-cyan-300/25 dark:border-t-cyan-300 rounded-full animate-spin shrink-0" />
@@ -1438,6 +1602,27 @@ const MainLayout: React.FC = () => {
           );
         }
         return <AuditLogViewer />;
+      }
+      case 'staff_attendance': {
+        if (currentUser.role !== 'super_admin') {
+          const redirectTarget = isInstaller
+            ? 'installer_dashboard'
+            : currentUser.role === 'leader'
+            ? 'leader_portal'
+            : currentUser.role === 'dispatch'
+            ? 'tickets'
+            : 'dashboard';
+          return (
+            <AccessDeniedRedirectView
+              title="Akses Ditolak: Monitoring Absensi Staf"
+              description={`Menu Absensi & Monitoring Staf hanya tersedia untuk Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
+              redirectTarget={redirectTarget}
+              onRedirect={setActiveTab}
+              delayMs={1500}
+            />
+          );
+        }
+        return <StaffAttendanceMonitoringView />;
       }
       case 'system_health':
         return <SetupHubView initialTab="health_logs" onNavigateTab={tab => setActiveTab(tab)} />;

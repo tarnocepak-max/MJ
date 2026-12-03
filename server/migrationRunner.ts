@@ -22,7 +22,8 @@ export const FORWARD_MIGRATIONS = [
   '020_enterprise_import_architecture.sql',
   '021_soft_delete_wo_number_partial_unique_index.sql',
   '022_centralized_deletion_management.sql',
-  '022_customer_merge_non_destructive.sql'
+  '022_customer_merge_non_destructive.sql',
+  '023_staff_attendance_and_presence.sql'
 ] as const;
 
 export interface MigrationRunStatus {

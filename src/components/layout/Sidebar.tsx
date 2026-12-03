@@ -230,7 +230,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (menuId === 'overdue_wo') {
       return ['super_admin', 'dispatch', 'leader'].includes(userRole);
     }
-    if (menuId === 'quota_settings') {
+    if (menuId === 'quota_settings' || menuId === 'staff_attendance') {
       return userRole === 'super_admin';
     }
     if (menuId === 'installer_mgmt') {

@@ -213,6 +213,18 @@ import {
   checkInstallerTrackingReadAccess,
   checkInstallerSessionGpsAccess
 } from './server/installerGpsTrackingService.ts';
+import {
+  ATTENDANCE_STORAGE_BUCKET,
+  STAFF_PRESENCE_TIMEOUT_SECONDS,
+  authorizeAndFetchAttendanceSelfie,
+  getJakartaDateWib,
+  getStaffAttendanceForDate,
+  getSuperadminStaffMonitoringData,
+  isAttendanceEligibleRole,
+  recordStaffPresenceHeartbeat,
+  submitStaffAttendanceCheckIn,
+  type AttendanceBackendContext
+} from './server/staffAttendanceService.ts';
 import { sandboxReplayEngine } from './server/sandbox/sandboxReplay.ts';
 import { sandboxAccessController } from './server/sandbox/sandboxAccessControl.ts';
 import { sandboxRealtimeCoordinator } from './server/sandbox/sandboxRealtime.ts';
@@ -1136,6 +1148,8 @@ interface DatabaseSchema {
   importHistory?: any[];
   importJobs?: any[];
   importStagingRows?: any[];
+  staffAttendance?: any[];
+  staffPresence?: any[];
 }
 
 // Initial seed data so that a fresh deployment is immediately operational and non-empty
@@ -1614,7 +1628,9 @@ export let db: DatabaseSchema = {
   technicalReports: [],
   importHistory: [],
   importJobs: [],
-  importStagingRows: []
+  importStagingRows: [],
+  staffAttendance: [],
+  staffPresence: []
 };
 
 // Load database from disk or create if not existing (strictly skipped in production or Supabase mode)
@@ -5055,6 +5071,23 @@ export async function createExpressApp(options?: {
         }
       }
 
+      if (!user.mustChangePassword) {
+        void recordStaffPresenceHeartbeat({
+          ctx: {
+            isSupabaseMode: isSupabaseMode(),
+            isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+            localAttendanceRows: (db.staffAttendance ||= []),
+            localPresenceRows: (db.staffPresence ||= []),
+            localUsers: db.users,
+            saveLocalDb: saveDatabaseToDisk
+          },
+          userId: user.id,
+          status: 'online',
+          source: 'login',
+          forceWrite: true
+        }).catch(() => {});
+      }
+
       // Secure HttpOnly SameSite Cookies
       res.cookie('mora_access_token', tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1000, '/'));
       res.cookie('mora_refresh_token', tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1000, '/api/auth'));
@@ -5198,6 +5231,23 @@ export async function createExpressApp(options?: {
         sessionId: req.session?.sessionId,
         reason: 'ended'
       });
+    }
+
+    if (req.user?.id) {
+      await recordStaffPresenceHeartbeat({
+        ctx: {
+          isSupabaseMode: isSupabaseMode(),
+          isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+          localAttendanceRows: (db.staffAttendance ||= []),
+          localPresenceRows: (db.staffPresence ||= []),
+          localUsers: db.users,
+          saveLocalDb: saveDatabaseToDisk
+        },
+        userId: req.user.id,
+        status: 'offline',
+        source: 'logout',
+        forceWrite: true
+      }).catch(() => {});
     }
 
     if (req.user) {
@@ -25151,6 +25201,239 @@ export async function createExpressApp(options?: {
       return res.json({ success: true, ...result, requestId });
     } catch (err: any) {
       return sendDeletionError(req, res, err, 'HISTORY_LOAD_FAILED', 'Gagal memuat riwayat penghapusan.');
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // STAFF ATTENDANCE & MONITORING ENDPOINTS (Asia/Jakarta WIB + Private Storage)
+  // ---------------------------------------------------------------------------
+  const getAttendanceCtx = (): AttendanceBackendContext => ({
+    isSupabaseMode: isSupabaseMode(),
+    isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+    localAttendanceRows: (db.staffAttendance ||= []),
+    localPresenceRows: (db.staffPresence ||= []),
+    localUsers: db.users,
+    saveLocalDb: saveDatabaseToDisk
+  });
+
+  app.get('/api/attendance/today', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const todayWIB = getJakartaDateWib(getNow());
+    const eligible = isAttendanceEligibleRole(user.role);
+    if (!eligible) {
+      return res.json({
+        success: true,
+        attendanceDateWIB: todayWIB,
+        requireAttendance: false,
+        hasCheckedInToday: true,
+        attendance: null
+      });
+    }
+
+    try {
+      const result = await getStaffAttendanceForDate({
+        ctx: getAttendanceCtx(),
+        userId: user.id,
+        dateWIB: todayWIB
+      });
+      if (!result.success) {
+        return res.status(result.statusCode || 503).json({
+          success: false,
+          code: result.code || 'ATTENDANCE_CHECK_FAILED',
+          error: result.error || 'Gagal memeriksa status absensi harian.'
+        });
+      }
+
+      const att = result.attendance;
+      return res.json({
+        success: true,
+        attendanceDateWIB: todayWIB,
+        requireAttendance: !att,
+        hasCheckedInToday: Boolean(att),
+        attendance: att
+          ? {
+              ...att,
+              selfieViewUrl: `/api/attendance/selfie?path=${encodeURIComponent(att.selfiePath)}`
+            }
+          : null
+      });
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        code: 'ATTENDANCE_CHECK_FAILED',
+        error: err?.message || 'Gagal memeriksa status absensi harian.'
+      });
+    }
+  });
+
+  app.post('/api/attendance/check-in', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const { latitude, longitude, gpsAccuracy, accuracy, fileData, selfieDataUrl, mimeType, fileName } = req.body || {};
+
+    try {
+      const result = await submitStaffAttendanceCheckIn({
+        ctx: getAttendanceCtx(),
+        user: {
+          id: user.id,
+          role: user.role,
+          name: user.name,
+          username: user.username
+        },
+        latitude,
+        longitude,
+        gpsAccuracy: gpsAccuracy !== undefined ? gpsAccuracy : accuracy,
+        fileData: fileData ?? selfieDataUrl,
+        mimeType,
+        fileName,
+        now: getNow()
+      });
+
+      if (!result.success || !result.attendance) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || 'ATTENDANCE_CHECKIN_FAILED',
+          error: result.error || 'Gagal mencatat absensi harian.'
+        });
+      }
+
+      if (!result.alreadyCheckedIn) {
+        await logServerAuditAsync(
+          'STAFF_ATTENDANCE_CHECK_IN',
+          'attendance',
+          result.attendance.id,
+          `Staf ${user.name} (${user.role}) mencatat absensi harian ${result.attendance.attendanceDate} WIB.`,
+          user,
+          { level: 'informational' }
+        ).catch(() => {});
+      }
+
+      return res.status(result.alreadyCheckedIn ? 200 : 201).json({
+        success: true,
+        alreadyCheckedIn: Boolean(result.alreadyCheckedIn),
+        attendanceDateWIB: result.attendance.attendanceDate,
+        bucket: ATTENDANCE_STORAGE_BUCKET,
+        attendance: {
+          ...result.attendance,
+          selfieViewUrl: `/api/attendance/selfie?path=${encodeURIComponent(result.attendance.selfiePath)}`
+        }
+      });
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        code: 'ATTENDANCE_CHECKIN_ERROR',
+        error: err?.message || 'Terjadi kesalahan saat menyimpan absensi staf.'
+      });
+    }
+  });
+
+  app.get('/api/attendance/selfie', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const storagePath = String(req.query.path || req.query.storagePath || '').trim();
+    if (!storagePath) {
+      return res.status(400).json({
+        success: false,
+        code: 'MISSING_SELFIE_PATH',
+        error: 'Parameter path selfie wajib disertakan.'
+      });
+    }
+
+    try {
+      const result = await authorizeAndFetchAttendanceSelfie({
+        ctx: getAttendanceCtx(),
+        requesterUser: { id: user.id, role: user.role },
+        storagePath
+      });
+
+      if (!result.success || !result.data) {
+        return res.status(result.statusCode || 403).json({
+          success: false,
+          code: result.statusCode === 403 ? 'FORBIDDEN_SELFIE_ACCESS' : 'SELFIE_NOT_FOUND',
+          error: result.error || 'Foto selfie absensi tidak dapat diakses.'
+        });
+      }
+
+      res.setHeader('Content-Type', result.mimeType || 'image/jpeg');
+      res.setHeader('Content-Length', result.data.length);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      const safeName = path.basename(storagePath).replace(/["\r\n\\;]/g, '_') || 'attendance_selfie.jpg';
+      res.setHeader('Content-Disposition', `inline; filename="${safeName}"`);
+      return res.send(result.data);
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        code: 'SELFIE_FETCH_FAILED',
+        error: err?.message || 'Gagal mengambil foto selfie absensi.'
+      });
+    }
+  });
+
+  app.post('/api/presence/heartbeat', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user!;
+    const rawStatus = String(req.body?.status || 'online').trim().toLowerCase();
+    const status: 'online' | 'offline' = rawStatus === 'offline' ? 'offline' : 'online';
+    const source = typeof req.body?.source === 'string' ? req.body.source : 'heartbeat';
+
+    try {
+      const result = await recordStaffPresenceHeartbeat({
+        ctx: getAttendanceCtx(),
+        userId: user.id,
+        status,
+        source,
+        forceWrite: status === 'offline',
+        now: getNow()
+      });
+
+      if (!result.success) {
+        return res.status(result.statusCode || 503).json({
+          success: false,
+          code: 'PRESENCE_UPDATE_FAILED',
+          error: result.error || 'Gagal memperbarui status kehadiran.'
+        });
+      }
+
+      return res.json({
+        success: true,
+        userId: user.id,
+        status: result.isExplicitlyOffline ? 'Offline' : 'Online',
+        isExplicitlyOffline: result.isExplicitlyOffline,
+        lastActiveAt: result.lastActiveAt,
+        throttled: Boolean(result.throttled),
+        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
+      });
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        code: 'PRESENCE_UPDATE_FAILED',
+        error: err?.message || 'Gagal memperbarui status kehadiran.'
+      });
+    }
+  });
+
+  app.get('/api/admin/staff-attendance', requireAuth, requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const dateParam = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+    try {
+      const result = await getSuperadminStaffMonitoringData({
+        ctx: getAttendanceCtx(),
+        dateWIB: dateParam || undefined,
+        now: getNow()
+      });
+
+      if (!result.success) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || 'ADMIN_ATTENDANCE_LOAD_FAILED',
+          error: result.error || 'Gagal memuat monitoring absensi staf.'
+        });
+      }
+
+      return res.json(result);
+    } catch (err: any) {
+      return res.status(503).json({
+        success: false,
+        code: 'ADMIN_ATTENDANCE_LOAD_FAILED',
+        error: err?.message || 'Gagal memuat monitoring absensi staf.'
+      });
     }
   });
 

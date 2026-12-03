@@ -142,15 +142,18 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         ? 'contractor_field_ops'
         : resolvedCategoryId;
 
+    const isStaffAttendance = String(s.id).trim().toLowerCase() === 'staff_attendance';
     submenuItems.push({
       id: s.id,
       name: isInstallerMgmt ? 'Management Installer' : s.name || s.label || s.id,
-      icon: isInstallerMgmt ? s.icon || 'UserPlus' : s.icon || 'FileSpreadsheet',
-      categoryId: finalSubCatId,
+      icon: isInstallerMgmt ? s.icon || 'UserPlus' : isStaffAttendance ? s.icon || 'UserCheck' : s.icon || 'FileSpreadsheet',
+      categoryId: isStaffAttendance ? 'system_admin' : finalSubCatId,
       order: resolvedOrder,
       visible: s.visible !== undefined ? Boolean(s.visible) : s.active !== undefined ? Boolean(s.active) : true,
       roles: isInstallerMgmt
         ? ['super_admin', 'leader']
+        : isStaffAttendance
+        ? ['super_admin']
         : cleanedSubRoles || (s.id === 'report_data_wo' ? ['super_admin', 'dispatch'] : undefined),
       badgeKey: s.badgeKey,
       badgeColor: s.badgeColor,
@@ -168,6 +171,17 @@ export function normalizeNavigationConfig(raw: any): NavigationConfig {
         highlight: Boolean((installerDefault as any).highlight)
       });
       seenSubmenuIds.add('installer_mgmt');
+    }
+  }
+
+  if (!seenSubmenuIds.has('staff_attendance')) {
+    const attendanceDefault = DEFAULT_NAVIGATION_CONFIG.submenuItems.find(m => m.id === 'staff_attendance');
+    if (attendanceDefault) {
+      submenuItems.push({
+        ...attendanceDefault,
+        highlight: Boolean((attendanceDefault as any).highlight)
+      });
+      seenSubmenuIds.add('staff_attendance');
     }
   }
 

@@ -165,7 +165,8 @@ test('TicketDetailModal and InstallerTicketFullview mount QuickCopyWoPanel at th
   const fullviewSection1Idx = fullviewSource.indexOf('SECTION 1: WORK ORDER SUMMARY');
   assert.ok(fullviewPanelIdx > 0, 'InstallerTicketFullview must render QuickCopyWoPanel');
   assert.ok(fullviewSection1Idx > fullviewPanelIdx, 'QuickCopyWoPanel must appear before Section 1 in InstallerTicketFullview');
-  assert.ok(fullviewSource.includes('HistoryReportTimeline'), 'InstallerTicketFullview must keep HistoryReportTimeline');
+  assert.equal(fullviewSource.includes('HistoryReportTimeline'), false, 'InstallerTicketFullview must not render HistoryReportTimeline');
+  assert.equal(fullviewSource.includes('history-report-wo-section'), false, 'InstallerTicketFullview must not render history-report-wo-section');
 
   // QuickCopyWoPanel must not make API calls or mutate state/popups
   assert.ok(!/\bfetch\s*\(/.test(panelSource), 'QuickCopyWoPanel must not invoke fetch()');

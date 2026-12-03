@@ -295,11 +295,20 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin']
     },
     {
+      id: 'staff_attendance',
+      name: 'Absensi & Monitoring Staf',
+      icon: 'UserCheck',
+      categoryId: 'system_admin',
+      order: 8,
+      visible: true,
+      roles: ['super_admin']
+    },
+    {
       id: 'system_health',
       name: 'System Health',
       icon: 'Activity',
       categoryId: 'system_admin',
-      order: 8,
+      order: 9,
       visible: true,
       roles: ['super_admin'],
       badgeKey: 'live',

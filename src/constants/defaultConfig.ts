@@ -740,11 +740,20 @@ export const DEFAULT_SUBMENU_ITEMS: NavSubmenuItem[] = [
     roles: ['super_admin', 'dispatch']
   },
   {
+    id: 'staff_attendance',
+    label: 'Absensi & Monitoring Staf',
+    icon: 'UserCheck',
+    categoryId: 'system_admin',
+    order: 9,
+    visible: true,
+    roles: ['super_admin']
+  },
+  {
     id: 'system_health',
     label: 'System Health',
     icon: 'Activity',
     categoryId: 'system_admin',
-    order: 9,
+    order: 10,
     visible: true,
     roles: ['super_admin']
   },

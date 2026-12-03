@@ -60,7 +60,6 @@ import {
   Copy,
   Check,
   Camera,
-  History,
   AlertCircle,
   X,
   XCircle,
@@ -108,8 +107,6 @@ import {
   formatFullviewTimeValue,
   resolveWorkOrderHeaderStatusBadges
 } from '../../utils/fullviewWorkflow';
-import { HistoryReportTimeline } from '../reports/HistoryReportTimeline';
-import { buildTimelineEntriesFromTicket } from '../../utils/historyReportTimelineHelpers';
 import {
   evaluatePhotoEvidenceCompleteness,
   evaluateReportPhotoEvidenceRequirement,
@@ -220,7 +217,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const photoSectionRef = useRef<HTMLElement>(null);
   const technicalAccordionRef = useRef<HTMLDetailsElement>(null);
   const signatureSectionRef = useRef<HTMLDetailsElement>(null);
-  const historySectionRef = useRef<HTMLElement>(null);
   const uploadingSlotKeysRef = useRef<Set<PhotoSlotKey>>(new Set());
 
   const [showSuccessAlert, setShowSuccessAlert] = useState(false);
@@ -1167,7 +1163,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [isChatActive, setIsChatActive] = useState(false);
-  const [showHistorySection, setShowHistorySection] = useState(true);
 
   const chatFileInputRef = useRef<HTMLInputElement>(null);
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
@@ -1647,14 +1642,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     setShowSuccessAlert(false);
     onBack();
   };
-
-  // -------------------------------------------------------------
-  // HISTORY PROGRESS REPORTS LIST (COLLAPSIBLE VERSION TIMELINE)
-  // -------------------------------------------------------------
-  const progressHistoryEntries = useMemo(
-    () => buildTimelineEntriesFromTicket(activeTicket),
-    [activeTicket]
-  );
 
   const customerContacts = useMemo(() => extractCustomerContacts(activeTicket), [activeTicket]);
   const locationExtraMeta = useMemo(() => extractLocationExtraMeta(activeTicket), [activeTicket]);
@@ -2795,54 +2782,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               </details>
             </>
           )}
-
-          {/* ============================================================ */}
-          {/* BOTTOM SECTION: HISTORY REPORT WO (READ-ONLY)                */}
-          {/* ============================================================ */}
-          <section
-            ref={historySectionRef}
-            data-testid="history-report-wo-section"
-            className="mj-enterprise-card rounded-2xl overflow-hidden"
-          >
-            <button
-              type="button"
-              onClick={() => setShowHistorySection(prev => !prev)}
-              className="w-full p-4 flex items-center justify-between gap-2 cursor-pointer select-none text-left"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
-                  <History className="w-3.5 h-3.5" />
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
-                    History Report WO
-                  </h2>
-                  <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
-                    Riwayat pengiriman status laporan &amp; aktivitas WO (read-only)
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#4B386B]">
-                  {progressHistoryEntries.length} Versi
-                </span>
-                <ChevronDown
-                  className={`w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 ${
-                    showHistorySection ? 'rotate-180' : ''
-                  }`}
-                />
-              </div>
-            </button>
-
-            {showHistorySection && (
-              <div className="px-3.5 sm:px-4 pb-4 pt-3 border-t border-[var(--theme-border)] dark:border-[#35105E]">
-                <HistoryReportTimeline
-                  entries={progressHistoryEntries}
-                  contextKey={activeTicket.id}
-                />
-              </div>
-            )}
-          </section>
         </div>
       </main>
 

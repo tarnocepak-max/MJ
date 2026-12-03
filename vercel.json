@@ -11,7 +11,7 @@
   },
   "headers": [
     {
-      "source": "/((?!api(?:/|$)|assets/|.*\\.(?:js|mjs|css|map|json|png|jpg|jpeg|gif|svg|ico|webp|woff2?)$).*)",
+      "source": "/((?!api(?:/|$)|assets/|mediapipe/|.*\\.(?:js|mjs|css|map|json|png|jpg|jpeg|gif|svg|ico|webp|woff2?|wasm|tflite)$).*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -44,6 +44,15 @@
           "value": "public, max-age=31536000, immutable"
         }
       ]
+    },
+    {
+      "source": "/mediapipe/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     }
   ],
   "rewrites": [
@@ -56,7 +65,7 @@
       "destination": "/api/index?__vercel_path=$1"
     },
     {
-      "source": "/((?!api(?:/|$)|assets/|.*\\.(?:js|mjs|css|map|json|png|jpg|jpeg|gif|svg|ico|webp|woff2?)$).*)",
+      "source": "/((?!api(?:/|$)|assets/|mediapipe/|.*\\.(?:js|mjs|css|map|json|png|jpg|jpeg|gif|svg|ico|webp|woff2?|wasm|tflite)$).*)",
       "destination": "/index.html"
     }
   ],

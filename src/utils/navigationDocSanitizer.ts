@@ -306,6 +306,15 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
           roles: ['super_admin', 'leader']
         };
       }
+      if (item.id === 'staff_attendance') {
+        return {
+          ...item,
+          label: item.label?.trim() || 'Absensi & Monitoring Staf',
+          icon: item.icon || 'UserCheck',
+          categoryId: 'system_admin',
+          roles: ['super_admin']
+        };
+      }
       if (item.id === 'report_data_wo') {
         const isLegacyReportCat =
           !rawCatLower ||
@@ -381,6 +390,20 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
       order: defaultInstallerMgmt?.order ?? 10,
       visible: true,
       roles: ['super_admin', 'leader']
+    });
+  }
+
+  if (!seen.has('staff_attendance')) {
+    seen.add('staff_attendance');
+    const defaultAttendance = DEFAULT_SUBMENU_BY_ID.get('staff_attendance');
+    cleaned.push({
+      id: 'staff_attendance',
+      label: defaultAttendance?.label || 'Absensi & Monitoring Staf',
+      icon: defaultAttendance?.icon || 'UserCheck',
+      categoryId: 'system_admin',
+      order: defaultAttendance?.order ?? 9,
+      visible: true,
+      roles: ['super_admin']
     });
   }
 
