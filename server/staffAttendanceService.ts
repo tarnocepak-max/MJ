@@ -12,14 +12,14 @@ import {
 // ==============================================================================
 // MORAJAWS STAFF ATTENDANCE & PRESENCE SERVICE
 // - Daily mandatory check-in (Asia/Jakarta WIB date, idempotent 1x/day per user)
-// - Selfie storage strictly in private bucket `morajaws-attendance`
+// - Selfie storage strictly in private bucket `staff-attendance-selfies`
 // - GPS coordinate validation (never fabricates coordinates, rejects 0,0)
 // - Lightweight presence heartbeat (`staff_presence`) independent of attendance
 // - Strict RBAC: Superadmin sees monitoring & all selfies; Staff sees own only
 // ==============================================================================
 
 export const ATTENDANCE_STORAGE_BUCKET =
-  (process.env.SUPABASE_ATTENDANCE_BUCKET || 'morajaws-attendance').trim() || 'morajaws-attendance';
+  (process.env.SUPABASE_ATTENDANCE_BUCKET || 'staff-attendance-selfies').trim() || 'staff-attendance-selfies';
 
 export const STAFF_PRESENCE_TIMEOUT_SECONDS = 150;
 export const STAFF_PRESENCE_WRITE_THROTTLE_MS = 45_000;
@@ -246,7 +246,7 @@ export function parseAndValidateSelfiePayload(params: {
 }
 
 /**
- * Generates owner-scoped storage object path inside private `morajaws-attendance` bucket:
+ * Generates owner-scoped storage object path inside private `staff-attendance-selfies` bucket:
  * `{user_id}/{attendance_date}/selfie_{timestamp}_{rand}{ext}`
  */
 export function buildAttendanceSelfieStoragePath(

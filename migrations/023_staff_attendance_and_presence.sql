@@ -5,7 +5,7 @@
 -- Features:
 --   1. public.staff_attendance : 1 verified daily check-in per staff (Asia/Jakarta WIB)
 --   2. public.staff_presence   : lightweight Online / Offline activity presence
---   3. storage.buckets / objects RLS for private selfie bucket 'morajaws-attendance'
+--   3. storage.buckets / objects RLS for private selfie bucket 'staff-attendance-selfies'
 -- =============================================================================
 
 BEGIN;
@@ -203,7 +203,7 @@ CREATE POLICY staff_presence_update_own
   );
 
 -- -----------------------------------------------------------------------------
--- 4. Private Supabase Storage Bucket & Policies ('morajaws-attendance')
+-- 4. Private Supabase Storage Bucket & Policies ('staff-attendance-selfies')
 -- -----------------------------------------------------------------------------
 DO $$
 BEGIN
@@ -214,8 +214,8 @@ BEGIN
   ) THEN
     INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
     VALUES (
-      'morajaws-attendance',
-      'morajaws-attendance',
+      'staff-attendance-selfies',
+      'staff-attendance-selfies',
       FALSE,
       5242880,
       ARRAY['image/jpeg', 'image/png', 'image/webp']
@@ -240,7 +240,7 @@ BEGIN
       FOR INSERT
       TO authenticated
       WITH CHECK (
-        bucket_id = 'morajaws-attendance'
+        bucket_id = 'staff-attendance-selfies'
         AND EXISTS (
           SELECT 1
           FROM public.users u
@@ -257,7 +257,7 @@ BEGIN
       FOR SELECT
       TO authenticated
       USING (
-        bucket_id = 'morajaws-attendance'
+        bucket_id = 'staff-attendance-selfies'
         AND EXISTS (
           SELECT 1
           FROM public.users u

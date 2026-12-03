@@ -7,9 +7,9 @@ const require = __moraCreateRequire(import.meta.url);
 import express from "express";
 import http from "http";
 import cookieParser from "cookie-parser";
-import path3 from "path";
-import fs3 from "fs";
-import crypto14 from "crypto";
+import path4 from "path";
+import fs4 from "fs";
+import crypto15 from "crypto";
 import { fileURLToPath } from "url";
 
 // server/supabaseClient.ts
@@ -697,7 +697,8 @@ var FORWARD_MIGRATIONS = [
   "020_enterprise_import_architecture.sql",
   "021_soft_delete_wo_number_partial_unique_index.sql",
   "022_centralized_deletion_management.sql",
-  "022_customer_merge_non_destructive.sql"
+  "022_customer_merge_non_destructive.sql",
+  "023_staff_attendance_and_presence.sql"
 ];
 var lastMigrationStatus = {
   databaseUrlConfigured: false,
@@ -16611,1060 +16612,10 @@ async function getScopedInstallerLocationHistory(viewer, targetInstallerId, limi
   return { success: true, history };
 }
 
-// server/sandbox/sandboxReplay.ts
-var MAX_REPLAY_PAGE_SIZE = 100;
-var SandboxReplayEngine = class _SandboxReplayEngine {
-  static getInstance() {
-    if (!_SandboxReplayEngine.instance) {
-      _SandboxReplayEngine.instance = new _SandboxReplayEngine();
-    }
-    return _SandboxReplayEngine.instance;
-  }
-  /**
-   * Parses Last-Event-ID header into numeric sequence and eventId
-   * Expected format: evt_<tx_commit_seq>_<event_id>
-   */
-  parseCursor(cursorHeader) {
-    if (!cursorHeader || typeof cursorHeader !== "string") {
-      return { seq: 0, isValid: true, isExpired: false };
-    }
-    const trimmed = cursorHeader.trim();
-    if (!trimmed.startsWith("evt_")) {
-      return { seq: 0, isValid: false, isExpired: false };
-    }
-    const parts = trimmed.split("_");
-    if (parts.length < 3) {
-      return { seq: 0, isValid: false, isExpired: false };
-    }
-    const seqNum = parseInt(parts[1], 10);
-    if (isNaN(seqNum) || seqNum < 0) {
-      return { seq: 0, isValid: false, isExpired: false };
-    }
-    const eventId = parts.slice(2).join("_");
-    return {
-      seq: seqNum,
-      eventId,
-      isValid: true,
-      isExpired: false
-    };
-  }
-  /**
-   * Executes paginated replay for a subscriber based on keyset cursor
-   */
-  executeReplayQuery(cursorHeader, pageSize = MAX_REPLAY_PAGE_SIZE, filterFn, simulateExpiredCursor = false) {
-    if (simulateExpiredCursor) {
-      return {
-        status: "SNAPSHOT_REQUIRED",
-        events: [],
-        hasMore: false,
-        nextCursor: null,
-        totalPageEvents: 0,
-        message: "Cursor Last-Event-ID telah melewati masa retensi (7 hari). Klien wajib melakukan full snapshot reload."
-      };
-    }
-    const parsed = this.parseCursor(cursorHeader);
-    if (!parsed.isValid) {
-      return {
-        status: "INVALID_CURSOR",
-        events: [],
-        hasMore: false,
-        nextCursor: null,
-        totalPageEvents: 0,
-        message: "Format cursor Last-Event-ID tidak valid."
-      };
-    }
-    const safeLimit = Math.min(Math.max(1, pageSize), MAX_REPLAY_PAGE_SIZE);
-    const queryRes = sandboxOutboxStore.queryReplayEvents(parsed.seq, safeLimit, filterFn);
-    return {
-      status: "OK",
-      events: queryRes.events,
-      hasMore: queryRes.hasMore,
-      nextCursor: queryRes.nextCursor,
-      totalPageEvents: queryRes.events.length
-    };
-  }
-  /**
-   * Simulates client-side pipeline with:
-   * 1. LRU Event ID cache
-   * 2. Aggregate state version guard
-   * 3. Cursor advancement only on page completion
-   */
-  simulateClientProcessing(events, clientState, failOnEventIndex) {
-    let processedCount = 0;
-    let droppedDuplicatesCount = 0;
-    let droppedStaleVersionsCount = 0;
-    let lastProcessedCursor = clientState.currentCursor;
-    for (let i = 0; i < events.length; i++) {
-      if (failOnEventIndex !== void 0 && i === failOnEventIndex) {
-        return {
-          processedCount,
-          droppedDuplicatesCount,
-          droppedStaleVersionsCount,
-          failedIndex: i,
-          cursorAdvancedTo: clientState.currentCursor,
-          // Remains at previous acknowledged position
-          success: false
-        };
-      }
-      const ev = events[i];
-      if (clientState.lruCache.has(ev.event_id)) {
-        droppedDuplicatesCount++;
-        continue;
-      }
-      const currentVer = clientState.aggregateVersions.get(ev.aggregate_id) || 0;
-      if (ev.event_version <= currentVer) {
-        droppedStaleVersionsCount++;
-        clientState.lruCache.add(ev.event_id);
-        continue;
-      }
-      clientState.lruCache.add(ev.event_id);
-      clientState.aggregateVersions.set(ev.aggregate_id, ev.event_version);
-      processedCount++;
-      lastProcessedCursor = `evt_${ev.tx_commit_seq}_${ev.event_id}`;
-    }
-    clientState.currentCursor = lastProcessedCursor;
-    return {
-      processedCount,
-      droppedDuplicatesCount,
-      droppedStaleVersionsCount,
-      cursorAdvancedTo: clientState.currentCursor,
-      success: true
-    };
-  }
-};
-var sandboxReplayEngine = SandboxReplayEngine.getInstance();
-
-// server/sandbox/sandboxAccessControl.ts
-var SandboxAccessController = class _SandboxAccessController {
-  static getInstance() {
-    if (!_SandboxAccessController.instance) {
-      _SandboxAccessController.instance = new _SandboxAccessController();
-    }
-    return _SandboxAccessController.instance;
-  }
-  /**
-   * Evaluates if a given event can be sent to a specific user connection.
-   * Strips sensitive data if event is a revocation / unassign notice.
-   */
-  evaluateEventForUser(user, event) {
-    if (!user.active) {
-      return {
-        isPermitted: false,
-        sanitizedPayload: null,
-        denialReason: "Akun dinonaktifkan.",
-        isEvictionTriggered: true
-      };
-    }
-    if (user.role === "super_admin" || user.role === "dispatch") {
-      return {
-        isPermitted: true,
-        sanitizedPayload: {
-          aggregateId: event.aggregate_id,
-          eventType: event.event_type,
-          ...event.payload
-        }
-      };
-    }
-    if (user.role === "leader") {
-      if (!user.contractorId) {
-        return { isPermitted: false, sanitizedPayload: null, denialReason: "Leader tidak memiliki afiliasi kontraktor." };
-      }
-      const matchContractor = event.contractor_id === user.contractorId;
-      const matchArea = !user.areaName || !event.area_name || event.area_name === user.areaName;
-      if (!matchContractor || !matchArea) {
-        return {
-          isPermitted: false,
-          sanitizedPayload: null,
-          denialReason: "Event berada di luar cakupan kontraktor atau area Leader."
-        };
-      }
-      return {
-        isPermitted: true,
-        sanitizedPayload: {
-          aggregateId: event.aggregate_id,
-          eventType: event.event_type,
-          ...event.payload
-        }
-      };
-    }
-    if (user.role === "installer") {
-      const matchInstallerUid = event.assigned_installer_id === user.uid;
-      if (!matchInstallerUid) {
-        return {
-          isPermitted: false,
-          sanitizedPayload: null,
-          denialReason: "Tiket tidak ditugaskan kepada User ID teknisi ini."
-        };
-      }
-      return {
-        isPermitted: true,
-        sanitizedPayload: {
-          aggregateId: event.aggregate_id,
-          eventType: event.event_type,
-          ...event.payload
-        }
-      };
-    }
-    return {
-      isPermitted: false,
-      sanitizedPayload: null,
-      denialReason: "Peran pengguna tidak dikenali atau tidak memiliki hak akses."
-    };
-  }
-  /**
-   * Generates sanitized minimal payload for reassignment or deletion notices
-   * to ensure no customer PII leaks to previously assigned staff
-   */
-  generateMinimalRevocationEvent(aggregateId, reason) {
-    return {
-      aggregate_id: aggregateId,
-      event_type: "TICKET_UNASSIGNED",
-      payload: {
-        woNumber: aggregateId,
-        reason: reason === "deleted_by_management" ? "Tiket telah dihapus oleh Super Admin." : reason === "reassigned_to_another_contractor" ? "Tiket dialihkan ke penugasan lain." : "Akses terhadap tiket telah dicabut.",
-        revokedAt: (/* @__PURE__ */ new Date()).toISOString()
-      }
-    };
-  }
-};
-var sandboxAccessController = SandboxAccessController.getInstance();
-
-// server/sandbox/sandboxRealtime.ts
-import { EventEmitter } from "events";
-var SandboxRealtimeCoordinator = class _SandboxRealtimeCoordinator {
-  constructor() {
-    // Inter-instance event bus simulating Supabase Realtime channel
-    this.brokerEmitter = new EventEmitter();
-    // Active SSE connections connected to this specific instance
-    this.activeConnections = /* @__PURE__ */ new Map();
-    // Persistent sequence cursor for this instance (persisted locally / database-backed)
-    this.lastPolledSeq = 0;
-    this.pollingTimer = null;
-    this.isBrokerConnected = true;
-    this.brokerEmitter.on("WAKE_UP_SIGNAL", (signal) => {
-      if (this.isBrokerConnected) {
-        this.drainNewEventsFromOutbox();
-      }
-    });
-  }
-  static getInstance() {
-    if (!_SandboxRealtimeCoordinator.instance) {
-      _SandboxRealtimeCoordinator.instance = new _SandboxRealtimeCoordinator();
-    }
-    return _SandboxRealtimeCoordinator.instance;
-  }
-  registerConnection(conn) {
-    this.activeConnections.set(conn.connectionId, conn);
-  }
-  unregisterConnection(connectionId) {
-    this.activeConnections.delete(connectionId);
-  }
-  setBrokerConnected(connected) {
-    this.isBrokerConnected = connected;
-  }
-  /**
-   * Broadcasts wake-up signal across instances (Simulating Supabase Realtime channel)
-   */
-  broadcastWakeUpSignal(maxSeq, sourceInstance = "instance_local") {
-    if (this.isBrokerConnected) {
-      this.brokerEmitter.emit("WAKE_UP_SIGNAL", { sourceInstance, maxSeq });
-    }
-  }
-  /**
-   * Reads new events from Outbox database starting from lastPolledSeq
-   * Evaluates server-side scoping for every connected subscriber
-   * Zero RAM cache dependency: Source of truth is solely the database outbox rows
-   */
-  async drainNewEventsFromOutbox() {
-    const replayRes = sandboxOutboxStore.queryReplayEvents(this.lastPolledSeq, 100);
-    const events = replayRes.events;
-    if (events.length === 0) {
-      return { eventsFound: 0, deliveredCount: 0, droppedCount: 0 };
-    }
-    let totalDelivered = 0;
-    let totalDropped = 0;
-    for (const event of events) {
-      if (event.tx_commit_seq > this.lastPolledSeq) {
-        this.lastPolledSeq = event.tx_commit_seq;
-      }
-      for (const conn of this.activeConnections.values()) {
-        const evalRes = sandboxAccessController.evaluateEventForUser(conn.user, event);
-        if (evalRes.isEvictionTriggered) {
-          conn.closeCallback("Sesi ditutup: Akun Anda dinonaktifkan.");
-          this.activeConnections.delete(conn.connectionId);
-          continue;
-        }
-        if (evalRes.isPermitted) {
-          const sseString = `id: evt_${event.tx_commit_seq}_${event.event_id}
-event: ${event.event_type}
-data: ${JSON.stringify(evalRes.sanitizedPayload)}
-
-`;
-          const written = conn.writeCallback(sseString);
-          if (written) {
-            conn.deliveredCount++;
-            conn.lastAcknowledgedSeq = event.tx_commit_seq;
-            totalDelivered++;
-          }
-        } else {
-          conn.droppedCount++;
-          totalDropped++;
-        }
-      }
-    }
-    return {
-      eventsFound: events.length,
-      deliveredCount: totalDelivered,
-      droppedCount: totalDropped
-    };
-  }
-  /**
-   * Starts periodic polling safety-net (e.g. every 3 seconds)
-   * Guaranteed to catch any events missed due to broker disconnect or restart
-   */
-  startPollingSafetyNet(intervalMs = 3e3) {
-    if (this.pollingTimer) return;
-    this.pollingTimer = setInterval(() => {
-      this.drainNewEventsFromOutbox();
-    }, intervalMs);
-    if (typeof this.pollingTimer.unref === "function") {
-      this.pollingTimer.unref();
-    }
-  }
-  stopPollingSafetyNet() {
-    if (this.pollingTimer) {
-      clearInterval(this.pollingTimer);
-      this.pollingTimer = null;
-    }
-  }
-  resetCoordinatorState() {
-    this.activeConnections.clear();
-    this.lastPolledSeq = 0;
-    this.isBrokerConnected = true;
-    this.stopPollingSafetyNet();
-  }
-  getActiveConnectionCount() {
-    return this.activeConnections.size;
-  }
-};
-var sandboxRealtimeCoordinator = SandboxRealtimeCoordinator.getInstance();
-
-// server/sandbox/sandboxTestRunner.ts
-var SandboxChaosTestRunner = class {
-  constructor() {
-    this.results = [];
-  }
-  resetAllSandboxState() {
-    sandboxJournalEngine.clearSandboxState();
-    sandboxOutboxStore.clearSandboxState();
-    sandboxRealtimeCoordinator.resetCoordinatorState();
-  }
-  async runAllTests() {
-    this.results = [];
-    await this.test01_FiftyConcurrentMutations();
-    await this.test02_RetryIdenticalRequest();
-    await this.test03_SupabaseTimeoutFault();
-    await this.test04_JournalBatchValidationFault();
-    await this.test05_WorkerRestartRecovery();
-    await this.test06_TwoConcurrentWorkersLease();
-    await this.test07_LeaseExpirationRecovery();
-    await this.test08_WebSocketDisconnectAndPollingFallback();
-    await this.test09_SseReconnectMidStream();
-    await this.test10_ReplayPagination350Events();
-    await this.test11_LateArrivingEventOrdering();
-    await this.test12_ExpiredCursorSnapshotFallback();
-    await this.test13_CrossContractorAccessIsolation();
-    await this.test14_CrossAreaAccessIsolation();
-    await this.test15_CrossInstallerUidAccessIsolation();
-    await this.test16_MidStreamAccountRevocation();
-    const passedCount = this.results.filter((r) => r.passed).length;
-    const failedCount = this.results.filter((r) => !r.passed).length;
-    return {
-      totalTests: this.results.length,
-      passedCount,
-      failedCount,
-      results: this.results
-    };
-  }
-  // 1. 50 mutasi dummy secara bersamaan (Concurrency Test)
-  async test01_FiftyConcurrentMutations() {
-    this.resetAllSandboxState();
-    const promises = [];
-    for (let i = 1; i <= 50; i++) {
-      promises.push(
-        sandboxJournalEngine.commitAtomicMutation({
-          aggregateId: `WO-SANDBOX-CONCUR-${i}`,
-          eventType: "WO_CREATED",
-          eventVersion: 1,
-          actorUid: "actor_superadmin",
-          actorRole: "super_admin",
-          payload: { ticketCategory: "New Install", remarks: `Concurrent mutation #${i}` }
-        })
-      );
-    }
-    const commitResults = await Promise.all(promises);
-    const worker = new SandboxRecoveryWorker("worker_test_1");
-    const workerRes = await worker.runCycle();
-    const created = 50;
-    const ingested = sandboxOutboxStore.getRowCount();
-    const processed = workerRes.outboxPublished;
-    const lost = created - ingested;
-    const passed = ingested === 50 && processed === 50 && lost === 0;
-    this.results.push({
-      testId: 1,
-      testName: "50 Mutasi Dummy Bersamaan (Concurrency)",
-      initialCondition: "Koleksi jurnal dan outbox kosong. 50 mutasi dikirim serentak.",
-      eventsCreated: created,
-      eventsIngested: ingested,
-      eventsProcessed: processed,
-      duplicatesDetected: 0,
-      eventsLost: lost,
-      accessIsolationResult: "N/A (Ingestion only)",
-      passed,
-      details: passed ? "Semua 50 mutasi tersimpan di jurnal dan disinkronkan ke outbox tanpa race condition." : `Gagal: ${lost} event hilang.`
-    });
-  }
-  // 2. Retry request yang sama (Idempotency Test)
-  async test02_RetryIdenticalRequest() {
-    this.resetAllSandboxState();
-    const mutationId = "mut_fixed_idempotency_123";
-    const aggregateId = "WO-SANDBOX-RETRY-01";
-    const res1 = await sandboxJournalEngine.commitAtomicMutation({
-      mutationId,
-      aggregateId,
-      eventType: "WO_STATUS_UPDATED",
-      eventVersion: 2,
-      actorUid: "actor_tech_1",
-      actorRole: "installer",
-      payload: { statusWOInstaller: "On Site" }
-    });
-    const res2 = await sandboxJournalEngine.commitAtomicMutation({
-      mutationId,
-      aggregateId,
-      eventType: "WO_STATUS_UPDATED",
-      eventVersion: 2,
-      actorUid: "actor_tech_1",
-      actorRole: "installer",
-      payload: { statusWOInstaller: "On Site" }
-    });
-    const worker = new SandboxRecoveryWorker("worker_test_2");
-    await worker.runCycle();
-    await worker.runCycle();
-    const totalJournals = sandboxJournalEngine.countTotalJournals();
-    const totalOutbox = sandboxOutboxStore.getRowCount();
-    const passed = totalJournals === 1 && totalOutbox === 1 && res2.isDuplicateRetry === true;
-    this.results.push({
-      testId: 2,
-      testName: "Retry Request yang Sama (Idempotency)",
-      initialCondition: "Pengiriman 2 kali request dengan mutationId identik.",
-      eventsCreated: 2,
-      eventsIngested: totalOutbox,
-      eventsProcessed: totalOutbox,
-      duplicatesDetected: 1,
-      eventsLost: 0,
-      accessIsolationResult: "N/A (Idempotent Deduplication)",
-      passed,
-      details: passed ? "Retry terdeteksi aman; journalId deterministik mencegah pembuatan duplikasi di Durable Journal dan Supabase Outbox." : `Gagal: Ditemukan ${totalOutbox} baris outbox untuk request yang sama.`
-    });
-  }
-  // 3. Supabase timeout (Fault Injection Test)
-  async test03_SupabaseTimeoutFault() {
-    this.resetAllSandboxState();
-    const aggregateId = "WO-SANDBOX-FAULT-01";
-    await sandboxJournalEngine.commitAtomicMutation({
-      aggregateId,
-      eventType: "WO_CREATED",
-      eventVersion: 1,
-      actorUid: "actor_admin",
-      actorRole: "super_admin",
-      payload: { customerName: "Budi Test" }
-    });
-    const pendingBefore = sandboxJournalEngine.countPendingJournals();
-    const originalIngest = sandboxOutboxStore.ingestJournalEvent.bind(sandboxOutboxStore);
-    sandboxOutboxStore.ingestJournalEvent = async () => {
-      throw new Error("Supabase network timeout (504 Gateway Timeout)");
-    };
-    const worker = new SandboxRecoveryWorker("worker_timeout");
-    const cycle1 = await worker.runCycle();
-    sandboxOutboxStore.ingestJournalEvent = originalIngest;
-    const pendingAfterFailure = sandboxJournalEngine.countPendingJournals();
-    const cycle2 = await worker.runCycle();
-    const pendingAfterRecovery = sandboxJournalEngine.countPendingJournals();
-    const outboxCount = sandboxOutboxStore.getRowCount();
-    const passed = pendingBefore === 1 && pendingAfterFailure === 1 && pendingAfterRecovery === 0 && outboxCount === 1 && cycle1.failedCount === 1;
-    this.results.push({
-      testId: 3,
-      testName: "Supabase Timeout & Crash Simulation",
-      initialCondition: "Koneksi Supabase disimulasikan putus (504 Timeout) saat drain.",
-      eventsCreated: 1,
-      eventsIngested: outboxCount,
-      eventsProcessed: outboxCount,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "Durable Journal Resilient",
-      passed,
-      details: passed ? "Jurnal tetap tersimpan aman di Durable Journal saat Supabase timeout; otomatis disinkronkan saat koneksi pulih." : "Gagal: Event hilang saat timeout."
-    });
-  }
-  // 4. Durable journal batch validation failure (Fault Injection Test)
-  async test04_JournalBatchValidationFault() {
-    this.resetAllSandboxState();
-    let batchFailed = false;
-    try {
-      await sandboxJournalEngine.commitAtomicMutation({
-        aggregateId: "INVALID-PREFIX-01",
-        // Violates sandbox security boundary
-        eventType: "WO_CREATED",
-        eventVersion: 1,
-        actorUid: "actor_tester",
-        actorRole: "super_admin",
-        payload: {}
-      });
-    } catch (err) {
-      batchFailed = true;
-    }
-    const journalCount = sandboxJournalEngine.countTotalJournals();
-    const outboxCount = sandboxOutboxStore.getRowCount();
-    const passed = batchFailed && journalCount === 0 && outboxCount === 0;
-    this.results.push({
-      testId: 4,
-      testName: "Transactional Journal Batch Failure Safety",
-      initialCondition: "Simulasi kegagalan validasi / timeout pada batch Durable Journal.",
-      eventsCreated: 0,
-      eventsIngested: outboxCount,
-      eventsProcessed: 0,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "Fail-fast (No partial state)",
-      passed,
-      details: passed ? "Atomic batch fail-fast: Jika Durable Journal gagal, tidak ada baris sampah yang ditulis ke Supabase Outbox." : "Gagal: Menulis data tidak lengkap."
-    });
-  }
-  // 5. Worker restart (Durable Recovery Test)
-  async test05_WorkerRestartRecovery() {
-    this.resetAllSandboxState();
-    for (let i = 1; i <= 10; i++) {
-      await sandboxJournalEngine.commitAtomicMutation({
-        aggregateId: `WO-SANDBOX-RESTART-${i}`,
-        eventType: "WO_STATUS_UPDATED",
-        eventVersion: i,
-        actorUid: "actor_tech",
-        actorRole: "installer",
-        payload: { progress: `${i * 10}%` }
-      });
-    }
-    const worker1 = new SandboxRecoveryWorker("worker_crashed_inst_1");
-    await worker1.drainJournalsToOutbox(10);
-    const worker2 = new SandboxRecoveryWorker("worker_cold_start_inst_2");
-    const worker2Res = await worker2.runCycle();
-    const totalOutbox = sandboxOutboxStore.getRowCount();
-    const published = sandboxOutboxStore.getPublishedCount();
-    const passed = totalOutbox === 10 && published === 10;
-    this.results.push({
-      testId: 5,
-      testName: "Cloud Run Worker Restart Recovery",
-      initialCondition: "Worker 1 mati saat pemrosesan; Worker 2 baru menyala pada container baru.",
-      eventsCreated: 10,
-      eventsIngested: totalOutbox,
-      eventsProcessed: published,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "Persistent State Recovery",
-      passed,
-      details: passed ? "Worker baru menyala langsung melanjutkan tugas dari disk outbox tanpa kehilangan 1 pun event." : "Gagal memulihkan antrean setelah restart."
-    });
-  }
-  // 6. Dua worker bersamaan (Distributed Lease & Concurrency Test)
-  async test06_TwoConcurrentWorkersLease() {
-    this.resetAllSandboxState();
-    for (let i = 1; i <= 20; i++) {
-      await sandboxJournalEngine.commitAtomicMutation({
-        aggregateId: `WO-SANDBOX-LEASE-${i}`,
-        eventType: "WO_CREATED",
-        eventVersion: 1,
-        actorUid: "actor_admin",
-        actorRole: "super_admin",
-        payload: { idx: i }
-      });
-    }
-    const workerA = new SandboxRecoveryWorker("worker_alpha", 1e4);
-    const workerB = new SandboxRecoveryWorker("worker_beta", 1e4);
-    await Promise.all([workerA.drainJournalsToOutbox(20), workerB.drainJournalsToOutbox(20)]);
-    const [resA, resB] = await Promise.all([workerA.processOutboxBatch(15), workerB.processOutboxBatch(15)]);
-    const totalPublished = resA.publishedCount + resB.publishedCount;
-    const totalOutbox = sandboxOutboxStore.getRowCount();
-    const passed = totalOutbox === 20 && totalPublished === 20;
-    this.results.push({
-      testId: 6,
-      testName: "Dua Worker Bersamaan (Atomic SKIP LOCKED)",
-      initialCondition: "Dua instance worker Cloud Run membaca antrean outbox secara serentak.",
-      eventsCreated: 20,
-      eventsIngested: totalOutbox,
-      eventsProcessed: totalPublished,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "Non-colliding Lease Isolation",
-      passed,
-      details: passed ? `Worker Alpha memproses ${resA.publishedCount} baris, Worker Beta memproses ${resB.publishedCount} baris. Total 20 baris tuntas tanpa tabrakan.` : "Gagal: Terjadi tabrakan atau duplikasi pemrosesan antrean."
-    });
-  }
-  // 7. Lease kedaluwarsa (Lease Expiration & Re-acquisition Test)
-  async test07_LeaseExpirationRecovery() {
-    this.resetAllSandboxState();
-    await sandboxJournalEngine.commitAtomicMutation({
-      aggregateId: "WO-SANDBOX-EXPIRE-01",
-      eventType: "WO_STATUS_UPDATED",
-      eventVersion: 1,
-      actorUid: "actor_test",
-      actorRole: "super_admin",
-      payload: { state: "test" }
-    });
-    const workerA = new SandboxRecoveryWorker("worker_will_die", 100);
-    await workerA.drainJournalsToOutbox(1);
-    const claimedByA = await sandboxOutboxStore.claimPendingEventsWithLease("worker_will_die", 1, 100);
-    await new Promise((r) => setTimeout(r, 150));
-    const workerB = new SandboxRecoveryWorker("worker_rescuer", 1e4);
-    const claimedByB = await sandboxOutboxStore.claimPendingEventsWithLease("worker_rescuer", 1, 1e4);
-    const ackB = await sandboxOutboxStore.acknowledgeEventDelivery(claimedByB[0].id, "worker_rescuer");
-    const passed = claimedByA.length === 1 && claimedByB.length === 1 && ackB === true;
-    this.results.push({
-      testId: 7,
-      testName: "Lease Kedaluwarsa & Re-acquisition",
-      initialCondition: "Worker A mengklaim baris lalu mati; lease 100ms kedaluwarsa.",
-      eventsCreated: 1,
-      eventsIngested: 1,
-      eventsProcessed: 1,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "Auto Failover via Lease Expiry",
-      passed,
-      details: passed ? "Worker B berhasil mengambil alih baris yang ditinggalkan Worker A setelah lease habis." : "Gagal merebut kembali lease kedaluwarsa."
-    });
-  }
-  // 8. WebSocket disconnect (Broker Disconnect & Polling Fallback Test)
-  async test08_WebSocketDisconnectAndPollingFallback() {
-    this.resetAllSandboxState();
-    let deliveredViaPolling = 0;
-    const testConnection = {
-      connectionId: "conn_test_poll",
-      user: {
-        uid: "user_admin",
-        name: "Admin Tester",
-        role: "super_admin",
-        active: true,
-        lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
-      },
-      lastAcknowledgedSeq: 0,
-      isAlive: true,
-      connectedAt: (/* @__PURE__ */ new Date()).toISOString(),
-      deliveredCount: 0,
-      droppedCount: 0,
-      writeCallback: (chunk) => {
-        if (chunk.includes("WO-SANDBOX-POLL-01")) deliveredViaPolling++;
-        return true;
-      },
-      closeCallback: () => {
-      }
-    };
-    sandboxRealtimeCoordinator.registerConnection(testConnection);
-    await sandboxJournalEngine.commitAtomicMutation({
-      aggregateId: "WO-SANDBOX-POLL-01",
-      eventType: "WO_CREATED",
-      eventVersion: 1,
-      actorUid: "user_admin",
-      actorRole: "super_admin",
-      payload: { notes: "Polling test" }
-    });
-    const worker = new SandboxRecoveryWorker("worker_poll");
-    await worker.drainJournalsToOutbox(1);
-    sandboxRealtimeCoordinator.setBrokerConnected(false);
-    sandboxRealtimeCoordinator.broadcastWakeUpSignal(1);
-    const drainRes = await sandboxRealtimeCoordinator.drainNewEventsFromOutbox();
-    const passed = drainRes.eventsFound === 1 && deliveredViaPolling === 1;
-    this.results.push({
-      testId: 8,
-      testName: "WebSocket Disconnect & Polling Fallback",
-      initialCondition: "Koneksi broker WebSocket terputus; sinyal wake-up hilang.",
-      eventsCreated: 1,
-      eventsIngested: 1,
-      eventsProcessed: deliveredViaPolling,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "Polling Safety-Net Resilient",
-      passed,
-      details: passed ? "Database polling safety-net berhasil mengambil dan mengirimkan event meskipun broker terputus." : "Gagal: Event hilang saat broker mati."
-    });
-  }
-  // 9. SSE reconnect (Client Reconnect & Keyset Cursor Test)
-  async test09_SseReconnectMidStream() {
-    this.resetAllSandboxState();
-    for (let i = 1; i <= 5; i++) {
-      await sandboxJournalEngine.commitAtomicMutation({
-        aggregateId: `WO-SANDBOX-RECON-${i}`,
-        eventType: "WO_STATUS_UPDATED",
-        eventVersion: i,
-        actorUid: "user_admin",
-        actorRole: "super_admin",
-        payload: { step: i }
-      });
-    }
-    const worker = new SandboxRecoveryWorker("worker_recon");
-    await worker.drainJournalsToOutbox(5);
-    const clientState = {
-      lruCache: /* @__PURE__ */ new Set(),
-      aggregateVersions: /* @__PURE__ */ new Map(),
-      currentCursor: null
-    };
-    const page1 = sandboxReplayEngine.executeReplayQuery(void 0, 2);
-    sandboxReplayEngine.simulateClientProcessing(page1.events, clientState);
-    const lastCursor = clientState.currentCursor;
-    const reconnectPage = sandboxReplayEngine.executeReplayQuery(lastCursor || void 0, 10);
-    const reconProcess = sandboxReplayEngine.simulateClientProcessing(reconnectPage.events, clientState);
-    const totalReceived = 2 + reconProcess.processedCount;
-    const passed = totalReceived === 5 && reconProcess.droppedDuplicatesCount === 0;
-    this.results.push({
-      testId: 9,
-      testName: "SSE Reconnect dengan Last-Event-ID",
-      initialCondition: "Klien menerima 2 event, soket putus, lalu reconnect dengan cursor seq 2.",
-      eventsCreated: 5,
-      eventsIngested: 5,
-      eventsProcessed: totalReceived,
-      duplicatesDetected: reconProcess.droppedDuplicatesCount,
-      eventsLost: 0,
-      accessIsolationResult: "Clean Keyset Replay",
-      passed,
-      details: passed ? "Klien melanjutkan stream secara tepat dari event ke-3 hingga ke-5 tanpa kehilangan event." : `Gagal: Total diterima ${totalReceived}/5.`
-    });
-  }
-  // 10. Replay pagination (350 event dengan batas 100/halaman)
-  async test10_ReplayPagination350Events() {
-    this.resetAllSandboxState();
-    const totalToGenerate = 350;
-    for (let i = 1; i <= totalToGenerate; i++) {
-      await sandboxJournalEngine.commitAtomicMutation({
-        aggregateId: `WO-SANDBOX-PAG-${i}`,
-        eventType: "WO_CREATED",
-        eventVersion: 1,
-        actorUid: "user_admin",
-        actorRole: "super_admin",
-        payload: { index: i }
-      });
-    }
-    const worker = new SandboxRecoveryWorker("worker_pag");
-    await worker.drainJournalsToOutbox(totalToGenerate);
-    const clientState = {
-      lruCache: /* @__PURE__ */ new Set(),
-      aggregateVersions: /* @__PURE__ */ new Map(),
-      currentCursor: null
-    };
-    let totalProcessed = 0;
-    let pageCount = 0;
-    let currentCursor = void 0;
-    let hasMore = true;
-    while (hasMore) {
-      pageCount++;
-      const pageRes = sandboxReplayEngine.executeReplayQuery(currentCursor, 100);
-      const procRes = sandboxReplayEngine.simulateClientProcessing(pageRes.events, clientState);
-      totalProcessed += procRes.processedCount;
-      hasMore = pageRes.hasMore;
-      currentCursor = pageRes.nextCursor || void 0;
-      if (pageCount > 10) break;
-    }
-    const passed = totalProcessed === 350 && pageCount === 4;
-    this.results.push({
-      testId: 10,
-      testName: "Replay Pagination 350 Event (Keyset N+1)",
-      initialCondition: "350 event di outbox. Klien mengambil dengan limit 100 event per halaman.",
-      eventsCreated: 350,
-      eventsIngested: 350,
-      eventsProcessed: totalProcessed,
-      duplicatesDetected: 0,
-      eventsLost: 350 - totalProcessed,
-      accessIsolationResult: "4 Pages Clean Traversal",
-      passed,
-      details: passed ? "350 event dipaginasi dalam 4 halaman (100, 100, 100, 50) tuntas tanpa skipping." : `Gagal: Diproses ${totalProcessed}/350 event dalam ${pageCount} halaman.`
-    });
-  }
-  // 11. Event terlambat masuk (Late-arriving Event & Ingestion Timestamp Test)
-  async test11_LateArrivingEventOrdering() {
-    this.resetAllSandboxState();
-    await sandboxJournalEngine.commitAtomicMutation({
-      aggregateId: "WO-SANDBOX-LATE-01",
-      eventType: "WO_CREATED",
-      eventVersion: 1,
-      actorUid: "user_admin",
-      actorRole: "super_admin",
-      payload: { title: "First" },
-      timestamp: "2026-11-03T07:00:00Z"
-    });
-    await sandboxJournalEngine.commitAtomicMutation({
-      aggregateId: "WO-SANDBOX-LATE-02",
-      eventType: "WO_CREATED",
-      eventVersion: 1,
-      actorUid: "user_admin",
-      actorRole: "super_admin",
-      payload: { title: "Second" },
-      timestamp: "2026-11-03T07:05:00Z"
-    });
-    const worker = new SandboxRecoveryWorker("worker_late");
-    await worker.drainJournalsToOutbox(2);
-    const queryRes = sandboxReplayEngine.executeReplayQuery(void 0, 10);
-    const seqOrder = queryRes.events.map((e) => e.tx_commit_seq);
-    const passed = seqOrder.length === 2 && seqOrder[0] < seqOrder[1];
-    this.results.push({
-      testId: 11,
-      testName: "Late-Arriving Event Ingestion Ordering",
-      initialCondition: "Event dengan timestamp mutasi berbeda masuk ke Outbox.",
-      eventsCreated: 2,
-      eventsIngested: 2,
-      eventsProcessed: 2,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "Monotonic Commit Sequence",
-      passed,
-      details: passed ? "Urutan replay dikunci oleh tx_commit_seq ingestion outbox, bukan timestamp mutasi klien." : "Gagal mengurutkan event terlambat."
-    });
-  }
-  // 12. Cursor kedaluwarsa (Snapshot Fallback Test)
-  async test12_ExpiredCursorSnapshotFallback() {
-    this.resetAllSandboxState();
-    const res = sandboxReplayEngine.executeReplayQuery("evt_99999_expired_id", 100, void 0, true);
-    const passed = res.status === "SNAPSHOT_REQUIRED" && res.events.length === 0;
-    this.results.push({
-      testId: 12,
-      testName: "Expired Cursor (>7 Hari) Snapshot Fallback",
-      initialCondition: "Klien mengirim Last-Event-ID yang sudah melewati masa retensi 7 hari.",
-      eventsCreated: 0,
-      eventsIngested: 0,
-      eventsProcessed: 0,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "SNAPSHOT_REQUIRED Signal Dispatched",
-      passed,
-      details: passed ? "Backend menolak kursor kedaluwarsa dan menginstruksikan klien melakukan full snapshot reload." : "Gagal menangani kursor kedaluwarsa."
-    });
-  }
-  // 13. Cross-contractor access (Multi-Tenant Isolation Test)
-  async test13_CrossContractorAccessIsolation() {
-    this.resetAllSandboxState();
-    const eventForMjs = {
-      id: "row_mjs_01",
-      journal_id: "jrn_mjs_01",
-      event_id: "evt_mjs_01",
-      aggregate_id: "WO-SANDBOX-MJS-01",
-      event_type: "WO_ASSIGNED",
-      event_version: 1,
-      actor_uid: "admin_1",
-      actor_role: "super_admin",
-      contractor_id: "c-mjs",
-      area_name: "Jakarta Selatan",
-      assigned_installer_id: "tech_mjs_1",
-      payload: { customerName: "Pelanggan MJS", phone: "0812998811" },
-      created_at: (/* @__PURE__ */ new Date()).toISOString(),
-      ingested_at: (/* @__PURE__ */ new Date()).toISOString(),
-      tx_commit_seq: 1,
-      delivery_status: "published",
-      locked_by: null,
-      locked_until: null,
-      retry_count: 0
-    };
-    const leaderKcs = {
-      uid: "u-leader-kcs",
-      name: "Dedi (Leader KCS)",
-      role: "leader",
-      contractorId: "c-kcs",
-      // DIFFERENT CONTRACTOR!
-      areaName: "Jakarta Barat",
-      active: true,
-      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const leaderMjs = {
-      uid: "u-leader-mjs",
-      name: "Hendra (Leader MJS)",
-      role: "leader",
-      contractorId: "c-mjs",
-      // MATCHING CONTRACTOR!
-      areaName: "Jakarta Selatan",
-      active: true,
-      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const evalKcs = sandboxAccessController.evaluateEventForUser(leaderKcs, eventForMjs);
-    const evalMjs = sandboxAccessController.evaluateEventForUser(leaderMjs, eventForMjs);
-    const passed = evalKcs.isPermitted === false && evalMjs.isPermitted === true;
-    this.results.push({
-      testId: 13,
-      testName: "Cross-Contractor Data Isolation",
-      initialCondition: "Event milik PT MJS (c-mjs) dievaluasi terhadap Leader KCS (c-kcs).",
-      eventsCreated: 1,
-      eventsIngested: 1,
-      eventsProcessed: 1,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "100% Blocked (No Leakage)",
-      passed,
-      details: passed ? "Leader KCS DITOLAK mengakses tiket milik MJS; Leader MJS DIIZINKAN secara sah." : "CRITICAL SECURITY FAILURE: Tiket bocor ke kontraktor lain!"
-    });
-  }
-  // 14. Cross-area access (Area Isolation Test)
-  async test14_CrossAreaAccessIsolation() {
-    this.resetAllSandboxState();
-    const eventAreaJaksel = {
-      id: "row_area_01",
-      journal_id: "jrn_area_01",
-      event_id: "evt_area_01",
-      aggregate_id: "WO-SANDBOX-AREA-01",
-      event_type: "WO_CREATED",
-      event_version: 1,
-      actor_uid: "admin_1",
-      actor_role: "super_admin",
-      contractor_id: "c-mjs",
-      area_name: "Jakarta Selatan",
-      assigned_installer_id: null,
-      payload: { cluster: "Cilandak" },
-      created_at: (/* @__PURE__ */ new Date()).toISOString(),
-      ingested_at: (/* @__PURE__ */ new Date()).toISOString(),
-      tx_commit_seq: 1,
-      delivery_status: "published",
-      locked_by: null,
-      locked_until: null,
-      retry_count: 0
-    };
-    const leaderDepok = {
-      uid: "u-leader-depok",
-      name: "Leader Depok",
-      role: "leader",
-      contractorId: "c-mjs",
-      areaName: "Depok",
-      // DIFFERENT AREA
-      active: true,
-      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const evalDepok = sandboxAccessController.evaluateEventForUser(leaderDepok, eventAreaJaksel);
-    const passed = evalDepok.isPermitted === false;
-    this.results.push({
-      testId: 14,
-      testName: "Cross-Area Data Isolation",
-      initialCondition: "Event Area Jakarta Selatan dievaluasi terhadap Leader Area Depok.",
-      eventsCreated: 1,
-      eventsIngested: 1,
-      eventsProcessed: 0,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "100% Blocked by Area Guard",
-      passed,
-      details: passed ? "Leader Depok ditolak menerima event wilayah Jakarta Selatan." : "Gagal: Event bocor lintas area."
-    });
-  }
-  // 15. Cross-installer access (Installer User ID Isolation Test)
-  async test15_CrossInstallerUidAccessIsolation() {
-    this.resetAllSandboxState();
-    const eventForInstallerBudi = {
-      id: "row_inst_01",
-      journal_id: "jrn_inst_01",
-      event_id: "evt_inst_01",
-      aggregate_id: "WO-SANDBOX-TECH-01",
-      event_type: "WO_ASSIGNED",
-      event_version: 1,
-      actor_uid: "admin_1",
-      actor_role: "super_admin",
-      contractor_id: "c-mjs",
-      area_name: "Jakarta Selatan",
-      assigned_installer_id: "uid_budi_123",
-      // ASSIGNED TO BUDI
-      payload: { woNumber: "WO-SANDBOX-TECH-01", customerName: "Ibu Rahma" },
-      created_at: (/* @__PURE__ */ new Date()).toISOString(),
-      ingested_at: (/* @__PURE__ */ new Date()).toISOString(),
-      tx_commit_seq: 1,
-      delivery_status: "published",
-      locked_by: null,
-      locked_until: null,
-      retry_count: 0
-    };
-    const installerAndi = {
-      uid: "uid_andi_456",
-      // DIFFERENT UID!
-      name: "Andi Saputra",
-      role: "installer",
-      active: true,
-      contractorId: "c-mjs",
-      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const installerBudi = {
-      uid: "uid_budi_123",
-      // MATCHING UID!
-      name: "Budi Santoso",
-      role: "installer",
-      active: true,
-      contractorId: "c-mjs",
-      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const evalAndi = sandboxAccessController.evaluateEventForUser(installerAndi, eventForInstallerBudi);
-    const evalBudi = sandboxAccessController.evaluateEventForUser(installerBudi, eventForInstallerBudi);
-    const passed = evalAndi.isPermitted === false && evalBudi.isPermitted === true;
-    this.results.push({
-      testId: 15,
-      testName: "Cross-Installer User ID Isolation",
-      initialCondition: "Tiket ditugaskan ke User ID Budi, dievaluasi terhadap Installer Andi.",
-      eventsCreated: 1,
-      eventsIngested: 1,
-      eventsProcessed: 1,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "100% Enforced via MoraJaws User ID",
-      passed,
-      details: passed ? "Installer Andi ditolak melihat WO milik Budi; Installer Budi diizinkan secara sah melalui User ID." : "CRITICAL SECURITY FAILURE: Tiket teknisi bocor ke teknisi lain!"
-    });
-  }
-  // 16. Account revocation (Mid-Stream Dynamic Eviction Test)
-  async test16_MidStreamAccountRevocation() {
-    this.resetAllSandboxState();
-    const dummyEvent = {
-      id: "row_rev_01",
-      journal_id: "jrn_rev_01",
-      event_id: "evt_rev_01",
-      aggregate_id: "WO-SANDBOX-REV-01",
-      event_type: "WO_STATUS_UPDATED",
-      event_version: 1,
-      actor_uid: "admin_1",
-      actor_role: "super_admin",
-      contractor_id: "c-mjs",
-      area_name: "Jakarta Selatan",
-      assigned_installer_id: "uid_deactivated_user",
-      payload: { status: "On Site" },
-      created_at: (/* @__PURE__ */ new Date()).toISOString(),
-      ingested_at: (/* @__PURE__ */ new Date()).toISOString(),
-      tx_commit_seq: 1,
-      delivery_status: "published",
-      locked_by: null,
-      locked_until: null,
-      retry_count: 0
-    };
-    const deactivatedUser = {
-      uid: "uid_deactivated_user",
-      name: "Staff Nonaktif",
-      role: "installer",
-      active: false,
-      // DEACTIVATED!
-      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    const evalResult = sandboxAccessController.evaluateEventForUser(deactivatedUser, dummyEvent);
-    const passed = evalResult.isPermitted === false && evalResult.isEvictionTriggered === true;
-    this.results.push({
-      testId: 16,
-      testName: "Mid-Stream Dynamic Account Eviction",
-      initialCondition: "Akun staf dinonaktifkan (active = false) saat soket SSE sedang terhubung.",
-      eventsCreated: 1,
-      eventsIngested: 1,
-      eventsProcessed: 0,
-      duplicatesDetected: 0,
-      eventsLost: 0,
-      accessIsolationResult: "Immediate Eviction Triggered",
-      passed,
-      details: passed ? "Backend langsung memicu isEvictionTriggered: true untuk memutuskan koneksi seketika." : "Gagal memutus akses akun nonaktif."
-    });
-  }
-};
-var sandboxChaosTestRunner = new SandboxChaosTestRunner();
+// server/staffAttendanceService.ts
+import path3 from "path";
+import fs3 from "fs";
+import crypto10 from "crypto";
 
 // server/supabaseStorage.ts
 import path2 from "path";
@@ -18820,8 +17771,1866 @@ async function inspectStorageOrphans(trackedPaths = [], bucket = MORAJAWS_STORAG
   }
 }
 
+// server/staffAttendanceService.ts
+var ATTENDANCE_STORAGE_BUCKET = (process.env.SUPABASE_ATTENDANCE_BUCKET || "staff-attendance-selfies").trim() || "staff-attendance-selfies";
+var STAFF_PRESENCE_TIMEOUT_SECONDS = 150;
+var STAFF_PRESENCE_WRITE_THROTTLE_MS = 45e3;
+var ATTENDANCE_ELIGIBLE_ROLES = /* @__PURE__ */ new Set([
+  "super_admin",
+  "dispatch",
+  "leader",
+  "installer"
+]);
+var presenceWriteThrottleMap = /* @__PURE__ */ new Map();
+function isAttendanceEligibleRole(role) {
+  const norm2 = String(role || "").trim().toLowerCase();
+  return ATTENDANCE_ELIGIBLE_ROLES.has(norm2);
+}
+function getJakartaDateWib(now = /* @__PURE__ */ new Date()) {
+  const d = typeof now === "number" ? new Date(now) : now;
+  const safeDate = Number.isNaN(d.getTime()) ? /* @__PURE__ */ new Date() : d;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(safeDate);
+}
+function isValidAttendanceDateString(val) {
+  if (!val || typeof val !== "string") return false;
+  const trimmed = val.trim();
+  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 2020 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
+}
+function isValidAttendanceCoordinate(lat, lng) {
+  if (lat === null || lat === void 0 || lng === null || lng === void 0) return false;
+  if (typeof lat === "string" && lat.trim() === "") return false;
+  if (typeof lng === "string" && lng.trim() === "") return false;
+  const latNum = typeof lat === "number" ? lat : Number(lat);
+  const lngNum = typeof lng === "number" ? lng : Number(lng);
+  if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return false;
+  if (latNum < -90 || latNum > 90 || lngNum < -180 || lngNum > 180) return false;
+  if (Math.abs(latNum) < 1e-6 && Math.abs(lngNum) < 1e-6) return false;
+  return true;
+}
+function normalizeGpsAccuracy(raw) {
+  if (raw === null || raw === void 0 || raw === "") return null;
+  const num = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(num) || num < 0 || num > 1e5) return null;
+  return Math.round(num * 10) / 10;
+}
+function parseAndValidateSelfiePayload(params) {
+  const raw = typeof params.fileData === "string" ? params.fileData.trim() : "";
+  if (!raw) {
+    return { valid: false, error: "Foto selfie absensi wajib disertakan." };
+  }
+  let resolvedMime = typeof params.mimeType === "string" ? params.mimeType.trim().toLowerCase() : "";
+  let base64Body = raw;
+  const dataUriMatch = raw.match(/^data:([a-zA-Z0-9.+/-]+);base64,(.+)$/s);
+  if (dataUriMatch) {
+    resolvedMime = dataUriMatch[1].toLowerCase().trim();
+    base64Body = dataUriMatch[2].trim();
+  }
+  if (!resolvedMime) {
+    resolvedMime = "image/jpeg";
+  }
+  const extByMime = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp"
+  };
+  if (resolvedMime === "image/jpg") {
+    resolvedMime = "image/jpeg";
+  }
+  const expectedExt = extByMime[resolvedMime] || ".jpg";
+  const rawName = typeof params.fileName === "string" && params.fileName.trim() ? params.fileName.trim() : `attendance_selfie${expectedExt}`;
+  const providedExt = path3.extname(rawName).toLowerCase();
+  const safeExt = extByMime[resolvedMime] || ([".jpg", ".jpeg", ".png", ".webp"].includes(providedExt) ? providedExt : ".jpg");
+  const safeFileName = `selfie${safeExt}`;
+  let buffer;
+  try {
+    buffer = Buffer.from(base64Body, "base64");
+  } catch {
+    return { valid: false, error: "Format payload gambar selfie tidak valid (bukan Base64)." };
+  }
+  if (!buffer || buffer.length < 32) {
+    return { valid: false, error: "Payload foto selfie kosong atau korup." };
+  }
+  const check = validateFileConstraints(
+    buffer,
+    safeFileName,
+    resolvedMime,
+    STORAGE_VALIDATION_RULES.IMAGE_REPORT
+  );
+  if (!check.valid) {
+    return { valid: false, error: check.error || "Foto selfie tidak memenuhi syarat validasi keamanan." };
+  }
+  return {
+    valid: true,
+    buffer,
+    mimeType: resolvedMime,
+    extension: check.extension || safeExt,
+    fileName: safeFileName
+  };
+}
+function buildAttendanceSelfieStoragePath(userId, attendanceDateWIB, extension = ".jpg") {
+  const safeUser = String(userId || "unknown").trim().replace(/[^a-zA-Z0-9_.-]/g, "_").replace(/\.\.+/g, "_").slice(0, 64);
+  const safeDate = isValidAttendanceDateString(attendanceDateWIB) ? attendanceDateWIB.trim() : getJakartaDateWib();
+  const cleanExt = [".jpg", ".jpeg", ".png", ".webp"].includes(extension.toLowerCase()) ? extension.toLowerCase() : ".jpg";
+  const rand = crypto10.randomBytes(6).toString("hex");
+  return `${safeUser}/${safeDate}/selfie_${Date.now()}_${rand}${cleanExt}`;
+}
+function isSafeAttendanceSelfiePath(rawPath) {
+  if (!rawPath || typeof rawPath !== "string") {
+    return { valid: false, error: "Parameter path selfie wajib diisi." };
+  }
+  const trimmed = rawPath.trim().replace(/^\/+/, "");
+  if (!trimmed || trimmed.includes("..") || trimmed.toLowerCase().includes("%2e") || trimmed.includes("\\") || trimmed.includes("\0") || trimmed.includes("?") || trimmed.includes("#")) {
+    return { valid: false, error: "Path selfie tidak valid atau mengandung karakter terlarang." };
+  }
+  const parts = trimmed.split("/").filter(Boolean);
+  if (parts.length !== 3) {
+    return { valid: false, error: "Struktur path selfie tidak sesuai format absensi." };
+  }
+  const [ownerUserId, attendanceDate, fileName] = parts;
+  if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(ownerUserId)) {
+    return { valid: false, error: "Owner user ID pada path selfie tidak valid." };
+  }
+  if (!isValidAttendanceDateString(attendanceDate)) {
+    return { valid: false, error: "Tanggal pada path selfie tidak valid." };
+  }
+  if (!/^[a-zA-Z0-9_.-]+\.(jpg|jpeg|png|webp)$/i.test(fileName)) {
+    return { valid: false, error: "Nama file selfie tidak valid." };
+  }
+  return {
+    valid: true,
+    normalizedPath: `${ownerUserId}/${attendanceDate}/${fileName}`,
+    ownerUserId,
+    attendanceDate
+  };
+}
+function computeStaffOnlineStatus(presenceRow, nowMs = Date.now(), timeoutSeconds = STAFF_PRESENCE_TIMEOUT_SECONDS) {
+  if (!presenceRow || !presenceRow.lastActiveAt) {
+    return { isOnline: false, onlineStatus: "Offline", lastActiveAt: null };
+  }
+  const parsedMs = Date.parse(presenceRow.lastActiveAt);
+  if (!Number.isFinite(parsedMs)) {
+    return { isOnline: false, onlineStatus: "Offline", lastActiveAt: null };
+  }
+  if (presenceRow.isExplicitlyOffline) {
+    return { isOnline: false, onlineStatus: "Offline", lastActiveAt: presenceRow.lastActiveAt };
+  }
+  const ageMs = nowMs - parsedMs;
+  const isOnline = ageMs <= timeoutSeconds * 1e3 && ageMs >= -6e4;
+  return {
+    isOnline,
+    onlineStatus: isOnline ? "Online" : "Offline",
+    lastActiveAt: presenceRow.lastActiveAt
+  };
+}
+function mapSupabaseAttendanceRow(row) {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    attendanceDate: String(row.attendance_date),
+    checkInAt: String(row.check_in_at),
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+    gpsAccuracy: row.gps_accuracy !== null && row.gps_accuracy !== void 0 ? Number(row.gps_accuracy) : null,
+    selfiePath: String(row.selfie_path),
+    selfieMimeType: String(row.selfie_mime_type || "image/jpeg"),
+    selfieSizeBytes: Number(row.selfie_size_bytes || 0),
+    createdAt: row.created_at ? String(row.created_at) : void 0,
+    updatedAt: row.updated_at ? String(row.updated_at) : void 0
+  };
+}
+function mapSupabasePresenceRow(row) {
+  return {
+    userId: String(row.user_id),
+    lastActiveAt: String(row.last_active_at),
+    isExplicitlyOffline: Boolean(row.is_explicitly_offline),
+    lastSource: row.last_source ? String(row.last_source) : void 0,
+    updatedAt: row.updated_at ? String(row.updated_at) : void 0
+  };
+}
+function buildAttendanceSelfieViewUrl(selfiePath) {
+  if (!selfiePath) return null;
+  return `/api/attendance/selfie?path=${encodeURIComponent(selfiePath)}`;
+}
+function buildStaffMonitoringSnapshot(params) {
+  const nowMs = params.nowMs ?? Date.now();
+  const timeoutSeconds = params.timeoutSeconds ?? STAFF_PRESENCE_TIMEOUT_SECONDS;
+  const attendanceByUser = /* @__PURE__ */ new Map();
+  for (const row of params.attendanceRows || []) {
+    if (!row || !row.userId) continue;
+    if (row.attendanceDate !== params.dateWIB) continue;
+    attendanceByUser.set(String(row.userId), row);
+  }
+  const presenceByUser = /* @__PURE__ */ new Map();
+  for (const row of params.presenceRows || []) {
+    if (!row || !row.userId) continue;
+    presenceByUser.set(String(row.userId), row);
+  }
+  const eligibleUsers = (params.users || []).filter(
+    (u) => u && !u.isDeleted && u.active !== false && isAttendanceEligibleRole(u.role)
+  );
+  let checkedInCount = 0;
+  let onlineCount = 0;
+  const staff = eligibleUsers.map((u) => {
+    const uid = String(u.id);
+    const att = attendanceByUser.get(uid) || null;
+    const pres = presenceByUser.get(uid) || null;
+    const onlineEval = computeStaffOnlineStatus(pres, nowMs, timeoutSeconds);
+    const hasCheckedIn = Boolean(att);
+    if (hasCheckedIn) checkedInCount += 1;
+    if (onlineEval.isOnline) onlineCount += 1;
+    return {
+      userId: uid,
+      name: String(u.name || u.username || uid),
+      username: String(u.username || ""),
+      role: String(u.role || "installer"),
+      contractor: String(u.contractor || ""),
+      area: String(u.area || ""),
+      phone: String(u.phone || ""),
+      attendanceDate: params.dateWIB,
+      hasCheckedIn,
+      attendanceStatus: hasCheckedIn ? "Checked In" : "Not Checked In",
+      checkInAt: att?.checkInAt || null,
+      latitude: att ? att.latitude : null,
+      longitude: att ? att.longitude : null,
+      gpsAccuracy: att?.gpsAccuracy ?? null,
+      selfiePath: att?.selfiePath || null,
+      selfieViewUrl: buildAttendanceSelfieViewUrl(att?.selfiePath || null),
+      isOnline: onlineEval.isOnline,
+      onlineStatus: onlineEval.onlineStatus,
+      lastActiveAt: onlineEval.lastActiveAt,
+      isExplicitlyOffline: Boolean(pres?.isExplicitlyOffline),
+      presenceSource: pres?.lastSource || null
+    };
+  });
+  staff.sort((a, b) => {
+    if (a.hasCheckedIn !== b.hasCheckedIn) return a.hasCheckedIn ? -1 : 1;
+    if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+    return a.name.localeCompare(b.name, "id-ID");
+  });
+  const totalStaff = staff.length;
+  return {
+    summary: {
+      totalStaff,
+      checkedIn: checkedInCount,
+      notCheckedIn: Math.max(0, totalStaff - checkedInCount),
+      online: onlineCount,
+      offline: Math.max(0, totalStaff - onlineCount)
+    },
+    staff
+  };
+}
+function getLocalUploadsAttendanceRoot() {
+  return path3.resolve(process.cwd(), "data", "uploads", ATTENDANCE_STORAGE_BUCKET);
+}
+async function removeOrphanSelfieFile(ctx, storagePath) {
+  if (!storagePath) return;
+  if (ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (client) {
+      try {
+        await client.storage.from(ATTENDANCE_STORAGE_BUCKET).remove([storagePath]);
+      } catch {
+      }
+    }
+    return;
+  }
+  if (ctx.isLocalJsonModeAllowed) {
+    try {
+      const root = getLocalUploadsAttendanceRoot();
+      const target = path3.resolve(root, storagePath);
+      if (target.startsWith(root + path3.sep) && fs3.existsSync(target)) {
+        fs3.unlinkSync(target);
+      }
+    } catch {
+    }
+  }
+}
+async function getStaffAttendanceForDate(params) {
+  const dateWIB = params.dateWIB && isValidAttendanceDateString(params.dateWIB) ? params.dateWIB : getJakartaDateWib();
+  if (params.ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      return {
+        success: false,
+        attendance: null,
+        statusCode: 503,
+        code: "SUPABASE_NOT_CONFIGURED",
+        error: "Database Supabase belum terkonfigurasi untuk pengecekan absensi."
+      };
+    }
+    const { data, error } = await client.from("staff_attendance").select("*").eq("user_id", params.userId).eq("attendance_date", dateWIB).maybeSingle();
+    if (error) {
+      const code = error.code === "42P01" ? "SCHEMA_NOT_INITIALIZED" : "ATTENDANCE_QUERY_FAILED";
+      return {
+        success: false,
+        attendance: null,
+        statusCode: 503,
+        code,
+        error: error.message || "Gagal membaca status absensi dari database."
+      };
+    }
+    return {
+      success: true,
+      attendance: data ? mapSupabaseAttendanceRow(data) : null
+    };
+  }
+  if (!params.ctx.isLocalJsonModeAllowed) {
+    return {
+      success: false,
+      attendance: null,
+      statusCode: 503,
+      code: "DATABASE_UNAVAILABLE",
+      error: "Database produksi tidak tersedia."
+    };
+  }
+  const rows = params.ctx.localAttendanceRows || [];
+  const found = rows.find((r) => r.userId === params.userId && r.attendanceDate === dateWIB) || null;
+  return { success: true, attendance: found };
+}
+async function submitStaffAttendanceCheckIn(params) {
+  if (!params.user?.id || !isAttendanceEligibleRole(params.user.role)) {
+    return {
+      success: false,
+      statusCode: 403,
+      code: "ATTENDANCE_ROLE_FORBIDDEN",
+      error: "Role pengguna tidak termasuk dalam cakupan absensi staf."
+    };
+  }
+  const now = params.now || /* @__PURE__ */ new Date();
+  const todayWIB = getJakartaDateWib(now);
+  const checkInAtIso = now.toISOString();
+  if (!isValidAttendanceCoordinate(params.latitude, params.longitude)) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "INVALID_GPS_COORDINATES",
+      error: "Koordinat GPS valid (bukan 0,0) wajib terverifikasi sebelum absensi."
+    };
+  }
+  const latNum = Number(Number(params.latitude).toFixed(7));
+  const lngNum = Number(Number(params.longitude).toFixed(7));
+  const gpsAccuracy = normalizeGpsAccuracy(params.gpsAccuracy);
+  const existingCheck = await getStaffAttendanceForDate({
+    ctx: params.ctx,
+    userId: params.user.id,
+    dateWIB: todayWIB
+  });
+  if (!existingCheck.success) {
+    return {
+      success: false,
+      statusCode: existingCheck.statusCode || 503,
+      code: existingCheck.code || "ATTENDANCE_QUERY_FAILED",
+      error: existingCheck.error
+    };
+  }
+  if (existingCheck.attendance) {
+    return {
+      success: true,
+      alreadyCheckedIn: true,
+      attendance: existingCheck.attendance
+    };
+  }
+  const parsedSelfie = parseAndValidateSelfiePayload({
+    fileData: params.fileData,
+    mimeType: params.mimeType,
+    fileName: params.fileName
+  });
+  if (!parsedSelfie.valid) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "INVALID_SELFIE_IMAGE",
+      error: "error" in parsedSelfie ? parsedSelfie.error : "Foto selfie tidak valid."
+    };
+  }
+  const storagePath = buildAttendanceSelfieStoragePath(
+    params.user.id,
+    todayWIB,
+    parsedSelfie.extension
+  );
+  if (params.ctx.isSupabaseMode) {
+    const uploadRes = await uploadBufferToSupabaseStorage({
+      bucket: ATTENDANCE_STORAGE_BUCKET,
+      storagePath,
+      fileBuffer: parsedSelfie.buffer,
+      mimeType: parsedSelfie.mimeType,
+      upsert: false
+    });
+    if (!uploadRes.success) {
+      return {
+        success: false,
+        statusCode: 503,
+        code: "SELFIE_UPLOAD_FAILED",
+        error: uploadRes.error || `Gagal menyimpan foto selfie ke bucket privat ${ATTENDANCE_STORAGE_BUCKET}.`
+      };
+    }
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      await removeOrphanSelfieFile(params.ctx, storagePath);
+      return {
+        success: false,
+        statusCode: 503,
+        code: "SUPABASE_NOT_CONFIGURED",
+        error: "Supabase client tidak tersedia."
+      };
+    }
+    const insertRow = {
+      id: `att_${crypto10.randomUUID()}`,
+      user_id: params.user.id,
+      attendance_date: todayWIB,
+      check_in_at: checkInAtIso,
+      latitude: latNum,
+      longitude: lngNum,
+      gps_accuracy: gpsAccuracy,
+      selfie_path: storagePath,
+      selfie_mime_type: parsedSelfie.mimeType,
+      selfie_size_bytes: parsedSelfie.buffer.length
+    };
+    const { data, error } = await client.from("staff_attendance").insert(insertRow).select("*").single();
+    if (error) {
+      await removeOrphanSelfieFile(params.ctx, storagePath);
+      const isUniqueConflict = error.code === "23505" || String(error.message || "").toLowerCase().includes("duplicate key");
+      if (isUniqueConflict) {
+        const refetched = await getStaffAttendanceForDate({
+          ctx: params.ctx,
+          userId: params.user.id,
+          dateWIB: todayWIB
+        });
+        if (refetched.success && refetched.attendance) {
+          return {
+            success: true,
+            alreadyCheckedIn: true,
+            attendance: refetched.attendance
+          };
+        }
+      }
+      return {
+        success: false,
+        statusCode: 503,
+        code: "ATTENDANCE_SAVE_FAILED",
+        error: error.message || "Gagal mencatat absensi staf ke PostgreSQL."
+      };
+    }
+    const saved = mapSupabaseAttendanceRow(data);
+    await recordStaffPresenceHeartbeat({
+      ctx: params.ctx,
+      userId: params.user.id,
+      status: "online",
+      source: "attendance",
+      forceWrite: true,
+      now
+    }).catch(() => {
+    });
+    return {
+      success: true,
+      alreadyCheckedIn: false,
+      attendance: saved
+    };
+  }
+  if (!params.ctx.isLocalJsonModeAllowed) {
+    return {
+      success: false,
+      statusCode: 503,
+      code: "DATABASE_UNAVAILABLE",
+      error: "Database produksi tidak tersedia."
+    };
+  }
+  const root = getLocalUploadsAttendanceRoot();
+  const targetFile = path3.resolve(root, storagePath);
+  if (!targetFile.startsWith(root + path3.sep)) {
+    return {
+      success: false,
+      statusCode: 400,
+      code: "INVALID_STORAGE_PATH",
+      error: "Path penyimpanan selfie tidak valid."
+    };
+  }
+  fs3.mkdirSync(path3.dirname(targetFile), { recursive: true });
+  fs3.writeFileSync(targetFile, parsedSelfie.buffer);
+  const localRecord = {
+    id: `att_${crypto10.randomUUID()}`,
+    userId: params.user.id,
+    attendanceDate: todayWIB,
+    checkInAt: checkInAtIso,
+    latitude: latNum,
+    longitude: lngNum,
+    gpsAccuracy,
+    selfiePath: storagePath,
+    selfieMimeType: parsedSelfie.mimeType,
+    selfieSizeBytes: parsedSelfie.buffer.length,
+    createdAt: checkInAtIso,
+    updatedAt: checkInAtIso
+  };
+  if (!params.ctx.localAttendanceRows) {
+    params.ctx.localAttendanceRows = [];
+  }
+  params.ctx.localAttendanceRows.push(localRecord);
+  params.ctx.saveLocalDb?.();
+  await recordStaffPresenceHeartbeat({
+    ctx: params.ctx,
+    userId: params.user.id,
+    status: "online",
+    source: "attendance",
+    forceWrite: true,
+    now
+  }).catch(() => {
+  });
+  return {
+    success: true,
+    alreadyCheckedIn: false,
+    attendance: localRecord
+  };
+}
+async function recordStaffPresenceHeartbeat(params) {
+  const now = params.now || /* @__PURE__ */ new Date();
+  const nowMs = now.getTime();
+  const nowIso = now.toISOString();
+  const isExplicitlyOffline = params.status === "offline";
+  const cached = presenceWriteThrottleMap.get(params.userId);
+  if (!params.forceWrite && !isExplicitlyOffline && cached && !cached.isExplicitlyOffline && nowMs - cached.lastDbWriteMs < STAFF_PRESENCE_WRITE_THROTTLE_MS) {
+    return {
+      success: true,
+      throttled: true,
+      lastActiveAt: cached.lastActiveAt,
+      isExplicitlyOffline: false
+    };
+  }
+  const cleanSource = String(params.source || "heartbeat").trim().slice(0, 32) || "heartbeat";
+  if (params.ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      return {
+        success: false,
+        lastActiveAt: nowIso,
+        isExplicitlyOffline,
+        statusCode: 503,
+        error: "Supabase client belum terkonfigurasi."
+      };
+    }
+    const { error } = await client.from("staff_presence").upsert(
+      {
+        user_id: params.userId,
+        last_active_at: nowIso,
+        is_explicitly_offline: isExplicitlyOffline,
+        last_source: cleanSource,
+        updated_at: nowIso
+      },
+      { onConflict: "user_id" }
+    );
+    if (error) {
+      return {
+        success: false,
+        lastActiveAt: nowIso,
+        isExplicitlyOffline,
+        statusCode: 503,
+        error: error.message
+      };
+    }
+    presenceWriteThrottleMap.set(params.userId, {
+      lastDbWriteMs: nowMs,
+      lastActiveAt: nowIso,
+      isExplicitlyOffline
+    });
+    return {
+      success: true,
+      throttled: false,
+      lastActiveAt: nowIso,
+      isExplicitlyOffline
+    };
+  }
+  if (!params.ctx.isLocalJsonModeAllowed) {
+    return {
+      success: false,
+      lastActiveAt: nowIso,
+      isExplicitlyOffline,
+      statusCode: 503,
+      error: "Database produksi tidak tersedia."
+    };
+  }
+  if (!params.ctx.localPresenceRows) {
+    params.ctx.localPresenceRows = [];
+  }
+  const idx = params.ctx.localPresenceRows.findIndex((r) => r.userId === params.userId);
+  const nextRow = {
+    userId: params.userId,
+    lastActiveAt: nowIso,
+    isExplicitlyOffline,
+    lastSource: cleanSource,
+    updatedAt: nowIso
+  };
+  if (idx >= 0) {
+    params.ctx.localPresenceRows[idx] = nextRow;
+  } else {
+    params.ctx.localPresenceRows.push(nextRow);
+  }
+  params.ctx.saveLocalDb?.();
+  presenceWriteThrottleMap.set(params.userId, {
+    lastDbWriteMs: nowMs,
+    lastActiveAt: nowIso,
+    isExplicitlyOffline
+  });
+  return {
+    success: true,
+    throttled: false,
+    lastActiveAt: nowIso,
+    isExplicitlyOffline
+  };
+}
+async function getSuperadminStaffMonitoringData(params) {
+  const now = params.now || /* @__PURE__ */ new Date();
+  const todayWIB = getJakartaDateWib(now);
+  const requestedDate = params.dateWIB ? String(params.dateWIB).trim() : todayWIB;
+  if (!isValidAttendanceDateString(requestedDate)) {
+    return {
+      success: false,
+      dateWIB: todayWIB,
+      todayWIB,
+      heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
+      statusCode: 400,
+      code: "INVALID_DATE_FORMAT",
+      error: "Format tanggal wajib YYYY-MM-DD (zona Asia/Jakarta)."
+    };
+  }
+  let usersList = [];
+  let attendanceRows = [];
+  let presenceRows = [];
+  if (params.ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      return {
+        success: false,
+        dateWIB: requestedDate,
+        todayWIB,
+        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
+        statusCode: 503,
+        code: "SUPABASE_NOT_CONFIGURED",
+        error: "Database Supabase belum terkonfigurasi."
+      };
+    }
+    const [usersRes, attRes, presRes] = await Promise.all([
+      getUsersFromSupabase(false),
+      client.from("staff_attendance").select("*").eq("attendance_date", requestedDate).order("check_in_at", { ascending: false }),
+      client.from("staff_presence").select("*")
+    ]);
+    if (!usersRes.success) {
+      const usersErrMsg = typeof usersRes.error === "string" ? usersRes.error : usersRes.error?.message || "Gagal memuat daftar staf dari Supabase.";
+      return {
+        success: false,
+        dateWIB: requestedDate,
+        todayWIB,
+        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
+        statusCode: 503,
+        code: "USERS_QUERY_FAILED",
+        error: usersErrMsg
+      };
+    }
+    if (attRes.error) {
+      return {
+        success: false,
+        dateWIB: requestedDate,
+        todayWIB,
+        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
+        statusCode: 503,
+        code: attRes.error.code === "42P01" ? "SCHEMA_NOT_INITIALIZED" : "ATTENDANCE_QUERY_FAILED",
+        error: attRes.error.message || "Gagal memuat data absensi staf."
+      };
+    }
+    if (presRes.error) {
+      return {
+        success: false,
+        dateWIB: requestedDate,
+        todayWIB,
+        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
+        statusCode: 503,
+        code: presRes.error.code === "42P01" ? "SCHEMA_NOT_INITIALIZED" : "PRESENCE_QUERY_FAILED",
+        error: presRes.error.message || "Gagal memuat status kehadiran online staf."
+      };
+    }
+    usersList = usersRes.data || [];
+    attendanceRows = (attRes.data || []).map(mapSupabaseAttendanceRow);
+    presenceRows = (presRes.data || []).map(mapSupabasePresenceRow);
+  } else if (params.ctx.isLocalJsonModeAllowed) {
+    usersList = params.ctx.localUsers || [];
+    attendanceRows = (params.ctx.localAttendanceRows || []).filter(
+      (r) => r.attendanceDate === requestedDate
+    );
+    presenceRows = params.ctx.localPresenceRows || [];
+  } else {
+    return {
+      success: false,
+      dateWIB: requestedDate,
+      todayWIB,
+      heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
+      statusCode: 503,
+      code: "DATABASE_UNAVAILABLE",
+      error: "Database produksi tidak tersedia."
+    };
+  }
+  const snapshot = buildStaffMonitoringSnapshot({
+    users: usersList,
+    attendanceRows,
+    presenceRows,
+    dateWIB: requestedDate,
+    nowMs: now.getTime(),
+    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
+  });
+  return {
+    success: true,
+    dateWIB: requestedDate,
+    todayWIB,
+    heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
+    summary: snapshot.summary,
+    staff: snapshot.staff
+  };
+}
+async function authorizeAndFetchAttendanceSelfie(params) {
+  const parsed = isSafeAttendanceSelfiePath(params.storagePath);
+  if (!parsed.valid) {
+    return {
+      success: false,
+      statusCode: 400,
+      error: "error" in parsed ? parsed.error : "Path selfie tidak valid."
+    };
+  }
+  const isSuperAdmin = params.requesterUser.role === "super_admin";
+  const isOwner = params.requesterUser.id === parsed.ownerUserId;
+  if (!isSuperAdmin && !isOwner) {
+    return {
+      success: false,
+      statusCode: 403,
+      error: "Akses Ditolak: Anda tidak memiliki izin melihat bukti selfie absensi staf lain."
+    };
+  }
+  const ext = path3.extname(parsed.normalizedPath).toLowerCase();
+  const mimeMap = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp"
+  };
+  const inferredMime = mimeMap[ext] || "image/jpeg";
+  if (params.ctx.isSupabaseMode) {
+    const client = getSupabaseBackendClient();
+    if (!client) {
+      return {
+        success: false,
+        statusCode: 503,
+        error: "Supabase client belum aktif."
+      };
+    }
+    const { data, error } = await client.storage.from(ATTENDANCE_STORAGE_BUCKET).download(parsed.normalizedPath);
+    if (error || !data) {
+      return {
+        success: false,
+        statusCode: 404,
+        error: error?.message || "File foto selfie absensi tidak ditemukan di storage privat."
+      };
+    }
+    const arrayBuffer = await data.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    return {
+      success: true,
+      statusCode: 200,
+      data: buffer,
+      mimeType: data.type || inferredMime
+    };
+  }
+  if (!params.ctx.isLocalJsonModeAllowed) {
+    return {
+      success: false,
+      statusCode: 503,
+      error: "Storage produksi tidak tersedia."
+    };
+  }
+  const root = getLocalUploadsAttendanceRoot();
+  const targetFile = path3.resolve(root, parsed.normalizedPath);
+  if (!targetFile.startsWith(root + path3.sep) || !fs3.existsSync(targetFile)) {
+    return {
+      success: false,
+      statusCode: 404,
+      error: "File foto selfie absensi tidak ditemukan."
+    };
+  }
+  return {
+    success: true,
+    statusCode: 200,
+    data: fs3.readFileSync(targetFile),
+    mimeType: inferredMime
+  };
+}
+
+// server/sandbox/sandboxReplay.ts
+var MAX_REPLAY_PAGE_SIZE = 100;
+var SandboxReplayEngine = class _SandboxReplayEngine {
+  static getInstance() {
+    if (!_SandboxReplayEngine.instance) {
+      _SandboxReplayEngine.instance = new _SandboxReplayEngine();
+    }
+    return _SandboxReplayEngine.instance;
+  }
+  /**
+   * Parses Last-Event-ID header into numeric sequence and eventId
+   * Expected format: evt_<tx_commit_seq>_<event_id>
+   */
+  parseCursor(cursorHeader) {
+    if (!cursorHeader || typeof cursorHeader !== "string") {
+      return { seq: 0, isValid: true, isExpired: false };
+    }
+    const trimmed = cursorHeader.trim();
+    if (!trimmed.startsWith("evt_")) {
+      return { seq: 0, isValid: false, isExpired: false };
+    }
+    const parts = trimmed.split("_");
+    if (parts.length < 3) {
+      return { seq: 0, isValid: false, isExpired: false };
+    }
+    const seqNum = parseInt(parts[1], 10);
+    if (isNaN(seqNum) || seqNum < 0) {
+      return { seq: 0, isValid: false, isExpired: false };
+    }
+    const eventId = parts.slice(2).join("_");
+    return {
+      seq: seqNum,
+      eventId,
+      isValid: true,
+      isExpired: false
+    };
+  }
+  /**
+   * Executes paginated replay for a subscriber based on keyset cursor
+   */
+  executeReplayQuery(cursorHeader, pageSize = MAX_REPLAY_PAGE_SIZE, filterFn, simulateExpiredCursor = false) {
+    if (simulateExpiredCursor) {
+      return {
+        status: "SNAPSHOT_REQUIRED",
+        events: [],
+        hasMore: false,
+        nextCursor: null,
+        totalPageEvents: 0,
+        message: "Cursor Last-Event-ID telah melewati masa retensi (7 hari). Klien wajib melakukan full snapshot reload."
+      };
+    }
+    const parsed = this.parseCursor(cursorHeader);
+    if (!parsed.isValid) {
+      return {
+        status: "INVALID_CURSOR",
+        events: [],
+        hasMore: false,
+        nextCursor: null,
+        totalPageEvents: 0,
+        message: "Format cursor Last-Event-ID tidak valid."
+      };
+    }
+    const safeLimit = Math.min(Math.max(1, pageSize), MAX_REPLAY_PAGE_SIZE);
+    const queryRes = sandboxOutboxStore.queryReplayEvents(parsed.seq, safeLimit, filterFn);
+    return {
+      status: "OK",
+      events: queryRes.events,
+      hasMore: queryRes.hasMore,
+      nextCursor: queryRes.nextCursor,
+      totalPageEvents: queryRes.events.length
+    };
+  }
+  /**
+   * Simulates client-side pipeline with:
+   * 1. LRU Event ID cache
+   * 2. Aggregate state version guard
+   * 3. Cursor advancement only on page completion
+   */
+  simulateClientProcessing(events, clientState, failOnEventIndex) {
+    let processedCount = 0;
+    let droppedDuplicatesCount = 0;
+    let droppedStaleVersionsCount = 0;
+    let lastProcessedCursor = clientState.currentCursor;
+    for (let i = 0; i < events.length; i++) {
+      if (failOnEventIndex !== void 0 && i === failOnEventIndex) {
+        return {
+          processedCount,
+          droppedDuplicatesCount,
+          droppedStaleVersionsCount,
+          failedIndex: i,
+          cursorAdvancedTo: clientState.currentCursor,
+          // Remains at previous acknowledged position
+          success: false
+        };
+      }
+      const ev = events[i];
+      if (clientState.lruCache.has(ev.event_id)) {
+        droppedDuplicatesCount++;
+        continue;
+      }
+      const currentVer = clientState.aggregateVersions.get(ev.aggregate_id) || 0;
+      if (ev.event_version <= currentVer) {
+        droppedStaleVersionsCount++;
+        clientState.lruCache.add(ev.event_id);
+        continue;
+      }
+      clientState.lruCache.add(ev.event_id);
+      clientState.aggregateVersions.set(ev.aggregate_id, ev.event_version);
+      processedCount++;
+      lastProcessedCursor = `evt_${ev.tx_commit_seq}_${ev.event_id}`;
+    }
+    clientState.currentCursor = lastProcessedCursor;
+    return {
+      processedCount,
+      droppedDuplicatesCount,
+      droppedStaleVersionsCount,
+      cursorAdvancedTo: clientState.currentCursor,
+      success: true
+    };
+  }
+};
+var sandboxReplayEngine = SandboxReplayEngine.getInstance();
+
+// server/sandbox/sandboxAccessControl.ts
+var SandboxAccessController = class _SandboxAccessController {
+  static getInstance() {
+    if (!_SandboxAccessController.instance) {
+      _SandboxAccessController.instance = new _SandboxAccessController();
+    }
+    return _SandboxAccessController.instance;
+  }
+  /**
+   * Evaluates if a given event can be sent to a specific user connection.
+   * Strips sensitive data if event is a revocation / unassign notice.
+   */
+  evaluateEventForUser(user, event) {
+    if (!user.active) {
+      return {
+        isPermitted: false,
+        sanitizedPayload: null,
+        denialReason: "Akun dinonaktifkan.",
+        isEvictionTriggered: true
+      };
+    }
+    if (user.role === "super_admin" || user.role === "dispatch") {
+      return {
+        isPermitted: true,
+        sanitizedPayload: {
+          aggregateId: event.aggregate_id,
+          eventType: event.event_type,
+          ...event.payload
+        }
+      };
+    }
+    if (user.role === "leader") {
+      if (!user.contractorId) {
+        return { isPermitted: false, sanitizedPayload: null, denialReason: "Leader tidak memiliki afiliasi kontraktor." };
+      }
+      const matchContractor = event.contractor_id === user.contractorId;
+      const matchArea = !user.areaName || !event.area_name || event.area_name === user.areaName;
+      if (!matchContractor || !matchArea) {
+        return {
+          isPermitted: false,
+          sanitizedPayload: null,
+          denialReason: "Event berada di luar cakupan kontraktor atau area Leader."
+        };
+      }
+      return {
+        isPermitted: true,
+        sanitizedPayload: {
+          aggregateId: event.aggregate_id,
+          eventType: event.event_type,
+          ...event.payload
+        }
+      };
+    }
+    if (user.role === "installer") {
+      const matchInstallerUid = event.assigned_installer_id === user.uid;
+      if (!matchInstallerUid) {
+        return {
+          isPermitted: false,
+          sanitizedPayload: null,
+          denialReason: "Tiket tidak ditugaskan kepada User ID teknisi ini."
+        };
+      }
+      return {
+        isPermitted: true,
+        sanitizedPayload: {
+          aggregateId: event.aggregate_id,
+          eventType: event.event_type,
+          ...event.payload
+        }
+      };
+    }
+    return {
+      isPermitted: false,
+      sanitizedPayload: null,
+      denialReason: "Peran pengguna tidak dikenali atau tidak memiliki hak akses."
+    };
+  }
+  /**
+   * Generates sanitized minimal payload for reassignment or deletion notices
+   * to ensure no customer PII leaks to previously assigned staff
+   */
+  generateMinimalRevocationEvent(aggregateId, reason) {
+    return {
+      aggregate_id: aggregateId,
+      event_type: "TICKET_UNASSIGNED",
+      payload: {
+        woNumber: aggregateId,
+        reason: reason === "deleted_by_management" ? "Tiket telah dihapus oleh Super Admin." : reason === "reassigned_to_another_contractor" ? "Tiket dialihkan ke penugasan lain." : "Akses terhadap tiket telah dicabut.",
+        revokedAt: (/* @__PURE__ */ new Date()).toISOString()
+      }
+    };
+  }
+};
+var sandboxAccessController = SandboxAccessController.getInstance();
+
+// server/sandbox/sandboxRealtime.ts
+import { EventEmitter } from "events";
+var SandboxRealtimeCoordinator = class _SandboxRealtimeCoordinator {
+  constructor() {
+    // Inter-instance event bus simulating Supabase Realtime channel
+    this.brokerEmitter = new EventEmitter();
+    // Active SSE connections connected to this specific instance
+    this.activeConnections = /* @__PURE__ */ new Map();
+    // Persistent sequence cursor for this instance (persisted locally / database-backed)
+    this.lastPolledSeq = 0;
+    this.pollingTimer = null;
+    this.isBrokerConnected = true;
+    this.brokerEmitter.on("WAKE_UP_SIGNAL", (signal) => {
+      if (this.isBrokerConnected) {
+        this.drainNewEventsFromOutbox();
+      }
+    });
+  }
+  static getInstance() {
+    if (!_SandboxRealtimeCoordinator.instance) {
+      _SandboxRealtimeCoordinator.instance = new _SandboxRealtimeCoordinator();
+    }
+    return _SandboxRealtimeCoordinator.instance;
+  }
+  registerConnection(conn) {
+    this.activeConnections.set(conn.connectionId, conn);
+  }
+  unregisterConnection(connectionId) {
+    this.activeConnections.delete(connectionId);
+  }
+  setBrokerConnected(connected) {
+    this.isBrokerConnected = connected;
+  }
+  /**
+   * Broadcasts wake-up signal across instances (Simulating Supabase Realtime channel)
+   */
+  broadcastWakeUpSignal(maxSeq, sourceInstance = "instance_local") {
+    if (this.isBrokerConnected) {
+      this.brokerEmitter.emit("WAKE_UP_SIGNAL", { sourceInstance, maxSeq });
+    }
+  }
+  /**
+   * Reads new events from Outbox database starting from lastPolledSeq
+   * Evaluates server-side scoping for every connected subscriber
+   * Zero RAM cache dependency: Source of truth is solely the database outbox rows
+   */
+  async drainNewEventsFromOutbox() {
+    const replayRes = sandboxOutboxStore.queryReplayEvents(this.lastPolledSeq, 100);
+    const events = replayRes.events;
+    if (events.length === 0) {
+      return { eventsFound: 0, deliveredCount: 0, droppedCount: 0 };
+    }
+    let totalDelivered = 0;
+    let totalDropped = 0;
+    for (const event of events) {
+      if (event.tx_commit_seq > this.lastPolledSeq) {
+        this.lastPolledSeq = event.tx_commit_seq;
+      }
+      for (const conn of this.activeConnections.values()) {
+        const evalRes = sandboxAccessController.evaluateEventForUser(conn.user, event);
+        if (evalRes.isEvictionTriggered) {
+          conn.closeCallback("Sesi ditutup: Akun Anda dinonaktifkan.");
+          this.activeConnections.delete(conn.connectionId);
+          continue;
+        }
+        if (evalRes.isPermitted) {
+          const sseString = `id: evt_${event.tx_commit_seq}_${event.event_id}
+event: ${event.event_type}
+data: ${JSON.stringify(evalRes.sanitizedPayload)}
+
+`;
+          const written = conn.writeCallback(sseString);
+          if (written) {
+            conn.deliveredCount++;
+            conn.lastAcknowledgedSeq = event.tx_commit_seq;
+            totalDelivered++;
+          }
+        } else {
+          conn.droppedCount++;
+          totalDropped++;
+        }
+      }
+    }
+    return {
+      eventsFound: events.length,
+      deliveredCount: totalDelivered,
+      droppedCount: totalDropped
+    };
+  }
+  /**
+   * Starts periodic polling safety-net (e.g. every 3 seconds)
+   * Guaranteed to catch any events missed due to broker disconnect or restart
+   */
+  startPollingSafetyNet(intervalMs = 3e3) {
+    if (this.pollingTimer) return;
+    this.pollingTimer = setInterval(() => {
+      this.drainNewEventsFromOutbox();
+    }, intervalMs);
+    if (typeof this.pollingTimer.unref === "function") {
+      this.pollingTimer.unref();
+    }
+  }
+  stopPollingSafetyNet() {
+    if (this.pollingTimer) {
+      clearInterval(this.pollingTimer);
+      this.pollingTimer = null;
+    }
+  }
+  resetCoordinatorState() {
+    this.activeConnections.clear();
+    this.lastPolledSeq = 0;
+    this.isBrokerConnected = true;
+    this.stopPollingSafetyNet();
+  }
+  getActiveConnectionCount() {
+    return this.activeConnections.size;
+  }
+};
+var sandboxRealtimeCoordinator = SandboxRealtimeCoordinator.getInstance();
+
+// server/sandbox/sandboxTestRunner.ts
+var SandboxChaosTestRunner = class {
+  constructor() {
+    this.results = [];
+  }
+  resetAllSandboxState() {
+    sandboxJournalEngine.clearSandboxState();
+    sandboxOutboxStore.clearSandboxState();
+    sandboxRealtimeCoordinator.resetCoordinatorState();
+  }
+  async runAllTests() {
+    this.results = [];
+    await this.test01_FiftyConcurrentMutations();
+    await this.test02_RetryIdenticalRequest();
+    await this.test03_SupabaseTimeoutFault();
+    await this.test04_JournalBatchValidationFault();
+    await this.test05_WorkerRestartRecovery();
+    await this.test06_TwoConcurrentWorkersLease();
+    await this.test07_LeaseExpirationRecovery();
+    await this.test08_WebSocketDisconnectAndPollingFallback();
+    await this.test09_SseReconnectMidStream();
+    await this.test10_ReplayPagination350Events();
+    await this.test11_LateArrivingEventOrdering();
+    await this.test12_ExpiredCursorSnapshotFallback();
+    await this.test13_CrossContractorAccessIsolation();
+    await this.test14_CrossAreaAccessIsolation();
+    await this.test15_CrossInstallerUidAccessIsolation();
+    await this.test16_MidStreamAccountRevocation();
+    const passedCount = this.results.filter((r) => r.passed).length;
+    const failedCount = this.results.filter((r) => !r.passed).length;
+    return {
+      totalTests: this.results.length,
+      passedCount,
+      failedCount,
+      results: this.results
+    };
+  }
+  // 1. 50 mutasi dummy secara bersamaan (Concurrency Test)
+  async test01_FiftyConcurrentMutations() {
+    this.resetAllSandboxState();
+    const promises = [];
+    for (let i = 1; i <= 50; i++) {
+      promises.push(
+        sandboxJournalEngine.commitAtomicMutation({
+          aggregateId: `WO-SANDBOX-CONCUR-${i}`,
+          eventType: "WO_CREATED",
+          eventVersion: 1,
+          actorUid: "actor_superadmin",
+          actorRole: "super_admin",
+          payload: { ticketCategory: "New Install", remarks: `Concurrent mutation #${i}` }
+        })
+      );
+    }
+    const commitResults = await Promise.all(promises);
+    const worker = new SandboxRecoveryWorker("worker_test_1");
+    const workerRes = await worker.runCycle();
+    const created = 50;
+    const ingested = sandboxOutboxStore.getRowCount();
+    const processed = workerRes.outboxPublished;
+    const lost = created - ingested;
+    const passed = ingested === 50 && processed === 50 && lost === 0;
+    this.results.push({
+      testId: 1,
+      testName: "50 Mutasi Dummy Bersamaan (Concurrency)",
+      initialCondition: "Koleksi jurnal dan outbox kosong. 50 mutasi dikirim serentak.",
+      eventsCreated: created,
+      eventsIngested: ingested,
+      eventsProcessed: processed,
+      duplicatesDetected: 0,
+      eventsLost: lost,
+      accessIsolationResult: "N/A (Ingestion only)",
+      passed,
+      details: passed ? "Semua 50 mutasi tersimpan di jurnal dan disinkronkan ke outbox tanpa race condition." : `Gagal: ${lost} event hilang.`
+    });
+  }
+  // 2. Retry request yang sama (Idempotency Test)
+  async test02_RetryIdenticalRequest() {
+    this.resetAllSandboxState();
+    const mutationId = "mut_fixed_idempotency_123";
+    const aggregateId = "WO-SANDBOX-RETRY-01";
+    const res1 = await sandboxJournalEngine.commitAtomicMutation({
+      mutationId,
+      aggregateId,
+      eventType: "WO_STATUS_UPDATED",
+      eventVersion: 2,
+      actorUid: "actor_tech_1",
+      actorRole: "installer",
+      payload: { statusWOInstaller: "On Site" }
+    });
+    const res2 = await sandboxJournalEngine.commitAtomicMutation({
+      mutationId,
+      aggregateId,
+      eventType: "WO_STATUS_UPDATED",
+      eventVersion: 2,
+      actorUid: "actor_tech_1",
+      actorRole: "installer",
+      payload: { statusWOInstaller: "On Site" }
+    });
+    const worker = new SandboxRecoveryWorker("worker_test_2");
+    await worker.runCycle();
+    await worker.runCycle();
+    const totalJournals = sandboxJournalEngine.countTotalJournals();
+    const totalOutbox = sandboxOutboxStore.getRowCount();
+    const passed = totalJournals === 1 && totalOutbox === 1 && res2.isDuplicateRetry === true;
+    this.results.push({
+      testId: 2,
+      testName: "Retry Request yang Sama (Idempotency)",
+      initialCondition: "Pengiriman 2 kali request dengan mutationId identik.",
+      eventsCreated: 2,
+      eventsIngested: totalOutbox,
+      eventsProcessed: totalOutbox,
+      duplicatesDetected: 1,
+      eventsLost: 0,
+      accessIsolationResult: "N/A (Idempotent Deduplication)",
+      passed,
+      details: passed ? "Retry terdeteksi aman; journalId deterministik mencegah pembuatan duplikasi di Durable Journal dan Supabase Outbox." : `Gagal: Ditemukan ${totalOutbox} baris outbox untuk request yang sama.`
+    });
+  }
+  // 3. Supabase timeout (Fault Injection Test)
+  async test03_SupabaseTimeoutFault() {
+    this.resetAllSandboxState();
+    const aggregateId = "WO-SANDBOX-FAULT-01";
+    await sandboxJournalEngine.commitAtomicMutation({
+      aggregateId,
+      eventType: "WO_CREATED",
+      eventVersion: 1,
+      actorUid: "actor_admin",
+      actorRole: "super_admin",
+      payload: { customerName: "Budi Test" }
+    });
+    const pendingBefore = sandboxJournalEngine.countPendingJournals();
+    const originalIngest = sandboxOutboxStore.ingestJournalEvent.bind(sandboxOutboxStore);
+    sandboxOutboxStore.ingestJournalEvent = async () => {
+      throw new Error("Supabase network timeout (504 Gateway Timeout)");
+    };
+    const worker = new SandboxRecoveryWorker("worker_timeout");
+    const cycle1 = await worker.runCycle();
+    sandboxOutboxStore.ingestJournalEvent = originalIngest;
+    const pendingAfterFailure = sandboxJournalEngine.countPendingJournals();
+    const cycle2 = await worker.runCycle();
+    const pendingAfterRecovery = sandboxJournalEngine.countPendingJournals();
+    const outboxCount = sandboxOutboxStore.getRowCount();
+    const passed = pendingBefore === 1 && pendingAfterFailure === 1 && pendingAfterRecovery === 0 && outboxCount === 1 && cycle1.failedCount === 1;
+    this.results.push({
+      testId: 3,
+      testName: "Supabase Timeout & Crash Simulation",
+      initialCondition: "Koneksi Supabase disimulasikan putus (504 Timeout) saat drain.",
+      eventsCreated: 1,
+      eventsIngested: outboxCount,
+      eventsProcessed: outboxCount,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "Durable Journal Resilient",
+      passed,
+      details: passed ? "Jurnal tetap tersimpan aman di Durable Journal saat Supabase timeout; otomatis disinkronkan saat koneksi pulih." : "Gagal: Event hilang saat timeout."
+    });
+  }
+  // 4. Durable journal batch validation failure (Fault Injection Test)
+  async test04_JournalBatchValidationFault() {
+    this.resetAllSandboxState();
+    let batchFailed = false;
+    try {
+      await sandboxJournalEngine.commitAtomicMutation({
+        aggregateId: "INVALID-PREFIX-01",
+        // Violates sandbox security boundary
+        eventType: "WO_CREATED",
+        eventVersion: 1,
+        actorUid: "actor_tester",
+        actorRole: "super_admin",
+        payload: {}
+      });
+    } catch (err) {
+      batchFailed = true;
+    }
+    const journalCount = sandboxJournalEngine.countTotalJournals();
+    const outboxCount = sandboxOutboxStore.getRowCount();
+    const passed = batchFailed && journalCount === 0 && outboxCount === 0;
+    this.results.push({
+      testId: 4,
+      testName: "Transactional Journal Batch Failure Safety",
+      initialCondition: "Simulasi kegagalan validasi / timeout pada batch Durable Journal.",
+      eventsCreated: 0,
+      eventsIngested: outboxCount,
+      eventsProcessed: 0,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "Fail-fast (No partial state)",
+      passed,
+      details: passed ? "Atomic batch fail-fast: Jika Durable Journal gagal, tidak ada baris sampah yang ditulis ke Supabase Outbox." : "Gagal: Menulis data tidak lengkap."
+    });
+  }
+  // 5. Worker restart (Durable Recovery Test)
+  async test05_WorkerRestartRecovery() {
+    this.resetAllSandboxState();
+    for (let i = 1; i <= 10; i++) {
+      await sandboxJournalEngine.commitAtomicMutation({
+        aggregateId: `WO-SANDBOX-RESTART-${i}`,
+        eventType: "WO_STATUS_UPDATED",
+        eventVersion: i,
+        actorUid: "actor_tech",
+        actorRole: "installer",
+        payload: { progress: `${i * 10}%` }
+      });
+    }
+    const worker1 = new SandboxRecoveryWorker("worker_crashed_inst_1");
+    await worker1.drainJournalsToOutbox(10);
+    const worker2 = new SandboxRecoveryWorker("worker_cold_start_inst_2");
+    const worker2Res = await worker2.runCycle();
+    const totalOutbox = sandboxOutboxStore.getRowCount();
+    const published = sandboxOutboxStore.getPublishedCount();
+    const passed = totalOutbox === 10 && published === 10;
+    this.results.push({
+      testId: 5,
+      testName: "Cloud Run Worker Restart Recovery",
+      initialCondition: "Worker 1 mati saat pemrosesan; Worker 2 baru menyala pada container baru.",
+      eventsCreated: 10,
+      eventsIngested: totalOutbox,
+      eventsProcessed: published,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "Persistent State Recovery",
+      passed,
+      details: passed ? "Worker baru menyala langsung melanjutkan tugas dari disk outbox tanpa kehilangan 1 pun event." : "Gagal memulihkan antrean setelah restart."
+    });
+  }
+  // 6. Dua worker bersamaan (Distributed Lease & Concurrency Test)
+  async test06_TwoConcurrentWorkersLease() {
+    this.resetAllSandboxState();
+    for (let i = 1; i <= 20; i++) {
+      await sandboxJournalEngine.commitAtomicMutation({
+        aggregateId: `WO-SANDBOX-LEASE-${i}`,
+        eventType: "WO_CREATED",
+        eventVersion: 1,
+        actorUid: "actor_admin",
+        actorRole: "super_admin",
+        payload: { idx: i }
+      });
+    }
+    const workerA = new SandboxRecoveryWorker("worker_alpha", 1e4);
+    const workerB = new SandboxRecoveryWorker("worker_beta", 1e4);
+    await Promise.all([workerA.drainJournalsToOutbox(20), workerB.drainJournalsToOutbox(20)]);
+    const [resA, resB] = await Promise.all([workerA.processOutboxBatch(15), workerB.processOutboxBatch(15)]);
+    const totalPublished = resA.publishedCount + resB.publishedCount;
+    const totalOutbox = sandboxOutboxStore.getRowCount();
+    const passed = totalOutbox === 20 && totalPublished === 20;
+    this.results.push({
+      testId: 6,
+      testName: "Dua Worker Bersamaan (Atomic SKIP LOCKED)",
+      initialCondition: "Dua instance worker Cloud Run membaca antrean outbox secara serentak.",
+      eventsCreated: 20,
+      eventsIngested: totalOutbox,
+      eventsProcessed: totalPublished,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "Non-colliding Lease Isolation",
+      passed,
+      details: passed ? `Worker Alpha memproses ${resA.publishedCount} baris, Worker Beta memproses ${resB.publishedCount} baris. Total 20 baris tuntas tanpa tabrakan.` : "Gagal: Terjadi tabrakan atau duplikasi pemrosesan antrean."
+    });
+  }
+  // 7. Lease kedaluwarsa (Lease Expiration & Re-acquisition Test)
+  async test07_LeaseExpirationRecovery() {
+    this.resetAllSandboxState();
+    await sandboxJournalEngine.commitAtomicMutation({
+      aggregateId: "WO-SANDBOX-EXPIRE-01",
+      eventType: "WO_STATUS_UPDATED",
+      eventVersion: 1,
+      actorUid: "actor_test",
+      actorRole: "super_admin",
+      payload: { state: "test" }
+    });
+    const workerA = new SandboxRecoveryWorker("worker_will_die", 100);
+    await workerA.drainJournalsToOutbox(1);
+    const claimedByA = await sandboxOutboxStore.claimPendingEventsWithLease("worker_will_die", 1, 100);
+    await new Promise((r) => setTimeout(r, 150));
+    const workerB = new SandboxRecoveryWorker("worker_rescuer", 1e4);
+    const claimedByB = await sandboxOutboxStore.claimPendingEventsWithLease("worker_rescuer", 1, 1e4);
+    const ackB = await sandboxOutboxStore.acknowledgeEventDelivery(claimedByB[0].id, "worker_rescuer");
+    const passed = claimedByA.length === 1 && claimedByB.length === 1 && ackB === true;
+    this.results.push({
+      testId: 7,
+      testName: "Lease Kedaluwarsa & Re-acquisition",
+      initialCondition: "Worker A mengklaim baris lalu mati; lease 100ms kedaluwarsa.",
+      eventsCreated: 1,
+      eventsIngested: 1,
+      eventsProcessed: 1,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "Auto Failover via Lease Expiry",
+      passed,
+      details: passed ? "Worker B berhasil mengambil alih baris yang ditinggalkan Worker A setelah lease habis." : "Gagal merebut kembali lease kedaluwarsa."
+    });
+  }
+  // 8. WebSocket disconnect (Broker Disconnect & Polling Fallback Test)
+  async test08_WebSocketDisconnectAndPollingFallback() {
+    this.resetAllSandboxState();
+    let deliveredViaPolling = 0;
+    const testConnection = {
+      connectionId: "conn_test_poll",
+      user: {
+        uid: "user_admin",
+        name: "Admin Tester",
+        role: "super_admin",
+        active: true,
+        lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+      },
+      lastAcknowledgedSeq: 0,
+      isAlive: true,
+      connectedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      deliveredCount: 0,
+      droppedCount: 0,
+      writeCallback: (chunk) => {
+        if (chunk.includes("WO-SANDBOX-POLL-01")) deliveredViaPolling++;
+        return true;
+      },
+      closeCallback: () => {
+      }
+    };
+    sandboxRealtimeCoordinator.registerConnection(testConnection);
+    await sandboxJournalEngine.commitAtomicMutation({
+      aggregateId: "WO-SANDBOX-POLL-01",
+      eventType: "WO_CREATED",
+      eventVersion: 1,
+      actorUid: "user_admin",
+      actorRole: "super_admin",
+      payload: { notes: "Polling test" }
+    });
+    const worker = new SandboxRecoveryWorker("worker_poll");
+    await worker.drainJournalsToOutbox(1);
+    sandboxRealtimeCoordinator.setBrokerConnected(false);
+    sandboxRealtimeCoordinator.broadcastWakeUpSignal(1);
+    const drainRes = await sandboxRealtimeCoordinator.drainNewEventsFromOutbox();
+    const passed = drainRes.eventsFound === 1 && deliveredViaPolling === 1;
+    this.results.push({
+      testId: 8,
+      testName: "WebSocket Disconnect & Polling Fallback",
+      initialCondition: "Koneksi broker WebSocket terputus; sinyal wake-up hilang.",
+      eventsCreated: 1,
+      eventsIngested: 1,
+      eventsProcessed: deliveredViaPolling,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "Polling Safety-Net Resilient",
+      passed,
+      details: passed ? "Database polling safety-net berhasil mengambil dan mengirimkan event meskipun broker terputus." : "Gagal: Event hilang saat broker mati."
+    });
+  }
+  // 9. SSE reconnect (Client Reconnect & Keyset Cursor Test)
+  async test09_SseReconnectMidStream() {
+    this.resetAllSandboxState();
+    for (let i = 1; i <= 5; i++) {
+      await sandboxJournalEngine.commitAtomicMutation({
+        aggregateId: `WO-SANDBOX-RECON-${i}`,
+        eventType: "WO_STATUS_UPDATED",
+        eventVersion: i,
+        actorUid: "user_admin",
+        actorRole: "super_admin",
+        payload: { step: i }
+      });
+    }
+    const worker = new SandboxRecoveryWorker("worker_recon");
+    await worker.drainJournalsToOutbox(5);
+    const clientState = {
+      lruCache: /* @__PURE__ */ new Set(),
+      aggregateVersions: /* @__PURE__ */ new Map(),
+      currentCursor: null
+    };
+    const page1 = sandboxReplayEngine.executeReplayQuery(void 0, 2);
+    sandboxReplayEngine.simulateClientProcessing(page1.events, clientState);
+    const lastCursor = clientState.currentCursor;
+    const reconnectPage = sandboxReplayEngine.executeReplayQuery(lastCursor || void 0, 10);
+    const reconProcess = sandboxReplayEngine.simulateClientProcessing(reconnectPage.events, clientState);
+    const totalReceived = 2 + reconProcess.processedCount;
+    const passed = totalReceived === 5 && reconProcess.droppedDuplicatesCount === 0;
+    this.results.push({
+      testId: 9,
+      testName: "SSE Reconnect dengan Last-Event-ID",
+      initialCondition: "Klien menerima 2 event, soket putus, lalu reconnect dengan cursor seq 2.",
+      eventsCreated: 5,
+      eventsIngested: 5,
+      eventsProcessed: totalReceived,
+      duplicatesDetected: reconProcess.droppedDuplicatesCount,
+      eventsLost: 0,
+      accessIsolationResult: "Clean Keyset Replay",
+      passed,
+      details: passed ? "Klien melanjutkan stream secara tepat dari event ke-3 hingga ke-5 tanpa kehilangan event." : `Gagal: Total diterima ${totalReceived}/5.`
+    });
+  }
+  // 10. Replay pagination (350 event dengan batas 100/halaman)
+  async test10_ReplayPagination350Events() {
+    this.resetAllSandboxState();
+    const totalToGenerate = 350;
+    for (let i = 1; i <= totalToGenerate; i++) {
+      await sandboxJournalEngine.commitAtomicMutation({
+        aggregateId: `WO-SANDBOX-PAG-${i}`,
+        eventType: "WO_CREATED",
+        eventVersion: 1,
+        actorUid: "user_admin",
+        actorRole: "super_admin",
+        payload: { index: i }
+      });
+    }
+    const worker = new SandboxRecoveryWorker("worker_pag");
+    await worker.drainJournalsToOutbox(totalToGenerate);
+    const clientState = {
+      lruCache: /* @__PURE__ */ new Set(),
+      aggregateVersions: /* @__PURE__ */ new Map(),
+      currentCursor: null
+    };
+    let totalProcessed = 0;
+    let pageCount = 0;
+    let currentCursor = void 0;
+    let hasMore = true;
+    while (hasMore) {
+      pageCount++;
+      const pageRes = sandboxReplayEngine.executeReplayQuery(currentCursor, 100);
+      const procRes = sandboxReplayEngine.simulateClientProcessing(pageRes.events, clientState);
+      totalProcessed += procRes.processedCount;
+      hasMore = pageRes.hasMore;
+      currentCursor = pageRes.nextCursor || void 0;
+      if (pageCount > 10) break;
+    }
+    const passed = totalProcessed === 350 && pageCount === 4;
+    this.results.push({
+      testId: 10,
+      testName: "Replay Pagination 350 Event (Keyset N+1)",
+      initialCondition: "350 event di outbox. Klien mengambil dengan limit 100 event per halaman.",
+      eventsCreated: 350,
+      eventsIngested: 350,
+      eventsProcessed: totalProcessed,
+      duplicatesDetected: 0,
+      eventsLost: 350 - totalProcessed,
+      accessIsolationResult: "4 Pages Clean Traversal",
+      passed,
+      details: passed ? "350 event dipaginasi dalam 4 halaman (100, 100, 100, 50) tuntas tanpa skipping." : `Gagal: Diproses ${totalProcessed}/350 event dalam ${pageCount} halaman.`
+    });
+  }
+  // 11. Event terlambat masuk (Late-arriving Event & Ingestion Timestamp Test)
+  async test11_LateArrivingEventOrdering() {
+    this.resetAllSandboxState();
+    await sandboxJournalEngine.commitAtomicMutation({
+      aggregateId: "WO-SANDBOX-LATE-01",
+      eventType: "WO_CREATED",
+      eventVersion: 1,
+      actorUid: "user_admin",
+      actorRole: "super_admin",
+      payload: { title: "First" },
+      timestamp: "2026-11-03T07:00:00Z"
+    });
+    await sandboxJournalEngine.commitAtomicMutation({
+      aggregateId: "WO-SANDBOX-LATE-02",
+      eventType: "WO_CREATED",
+      eventVersion: 1,
+      actorUid: "user_admin",
+      actorRole: "super_admin",
+      payload: { title: "Second" },
+      timestamp: "2026-11-03T07:05:00Z"
+    });
+    const worker = new SandboxRecoveryWorker("worker_late");
+    await worker.drainJournalsToOutbox(2);
+    const queryRes = sandboxReplayEngine.executeReplayQuery(void 0, 10);
+    const seqOrder = queryRes.events.map((e) => e.tx_commit_seq);
+    const passed = seqOrder.length === 2 && seqOrder[0] < seqOrder[1];
+    this.results.push({
+      testId: 11,
+      testName: "Late-Arriving Event Ingestion Ordering",
+      initialCondition: "Event dengan timestamp mutasi berbeda masuk ke Outbox.",
+      eventsCreated: 2,
+      eventsIngested: 2,
+      eventsProcessed: 2,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "Monotonic Commit Sequence",
+      passed,
+      details: passed ? "Urutan replay dikunci oleh tx_commit_seq ingestion outbox, bukan timestamp mutasi klien." : "Gagal mengurutkan event terlambat."
+    });
+  }
+  // 12. Cursor kedaluwarsa (Snapshot Fallback Test)
+  async test12_ExpiredCursorSnapshotFallback() {
+    this.resetAllSandboxState();
+    const res = sandboxReplayEngine.executeReplayQuery("evt_99999_expired_id", 100, void 0, true);
+    const passed = res.status === "SNAPSHOT_REQUIRED" && res.events.length === 0;
+    this.results.push({
+      testId: 12,
+      testName: "Expired Cursor (>7 Hari) Snapshot Fallback",
+      initialCondition: "Klien mengirim Last-Event-ID yang sudah melewati masa retensi 7 hari.",
+      eventsCreated: 0,
+      eventsIngested: 0,
+      eventsProcessed: 0,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "SNAPSHOT_REQUIRED Signal Dispatched",
+      passed,
+      details: passed ? "Backend menolak kursor kedaluwarsa dan menginstruksikan klien melakukan full snapshot reload." : "Gagal menangani kursor kedaluwarsa."
+    });
+  }
+  // 13. Cross-contractor access (Multi-Tenant Isolation Test)
+  async test13_CrossContractorAccessIsolation() {
+    this.resetAllSandboxState();
+    const eventForMjs = {
+      id: "row_mjs_01",
+      journal_id: "jrn_mjs_01",
+      event_id: "evt_mjs_01",
+      aggregate_id: "WO-SANDBOX-MJS-01",
+      event_type: "WO_ASSIGNED",
+      event_version: 1,
+      actor_uid: "admin_1",
+      actor_role: "super_admin",
+      contractor_id: "c-mjs",
+      area_name: "Jakarta Selatan",
+      assigned_installer_id: "tech_mjs_1",
+      payload: { customerName: "Pelanggan MJS", phone: "0812998811" },
+      created_at: (/* @__PURE__ */ new Date()).toISOString(),
+      ingested_at: (/* @__PURE__ */ new Date()).toISOString(),
+      tx_commit_seq: 1,
+      delivery_status: "published",
+      locked_by: null,
+      locked_until: null,
+      retry_count: 0
+    };
+    const leaderKcs = {
+      uid: "u-leader-kcs",
+      name: "Dedi (Leader KCS)",
+      role: "leader",
+      contractorId: "c-kcs",
+      // DIFFERENT CONTRACTOR!
+      areaName: "Jakarta Barat",
+      active: true,
+      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const leaderMjs = {
+      uid: "u-leader-mjs",
+      name: "Hendra (Leader MJS)",
+      role: "leader",
+      contractorId: "c-mjs",
+      // MATCHING CONTRACTOR!
+      areaName: "Jakarta Selatan",
+      active: true,
+      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const evalKcs = sandboxAccessController.evaluateEventForUser(leaderKcs, eventForMjs);
+    const evalMjs = sandboxAccessController.evaluateEventForUser(leaderMjs, eventForMjs);
+    const passed = evalKcs.isPermitted === false && evalMjs.isPermitted === true;
+    this.results.push({
+      testId: 13,
+      testName: "Cross-Contractor Data Isolation",
+      initialCondition: "Event milik PT MJS (c-mjs) dievaluasi terhadap Leader KCS (c-kcs).",
+      eventsCreated: 1,
+      eventsIngested: 1,
+      eventsProcessed: 1,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "100% Blocked (No Leakage)",
+      passed,
+      details: passed ? "Leader KCS DITOLAK mengakses tiket milik MJS; Leader MJS DIIZINKAN secara sah." : "CRITICAL SECURITY FAILURE: Tiket bocor ke kontraktor lain!"
+    });
+  }
+  // 14. Cross-area access (Area Isolation Test)
+  async test14_CrossAreaAccessIsolation() {
+    this.resetAllSandboxState();
+    const eventAreaJaksel = {
+      id: "row_area_01",
+      journal_id: "jrn_area_01",
+      event_id: "evt_area_01",
+      aggregate_id: "WO-SANDBOX-AREA-01",
+      event_type: "WO_CREATED",
+      event_version: 1,
+      actor_uid: "admin_1",
+      actor_role: "super_admin",
+      contractor_id: "c-mjs",
+      area_name: "Jakarta Selatan",
+      assigned_installer_id: null,
+      payload: { cluster: "Cilandak" },
+      created_at: (/* @__PURE__ */ new Date()).toISOString(),
+      ingested_at: (/* @__PURE__ */ new Date()).toISOString(),
+      tx_commit_seq: 1,
+      delivery_status: "published",
+      locked_by: null,
+      locked_until: null,
+      retry_count: 0
+    };
+    const leaderDepok = {
+      uid: "u-leader-depok",
+      name: "Leader Depok",
+      role: "leader",
+      contractorId: "c-mjs",
+      areaName: "Depok",
+      // DIFFERENT AREA
+      active: true,
+      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const evalDepok = sandboxAccessController.evaluateEventForUser(leaderDepok, eventAreaJaksel);
+    const passed = evalDepok.isPermitted === false;
+    this.results.push({
+      testId: 14,
+      testName: "Cross-Area Data Isolation",
+      initialCondition: "Event Area Jakarta Selatan dievaluasi terhadap Leader Area Depok.",
+      eventsCreated: 1,
+      eventsIngested: 1,
+      eventsProcessed: 0,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "100% Blocked by Area Guard",
+      passed,
+      details: passed ? "Leader Depok ditolak menerima event wilayah Jakarta Selatan." : "Gagal: Event bocor lintas area."
+    });
+  }
+  // 15. Cross-installer access (Installer User ID Isolation Test)
+  async test15_CrossInstallerUidAccessIsolation() {
+    this.resetAllSandboxState();
+    const eventForInstallerBudi = {
+      id: "row_inst_01",
+      journal_id: "jrn_inst_01",
+      event_id: "evt_inst_01",
+      aggregate_id: "WO-SANDBOX-TECH-01",
+      event_type: "WO_ASSIGNED",
+      event_version: 1,
+      actor_uid: "admin_1",
+      actor_role: "super_admin",
+      contractor_id: "c-mjs",
+      area_name: "Jakarta Selatan",
+      assigned_installer_id: "uid_budi_123",
+      // ASSIGNED TO BUDI
+      payload: { woNumber: "WO-SANDBOX-TECH-01", customerName: "Ibu Rahma" },
+      created_at: (/* @__PURE__ */ new Date()).toISOString(),
+      ingested_at: (/* @__PURE__ */ new Date()).toISOString(),
+      tx_commit_seq: 1,
+      delivery_status: "published",
+      locked_by: null,
+      locked_until: null,
+      retry_count: 0
+    };
+    const installerAndi = {
+      uid: "uid_andi_456",
+      // DIFFERENT UID!
+      name: "Andi Saputra",
+      role: "installer",
+      active: true,
+      contractorId: "c-mjs",
+      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const installerBudi = {
+      uid: "uid_budi_123",
+      // MATCHING UID!
+      name: "Budi Santoso",
+      role: "installer",
+      active: true,
+      contractorId: "c-mjs",
+      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const evalAndi = sandboxAccessController.evaluateEventForUser(installerAndi, eventForInstallerBudi);
+    const evalBudi = sandboxAccessController.evaluateEventForUser(installerBudi, eventForInstallerBudi);
+    const passed = evalAndi.isPermitted === false && evalBudi.isPermitted === true;
+    this.results.push({
+      testId: 15,
+      testName: "Cross-Installer User ID Isolation",
+      initialCondition: "Tiket ditugaskan ke User ID Budi, dievaluasi terhadap Installer Andi.",
+      eventsCreated: 1,
+      eventsIngested: 1,
+      eventsProcessed: 1,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "100% Enforced via MoraJaws User ID",
+      passed,
+      details: passed ? "Installer Andi ditolak melihat WO milik Budi; Installer Budi diizinkan secara sah melalui User ID." : "CRITICAL SECURITY FAILURE: Tiket teknisi bocor ke teknisi lain!"
+    });
+  }
+  // 16. Account revocation (Mid-Stream Dynamic Eviction Test)
+  async test16_MidStreamAccountRevocation() {
+    this.resetAllSandboxState();
+    const dummyEvent = {
+      id: "row_rev_01",
+      journal_id: "jrn_rev_01",
+      event_id: "evt_rev_01",
+      aggregate_id: "WO-SANDBOX-REV-01",
+      event_type: "WO_STATUS_UPDATED",
+      event_version: 1,
+      actor_uid: "admin_1",
+      actor_role: "super_admin",
+      contractor_id: "c-mjs",
+      area_name: "Jakarta Selatan",
+      assigned_installer_id: "uid_deactivated_user",
+      payload: { status: "On Site" },
+      created_at: (/* @__PURE__ */ new Date()).toISOString(),
+      ingested_at: (/* @__PURE__ */ new Date()).toISOString(),
+      tx_commit_seq: 1,
+      delivery_status: "published",
+      locked_by: null,
+      locked_until: null,
+      retry_count: 0
+    };
+    const deactivatedUser = {
+      uid: "uid_deactivated_user",
+      name: "Staff Nonaktif",
+      role: "installer",
+      active: false,
+      // DEACTIVATED!
+      lastVerifiedAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    const evalResult = sandboxAccessController.evaluateEventForUser(deactivatedUser, dummyEvent);
+    const passed = evalResult.isPermitted === false && evalResult.isEvictionTriggered === true;
+    this.results.push({
+      testId: 16,
+      testName: "Mid-Stream Dynamic Account Eviction",
+      initialCondition: "Akun staf dinonaktifkan (active = false) saat soket SSE sedang terhubung.",
+      eventsCreated: 1,
+      eventsIngested: 1,
+      eventsProcessed: 0,
+      duplicatesDetected: 0,
+      eventsLost: 0,
+      accessIsolationResult: "Immediate Eviction Triggered",
+      passed,
+      details: passed ? "Backend langsung memicu isEvictionTriggered: true untuk memutuskan koneksi seketika." : "Gagal memutus akses akun nonaktif."
+    });
+  }
+};
+var sandboxChaosTestRunner = new SandboxChaosTestRunner();
+
 // server/emailNotificationService.ts
-import crypto10 from "node:crypto";
+import crypto11 from "node:crypto";
 import nodemailer from "nodemailer";
 
 // server/emailTemplateRenderer.ts
@@ -19974,7 +20783,7 @@ async function renderDemoPreviewForTemplate(templateKey, draftOverride) {
 }
 function getOrCreateSmtpTransporter() {
   const smtp = resolveSmtpRuntimeConfig();
-  const passDigest = crypto10.createHash("sha256").update(smtp.pass).digest("hex").slice(0, 16);
+  const passDigest = crypto11.createHash("sha256").update(smtp.pass).digest("hex").slice(0, 16);
   const key = `${smtp.host}:${smtp.port}:${smtp.secure}:${smtp.user}:${passDigest}:${process.env.SMTP_TEST_ALLOW_SELF_SIGNED || "0"}`;
   if (cachedSmtpTransporter && cachedSmtpTransporterKey === key) {
     return cachedSmtpTransporter;
@@ -20812,14 +21621,14 @@ function verifyResendWebhookSignature(params) {
   }
   if (secretBytes.length === 0) return false;
   const signedContent = `${svixId}.${svixTimestamp}.${rawBody}`;
-  const expectedSig = crypto10.createHmac("sha256", secretBytes).update(signedContent, "utf8").digest("base64");
+  const expectedSig = crypto11.createHmac("sha256", secretBytes).update(signedContent, "utf8").digest("base64");
   const expectedBuf = Buffer.from(expectedSig, "utf8");
   const candidates = svixSignature.split(" ").map((part) => part.trim()).filter(Boolean);
   for (const part of candidates) {
     const [, sigVal] = part.includes(",") ? part.split(",", 2) : ["v1", part];
     if (!sigVal) continue;
     const candidateBuf = Buffer.from(sigVal.trim(), "utf8");
-    if (candidateBuf.length === expectedBuf.length && crypto10.timingSafeEqual(candidateBuf, expectedBuf)) {
+    if (candidateBuf.length === expectedBuf.length && crypto11.timingSafeEqual(candidateBuf, expectedBuf)) {
       return true;
     }
   }
@@ -21652,7 +22461,7 @@ function startEmailNotificationScheduler() {
 }
 
 // server/importJobService.ts
-import crypto11 from "crypto";
+import crypto12 from "crypto";
 var DEFAULT_IMPORT_BATCH_SIZE = 500;
 var MIN_IMPORT_BATCH_SIZE = 25;
 var MAX_IMPORT_BATCH_SIZE = 500;
@@ -21766,7 +22575,7 @@ function clampBatchSize(size) {
   return Math.max(MIN_IMPORT_BATCH_SIZE, Math.min(MAX_IMPORT_BATCH_SIZE, Math.floor(n)));
 }
 function makeId(prefix) {
-  return `${prefix}_${Date.now()}_${crypto11.randomBytes(4).toString("hex")}`;
+  return `${prefix}_${Date.now()}_${crypto12.randomBytes(4).toString("hex")}`;
 }
 function computeProgressPercent(job) {
   if (job.totalRows <= 0) {
@@ -23236,7 +24045,7 @@ var EnterpriseImportEngine = class {
 };
 
 // server/centralizedDeletionService.ts
-import crypto12 from "crypto";
+import crypto13 from "crypto";
 var ALL_DELETION_CATEGORIES = [
   "work_orders",
   "assignment_history",
@@ -23339,10 +24148,10 @@ function isCategoryAllowedForRole(role, category, subEntity) {
   return false;
 }
 function makeTxId(prefix) {
-  return `${prefix}_${Date.now()}_${crypto12.randomBytes(6).toString("hex")}`;
+  return `${prefix}_${Date.now()}_${crypto13.randomBytes(6).toString("hex")}`;
 }
 function makeLogId() {
-  return `dellog_${Date.now()}_${crypto12.randomBytes(6).toString("hex")}`;
+  return `dellog_${Date.now()}_${crypto13.randomBytes(6).toString("hex")}`;
 }
 function ensureLocalCollections(db2) {
   if (!Array.isArray(db2.tickets)) db2.tickets = [];
@@ -26236,11 +27045,11 @@ function makeOperationId(clientProvided) {
   if (/^[A-Za-z0-9_-]{8,80}$/.test(clean)) {
     return clean;
   }
-  return `op_pd_${Date.now()}_${crypto12.randomBytes(6).toString("hex")}`;
+  return `op_pd_${Date.now()}_${crypto13.randomBytes(6).toString("hex")}`;
 }
 function buildOperationFingerprint(actorId, targets, reason, confirmText) {
   const canonicalTargets = targets.map((t) => `${t.category}:${t.subEntity || "main"}:${t.recordId}`).sort().join("|");
-  return crypto12.createHash("sha256").update(`${actorId}::${canonicalTargets}::${reason}::${confirmText.trim().toUpperCase()}`).digest("hex").slice(0, 32);
+  return crypto13.createHash("sha256").update(`${actorId}::${canonicalTargets}::${reason}::${confirmText.trim().toUpperCase()}`).digest("hex").slice(0, 32);
 }
 function acquireOperationStepMutex(operationId, actorId) {
   const cur = OPERATION_STEP_MUTEX.get(operationId);
@@ -27189,7 +27998,7 @@ async function executeSingleRestore(bridge, actor, target, cleanReason, txId) {
 }
 
 // server/softDeleteJobService.ts
-import crypto13 from "crypto";
+import crypto14 from "crypto";
 var DEFAULT_SOFT_DELETE_CHUNK_SIZE = 80;
 var SOFT_DELETE_OP_PREFIX = "soft_delete_op:";
 var SOFT_DELETE_OP_MUTEX = /* @__PURE__ */ new Map();
@@ -27200,11 +28009,11 @@ function makeSoftDeleteOperationId(clientProvided) {
   if (/^[A-Za-z0-9_-]{8,80}$/.test(clean)) {
     return clean;
   }
-  return `op_sd_${Date.now()}_${crypto13.randomBytes(6).toString("hex")}`;
+  return `op_sd_${Date.now()}_${crypto14.randomBytes(6).toString("hex")}`;
 }
 function buildSoftDeleteFingerprint(actorId, mode, targetIds, reason, importDate) {
   const canonicalIds = Array.from(new Set(targetIds.map((id) => String(id).trim()).filter(Boolean))).sort().join("|");
-  return crypto13.createHash("sha256").update(`${actorId}::${mode}::${importDate || ""}::${canonicalIds}::${reason.trim()}`).digest("hex").slice(0, 32);
+  return crypto14.createHash("sha256").update(`${actorId}::${mode}::${importDate || ""}::${canonicalIds}::${reason.trim()}`).digest("hex").slice(0, 32);
 }
 function ensureLocalSoftDeleteCollection(db2) {
   if (!db2 || typeof db2 !== "object") return;
@@ -27820,7 +28629,7 @@ async function stepSoftDeleteOperation(bridge, actor, operationId, requestedChun
 
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path3.dirname(__filename);
+var __dirname = path4.dirname(__filename);
 function hashPasswordLegacy(password, salt = "morajaws_secure_salt_2026") {
   let h = 2166136261;
   const str = `${salt}:${password}`;
@@ -28410,8 +29219,8 @@ async function offloadDataUriToStorageIfNeeded(params) {
   }
   return { url: uploadRes.downloadUrl };
 }
-var DATA_DIR = path3.join(__dirname, "data");
-var DB_FILE = path3.join(DATA_DIR, "morajaws_database.json");
+var DATA_DIR = path4.join(__dirname, "data");
+var DB_FILE = path4.join(DATA_DIR, "morajaws_database.json");
 var INITIAL_SEED_USERS = [
   {
     id: "u-ray",
@@ -28881,16 +29690,18 @@ var db = {
   technicalReports: [],
   importHistory: [],
   importJobs: [],
-  importStagingRows: []
+  importStagingRows: [],
+  staffAttendance: [],
+  staffPresence: []
 };
 function loadDatabaseFromDisk() {
   if (!isLocalJsonModeAllowed()) return;
   try {
-    if (!fs3.existsSync(DATA_DIR)) {
-      fs3.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs4.existsSync(DATA_DIR)) {
+      fs4.mkdirSync(DATA_DIR, { recursive: true });
     }
-    if (fs3.existsSync(DB_FILE)) {
-      const raw = fs3.readFileSync(DB_FILE, "utf-8");
+    if (fs4.existsSync(DB_FILE)) {
+      const raw = fs4.readFileSync(DB_FILE, "utf-8");
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
         Object.assign(db, parsed, {
@@ -28940,13 +29751,13 @@ function saveDatabaseToDisk() {
     return;
   }
   try {
-    if (!fs3.existsSync(DATA_DIR)) {
-      fs3.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs4.existsSync(DATA_DIR)) {
+      fs4.mkdirSync(DATA_DIR, { recursive: true });
     }
     db.sessions = SERVER_SESSIONS;
     const tempFile = DB_FILE + ".tmp";
-    fs3.writeFileSync(tempFile, JSON.stringify(db, null, 2), "utf-8");
-    fs3.renameSync(tempFile, DB_FILE);
+    fs4.writeFileSync(tempFile, JSON.stringify(db, null, 2), "utf-8");
+    fs4.renameSync(tempFile, DB_FILE);
   } catch (err) {
     console.error("[Database] Error saving database to disk:", err);
   }
@@ -31437,7 +32248,7 @@ async function createExpressApp(options) {
     res.json({ success: true });
   });
   const handleLogin = async (req, res) => {
-    const requestId = `auth_login_${crypto14.randomBytes(6).toString("hex")}`;
+    const requestId = `auth_login_${crypto15.randomBytes(6).toString("hex")}`;
     try {
       const { identifier, username, email, password } = req.body || {};
       const targetIdent = identifier || username || email;
@@ -31601,6 +32412,23 @@ async function createExpressApp(options) {
           }
         }
       }
+      if (!user.mustChangePassword) {
+        void recordStaffPresenceHeartbeat({
+          ctx: {
+            isSupabaseMode: isSupabaseMode(),
+            isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+            localAttendanceRows: db.staffAttendance ||= [],
+            localPresenceRows: db.staffPresence ||= [],
+            localUsers: db.users,
+            saveLocalDb: saveDatabaseToDisk
+          },
+          userId: user.id,
+          status: "online",
+          source: "login",
+          forceWrite: true
+        }).catch(() => {
+        });
+      }
       res.cookie("mora_access_token", tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1e3, "/"));
       res.cookie("mora_refresh_token", tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1e3, "/api/auth"));
       const cookieOnly = isCookieOnlyAuthMode();
@@ -31635,7 +32463,7 @@ async function createExpressApp(options) {
   app.post("/api/auth/login", handleLogin);
   app.post("/api/auth/supabase-login", handleLogin);
   const handleRefresh = async (req, res) => {
-    const requestId = `auth_refresh_${crypto14.randomBytes(6).toString("hex")}`;
+    const requestId = `auth_refresh_${crypto15.randomBytes(6).toString("hex")}`;
     const tokenFromCookie = req.cookies?.mora_refresh_token;
     const tokenFromBody = req.body?.refreshToken;
     const refreshToken = tokenFromCookie || tokenFromBody;
@@ -31721,6 +32549,23 @@ async function createExpressApp(options) {
         installerId: req.user?.role === "installer" ? req.user.id : void 0,
         sessionId: req.session?.sessionId,
         reason: "ended"
+      });
+    }
+    if (req.user?.id) {
+      await recordStaffPresenceHeartbeat({
+        ctx: {
+          isSupabaseMode: isSupabaseMode(),
+          isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+          localAttendanceRows: db.staffAttendance ||= [],
+          localPresenceRows: db.staffPresence ||= [],
+          localUsers: db.users,
+          saveLocalDb: saveDatabaseToDisk
+        },
+        userId: req.user.id,
+        status: "offline",
+        source: "logout",
+        forceWrite: true
+      }).catch(() => {
       });
     }
     if (req.user) {
@@ -32111,7 +32956,7 @@ async function createExpressApp(options) {
     }
     const passwordHash = await hashPasswordWithBcrypt(password);
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const userId = "u-" + Date.now() + "-" + crypto14.randomBytes(3).toString("hex");
+    const userId = "u-" + Date.now() + "-" + crypto15.randomBytes(3).toString("hex");
     const newUser = {
       id: userId,
       name: cleanName,
@@ -33684,7 +34529,7 @@ async function createExpressApp(options) {
               reservedUpper
             );
             reservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
-            const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto14.randomBytes(4).toString("hex")}`;
+            const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto15.randomBytes(4).toString("hex")}`;
             const candidateNewTicket = buildRescheduledReplacementTicket({
               existing,
               newWoId: candidateId,
@@ -33754,7 +34599,7 @@ async function createExpressApp(options) {
             db.tickets,
             reservedUpper
           );
-          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto14.randomBytes(4).toString("hex")}`;
+          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto15.randomBytes(4).toString("hex")}`;
           const candidateNewTicket = buildRescheduledReplacementTicket({
             existing,
             newWoId: candidateId,
@@ -39742,27 +40587,27 @@ async function createExpressApp(options) {
   });
   app.get("/api/admin/backup/download", requireBackupDownloadPermission, async (req, res) => {
     const BACKUP_FILE_NAME = "morajaws_production_firestore_backup.json";
-    const primaryPath = path3.resolve(__dirname, "data", BACKUP_FILE_NAME);
-    const fallbackPath = path3.resolve(__dirname, BACKUP_FILE_NAME);
-    const BACKUP_FILE_PATH = fs3.existsSync(primaryPath) ? primaryPath : fallbackPath;
+    const primaryPath = path4.resolve(__dirname, "data", BACKUP_FILE_NAME);
+    const fallbackPath = path4.resolve(__dirname, BACKUP_FILE_NAME);
+    const BACKUP_FILE_PATH = fs4.existsSync(primaryPath) ? primaryPath : fallbackPath;
     const EXPECTED_BACKUP_SIZE = 1055520;
     const EXPECTED_BACKUP_SHA256 = "c4b0b42c78f634735f1eb361947e641d096e13b9d071d8654fa13bfb5b1ab876";
     try {
-      if (!fs3.existsSync(BACKUP_FILE_PATH)) {
+      if (!fs4.existsSync(BACKUP_FILE_PATH)) {
         return res.status(404).json({
           error: "File backup produksi tidak ditemukan pada server.",
           code: "BACKUP_FILE_NOT_FOUND"
         });
       }
-      const stat = fs3.statSync(BACKUP_FILE_PATH);
+      const stat = fs4.statSync(BACKUP_FILE_PATH);
       if (stat.size !== EXPECTED_BACKUP_SIZE) {
         return res.status(409).json({
           error: `Integritas ukuran file gagal: ${stat.size} bytes (target: ${EXPECTED_BACKUP_SIZE} bytes).`,
           code: "INTEGRITY_SIZE_MISMATCH"
         });
       }
-      const hash = crypto14.createHash("sha256");
-      const fileBuffer = fs3.readFileSync(BACKUP_FILE_PATH);
+      const hash = crypto15.createHash("sha256");
+      const fileBuffer = fs4.readFileSync(BACKUP_FILE_PATH);
       hash.update(fileBuffer);
       const actualHash = hash.digest("hex");
       if (actualHash !== EXPECTED_BACKUP_SHA256) {
@@ -39782,7 +40627,7 @@ async function createExpressApp(options) {
         `User ${req.user.name} (${req.user.role}) mengunduh file backup produksi (${EXPECTED_BACKUP_SIZE} bytes)`,
         req.user
       );
-      const stream = fs3.createReadStream(BACKUP_FILE_PATH);
+      const stream = fs4.createReadStream(BACKUP_FILE_PATH);
       stream.on("error", (streamErr) => {
         console.error("[Backup Download] Stream error:", streamErr);
         if (!res.headersSent) {
@@ -40979,7 +41824,7 @@ async function createExpressApp(options) {
     }
     res.setHeader("Content-Type", downloadResult.mimeType || "application/octet-stream");
     res.setHeader("Content-Length", downloadResult.sizeBytes || downloadResult.data.length);
-    const safeFileName = path3.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "file";
+    const safeFileName = path4.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "file";
     res.setHeader("Content-Disposition", `inline; filename="${safeFileName}"`);
     res.send(downloadResult.data);
   });
@@ -41469,7 +42314,7 @@ async function createExpressApp(options) {
     }
     res.setHeader("Content-Type", result.mimeType || "application/octet-stream");
     res.setHeader("Content-Length", result.sizeBytes || result.data.length);
-    const safeFileName = path3.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "file";
+    const safeFileName = path4.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "file";
     res.setHeader("Content-Disposition", `inline; filename="${safeFileName}"`);
     res.send(result.data);
   });
@@ -43768,7 +44613,7 @@ async function createExpressApp(options) {
       }
       const nowIso = (/* @__PURE__ */ new Date()).toISOString();
       const newInstaller = {
-        id: `usr_${Date.now()}_${crypto14.randomBytes(3).toString("hex")}`,
+        id: `usr_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`,
         name: cleanName,
         username: cleanUsername,
         email: cleanEmail,
@@ -46185,7 +47030,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         });
       }
       const requestedSessionId = String(req.body?.sessionId || req.body?.session_id || "").trim();
-      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto14.randomBytes(12).toString("hex")}`;
+      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto15.randomBytes(12).toString("hex")}`;
       const ensured = await ensureInstallerTrackingSession({
         installer: {
           id: user.id,
@@ -46774,7 +47619,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         return res.status(400).json({ success: false, error: "Pesan atau catatan tindakan wajib diisi." });
       }
       const record = {
-        id: `sla_act_${Date.now()}_${crypto14.randomBytes(3).toString("hex")}`,
+        id: `sla_act_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`,
         actionType,
         ticketId: ticketId ? String(ticketId) : void 0,
         woNumber: woNumber ? String(woNumber) : void 0,
@@ -46807,7 +47652,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (postToLiveChat && ticketId) {
         const msgCategory = actionType === "ESCALATE_DISPATCH" || actionType === "BYPASS_PERMIT" ? "ISSUE" : "GENERAL";
         const chatText = `[SLA Governance: ${actionType}] ${record.message}`;
-        const msgId = `msg_${Date.now()}_${crypto14.randomBytes(3).toString("hex")}`;
+        const msgId = `msg_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`;
         const nowIso = record.createdAt;
         let savedSlaMsg = {
           id: msgId,
@@ -47338,7 +48183,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     const startMs = Date.now();
     const startedAt = (/* @__PURE__ */ new Date()).toISOString();
-    const jobId = "sync_" + Date.now() + "_" + crypto14.randomBytes(4).toString("hex");
+    const jobId = "sync_" + Date.now() + "_" + crypto15.randomBytes(4).toString("hex");
     try {
       const cfg = await loadSheetsConfigPersistent();
       let resultMessage = "";
@@ -48464,7 +49309,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (cronSecret && bearerToken) {
         const expectedBuf = Buffer.from(cronSecret, "utf8");
         const actualBuf = Buffer.from(bearerToken, "utf8");
-        if (expectedBuf.length === actualBuf.length && crypto14.timingSafeEqual(expectedBuf, actualBuf)) {
+        if (expectedBuf.length === actualBuf.length && crypto15.timingSafeEqual(expectedBuf, actualBuf)) {
           authorizedViaSecret = true;
         }
       }
@@ -48533,10 +49378,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.status(400).json({ received: false });
     }
   });
-  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto14.randomUUID());
+  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto15.randomUUID());
   app.use("/api/deletion", (req, res, next) => {
     const incoming = String(req.headers["x-request-id"] || "").trim();
-    const requestId = incoming || crypto14.randomUUID();
+    const requestId = incoming || crypto15.randomUUID();
     req.deletionRequestId = requestId;
     res.setHeader("X-Request-Id", requestId);
     res.setHeader("Cache-Control", "no-store");
@@ -49144,6 +49989,215 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return sendDeletionError(req, res, err, "HISTORY_LOAD_FAILED", "Gagal memuat riwayat penghapusan.");
     }
   });
+  const getAttendanceCtx = () => ({
+    isSupabaseMode: isSupabaseMode(),
+    isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
+    localAttendanceRows: db.staffAttendance ||= [],
+    localPresenceRows: db.staffPresence ||= [],
+    localUsers: db.users,
+    saveLocalDb: saveDatabaseToDisk
+  });
+  app.get("/api/attendance/today", requireAuth, async (req, res) => {
+    const user = req.user;
+    const todayWIB = getJakartaDateWib(getNow());
+    const eligible = isAttendanceEligibleRole(user.role);
+    if (!eligible) {
+      return res.json({
+        success: true,
+        attendanceDateWIB: todayWIB,
+        requireAttendance: false,
+        hasCheckedInToday: true,
+        attendance: null
+      });
+    }
+    try {
+      const result = await getStaffAttendanceForDate({
+        ctx: getAttendanceCtx(),
+        userId: user.id,
+        dateWIB: todayWIB
+      });
+      if (!result.success) {
+        return res.status(result.statusCode || 503).json({
+          success: false,
+          code: result.code || "ATTENDANCE_CHECK_FAILED",
+          error: result.error || "Gagal memeriksa status absensi harian."
+        });
+      }
+      const att = result.attendance;
+      return res.json({
+        success: true,
+        attendanceDateWIB: todayWIB,
+        requireAttendance: !att,
+        hasCheckedInToday: Boolean(att),
+        attendance: att ? {
+          ...att,
+          selfieViewUrl: `/api/attendance/selfie?path=${encodeURIComponent(att.selfiePath)}`
+        } : null
+      });
+    } catch (err) {
+      return res.status(503).json({
+        success: false,
+        code: "ATTENDANCE_CHECK_FAILED",
+        error: err?.message || "Gagal memeriksa status absensi harian."
+      });
+    }
+  });
+  app.post("/api/attendance/check-in", requireAuth, async (req, res) => {
+    const user = req.user;
+    const { latitude, longitude, gpsAccuracy, accuracy, fileData, selfieDataUrl, mimeType, fileName } = req.body || {};
+    try {
+      const result = await submitStaffAttendanceCheckIn({
+        ctx: getAttendanceCtx(),
+        user: {
+          id: user.id,
+          role: user.role,
+          name: user.name,
+          username: user.username
+        },
+        latitude,
+        longitude,
+        gpsAccuracy: gpsAccuracy !== void 0 ? gpsAccuracy : accuracy,
+        fileData: fileData ?? selfieDataUrl,
+        mimeType,
+        fileName,
+        now: getNow()
+      });
+      if (!result.success || !result.attendance) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || "ATTENDANCE_CHECKIN_FAILED",
+          error: result.error || "Gagal mencatat absensi harian."
+        });
+      }
+      if (!result.alreadyCheckedIn) {
+        await logServerAuditAsync(
+          "STAFF_ATTENDANCE_CHECK_IN",
+          "attendance",
+          result.attendance.id,
+          `Staf ${user.name} (${user.role}) mencatat absensi harian ${result.attendance.attendanceDate} WIB.`,
+          user,
+          { level: "informational" }
+        ).catch(() => {
+        });
+      }
+      return res.status(result.alreadyCheckedIn ? 200 : 201).json({
+        success: true,
+        alreadyCheckedIn: Boolean(result.alreadyCheckedIn),
+        attendanceDateWIB: result.attendance.attendanceDate,
+        bucket: ATTENDANCE_STORAGE_BUCKET,
+        attendance: {
+          ...result.attendance,
+          selfieViewUrl: `/api/attendance/selfie?path=${encodeURIComponent(result.attendance.selfiePath)}`
+        }
+      });
+    } catch (err) {
+      return res.status(503).json({
+        success: false,
+        code: "ATTENDANCE_CHECKIN_ERROR",
+        error: err?.message || "Terjadi kesalahan saat menyimpan absensi staf."
+      });
+    }
+  });
+  app.get("/api/attendance/selfie", requireAuth, async (req, res) => {
+    const user = req.user;
+    const storagePath = String(req.query.path || req.query.storagePath || "").trim();
+    if (!storagePath) {
+      return res.status(400).json({
+        success: false,
+        code: "MISSING_SELFIE_PATH",
+        error: "Parameter path selfie wajib disertakan."
+      });
+    }
+    try {
+      const result = await authorizeAndFetchAttendanceSelfie({
+        ctx: getAttendanceCtx(),
+        requesterUser: { id: user.id, role: user.role },
+        storagePath
+      });
+      if (!result.success || !result.data) {
+        return res.status(result.statusCode || 403).json({
+          success: false,
+          code: result.statusCode === 403 ? "FORBIDDEN_SELFIE_ACCESS" : "SELFIE_NOT_FOUND",
+          error: result.error || "Foto selfie absensi tidak dapat diakses."
+        });
+      }
+      res.setHeader("Content-Type", result.mimeType || "image/jpeg");
+      res.setHeader("Content-Length", result.data.length);
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      const safeName = path4.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "attendance_selfie.jpg";
+      res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
+      return res.send(result.data);
+    } catch (err) {
+      return res.status(503).json({
+        success: false,
+        code: "SELFIE_FETCH_FAILED",
+        error: err?.message || "Gagal mengambil foto selfie absensi."
+      });
+    }
+  });
+  app.post("/api/presence/heartbeat", requireAuth, async (req, res) => {
+    const user = req.user;
+    const rawStatus = String(req.body?.status || "online").trim().toLowerCase();
+    const status = rawStatus === "offline" ? "offline" : "online";
+    const source = typeof req.body?.source === "string" ? req.body.source : "heartbeat";
+    try {
+      const result = await recordStaffPresenceHeartbeat({
+        ctx: getAttendanceCtx(),
+        userId: user.id,
+        status,
+        source,
+        forceWrite: status === "offline",
+        now: getNow()
+      });
+      if (!result.success) {
+        return res.status(result.statusCode || 503).json({
+          success: false,
+          code: "PRESENCE_UPDATE_FAILED",
+          error: result.error || "Gagal memperbarui status kehadiran."
+        });
+      }
+      return res.json({
+        success: true,
+        userId: user.id,
+        status: result.isExplicitlyOffline ? "Offline" : "Online",
+        isExplicitlyOffline: result.isExplicitlyOffline,
+        lastActiveAt: result.lastActiveAt,
+        throttled: Boolean(result.throttled),
+        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
+      });
+    } catch (err) {
+      return res.status(503).json({
+        success: false,
+        code: "PRESENCE_UPDATE_FAILED",
+        error: err?.message || "Gagal memperbarui status kehadiran."
+      });
+    }
+  });
+  app.get("/api/admin/staff-attendance", requireAuth, requireSuperAdmin, async (req, res) => {
+    const dateParam = typeof req.query.date === "string" ? req.query.date.trim() : "";
+    try {
+      const result = await getSuperadminStaffMonitoringData({
+        ctx: getAttendanceCtx(),
+        dateWIB: dateParam || void 0,
+        now: getNow()
+      });
+      if (!result.success) {
+        return res.status(result.statusCode || 400).json({
+          success: false,
+          code: result.code || "ADMIN_ATTENDANCE_LOAD_FAILED",
+          error: result.error || "Gagal memuat monitoring absensi staf."
+        });
+      }
+      return res.json(result);
+    } catch (err) {
+      return res.status(503).json({
+        success: false,
+        code: "ADMIN_ATTENDANCE_LOAD_FAILED",
+        error: err?.message || "Gagal memuat monitoring absensi staf."
+      });
+    }
+  });
   app.all("/morajaws_production_firestore_backup.json", (_req, res) => {
     return res.status(404).json({ error: "File tidak ditemukan", code: "NOT_FOUND" });
   });
@@ -49170,9 +50224,9 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       });
     });
   } else if (process.env.NODE_ENV === "production") {
-    const distDir = path3.join(__dirname, "dist");
-    const distAssetsDir = path3.join(distDir, "assets");
-    const indexHtmlPath = path3.join(distDir, "index.html");
+    const distDir = path4.join(__dirname, "dist");
+    const distAssetsDir = path4.join(distDir, "assets");
+    const indexHtmlPath = path4.join(distDir, "index.html");
     app.use("/assets", express.static(distAssetsDir, {
       immutable: true,
       maxAge: "1y"
@@ -49186,7 +50240,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (req.path === "/api" || req.path.startsWith("/api/") || req.path.startsWith("/assets/")) {
         return res.status(404).json({ success: false, error: "Not found", code: "NOT_FOUND" });
       }
-      if (!fs3.existsSync(indexHtmlPath)) {
+      if (!fs4.existsSync(indexHtmlPath)) {
         console.error("[Production Static] Missing dist/index.html at:", indexHtmlPath);
         return res.status(503).type("html").send(
           '<!doctype html><html><body style="font-family:sans-serif;padding:32px;background:#0f0a22;color:#f8fafc"><h2>MoraJaws Production Build Belum Siap</h2><p>File <code>dist/index.html</code> tidak ditemukan. Jalankan <code>npm run build</code> sebelum menjalankan server produksi.</p></body></html>'
@@ -49371,7 +50425,7 @@ async function startServer() {
     });
   });
 }
-var isDirectRun = process.argv[1] && (process.argv[1].endsWith("server.ts") || process.argv[1].endsWith("server.js") || path3.resolve(process.argv[1]) === path3.resolve(fileURLToPath(import.meta.url)));
+var isDirectRun = process.argv[1] && (process.argv[1].endsWith("server.ts") || process.argv[1].endsWith("server.js") || path4.resolve(process.argv[1]) === path4.resolve(fileURLToPath(import.meta.url)));
 if (isDirectRun) {
   startServer().catch((err) => {
     console.error("Failed to start server:", err);
