@@ -1,46 +1,5 @@
 import { RealtimeConnectionState, RealtimeStatusInfo } from '../types';
 
-export const GLOBAL_AUTO_SYNC_INTERVAL_MS = 10_000;
-
-export const SYNC_INDICATOR_ALLOWED_TABS = new Set<string>([
-  'database_management',
-  'data_deletion',
-  'database_sync',
-  'setup',
-  'settings',
-  'users',
-  'management_role',
-  'nav_config',
-  'ui_builder',
-  'system_health',
-  'workflows',
-  'offline_sync',
-  'sound_settings',
-  'email_notifications',
-  'droplist_management',
-  'setting_droplist_status',
-  'setting_droplist_reason',
-  'setting_droplist_rootcause'
-]);
-
-export function isSyncIndicatorAllowedOnTab(activeTab?: string | null): boolean {
-  const clean = String(activeTab || '').trim();
-  return clean.length > 0 && SYNC_INDICATOR_ALLOWED_TABS.has(clean);
-}
-
-export function shouldAdvanceWatermark(
-  currentIso: string | null | undefined,
-  candidateIso: string | null | undefined
-): boolean {
-  if (!candidateIso) return false;
-  const candidateMs = Date.parse(candidateIso);
-  if (!Number.isFinite(candidateMs)) return false;
-  if (!currentIso) return true;
-  const currentMs = Date.parse(currentIso);
-  if (!Number.isFinite(currentMs)) return true;
-  return candidateMs >= currentMs;
-}
-
 export type SyncDomain =
   | 'work_orders'
   | 'kpi'

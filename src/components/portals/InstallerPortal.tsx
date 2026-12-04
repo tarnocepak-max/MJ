@@ -20,18 +20,9 @@ import {
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus,
   dedupeTicketsByCanonicalId,
-  isTicketVisibleToInstallerToday,
-  classifyInstallerStatus,
-  classifyInstallerWoBucket,
-  classifyInstallerWoTab,
-  type WoHeaderTab,
-  type InstallerWoBucket,
-  type StatusFilterCategory
+  computeFieldDispatchCounts,
+  isTicketVisibleToInstallerToday
 } from '../../services/woLifecycleService';
-export { classifyInstallerStatus, classifyInstallerWoBucket, classifyInstallerWoTab };
-export type { InstallerWoBucket, StatusFilterCategory, WoHeaderTab };
-import { WorkOrderHeader } from './WorkOrderHeader';
-import { WorkOrderToolbar, type WorkOrderSortBy } from './WorkOrderToolbar';
 import { formatAppointmentDateDisplay } from '../../services/appointmentDateParser';
 import { openCustomerAddressInGoogleMaps, openCoordinatesInGoogleMaps, isValidCoordinatePair } from '../../services/mapsService';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
@@ -43,17 +34,35 @@ import {
   Wrench,
   Phone,
   MessageSquare,
+  MapPin,
+  CheckCircle2,
   Navigation,
   FileText,
   Clock,
   Camera,
+  Search,
+  X,
   RefreshCw,
   WifiOff,
+  ArrowUpDown,
+  Calendar,
   Eye,
   ArrowRight,
   ShieldCheck,
   Gauge
 } from 'lucide-react';
+
+export type InstallerWoBucket = 'tugas_baru' | 'dalam_proses' | 'selesai';
+
+export type StatusFilterCategory =
+  | InstallerWoBucket
+  | 'all'
+  | 'pending'
+  | 'butuh_approval'
+  | 'revision'
+  | 'done'
+  | 'reschedule'
+  | 'cancel';
 
 interface InstallerPortalProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
@@ -80,6 +89,92 @@ export function getTicketPhotoEvidenceCount(ticket: Ticket): number {
   }
   return 0;
 }
+
+/**
+ * Legacy helper kept for compatibility with App.tsx pending count badge & analytics.
+ */
+export const classifyInstallerStatus = (ticket: Ticket): 'done' | 'pending' | 'reschedule' | 'cancel' => {
+  const isCancel =
+    ticket.statusWOInstaller === 'Failed / Cancelled' ||
+    ticket.statusWOAgent === 'Cancelled' ||
+    ticket.statusWhatsApp === 'cancelled' ||
+    (ticket as any).statusWOInstaller === 'Cancel' ||
+    (ticket as any).statusWOAgent === 'Cancel';
+
+  if (isCancel) return 'cancel';
+
+  const remarksInst = String(ticket.remarksWOInstaller ?? '').toLowerCase();
+  const remarksAg = String(ticket.remarksAgent ?? '').toLowerCase();
+  const appType = String(ticket.appointmentType ?? '').toLowerCase();
+  const ticketCat = String(ticket.ticketCategory ?? '').toLowerCase();
+  const isReschedule =
+    ticket.statusWhatsApp === 'reschedule_requested' ||
+    (ticket.statusWOInstaller === 'Pending Technical' &&
+      (remarksInst.includes('reschedule') || remarksAg.includes('reschedule'))) ||
+    remarksAg.includes('reschedule') ||
+    remarksInst.includes('reschedule') ||
+    appType.includes('reschedule') ||
+    ticketCat.includes('reschedule') ||
+    (ticket as any).statusWOInstaller === 'Reschedule';
+
+  if (isReschedule) return 'reschedule';
+
+  const isDone =
+    ticket.statusWOInstaller === 'Completed' ||
+    ticket.statusWOInstaller === 'Installed' ||
+    ticket.statusWOAgent === 'Resolved' ||
+    ticket.statusWOAgent === 'Closed' ||
+    ticket.approvalStatus === 'APPROVED';
+
+  if (isDone) return 'done';
+
+  return 'pending';
+};
+
+/**
+ * Splits Installer WOs strictly into 3 operational buckets:
+ * 1. tugas_baru   (Requested / Newly assigned / Belum Check-In)
+ * 2. dalam_proses (Sudah Check-In / In Progress / Belum Check-Out / Revisi)
+ * 3. selesai      (Report selesai & Check-Out valid / Closed / Approved)
+ */
+export const classifyInstallerWoBucket = (ticket: Ticket): InstallerWoBucket => {
+  const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
+  const canonicalReport = getTicketCanonicalReportStatus(ticket);
+  const closed = isTicketClosed(ticket);
+
+  const isCompletedStatus =
+    closed ||
+    canonicalApproval === 'APPROVED' ||
+    (canonicalApproval !== 'REVISION' &&
+      (Boolean(ticket.checkOutAt) ||
+        (Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0) ||
+        ['Completed', 'Installed', 'Failed / Cancelled', 'Cancel', 'Cancelled'].includes(
+          String(ticket.statusWOInstaller || '')
+        ) ||
+        ['Resolved', 'Closed', 'Cancelled', 'Cancel'].includes(String(ticket.statusWOAgent || '')) ||
+        canonicalReport === 'COMPLETE' ||
+        canonicalReport === 'CANCEL'));
+
+  if (isCompletedStatus) {
+    return 'selesai';
+  }
+
+  const isCheckedInOrActive =
+    canonicalApproval === 'REVISION' ||
+    Boolean(ticket.checkInAt) ||
+    Boolean(ticket.workStartedAt) ||
+    isTicketCheckedIn(ticket) ||
+    ['On Site', 'En Route', 'In Progress', 'Progress', 'Pending Technical'].includes(
+      String(ticket.statusWOInstaller || '')
+    ) ||
+    ticket.workSessionStatus === 'Sedang Dikerjakan';
+
+  if (isCheckedInOrActive) {
+    return 'dalam_proses';
+  }
+
+  return 'tugas_baru';
+};
 
 export interface ContinueWorkGuidance {
   section: FullviewFocusSection;
@@ -267,38 +362,31 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
     );
   }, [tickets, currentUser, effectiveInstallerName, todayWIB]);
 
-  const mapInitialToTab = (filter?: StatusFilterCategory): WoHeaderTab => {
-    if (filter === 'selesai' || filter === 'done') return 'approved';
-    if (filter === 'dalam_proses' || filter === 'revision' || filter === 'butuh_approval') return 'progress';
-    if (filter === 'tugas_baru') return 'requested';
-    if (filter === 'all' || filter === 'pending' || filter === 'reschedule' || filter === 'cancel') return 'all';
-    return 'requested';
+  const mapInitialToBucket = (filter?: StatusFilterCategory): InstallerWoBucket => {
+    if (filter === 'selesai' || filter === 'done') return 'selesai';
+    if (filter === 'dalam_proses' || filter === 'revision') return 'dalam_proses';
+    if (filter === 'tugas_baru') return 'tugas_baru';
+    if (filter === 'butuh_approval') return 'selesai';
+    return 'tugas_baru';
   };
 
-  const [activeTab, setActiveTab] = useState<WoHeaderTab>(() => mapInitialToTab(initialFilter));
+  const [activeBucket, setActiveBucket] = useState<InstallerWoBucket>(() => mapInitialToBucket(initialFilter));
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<WorkOrderSortBy>('slot');
+  const [sortBy, setSortBy] = useState<'slot' | 'status' | 'wo'>('slot');
   const [dismissedAlertIds, setDismissedAlertIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!initialFilter) return;
     if (initialFilter === 'done' || initialFilter === 'selesai') {
-      setActiveTab('approved');
-    } else if (
-      initialFilter === 'dalam_proses' ||
-      initialFilter === 'revision' ||
-      initialFilter === 'butuh_approval'
-    ) {
-      setActiveTab('progress');
+      setActiveBucket('selesai');
+    } else if (initialFilter === 'dalam_proses' || initialFilter === 'revision') {
+      setActiveBucket('dalam_proses');
     } else if (initialFilter === 'tugas_baru') {
-      setActiveTab('requested');
-    } else if (
-      initialFilter === 'pending' ||
-      initialFilter === 'all' ||
-      initialFilter === 'reschedule' ||
-      initialFilter === 'cancel'
-    ) {
-      setActiveTab('all');
+      setActiveBucket('tugas_baru');
+    } else if (initialFilter === 'butuh_approval') {
+      setActiveBucket('selesai');
+    } else if (initialFilter === 'pending' || initialFilter === 'all') {
+      setActiveBucket('tugas_baru');
     }
   }, [initialFilter]);
 
@@ -306,27 +394,11 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
     if (!activeKpiDrilldown) return;
     setSearchQuery('');
     const fk = activeKpiDrilldown.filterKey;
-    if (fk === 'field_requested' || fk === 'not_checked_in') {
-      setActiveTab('requested');
+    if (fk === 'field_requested') {
+      setActiveBucket('tugas_baru');
+    } else if (fk === 'field_checkin') {
+      setActiveBucket('dalam_proses');
     } else if (
-      fk === 'field_checkin' ||
-      fk === 'checked_in_progress' ||
-      fk === 'butuh_approval' ||
-      fk === 'revision_rejected' ||
-      fk === 'kendala_revisi'
-    ) {
-      setActiveTab('progress');
-    } else if (
-      fk === 'approved' ||
-      fk === 'approved_done' ||
-      fk === 'approved_pending' ||
-      fk === 'approved_reschedule' ||
-      fk === 'approved_cancel' ||
-      fk === 'closed'
-    ) {
-      setActiveTab('approved');
-    } else if (
-      fk === 'total_today' ||
       fk === 'field_complete' ||
       fk === 'field_reschedule' ||
       fk === 'field_pending' ||
@@ -336,7 +408,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       fk === 'report_pending' ||
       fk === 'report_cancel'
     ) {
-      setActiveTab('all');
+      setActiveBucket('selesai');
     }
   }, [activeKpiDrilldown]);
 
@@ -351,85 +423,34 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
     return myAssignedTickets.filter(t => isTicketVisibleToInstallerToday(t, todayWIB));
   }, [myAssignedTickets, todayWIB]);
 
-  const tabCounts = useMemo(() => {
-    let requested = 0;
-    let progress = 0;
-    let approved = 0;
-
-    scopedTickets.forEach(t => {
-      const tab = classifyInstallerWoTab(t);
-      if (tab === 'requested') requested++;
-      else if (tab === 'progress') progress++;
-      else approved++;
-    });
-
-    return {
-      all: requested + progress + approved,
-      requested,
-      progress,
-      approved
-    };
+  // Exact today-scoped Field Dispatch KPI counts (synced 1:1 with Dashboard Field Dispatch matrix)
+  const fieldDispatchDateScopedCounts = useMemo(() => {
+    return computeFieldDispatchCounts(scopedTickets);
   }, [scopedTickets]);
 
-  const subFilterChips = useMemo(() => {
-    if (activeTab === 'progress') {
-      const progressPool = scopedTickets.filter(t => classifyInstallerWoTab(t) === 'progress');
-      return [
-        {
-          key: 'checked_in_progress' as WOKpiFilterKey,
-          label: 'Check-in',
-          count: progressPool.filter(t => matchesKpiFilter(t, 'checked_in_progress')).length
-        },
-        {
-          key: 'butuh_approval' as WOKpiFilterKey,
-          label: 'Menunggu Approval',
-          count: progressPool.filter(t => matchesKpiFilter(t, 'butuh_approval')).length
-        },
-        {
-          key: 'revision_rejected' as WOKpiFilterKey,
-          label: 'Revisi',
-          count: progressPool.filter(t => matchesKpiFilter(t, 'revision_rejected')).length
-        }
-      ];
-    }
+  const bucketCounts = useMemo(() => {
+    let tugas_baru = 0;
+    let dalam_proses = 0;
+    let selesai = 0;
 
-    if (activeTab === 'approved') {
-      const approvedPool = scopedTickets.filter(t => classifyInstallerWoTab(t) === 'approved');
-      return [
-        {
-          key: 'approved_done' as WOKpiFilterKey,
-          label: 'Done',
-          count: approvedPool.filter(t => matchesKpiFilter(t, 'approved_done')).length
-        },
-        {
-          key: 'approved_pending' as WOKpiFilterKey,
-          label: 'Pending',
-          count: approvedPool.filter(t => matchesKpiFilter(t, 'approved_pending')).length
-        },
-        {
-          key: 'approved_reschedule' as WOKpiFilterKey,
-          label: 'Reschedule',
-          count: approvedPool.filter(t => matchesKpiFilter(t, 'approved_reschedule')).length
-        },
-        {
-          key: 'approved_cancel' as WOKpiFilterKey,
-          label: 'Cancel',
-          count: approvedPool.filter(t => matchesKpiFilter(t, 'approved_cancel')).length
-        }
-      ];
-    }
+    scopedTickets.forEach(t => {
+      const bucket = classifyInstallerWoBucket(t);
+      if (bucket === 'tugas_baru') tugas_baru++;
+      else if (bucket === 'dalam_proses') dalam_proses++;
+      else selesai++;
+    });
 
-    return [];
-  }, [activeTab, scopedTickets]);
+    return { tugas_baru, dalam_proses, selesai };
+  }, [scopedTickets]);
 
   const displayedTickets = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     const matched = scopedTickets.filter(t => {
-      if (activeTab !== 'all' && classifyInstallerWoTab(t) !== activeTab) {
-        return false;
-      }
-
-      if (activeKpiDrilldown && !matchesKpiFilter(t, activeKpiDrilldown.filterKey)) {
+      if (activeKpiDrilldown) {
+        if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) {
+          return false;
+        }
+      } else if (classifyInstallerWoBucket(t) !== activeBucket) {
         return false;
       }
 
@@ -452,14 +473,14 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       if (sortBy === 'status') {
         return String(a.statusWOInstaller || '').localeCompare(String(b.statusWOInstaller || ''));
       }
-      if (activeTab === 'approved' && !activeKpiDrilldown) {
+      if (activeBucket === 'selesai' && !activeKpiDrilldown) {
         const da = new Date(a.checkOutAt || a.updatedAt || 0).getTime();
         const db = new Date(b.checkOutAt || b.updatedAt || 0).getTime();
         if (da !== db) return db - da;
       }
       return String(a.slotTime || '').localeCompare(String(b.slotTime || ''));
     });
-  }, [scopedTickets, activeTab, searchQuery, sortBy, activeKpiDrilldown]);
+  }, [scopedTickets, activeBucket, searchQuery, sortBy, activeKpiDrilldown]);
 
   // Realtime synced ticket if fullview is open
   const activeFullviewTicket = useMemo(() => {
@@ -618,67 +639,186 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       )}
 
       {/* ============================================================ */}
-      {/* COMPACT WORK ORDER HEADER + SUB-FILTERS + TOOLBAR            */}
+      {/* HEADER, SHIFT BANNER, TACTILE TABS & DEBOSSED SEARCH BAR     */}
       {/* ============================================================ */}
-      <WorkOrderHeader
-        title="Work Order Lapangan"
-        areaLabel={currentUser.area || 'TIM LAPANGAN'}
-        contractorLabel={currentUser.contractor || effectiveInstallerName}
-        syncState={
-          !isOnline
-            ? 'offline'
-            : globalSyncStatus.state === 'connected'
-            ? 'connected'
-            : globalSyncStatus.state === 'polling' ||
-              globalSyncStatus.state === 'syncing' ||
-              globalSyncStatus.state === 'reconnecting'
-            ? 'syncing'
-            : 'offline'
-        }
-        syncTitle={!isOnline ? 'Offline (Data Tersimpan)' : globalSyncStatus.detailLabel}
-        onReconnect={
-          isOnline && globalSyncStatus.state !== 'connected'
-            ? () => {
-                reconnectRealtimeNow();
-                refreshActiveTickets({ userInitiated: true }).catch(() => {});
-              }
-            : undefined
-        }
-        installerName={effectiveInstallerName}
-        installerPicker={
-          currentUser.role !== 'installer' ? (
-            <select
-              aria-label="Pilih Teknisi"
-              value={selectedInstallerName}
-              onChange={e => setSelectedInstallerName(e.target.value)}
-              className="w-full px-2 py-1 text-[11px] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] rounded-lg font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] border border-[var(--theme-border)] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5]"
-            >
-              {myInstallers.map(inst => (
-                <option key={inst.id} value={inst.name}>
-                  {inst.name}
-                </option>
-              ))}
-            </select>
-          ) : undefined
-        }
-        activeTab={activeTab}
-        onTabChange={tab => {
-          setActiveKpiDrilldown(null);
-          setActiveTab(tab);
-        }}
-        counts={tabCounts}
-        isLoading={showLoadingPlaceholder}
-      />
+      <section className="card-3d-lavender mj-banner-glossy-3d rounded-2xl p-3.5 sm:p-4 space-y-3 relative overflow-hidden">
+        {/* Top Area / Shift Banner */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] dark:bg-gradient-to-r dark:from-[#160D29] dark:to-[#35105E] text-[#2E7D8B] dark:text-[#EEDBFF] font-mono text-[10px] font-bold border border-[var(--theme-primary-border)] dark:border-[#58149C]/40"
+                title={globalSyncStatus.detailLabel}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    globalSyncStatus.state === 'connected'
+                      ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
+                      : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                      ? 'bg-amber-500 animate-pulse'
+                      : 'bg-rose-500'
+                  }`}
+                />
+                <span>{currentUser.area || 'TIM LAPANGAN'} · {currentUser.contractor || effectiveInstallerName}</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap mt-1.5">
+              <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
+                Work Order Lapangan
+              </h2>
+              <span className="px-2 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#4B386B] font-mono text-[10.5px] font-bold">
+                {effectiveInstallerName}
+              </span>
+            </div>
+          </div>
 
-      {subFilterChips.length > 0 && (
+          <div className="flex items-center gap-2 flex-wrap">
+            {currentUser.role !== 'installer' && (
+              <select
+                aria-label="Pilih Teknisi"
+                value={selectedInstallerName}
+                onChange={e => setSelectedInstallerName(e.target.value)}
+                className="px-2.5 py-1.5 text-xs bg-[var(--theme-surface-soft)] dark:bg-[#160D29] rounded-xl font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] border border-[var(--theme-border)] dark:border-[#35105E] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5]"
+              >
+                {myInstallers.map(inst => (
+                  <option key={inst.id} value={inst.name}>
+                    {inst.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] px-2.5 py-1 border border-[var(--theme-border)] dark:border-[#35105E] text-[11px] font-bold">
+              <Calendar className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+              <span className="text-[var(--theme-primary-deep)] dark:text-[#f5eeff]">
+                Hari Ini · {formatAppointmentDateDisplay(todayWIB) || todayWIB}
+              </span>
+            </div>
+
+            {(() => {
+              const isLiveConnected = isOnline && globalSyncStatus.state === 'connected';
+              const isPollingOrSyncing =
+                isOnline &&
+                (globalSyncStatus.state === 'polling' ||
+                  globalSyncStatus.state === 'syncing' ||
+                  globalSyncStatus.state === 'reconnecting');
+              const label = !isOnline ? 'Offline (Data Tersimpan)' : globalSyncStatus.label;
+              const toneClass =
+                !isOnline || (!isLiveConnected && !isPollingOrSyncing)
+                  ? 'bg-[#FCE9EB] dark:bg-rose-950/50 text-[#9B2C37] dark:text-rose-300 border-[#F3C5CA] dark:border-rose-800/60'
+                  : isLiveConnected
+                  ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
+                  : 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700/60';
+              const dotClass =
+                !isOnline || (!isLiveConnected && !isPollingOrSyncing)
+                  ? 'bg-rose-500'
+                  : isLiveConnected
+                  ? 'bg-[#218A63] dark:bg-emerald-400 animate-pulse'
+                  : 'bg-amber-500 animate-pulse';
+
+              return (
+                <div className="inline-flex items-center gap-1.5">
+                  <span
+                    data-testid="installer-realtime-status"
+                    title={globalSyncStatus.detailLabel}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold ${toneClass}`}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${dotClass}`} />
+                    <span>{label}</span>
+                  </span>
+                  {isOnline && !isLiveConnected && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        reconnectRealtimeNow();
+                        refreshActiveTickets().catch(() => {});
+                      }}
+                      className="mj-btn-installer-neutral mj-btn-xs px-2 py-1 text-[10.5px] font-bold cursor-pointer inline-flex items-center gap-1"
+                      title="Hubungkan ulang koneksi realtime dan muat ulang tugas hari ini"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Reconnect</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+
+        {/* 3 Segmented Tabs: Tugas Baru | Dalam Proses | Selesai */}
+        <div
+          role="tablist"
+          aria-label="Kategori Status Work Order"
+          className="mj-tactile-tab-bar grid grid-cols-3 gap-1 p-1 border border-[var(--theme-border)] dark:border-[#35105E]"
+        >
+          {(
+            [
+              {
+                key: 'tugas_baru' as InstallerWoBucket,
+                label: 'Tugas Baru',
+                count: bucketCounts.tugas_baru,
+                badgeCls: 'bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border-[var(--theme-border)] dark:border-[#5B35B1]'
+              },
+              {
+                key: 'dalam_proses' as InstallerWoBucket,
+                label: 'Dalam Proses',
+                count: bucketCounts.dalam_proses,
+                badgeCls: 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700/60'
+              },
+              {
+                key: 'selesai' as InstallerWoBucket,
+                label: 'Selesai',
+                count: bucketCounts.selesai,
+                badgeCls: 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
+              }
+            ] as const
+          ).map(tab => {
+            const isSelected = !activeKpiDrilldown && activeBucket === tab.key;
+            return (
+              <button
+                key={tab.key}
+                role="tab"
+                type="button"
+                aria-selected={isSelected}
+                onClick={() => {
+                  setActiveKpiDrilldown(null);
+                  setActiveBucket(tab.key);
+                }}
+                className={`min-h-[42px] px-2 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  isSelected
+                    ? 'mj-tactile-tab-active text-[var(--theme-primary-deep)] dark:text-[#f5eeff]'
+                    : 'text-[var(--theme-text-secondary)] dark:text-[#A79BC0] hover:text-[var(--theme-text-primary)] dark:hover:text-white'
+                }`}
+              >
+                <span className="truncate">{tab.label}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold tabular-nums border ${tab.badgeCls}`}
+                >
+                  <AnimatedCount value={tab.count} isLoading={showLoadingPlaceholder} />
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Field Dispatch 6-Status Quick Filter Strip */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-          {subFilterChips.map(chip => {
+          {(
+            [
+              { key: 'field_checkin' as WOKpiFilterKey, label: 'Check-in', count: fieldDispatchDateScopedCounts.checkIn },
+              { key: 'field_complete' as WOKpiFilterKey, label: 'Complete', count: fieldDispatchDateScopedCounts.complete },
+              { key: 'field_requested' as WOKpiFilterKey, label: 'Requested', count: fieldDispatchDateScopedCounts.requested },
+              { key: 'field_reschedule' as WOKpiFilterKey, label: 'Reschedule', count: fieldDispatchDateScopedCounts.reschedule },
+              { key: 'field_pending' as WOKpiFilterKey, label: 'Pending', count: fieldDispatchDateScopedCounts.pending },
+              { key: 'field_cancel' as WOKpiFilterKey, label: 'Cancel', count: fieldDispatchDateScopedCounts.cancel }
+            ] as const
+          ).map(chip => {
             const isChipActive = activeKpiDrilldown?.filterKey === chip.key;
             return (
               <button
                 key={chip.key}
                 type="button"
-                aria-pressed={isChipActive}
                 onClick={() => {
                   if (isChipActive) {
                     setActiveKpiDrilldown(null);
@@ -698,9 +838,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
                 <span>{chip.label}</span>
                 <span
                   className={`font-mono text-[10px] tabular-nums ${
-                    isChipActive
-                      ? 'text-[var(--theme-secondary-soft)] dark:text-[#DAB9FF]'
-                      : 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
+                    isChipActive ? 'text-[var(--theme-secondary-soft)] dark:text-[#DAB9FF]' : 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
                   }`}
                 >
                   <AnimatedCount value={chip.count} isLoading={showLoadingPlaceholder} />
@@ -709,15 +847,45 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
             );
           })}
         </div>
-      )}
 
-      <WorkOrderToolbar
-        dateLabel={formatAppointmentDateDisplay(todayWIB) || todayWIB}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        sortBy={sortBy}
-        onSortChange={setSortBy}
-      />
+        {/* Debossed Search & Sort Bar */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Cari No. WO, Pelanggan, FAT/ODP, Alamat..."
+              className="tactile-debossed-input w-full min-h-[42px] pl-9 pr-8 py-1.5 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] rounded-xl text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] placeholder:text-[var(--theme-text-muted)] dark:placeholder:text-[#A79BC0] focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--theme-text-muted)] dark:text-[#7d7484] hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] px-2.5 min-h-[42px] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E] shrink-0">
+            <ArrowUpDown className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+            <select
+              aria-label="Urutkan Work Order"
+              value={sortBy}
+              onChange={e => setSortBy(e.target.value as 'slot' | 'status' | 'wo')}
+              className="bg-transparent text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] focus:outline-none cursor-pointer"
+            >
+              <option value="slot">Slot</option>
+              <option value="status">Status</option>
+              <option value="wo">No. WO</option>
+            </select>
+          </div>
+        </div>
+      </section>
 
       {/* Active KPI Drilldown Notice */}
       {activeKpiDrilldown && (
@@ -743,7 +911,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
       )}
 
       {/* ============================================================ */}
-      {/* WORK ORDER LIST BY TAB                                       */}
+      {/* WORK ORDER LIST BY BUCKET                                    */}
       {/* ============================================================ */}
       {displayedTickets.length === 0 ? (
         <div className="card-3d-lavender rounded-2xl p-8 text-center space-y-2.5">
@@ -753,26 +921,22 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
           <h3 className="font-display text-sm font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
             {activeKpiDrilldown
               ? `Tidak Ada WO: ${KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey}`
-              : activeTab === 'all'
-              ? 'Tidak Ada Work Order Hari Ini'
-              : activeTab === 'requested'
-              ? 'Tidak Ada WO Requested'
-              : activeTab === 'progress'
-              ? 'Tidak Ada WO Dalam Progress'
-              : 'Belum Ada WO Approved'}
+              : activeBucket === 'tugas_baru'
+              ? 'Tidak Ada Tugas Baru'
+              : activeBucket === 'dalam_proses'
+              ? 'Tidak Ada WO Dalam Proses'
+              : 'Belum Ada WO Selesai'}
           </h3>
           <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] max-w-sm mx-auto">
             {searchQuery
               ? 'Tidak ada Work Order yang cocok dengan kata kunci pencarian Anda.'
               : activeKpiDrilldown
               ? `Tidak ada Work Order yang memenuhi kriteria status ${KPI_FILTER_LABELS[activeKpiDrilldown.filterKey] || activeKpiDrilldown.filterKey} pada cakupan tanggal ini.`
-              : activeTab === 'all'
-              ? 'Semua Work Order yang ditugaskan kepada Anda hari ini akan tampil di sini.'
-              : activeTab === 'requested'
+              : activeBucket === 'tugas_baru'
               ? 'Semua WO yang baru didistribusikan kepada Anda akan muncul otomatis di tab ini.'
-              : activeTab === 'progress'
-              ? 'WO yang sedang dikerjakan, menunggu approval, atau perlu revisi akan tampil di sini.'
-              : 'WO yang sudah di-approve Dispatch akan terarsip rapi di tab Approved.'}
+              : activeBucket === 'dalam_proses'
+              ? 'WO yang sudah di-Check-In dan sedang dikerjakan akan tampil di sini.'
+              : 'WO yang sudah selesai Report & Check-Out akan terarsip rapi di tab Selesai.'}
           </p>
           {(searchQuery || activeKpiDrilldown) && (
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -1310,7 +1474,7 @@ export const InstallerPortal: React.FC<InstallerPortalProps> = ({
           onCheckInSuccess={() => {
             setCheckInCameraTicket(null);
             setActiveKpiDrilldown(null);
-            setActiveTab('progress');
+            setActiveBucket('dalam_proses');
             refreshKpiSummary();
           }}
         />

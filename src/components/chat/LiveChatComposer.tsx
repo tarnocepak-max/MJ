@@ -35,14 +35,11 @@ export interface LiveChatComposerProps {
   onDismissError?: () => void;
   categoryDropupTestId?: string;
   compact?: boolean;
-  cameraOnly?: boolean;
-  onOpenLiveCamera?: () => void;
 }
 
 /**
- * Shared compact LiveChat composer with a two-row layout:
- * Row 1 (Toolbar): Kategori, Lampiran, Kamera
- * Row 2 (Message Input): Rounded multiline textarea + tactile Send button
+ * Shared compact LiveChat composer with direct Category buttons above the input,
+ * Attachment, Camera, auto-growing multiline input, and Send.
  */
 export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
   ticket,
@@ -66,11 +63,8 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
   errorMessage,
   onDismissError,
   categoryDropupTestId = 'livechat-category-dropup',
-  compact = false,
-  cameraOnly = false,
-  onOpenLiveCamera
+  compact = false
 }) => {
-  const wrapperRef = useRef<HTMLDivElement>(null);
   const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
 
   const isLeader = userRole === 'leader';
@@ -90,24 +84,9 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
     const el = internalTextareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    const nextHeight = Math.min(Math.max(el.scrollHeight, 32), 104);
+    const nextHeight = Math.min(Math.max(el.scrollHeight, 36), 104);
     el.style.height = `${nextHeight}px`;
   }, [inputText, ticket.id]);
-
-  // Keep composer visible above Android soft keyboard when visualViewport resizes
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.visualViewport) return;
-    const vv = window.visualViewport;
-    const handleViewportResize = () => {
-      if (window.innerWidth >= 1024) return;
-      const activeEl = document.activeElement;
-      if (activeEl && wrapperRef.current?.contains(activeEl)) {
-        wrapperRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }
-    };
-    vv.addEventListener('resize', handleViewportResize);
-    return () => vv.removeEventListener('resize', handleViewportResize);
-  }, []);
 
   const setMergedTextareaRef = (node: HTMLTextAreaElement | null) => {
     internalTextareaRef.current = node;
@@ -145,9 +124,8 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
 
   return (
     <div
-      ref={wrapperRef}
       data-testid="livechat-composer-wrapper"
-      className="bg-white/95 dark:bg-[#0D162A] backdrop-blur-md border-t border-[var(--theme-border)] dark:border-[#1E2E4E] shrink-0 z-20"
+      className="bg-white/98 dark:bg-[#0D162A] border-t border-[var(--theme-border)] dark:border-[#1E2E4E] shrink-0 z-20"
     >
       {/* Error Alert */}
       {errorMessage && (
@@ -212,8 +190,8 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
         </div>
       )}
 
-      {/* Hidden File & Camera Inputs (omitted when Installer cameraOnly live camera is enforced) */}
-      {!cameraOnly && cameraInputRef && (
+      {/* Hidden File & Camera Inputs */}
+      {cameraInputRef && (
         <input
           ref={cameraInputRef}
           type="file"
@@ -223,35 +201,51 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
           className="hidden"
         />
       )}
-      {!cameraOnly && (
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/jpg"
-          multiple
-          onChange={onFileSelect}
-          className="hidden"
-        />
-      )}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/jpg"
+        multiple
+        onChange={onFileSelect}
+        className="hidden"
+      />
 
-      {/* Two-Row LiveChat Composer */}
+      {/* Compact Rounded Composer Bar */}
       <form
         onSubmit={e => {
           e.preventDefault();
           onSend(e);
         }}
-        className={`flex flex-col gap-1.5 min-w-0 ${
-          compact
-            ? 'px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
-            : 'px-2.5 sm:px-4 pt-2 pb-[max(0.6rem,env(safe-area-inset-bottom))]'
+        className={`relative flex items-end gap-1.5 sm:gap-2 ${
+          compact ? 'px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'px-2.5 sm:px-4 pt-2 pb-[max(0.55rem,env(safe-area-inset-bottom))]'
         }`}
       >
-        {/* Row 1: Chat Toolbar (Kategori, Lampiran, Kamera) */}
-        <div
-          data-testid="livechat-composer-toolbar"
-          className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto"
-        >
-          {/* Kategori (Installer only; matches existing category system) */}
+        <div className="flex-1 min-w-0 flex items-end gap-1 bg-[#F1F5F9] dark:bg-[#15223D] rounded-[24px] px-1.5 py-1 border border-[#D8E2EE] dark:border-[#273A60] shadow-inner focus-within:border-[#2563EB] dark:focus-within:border-[#38BDF8] transition-colors">
+          {/* Attachment */}
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hover:bg-white dark:hover:bg-[#1E3156] text-[#475569] dark:text-[#93C5FD] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            title="Lampirkan Foto Lapangan"
+            aria-label="Lampirkan Foto"
+          >
+            <Paperclip className="w-4 h-4" />
+          </button>
+
+          {/* Camera (if cameraInputRef provided) */}
+          {cameraInputRef && (
+            <button
+              type="button"
+              onClick={() => cameraInputRef.current?.click()}
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hover:bg-white dark:hover:bg-[#1E3156] text-[#475569] dark:text-[#93C5FD] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+              title="Ambil Foto Kamera"
+              aria-label="Ambil Foto"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+          )}
+
+          {/* Closed-by-default Chat Category Drop-Up (Installer only; omitted for Superadmin/Dispatch) */}
           {isInstaller && (
             <DropupSelect
               compact
@@ -271,100 +265,51 @@ export const LiveChatComposer: React.FC<LiveChatComposerProps> = ({
               disabled={isSubmitting}
               ariaLabel="Pilih Kategori Chat"
               testId={categoryDropupTestId}
-              className="shrink-0"
+              className="self-center shrink-0"
               triggerClassName={
                 !hasValidCategory
-                  ? 'border-amber-400/90 dark:border-amber-500/70 bg-amber-50/95 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_1.5px_0_0_rgba(245,158,11,0.3)] dark:shadow-none'
-                  : 'border-[#BFDBFE] dark:border-[#38BDF8]/50 bg-gradient-to-b from-white to-[#EFF6FF] dark:bg-none dark:bg-[#1D3158] text-[#1D4ED8] dark:text-[#7DD3FC] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_#BFDBFE] dark:shadow-none'
+                  ? 'border-amber-400/90 dark:border-amber-500/70 bg-amber-50/90 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200'
+                  : 'border-[#BFDBFE] dark:border-[#38BDF8]/50 bg-[#EFF6FF] dark:bg-[#1D3158] text-[#1D4ED8] dark:text-[#7DD3FC]'
               }
             />
           )}
 
-          {/* Lampiran (Hidden in Installer cameraOnly mode) */}
-          {!cameraOnly && (
-            <button
-              type="button"
-              data-testid="livechat-attach-btn"
-              disabled={isSubmitting}
-              onClick={() => fileInputRef.current?.click()}
-              className="h-8 sm:h-9 px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#273A60] bg-gradient-to-b from-white to-[var(--theme-surface-soft)] dark:bg-none dark:bg-[#15223D] hover:border-[var(--theme-secondary)] dark:hover:bg-[#1E3156] dark:hover:border-[#38BDF8]/60 text-[var(--theme-text-primary)] dark:text-[#93C5FD] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_var(--theme-border-strong)] dark:shadow-none active:translate-y-[1px] inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed transition-all"
-              title="Lampirkan Foto Lapangan"
-              aria-label="Lampirkan Foto"
-            >
-              <Paperclip className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#93C5FD] shrink-0" />
-              <span>Lampiran</span>
-            </button>
-          )}
-
-          {/* Kamera */}
-          {(cameraOnly || cameraInputRef) && (
-            <button
-              type="button"
-              data-testid="livechat-camera-btn"
-              disabled={isSubmitting}
-              onClick={() => {
-                if (cameraOnly && onOpenLiveCamera) {
-                  onOpenLiveCamera();
-                  return;
-                }
-                cameraInputRef?.current?.click();
-              }}
-              className="h-8 sm:h-9 px-2.5 rounded-xl border border-[var(--theme-border)] dark:border-[#273A60] bg-gradient-to-b from-white to-[var(--theme-surface-soft)] dark:bg-none dark:bg-[#15223D] hover:border-[var(--theme-secondary)] dark:hover:bg-[#1E3156] dark:hover:border-[#38BDF8]/60 text-[var(--theme-text-primary)] dark:text-[#93C5FD] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_1.5px_0_0_var(--theme-border-strong)] dark:shadow-none active:translate-y-[1px] inline-flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed transition-all"
-              title="Ambil Foto Kamera"
-              aria-label="Ambil Foto Kamera"
-            >
-              <Camera className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#93C5FD] shrink-0" />
-              <span>Kamera</span>
-            </button>
-          )}
+          {/* Auto-growing Multiline Input */}
+          <textarea
+            ref={setMergedTextareaRef}
+            rows={1}
+            value={inputText}
+            onFocus={onInputFocus}
+            onChange={e => onInputChange(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (canSend) onSend();
+              }
+            }}
+            placeholder={
+              isInstaller && !hasValidCategory
+                ? 'Pilih kategori lalu ketik...'
+                : 'Ketik pesan...'
+            }
+            className="flex-1 min-w-[64px] max-h-[104px] bg-transparent px-1.5 sm:px-2 py-2 text-[13px] leading-5 text-[#1E293B] dark:text-white placeholder:text-[#64748B] dark:placeholder:text-[#94A3B8] focus:outline-none resize-none overflow-y-auto"
+          />
         </div>
 
-        {/* Row 2: Message Input (Textarea left + Send button right) */}
-        <div
-          data-testid="livechat-composer-input-row"
-          className="flex items-end gap-2 min-w-0"
+        {/* Circular Tactile Send Button */}
+        <button
+          type="submit"
+          disabled={!canSend}
+          className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer shadow-sm ${
+            canSend
+              ? 'bg-[#2563EB] hover:bg-[#1D4ED8] active:scale-95 text-white'
+              : 'bg-[#CBD5E1] dark:bg-[#1E2E4E] text-[#64748B] dark:text-[#64748B] opacity-70 cursor-not-allowed'
+          }`}
+          title="Kirim Pesan"
+          aria-label="Kirim Pesan"
         >
-          <div className="flex-1 min-w-0 flex items-center bg-[#F1F5F9]/95 dark:bg-[#15223D] rounded-[20px] px-3 py-1 border border-[#D8E2EE] dark:border-[#273A60] shadow-[inset_0_1.5px_3px_rgba(38,54,74,0.06),0_1px_0_rgba(255,255,255,0.9)] dark:shadow-inner focus-within:bg-white dark:focus-within:bg-[#15223D] focus-within:border-[#2563EB] dark:focus-within:border-[#38BDF8] transition-colors">
-            <textarea
-              ref={setMergedTextareaRef}
-              rows={1}
-              value={inputText}
-              onFocus={() => {
-                onInputFocus?.();
-                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-                  window.setTimeout(() => {
-                    wrapperRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-                  }, 160);
-                }
-              }}
-              onChange={e => onInputChange(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  if (canSend) onSend();
-                }
-              }}
-              placeholder="Ketik pesan..."
-              aria-label="Ketik pesan"
-              className="w-full min-h-[32px] max-h-[104px] bg-transparent py-1.5 text-[13.5px] leading-5 text-[#1E293B] dark:text-white placeholder:text-[#64748B] dark:placeholder:text-[#94A3B8] focus:outline-none resize-none overflow-y-auto"
-            />
-          </div>
-
-          <button
-            type="submit"
-            data-testid="livechat-send-btn"
-            disabled={!canSend}
-            className={`w-[42px] h-[42px] rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer ${
-              canSend
-                ? 'bg-gradient-to-b from-[#3B82F6] to-[#2563EB] hover:from-[#2563EB] hover:to-[#1D4ED8] dark:bg-none dark:bg-[#2563EB] dark:hover:bg-[#1D4ED8] text-white border border-white/30 dark:border-transparent shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_2.5px_0_0_#1D4ED8,0_4px_10px_-2px_rgba(37,99,235,0.32)] dark:shadow-sm active:translate-y-[1.5px] dark:active:translate-y-0 dark:active:scale-95'
-                : 'bg-[#CBD5E1] dark:bg-[#1E2E4E] text-[#64748B] dark:text-[#64748B] border border-transparent opacity-70 cursor-not-allowed shadow-none'
-            }`}
-            title="Kirim Pesan"
-            aria-label="Kirim Pesan"
-          >
-            {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-          </button>
-        </div>
+          {isSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+        </button>
       </form>
     </div>
   );

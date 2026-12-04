@@ -27,7 +27,6 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { useMoraJawsSound } from '../../context/SoundContext';
-import { useAnimation } from '../../context/AnimationContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { formatIndonesianWODate } from '../../services/woDateFilterEngine';
@@ -83,7 +82,6 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
   } = useApp();
   const { isOnline } = useOfflineSync();
   const { toast } = useToast();
-  const { triggerRefresh } = useAnimation();
   const {
     soundSettings,
     audioEngineState,
@@ -529,14 +527,7 @@ export const ContactCentreView: React.FC<ContactCentreViewProps> = ({
     if (isRefreshing) return;
     setIsRefreshing(true);
     try {
-      await triggerRefresh(
-        async () => {
-          await refreshDatabaseData();
-        },
-        'Refreshing LiveChat...',
-        'Menyinkronkan antrean percakapan dan status pesan',
-        { mode: 'banner' }
-      );
+      await refreshDatabaseData();
       toast.success('Antrean LiveChat disinkronkan dengan server.');
     } catch {
       toast.error('Gagal menyegarkan data LiveChat.');

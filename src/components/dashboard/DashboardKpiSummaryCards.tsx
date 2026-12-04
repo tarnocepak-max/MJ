@@ -79,10 +79,25 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
     setKpiAreaFilter,
     refreshKpiSummary,
     contractorsList,
-    areasList
+    areasList,
+    globalSyncStatus,
+    lastKpiUpdatedAt
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
+
+  const lastKpiWibLabel = useMemo(() => {
+    if (!lastKpiUpdatedAt) return '';
+    const d = new Date(lastKpiUpdatedAt);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+      timeZone: 'Asia/Jakarta'
+    });
+  }, [lastKpiUpdatedAt]);
 
   const initialPerspective =
     (sectionMode === 'perspectives_only' || sectionMode === 'unified_compact') && defaultPerspective === 'overview'
@@ -1602,9 +1617,11 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                         Approval: <AnimatedCount value={c.approvalRatePct} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={c.completionRatePct} suffix="%" isLoading={showLoadingPlaceholder} />
                       </span>
                     </div>
-                    <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                      Klik kartu untuk drill-down ke daftar Work Order
-                    </p>
+                    {lastKpiWibLabel && (
+                      <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono tabular-nums">
+                        Update KPI: {lastKpiWibLabel} WIB · Klik kartu untuk drill-down
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1696,6 +1713,30 @@ export const DashboardKpiSummaryCards: React.FC<DashboardKpiSummaryCardsProps> =
                     </span>
                     <span className="px-2 py-0.5 rounded bg-[#E4F5EC] dark:bg-emerald-500/20 text-[#218A63] dark:text-emerald-300 border border-[#B7E4CC] dark:border-transparent font-mono text-[10.5px] font-bold tabular-nums">
                       Approval: <AnimatedCount value={c.approvalRatePct} suffix="%" isLoading={showLoadingPlaceholder} /> · Done: <AnimatedCount value={c.completionRatePct} suffix="%" isLoading={showLoadingPlaceholder} />
+                    </span>
+                    <span
+                      title={globalSyncStatus.detailLabel}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold tabular-nums ${
+                        globalSyncStatus.state === 'connected'
+                          ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-500/15 dark:text-emerald-300'
+                          : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                          ? 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-500/15 dark:text-amber-300'
+                          : 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-500/15 dark:text-rose-300'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          globalSyncStatus.state === 'connected'
+                            ? 'bg-[#218A63] dark:bg-emerald-400'
+                            : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                            ? 'bg-[#C88735]'
+                            : 'bg-[#D45B66]'
+                        }`}
+                      />
+                      <span>
+                        {globalSyncStatus.label}
+                        {lastKpiWibLabel ? ` · Update ${lastKpiWibLabel} WIB` : ''}
+                      </span>
                     </span>
                   </div>
                   <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white">

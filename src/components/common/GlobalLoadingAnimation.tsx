@@ -1,380 +1,164 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { MoraRocketMark } from './branding/MoraRocketMark';
-import {
-  RocketScene3DInstance,
-  createRocketScene3D
-} from './animations/RocketScene3D';
-import {
-  clamp,
-  lerp,
-  spaceLoop,
-  spaceSettings
-} from './animations/SpaceScene';
+import React from 'react';
+import { MoraRepublicRocket, NeonFiberOpticTrails } from './MoraRepublicBrandVisuals';
 
 export interface GlobalLoadingAnimationProps {
-  isOpen?: boolean;
   fullScreen?: boolean;
   title?: string;
   subtitle?: string;
-  progressPercent?: number;
-  statusMessage?: string;
-  isFinishing?: boolean;
-  onFinishComplete?: () => void;
-  onDismiss?: () => void;
+  progressPercent?: number; // Optional 0-100
   className?: string;
 }
 
-const HERO_DURATION_SEC = 6.5;
-
-export interface HeroProgressInput {
-  elapsed: number;
-  progress: number;
-  phaseState: 'idle' | 'loading' | 'finishing' | 'done';
-  finishing: boolean;
-  externalProgress?: number;
-  dt: number;
-}
-
-export interface HeroProgressResult {
-  elapsed: number;
-  progress: number;
-  phaseState: 'idle' | 'loading' | 'finishing' | 'done';
-  completedNow: boolean;
-}
-
-export function stepHeroProgress(input: HeroProgressInput): HeroProgressResult {
-  if (input.phaseState === 'done' || input.phaseState === 'idle') {
-    return {
-      elapsed: input.elapsed,
-      progress: input.progress,
-      phaseState: input.phaseState,
-      completedNow: false
-    };
-  }
-
-  const dt = Math.max(0, input.dt);
-  const elapsed = input.elapsed + dt;
-  let progress = input.progress;
-  let phaseState: 'idle' | 'loading' | 'finishing' | 'done' = input.phaseState;
-  let completedNow = false;
-  const extPct = input.externalProgress;
-
-  if (phaseState === 'loading') {
-    if (typeof extPct === 'number' && Number.isFinite(extPct)) {
-      const target = clamp(extPct, 0, 100);
-      progress = Math.max(progress, lerp(progress, target, 1 - Math.exp(-dt * 9)));
-    } else {
-      // Organic curve matching reference: brisk arrival, gentle cruise up to 92% awaiting completion
-      const k = clamp(elapsed / HERO_DURATION_SEC);
-      const curve = k + Math.sin(k * Math.PI * 4) * 0.025;
-      const target = Math.min(curve * 100, 92);
-      progress = Math.max(progress, lerp(progress, target, 1 - Math.exp(-dt * 7)));
-    }
-
-    if (input.finishing || (typeof extPct === 'number' && extPct >= 100)) {
-      phaseState = 'finishing';
-    }
-  }
-
-  if (phaseState === 'finishing') {
-    progress = Math.min(100, progress + dt * Math.max(55, (100 - progress) * 4.5));
-    if (progress >= 100) {
-      phaseState = 'done';
-      completedNow = true;
-    }
-  }
-
-  return { elapsed, progress, phaseState, completedNow };
-}
-
 export const GlobalLoadingAnimation: React.FC<GlobalLoadingAnimationProps> = ({
-  isOpen = true,
-  fullScreen = true,
-  title: _title = 'MoraJaws',
-  subtitle: _subtitle = 'Synchronizing Session',
+  fullScreen = false,
+  title = 'LOADING APPLICATION...',
+  subtitle = 'Synchronizing your workspace',
   progressPercent,
-  statusMessage,
-  isFinishing = false,
-  onFinishComplete,
-  onDismiss,
   className = ''
 }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pillBarRef = useRef<HTMLDivElement | null>(null);
-  const fillRef = useRef<HTMLDivElement | null>(null);
-  const headRef = useRef<HTMLDivElement | null>(null);
-  const barRef = useRef<HTMLDivElement | null>(null);
-  const sceneRef = useRef<RocketScene3DInstance | null>(null);
-
-  const [useFallback, setUseFallback] = useState(false);
-
-  const stateRef = useRef<{
-    open: boolean;
-    finishing: boolean;
-    phaseState: 'idle' | 'loading' | 'finishing' | 'done';
-    progress: number;
-    elapsed: number;
-    barW: number;
-    boostTimer: number | null;
-    closeTimer: number | null;
-    hideSceneTimer: number | null;
-  }>({
-    open: false,
-    finishing: false,
-    phaseState: 'idle',
-    progress: 0,
-    elapsed: 0,
-    barW: 292,
-    boostTimer: null,
-    closeTimer: null,
-    hideSceneTimer: null
-  });
-
-  const externalProgressRef = useRef<number | undefined>(progressPercent);
-  externalProgressRef.current = progressPercent;
-
-  const onFinishCompleteRef = useRef(onFinishComplete);
-  onFinishCompleteRef.current = onFinishComplete;
-
-  const clearTimers = () => {
-    const st = stateRef.current;
-    if (st.boostTimer !== null) window.clearTimeout(st.boostTimer);
-    if (st.closeTimer !== null) window.clearTimeout(st.closeTimer);
-    if (st.hideSceneTimer !== null) window.clearTimeout(st.hideSceneTimer);
-    st.boostTimer = null;
-    st.closeTimer = null;
-    st.hideSceneTimer = null;
-  };
-
-  const syncBarDom = () => {
-    const st = stateRef.current;
-    const p = clamp(st.progress, 0, 100);
-    const pct = Math.floor(p);
-
-    if (fillRef.current) {
-      fillRef.current.style.clipPath = `inset(0 ${100 - p}% 0 0 round 99px)`;
-    }
-    if (headRef.current) {
-      headRef.current.style.transform = `translateX(${(st.barW * p) / 100}px)`;
-      headRef.current.style.opacity = p > 0.5 && p < 100 ? '1' : '0';
-    }
-    if (barRef.current) {
-      barRef.current.setAttribute('aria-valuenow', String(pct));
-    }
-  };
-
-  // Lazy-load Three.js RocketScene3D + ResizeObserver for pillBar + shared rAF tick subscription
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    let cancelled = false;
-
-    void createRocketScene3D(canvas, 'hero', {
-      onFallback: () => {
-        if (!cancelled) {
-          setUseFallback(true);
-        }
-      }
-    }).then(scene => {
-      if (!scene) {
-        if (!cancelled) setUseFallback(true);
-        return;
-      }
-      if (cancelled) {
-        scene.dispose();
-        return;
-      }
-      sceneRef.current = scene;
-      setUseFallback(false);
-      const st = stateRef.current;
-      if (st.open) {
-        scene.reset();
-        scene.t = st.elapsed;
-        scene.boost = st.phaseState === 'done' ? 1 : 0;
-        scene.resize();
-        scene.active = true;
-        spaceLoop.wake();
-      }
-    });
-
-    let barRo: ResizeObserver | null = null;
-    if (pillBarRef.current && typeof ResizeObserver !== 'undefined') {
-      const updateBarW = () => {
-        if (pillBarRef.current) {
-          stateRef.current.barW = Math.max(0, pillBarRef.current.clientWidth - 8);
-        }
-      };
-      updateBarW();
-      barRo = new ResizeObserver(updateBarW);
-      barRo.observe(pillBarRef.current);
-    }
-
-    const unsubTick = spaceLoop.subscribeTick(dt => {
-      const st = stateRef.current;
-      if (!st.open || st.phaseState === 'done') return;
-
-      const next = stepHeroProgress({
-        elapsed: st.elapsed,
-        progress: st.progress,
-        phaseState: st.phaseState,
-        finishing: st.finishing,
-        externalProgress: externalProgressRef.current,
-        dt
-      });
-
-      st.elapsed = next.elapsed;
-      st.progress = next.progress;
-      st.phaseState = next.phaseState;
-
-      if (next.completedNow) {
-        if (sceneRef.current) {
-          sceneRef.current.boost = 1;
-        }
-        const spd = Math.max(0.5, spaceSettings.speed);
-        st.boostTimer = window.setTimeout(() => {
-          st.closeTimer = window.setTimeout(() => {
-            onFinishCompleteRef.current?.();
-          }, Math.round(520 / spd));
-        }, Math.round(380 / spd));
-      }
-
-      syncBarDom();
-    });
-
-    return () => {
-      cancelled = true;
-      barRo?.disconnect();
-      unsubTick();
-      sceneRef.current?.dispose();
-      sceneRef.current = null;
-      clearTimers();
-      if (typeof document !== 'undefined') {
-        document.body.classList.remove('mj-g-open');
-      }
-      spaceLoop.setHeroCoversOverlay(false);
-    };
-  }, []);
-
-  // React to open / finishing transitions
-  useEffect(() => {
-    const st = stateRef.current;
-    const scene = sceneRef.current;
-
-    if (isOpen) {
-      if (!st.open) {
-        clearTimers();
-        st.open = true;
-        st.finishing = isFinishing;
-        st.phaseState = isFinishing ? 'finishing' : 'loading';
-        st.progress = 0;
-        st.elapsed = 0;
-        if (scene) {
-          scene.reset();
-          scene.resize();
-          scene.active = true;
-        }
-        spaceLoop.setHeroCoversOverlay(true);
-        spaceLoop.wake();
-        if (typeof document !== 'undefined') {
-          document.body.classList.add('mj-g-open');
-        }
-        syncBarDom();
-      } else {
-        st.finishing = isFinishing;
-        if (isFinishing && st.phaseState === 'loading') {
-          st.phaseState = 'finishing';
-        }
-      }
-    } else if (st.open) {
-      st.open = false;
-      st.finishing = false;
-      st.phaseState = 'idle';
-      clearTimers();
-      spaceLoop.setHeroCoversOverlay(false);
-      if (typeof document !== 'undefined') {
-        document.body.classList.remove('mj-g-open');
-      }
-      st.hideSceneTimer = window.setTimeout(() => {
-        if (sceneRef.current && !stateRef.current.open) {
-          sceneRef.current.active = false;
-        }
-      }, 650);
-    }
-  }, [isOpen, isFinishing]);
-
-  return (
+  const content = (
     <div
-      className={`mj-global-loader ${isOpen ? 'show' : ''} ${
-        fullScreen ? '' : 'rounded-2xl !position-relative !w-full !h-[420px]'
-      } ${className}`}
-      role="dialog"
-      aria-modal={fullScreen ? 'true' : undefined}
-      aria-hidden={!isOpen}
-      aria-busy={isOpen}
-      aria-label={statusMessage ? `Memuat MoraJaws: ${statusMessage}` : 'Memuat MoraJaws'}
-      data-testid="global-loading-animation"
-      data-fallback={useFallback ? 'true' : 'false'}
+      role="status"
+      aria-live="polite"
+      className={`relative z-10 flex flex-col items-center justify-center text-center p-6 sm:p-8 rounded-2xl bg-white/94 dark:bg-[#120C2F]/92 backdrop-blur-2xl border border-[var(--theme-primary-border)] dark:border-purple-400/35 shadow-[0_24px_60px_-14px_rgba(79,70,229,0.22)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.55)] max-w-sm sm:max-w-md w-full mx-4 overflow-hidden select-none animate-in fade-in zoom-in-95 duration-200 ${className}`}
     >
-      <canvas
-        ref={canvasRef}
+      {/* Top Neon Fiber Accent Border */}
+      <div className="absolute top-0 inset-x-0 h-[2px] bg-gradient-to-r from-[#22D3EE] via-[#8B5CF6] to-[#EC4899]" />
+
+      {/* Ambient Neon Fiber Trails & Glows */}
+      <NeonFiberOpticTrails variant="subtle" className="absolute inset-x-0 bottom-0 h-28" />
+      <div className="absolute -top-12 -right-12 w-40 h-40 bg-cyan-400/18 dark:bg-purple-600/25 rounded-full blur-2xl pointer-events-none" />
+      <div className="absolute -bottom-12 -left-12 w-40 h-40 bg-purple-500/18 dark:bg-indigo-600/25 rounded-full blur-2xl pointer-events-none" />
+
+      {/* Floating Lilac Star Particles */}
+      <span
         aria-hidden="true"
-        style={useFallback ? { display: 'none' } : undefined}
+        className="mj-rocket-star-particle absolute top-8 left-12 w-2 h-2 rounded-full bg-[#C084FC] shadow-[0_0_8px_rgba(192,132,252,0.8)]"
+      />
+      <span
+        aria-hidden="true"
+        className="mj-rocket-star-particle-delay absolute top-14 right-14 w-1.5 h-1.5 rounded-full bg-[#22D3EE] shadow-[0_0_8px_rgba(34,211,238,0.85)]"
+      />
+      <span
+        aria-hidden="true"
+        className="mj-rocket-star-particle absolute bottom-24 left-16 w-1.5 h-1.5 rounded-full bg-[#D8B4FE]"
       />
 
-      {useFallback && (
-        <div className="mj-fb" data-testid="global-loading-fallback" aria-hidden="true">
-          <MoraRocketMark
-            size={120}
-            orientation="upright"
-            withTrail={true}
-            showEngineFlame={true}
-            engineState="descending"
-            ariaLabel=""
-          />
-        </div>
-      )}
-
-      {onDismiss && isOpen && (
-        <div className="mj-g-tools">
-          <button
-            type="button"
-            className="mj-load-chip"
-            onClick={onDismiss}
-            aria-label="Tutup tampilan pemuatan"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      <div className="mj-g-ui">
-        <div className="mj-g-title" aria-hidden="true">
-          <span className="mj-g-title-mora">Mora</span>
-          <span className="mj-g-title-jaws bg-clip-text text-transparent">Jaws</span>
-        </div>
-        {statusMessage && (
-          <span className="sr-only" aria-live="polite">
-            {statusMessage}
-          </span>
-        )}
+      {/* Central MoraJaws Rocket Launch Hero */}
+      <div className="relative flex flex-col items-center justify-center my-2">
+        {/* Launchpad Purple + Aqua Ambient Halo */}
         <div
-          ref={barRef}
-          className="mj-g-bar-wrap"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={0}
-          aria-label="Progres pemuatan"
-        >
-          <div ref={pillBarRef} className="mj-pill-bar">
-            <div className="mj-pill-track">
-              <div ref={fillRef} className="mj-pill-grad" />
-            </div>
-            <div ref={headRef} className="mj-pill-head" />
+          className="absolute inset-0 rounded-full blur-xl opacity-80 pointer-events-none"
+          style={{
+            background:
+              'radial-gradient(circle, rgba(139, 92, 246, 0.42) 0%, rgba(34, 211, 238, 0.24) 55%, transparent 74%)',
+            transform: 'scale(1.45)'
+          }}
+        />
+
+        {/* Orbital Launch Ring */}
+        <div className="relative w-28 h-28 flex items-center justify-center">
+          <svg
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+            viewBox="0 0 112 112"
+            style={{ animation: 'morajaws-spin-clockwise 4.5s linear infinite' }}
+          >
+            <circle
+              cx="56"
+              cy="56"
+              r="50"
+              fill="none"
+              stroke="rgba(139, 92, 246, 0.16)"
+              strokeWidth="2"
+              strokeDasharray="6 6"
+            />
+            <circle
+              cx="56"
+              cy="56"
+              r="50"
+              fill="none"
+              stroke="url(#rocketLaunchRingGrad)"
+              strokeWidth="3"
+              strokeLinecap="round"
+              strokeDasharray="72 242"
+            />
+            <defs>
+              <linearGradient id="rocketLaunchRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#22D3EE" />
+                <stop offset="50%" stopColor="#8B5CF6" />
+                <stop offset="100%" stopColor="#EC4899" />
+              </linearGradient>
+            </defs>
+          </svg>
+
+          {/* Animated Ascending Rocket + Exhaust Thruster Glow */}
+          <div className="mj-rocket-launch-emblem relative flex items-center justify-center">
+            <MoraRepublicRocket size="md" orientation="upright" withTrail={true} />
+            <div
+              aria-hidden="true"
+              className="mj-rocket-exhaust-glow absolute -bottom-3 left-1/2 -translate-x-1/2 w-8 h-5 rounded-full blur-md pointer-events-none"
+            />
           </div>
         </div>
       </div>
+
+      {/* Brand Wordmark + Title */}
+      <div className="relative z-10 mt-2 space-y-1 flex flex-col items-center">
+        <div className="font-display font-extrabold text-base tracking-tight">
+          <span className="text-[#1E1B3A] dark:text-white">Mora</span>
+          <span className="bg-gradient-to-r from-[#8B5CF6] to-[#6D28D9] dark:from-[#C084FC] dark:to-[#8B5CF6] bg-clip-text text-transparent">
+            Jaws
+          </span>
+        </div>
+        <h4 className="text-xs sm:text-sm font-bold tracking-wider text-[var(--theme-primary-deep)] dark:text-purple-200 uppercase">
+          {title}
+        </h4>
+        <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-purple-200/80 font-medium tracking-wide">
+          {subtitle}
+        </p>
+      </div>
+
+      {/* Neon Fiber Optic Rocket Trajectory Progress Bar */}
+      <div className="relative z-10 w-full mt-5">
+        <div className="h-2 w-full bg-[var(--theme-bg-secondary)] dark:bg-black/50 rounded-full overflow-hidden border border-[var(--theme-border)] dark:border-purple-500/30 relative">
+          {progressPercent !== undefined ? (
+            <div
+              className="h-full bg-gradient-to-r from-[#22D3EE] via-[#8B5CF6] to-[#EC4899] transition-all duration-300 rounded-full"
+              style={{ width: `${Math.min(100, Math.max(0, progressPercent))}%` }}
+            />
+          ) : (
+            <div className="absolute inset-0 w-full h-full mj-shimmer bg-gradient-to-r from-[#22D3EE] via-[#8B5CF6] to-[#EC4899] rounded-full" />
+          )}
+        </div>
+
+        {progressPercent !== undefined && (
+          <span className="text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-purple-300/90 mt-1 block font-semibold">
+            {Math.round(progressPercent)}%
+          </span>
+        )}
+      </div>
+
+      {/* Subtle MoraRepublic Ecosystem Footer */}
+      <div className="relative z-10 mt-4 pt-3 border-t border-[var(--theme-border)]/80 dark:border-white/10 w-full flex items-center justify-center gap-2">
+        <span className="w-1.5 h-1.5 rounded-full bg-[#8B5CF6] animate-pulse" />
+        <span className="text-[9.5px] font-bold tracking-wider uppercase text-[var(--theme-primary)] dark:text-purple-300/80">
+          Powered by MoraRepublic Rocket Engine
+        </span>
+      </div>
     </div>
   );
+
+  if (fullScreen) {
+    return (
+      <div
+        className="fixed inset-0 z-[9998] flex items-center justify-center bg-[var(--theme-bg)]/80 dark:bg-[#070B24]/85 backdrop-blur-md animate-in fade-in duration-200"
+        aria-busy="true"
+      >
+        {content}
+      </div>
+    );
+  }
+
+  return content;
 };

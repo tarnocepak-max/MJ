@@ -361,16 +361,12 @@ export const WorkOrderQuickUpdateSheet: React.FC<WorkOrderQuickUpdateSheetProps>
         }
       }
 
-      // 2. Update Ticket Status & Remarks (wait for Supabase confirmation)
-      const statusRes = await updateTicketStatus(ticket.id, undefined, selectedStatus, finalRemarks);
-      if (!statusRes.success) {
-        toast.error(statusRes.error || 'Gagal memperbarui status Work Order ke database.');
-        return;
-      }
+      // 2. Update Ticket Status & Remarks
+      updateTicketStatus(ticket.id, undefined, selectedStatus, finalRemarks);
 
       // 3. Persist signature Storage URL if customer signed on-site
       if (resolvedSignatureUrl) {
-        const sigUpdate = updateTicket(
+        updateTicket(
           ticket.id,
           {
             customerSignatureUrl: resolvedSignatureUrl
@@ -379,20 +375,9 @@ export const WorkOrderQuickUpdateSheet: React.FC<WorkOrderQuickUpdateSheetProps>
             ? `Tanda tangan PIC/Pelanggan (${signerName.trim()}) disimpan`
             : 'Tanda tangan PIC/Pelanggan disimpan'
         );
-        if (!sigUpdate.success) {
-          toast.error(sigUpdate.error || 'Gagal memperbarui tanda tangan pelanggan.');
-          return;
-        }
-        if (sigUpdate.promise) {
-          const persistedSig = await sigUpdate.promise;
-          if (!persistedSig.success) {
-            toast.error(persistedSig.error || 'Gagal menyimpan tanda tangan pelanggan ke database.');
-            return;
-          }
-        }
       }
 
-      // 4. Send LiveChat log (triggers PROGRESS Check-in for installer when category=PROGRESS)
+      // 3. Send LiveChat log (triggers PROGRESS Check-in for installer when category=PROGRESS)
       if (canSendChat && (syncToLiveChat || attachments.length > 0)) {
         const chatCat = selectedStatus === 'Pending Technical' ? 'ISSUE' : 'PROGRESS';
         const chatBody = `[Status: ${selectedStatus}] ${finalRemarks}${

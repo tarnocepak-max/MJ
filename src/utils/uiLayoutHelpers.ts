@@ -189,8 +189,7 @@ export const MAIN_STANDALONE_IDS = [
   'dashboard',
   'tickets',
   'contact_centre',
-  'overdue_wo',
-  'verification_desk'
+  'overdue_wo'
 ] as const;
 
 export const WORKSPACE_ACCORDION_DEFS = [
@@ -230,6 +229,7 @@ export type WorkspaceAccordionId = (typeof WORKSPACE_ACCORDION_DEFS)[number]['id
 
 const ITEM_TO_WORKSPACE_MAP: Record<string, WorkspaceAccordionId> = {
   // 1. Work Order Operations
+  verification_desk: 'work_order_ops',
   import: 'work_order_ops',
   import_excel: 'work_order_ops',
   form_sameday: 'work_order_ops',
@@ -380,10 +380,7 @@ export function buildFloatingSidebarWorkspace<
     bucket.submenus.push(item);
   };
 
-  let hadLegacyStandaloneRedirect = false;
-  let hadLegacyCategory = false;
-
-  // 1. Distribute standaloneMenus: keep Main Navigation items, route known legacy standalones into workspace categories
+  // 1. Distribute standaloneMenus: keep 4 Main Navigation items, route known legacy standalones into workspace categories
   for (const item of standaloneMenus || []) {
     if (!item || !item.id || item.visible === false) continue;
     if (DEPRECATED_REMOVED_MENU_IDS.has(String(item.id).toLowerCase())) continue;
@@ -397,7 +394,6 @@ export function buildFloatingSidebarWorkspace<
 
     const mappedWorkspaceCat = ITEM_TO_WORKSPACE_MAP[item.id];
     if (mappedWorkspaceCat) {
-      hadLegacyStandaloneRedirect = true;
       pushSubmenuToBucket(mappedWorkspaceCat, {
         ...item,
         order: item.order ?? 99
@@ -407,7 +403,7 @@ export function buildFloatingSidebarWorkspace<
     }
   }
 
-  // Append any custom unknown standalone items after the canonical main items
+  // Append any custom unknown standalone items after the 4 canonical main items
   customStandaloneExtras.forEach(extra => {
     if (!mainSeen.has(extra.id)) {
       mainSeen.add(extra.id);
@@ -415,12 +411,17 @@ export function buildFloatingSidebarWorkspace<
     }
   });
 
+  mainMenus.sort((a, b) => {
+    const aIdx = mainOrderMap.has(a.id) ? mainOrderMap.get(a.id)! : 100 + (a.order || 0);
+    const bIdx = mainOrderMap.has(b.id) ? mainOrderMap.get(b.id)! : 100 + (b.order || 0);
+    return aIdx - bIdx;
+  });
+
   // 2. Distribute categoriesWithSubmenus
   for (const cat of categoriesWithSubmenus || []) {
     if (!cat || !Array.isArray(cat.submenus) || cat.submenus.length === 0) continue;
     const isCanonical = WORKSPACE_DEF_MAP.has(cat.id);
     const isLegacy = LEGACY_CATEGORY_IDS.has(cat.id.toLowerCase());
-    if (isLegacy) hadLegacyCategory = true;
 
     for (const sub of cat.submenus) {
       if (!sub || !sub.id || sub.visible === false) continue;
@@ -455,28 +456,6 @@ export function buildFloatingSidebarWorkspace<
       }
     }
   }
-
-  const isLegacyLayoutInput = hadLegacyCategory || hadLegacyStandaloneRedirect;
-  mainMenus.sort((a, b) => {
-    if (!isLegacyLayoutInput) {
-      const aOrder =
-        typeof a.order === 'number'
-          ? a.order
-          : mainOrderMap.has(a.id)
-          ? mainOrderMap.get(a.id)! + 1
-          : 99;
-      const bOrder =
-        typeof b.order === 'number'
-          ? b.order
-          : mainOrderMap.has(b.id)
-          ? mainOrderMap.get(b.id)! + 1
-          : 99;
-      if (aOrder !== bOrder) return aOrder - bOrder;
-    }
-    const aIdx = mainOrderMap.has(a.id) ? mainOrderMap.get(a.id)! : 100 + (a.order || 0);
-    const bIdx = mainOrderMap.has(b.id) ? mainOrderMap.get(b.id)! : 100 + (b.order || 0);
-    return aIdx - bIdx;
-  });
 
   const workspaceCategories: TCategory[] = Array.from(categoryBuckets.values())
     .filter(bucket => bucket.submenus.length > 0 && bucket.meta.isActive !== false)

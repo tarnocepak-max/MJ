@@ -64,7 +64,7 @@ const DEFAULT_CATEGORY_BY_ID = new Map<string, NavCategoryConfig>(
   DEFAULT_CANONICAL_CATEGORIES.map(cat => [cat.id, cat])
 );
 
-const WORK_ORDER_OPS_IDS = new Set(['import', 'form_sameday', 'report_data_wo']);
+const WORK_ORDER_OPS_IDS = new Set(['verification_desk', 'import', 'form_sameday', 'report_data_wo']);
 
 export function isRemovedScheduleMenu(id?: string, label?: string): boolean {
   const normId = String(id || '').trim().toLowerCase();
@@ -194,27 +194,6 @@ export function sanitizeStandaloneMenus(items?: StandaloneMenuItem[]): Standalon
     }
   }
 
-  const existingVerificationDesk = cleaned.find(i => i?.id === 'verification_desk');
-  if (!existingVerificationDesk) {
-    const maxOrder = cleaned.reduce((max, item) => Math.max(max, Number(item.order || 0)), 0);
-    cleaned.push({
-      id: 'verification_desk',
-      label: 'Antrean Verifikasi',
-      icon: 'Inbox',
-      order: Math.max(5, maxOrder + 1),
-      visible: true,
-      roles: ['super_admin', 'dispatch']
-    });
-  } else {
-    const cleanedVerificationRoles = (existingVerificationDesk.roles || []).filter(
-      r => r === 'super_admin' || r === 'dispatch' || r === 'leader' || r === 'installer'
-    );
-    existingVerificationDesk.label = existingVerificationDesk.label?.trim() || 'Antrean Verifikasi';
-    existingVerificationDesk.icon = existingVerificationDesk.icon?.trim() || 'Inbox';
-    existingVerificationDesk.roles =
-      cleanedVerificationRoles.length > 0 ? cleanedVerificationRoles : ['super_admin', 'dispatch'];
-  }
-
   return cleaned.sort((a, b) => (a.order || 99) - (b.order || 99));
 }
 
@@ -227,7 +206,6 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
       const id = String(item.id).trim().toLowerCase();
       const label = String(item.label || '').trim().toLowerCase();
       if (!id || seen.has(id)) return false;
-      if (id === 'verification_desk') return false;
       if (REMOVED_SUBMENU_IDS.has(id) || REMOVED_SUBMENU_LABELS.has(label)) {
         return false;
       }
@@ -297,24 +275,6 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
           roles: ['super_admin', 'dispatch', 'leader']
         };
       }
-      if (item.id === 'installer_mgmt') {
-        return {
-          ...item,
-          label: 'Management Installer',
-          icon: item.icon || 'UserPlus',
-          categoryId: resolvedCanonicalCategory || 'contractor_field_ops',
-          roles: ['super_admin', 'leader']
-        };
-      }
-      if (item.id === 'staff_attendance') {
-        return {
-          ...item,
-          label: item.label?.trim() || 'Absensi & Monitoring Staf',
-          icon: item.icon || 'UserCheck',
-          categoryId: 'system_admin',
-          roles: ['super_admin']
-        };
-      }
       if (item.id === 'report_data_wo') {
         const isLegacyReportCat =
           !rawCatLower ||
@@ -325,7 +285,7 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
         return {
           ...item,
           categoryId: isLegacyReportCat ? 'work_order_ops' : resolvedCanonicalCategory || 'work_order_ops',
-          order: isLegacyReportCat ? 3 : item.order,
+          order: isLegacyReportCat ? 4 : item.order,
           roles: safeRoles.length > 0 ? safeRoles : ['super_admin', 'dispatch']
         };
       }
@@ -379,34 +339,6 @@ export function sanitizeSubmenuItems(items?: NavSubmenuItem[]): NavSubmenuItem[]
     });
   }
 
-  if (!seen.has('installer_mgmt')) {
-    seen.add('installer_mgmt');
-    const defaultInstallerMgmt = DEFAULT_SUBMENU_BY_ID.get('installer_mgmt');
-    cleaned.push({
-      id: 'installer_mgmt',
-      label: 'Management Installer',
-      icon: defaultInstallerMgmt?.icon || 'UserPlus',
-      categoryId: defaultContractorCat,
-      order: defaultInstallerMgmt?.order ?? 10,
-      visible: true,
-      roles: ['super_admin', 'leader']
-    });
-  }
-
-  if (!seen.has('staff_attendance')) {
-    seen.add('staff_attendance');
-    const defaultAttendance = DEFAULT_SUBMENU_BY_ID.get('staff_attendance');
-    cleaned.push({
-      id: 'staff_attendance',
-      label: defaultAttendance?.label || 'Absensi & Monitoring Staf',
-      icon: defaultAttendance?.icon || 'UserCheck',
-      categoryId: 'system_admin',
-      order: defaultAttendance?.order ?? 9,
-      visible: true,
-      roles: ['super_admin']
-    });
-  }
-
   return cleaned;
 }
 
@@ -436,22 +368,8 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
       ? [...rawDoc.submenuItems]
       : [...DEFAULT_SUBMENU_ITEMS];
 
-  // Extract verification_desk if it was previously saved as a submenu item so we preserve its visibility/roles
-  let legacySubVerification: NavSubmenuItem | undefined;
-  const remainingRawSubmenus: NavSubmenuItem[] = [];
-  for (const sub of rawSubmenus) {
-    if (!sub || !sub.id) continue;
-    if (String(sub.id).trim().toLowerCase() === 'verification_desk') {
-      if (!legacySubVerification) {
-        legacySubVerification = sub;
-      }
-      continue;
-    }
-    remainingRawSubmenus.push(sub);
-  }
-
-  // Move any legacy standalone items that belong in workspace submenu categories (e.g. import, setup, monitoring_maps)
-  const existingSubIds = new Set(remainingRawSubmenus.map(s => String(s?.id || '').trim()));
+  // Move any legacy standalone items that belong in workspace submenu categories (e.g. verification_desk, import, setup, monitoring_maps)
+  const existingSubIds = new Set(rawSubmenus.map(s => String(s?.id || '').trim()));
   const filteredStandaloneInput: StandaloneMenuItem[] = [];
 
   for (const menu of rawStandalone) {
@@ -464,7 +382,7 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
     if (defaultSub) {
       if (!existingSubIds.has(id)) {
         existingSubIds.add(id);
-        remainingRawSubmenus.push({
+        rawSubmenus.push({
           ...defaultSub,
           label: menu.label || defaultSub.label,
           icon: menu.icon || defaultSub.icon,
@@ -477,28 +395,13 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
     filteredStandaloneInput.push(menu);
   }
 
-  if (legacySubVerification && !filteredStandaloneInput.some(m => m.id === 'verification_desk')) {
-    const maxOrder = filteredStandaloneInput.reduce((max, m) => Math.max(max, Number(m.order || 0)), 0);
-    filteredStandaloneInput.push({
-      id: 'verification_desk',
-      label: legacySubVerification.label?.trim() || 'Antrean Verifikasi',
-      icon: legacySubVerification.icon?.trim() || 'Inbox',
-      order: Math.max(5, maxOrder + 1),
-      visible: legacySubVerification.visible !== undefined ? legacySubVerification.visible : true,
-      roles:
-        Array.isArray(legacySubVerification.roles) && legacySubVerification.roles.length > 0
-          ? legacySubVerification.roles
-          : ['super_admin', 'dispatch']
-    });
-  }
-
   // Ensure Work Order Operations core items exist when upgrading from legacy config
   for (const woId of WORK_ORDER_OPS_IDS) {
     if (!existingSubIds.has(woId)) {
       const def = DEFAULT_SUBMENU_BY_ID.get(woId);
       if (def) {
         existingSubIds.add(woId);
-        remainingRawSubmenus.push({ ...def });
+        rawSubmenus.push({ ...def });
       }
     }
   }
@@ -506,7 +409,7 @@ export function normalizeNavigationDoc(rawDoc?: Partial<NavigationConfigDoc> | n
   const standaloneMenus = sanitizeStandaloneMenus(
     filteredStandaloneInput.length > 0 ? filteredStandaloneInput : DEFAULT_STANDALONE_MENUS
   );
-  const submenuItems = sanitizeSubmenuItems(remainingRawSubmenus);
+  const submenuItems = sanitizeSubmenuItems(rawSubmenus);
 
   return {
     categories,

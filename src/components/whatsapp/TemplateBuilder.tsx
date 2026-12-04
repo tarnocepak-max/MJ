@@ -137,7 +137,8 @@ export const TemplateBuilder: React.FC = () => {
       debounceTimerRef.current = setTimeout(async () => {
         if (!isOnline) {
           setSaveStatus('OFFLINE');
-          void updateTemplate(activeTemplate.id, {
+          // Still write to local store
+          updateTemplate(activeTemplate.id, {
             ...updatedFields,
             updatedBy: currentUser.name
           });
@@ -146,17 +147,12 @@ export const TemplateBuilder: React.FC = () => {
 
         setSaveStatus('SAVING');
         try {
-          const res = await updateTemplate(activeTemplate.id, {
+          updateTemplate(activeTemplate.id, {
             ...updatedFields,
             updatedBy: currentUser.name
           });
-          if (res.success) {
-            setSaveStatus('SAVED');
-            setLastSavedAt(new Date());
-          } else {
-            setSaveStatus('ERROR');
-            playErrorSound();
-          }
+          setSaveStatus('SAVED');
+          setLastSavedAt(new Date());
         } catch (err) {
           console.error('[WhatsApp Auto-Save] Error:', err);
           setSaveStatus('ERROR');
@@ -203,8 +199,8 @@ export const TemplateBuilder: React.FC = () => {
     }));
   };
 
-  const handleDuplicateTemplate = async (tpl: WhatsAppTemplate) => {
-    const res = await createTemplate({
+  const handleDuplicateTemplate = (tpl: WhatsAppTemplate) => {
+    const duplicated = createTemplate({
       name: `${tpl.name} (Copy)`,
       description: tpl.description,
       category: tpl.category,
@@ -216,22 +212,18 @@ export const TemplateBuilder: React.FC = () => {
       createdBy: currentUser.name,
       updatedBy: currentUser.name
     });
-    if (res.success && res.data) {
-      playReportSavedSound();
-      setActiveTemplateId(res.data.id);
-      setStatusMsg('Template berhasil diduplikat.');
-      setTimeout(() => setStatusMsg(null), 3000);
-    } else {
-      playErrorSound();
-    }
+    playReportSavedSound();
+    setActiveTemplateId(duplicated.id);
+    setStatusMsg('Template berhasil diduplikat.');
+    setTimeout(() => setStatusMsg(null), 3000);
   };
 
-  const handleSaveNewTemplate = async () => {
+  const handleSaveNewTemplate = () => {
     if (!newTemplateData.name.trim()) {
       toast.error('Nama template wajib diisi.', 'Validasi Template');
       return;
     }
-    const res = await createTemplate({
+    const created = createTemplate({
       name: newTemplateData.name,
       description: newTemplateData.description || 'Custom template',
       category: newTemplateData.category,
@@ -243,15 +235,11 @@ export const TemplateBuilder: React.FC = () => {
       createdBy: currentUser.name,
       updatedBy: currentUser.name
     });
-    if (res.success && res.data) {
-      playReportSavedSound();
-      setIsCreatingNew(false);
-      setActiveTemplateId(res.data.id);
-      setStatusMsg('Template baru berhasil dibuat dan disimpan ke Supabase PostgreSQL.');
-      setTimeout(() => setStatusMsg(null), 3000);
-    } else {
-      playErrorSound();
-    }
+    playReportSavedSound();
+    setIsCreatingNew(false);
+    setActiveTemplateId(created.id);
+    setStatusMsg('Template baru berhasil dibuat dan disimpan ke Supabase PostgreSQL.');
+    setTimeout(() => setStatusMsg(null), 3000);
   };
 
   // Preview Result
@@ -494,7 +482,7 @@ export const TemplateBuilder: React.FC = () => {
                       >
                         <Copy className="w-3.5 h-3.5" />
                       </button>
-                      {currentUser.role === 'super_admin' && templates.length > 1 && !tpl.isDefault && (
+                      {templates.length > 1 && !tpl.isDefault && (
                         <button
                           type="button"
                           onClick={e => {
@@ -536,12 +524,9 @@ export const TemplateBuilder: React.FC = () => {
                       type="checkbox"
                       checked={activeTemplate.isDefault}
                       onChange={e => {
-                        const checked = e.target.checked;
-                        void Promise.all(
-                          templates.map(t =>
-                            updateTemplate(t.id, { isDefault: t.id === activeTemplate.id ? checked : false })
-                          )
-                        );
+                        templates.forEach(t => {
+                          updateTemplate(t.id, { isDefault: t.id === activeTemplate.id ? e.target.checked : false });
+                        });
                       }}
                       className="rounded border-[var(--theme-primary-border)] dark:border-[#D8B4FE]/40 text-[var(--theme-primary-deep)] dark:text-[#A855F7] focus:ring-[var(--theme-primary)] dark:focus:ring-[#A855F7]"
                     />
@@ -706,17 +691,13 @@ export const TemplateBuilder: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={async () => {
+              onClick={() => {
                 if (pendingDeleteTemplate) {
                   const deletedName = pendingDeleteTemplate.name;
-                  const res = await deleteTemplate(pendingDeleteTemplate.id);
-                  if (res.success) {
-                    playReportSavedSound();
-                    toast.success(`Template "${deletedName}" berhasil dihapus.`);
-                    setPendingDeleteTemplate(null);
-                  } else {
-                    playErrorSound();
-                  }
+                  deleteTemplate(pendingDeleteTemplate.id);
+                  playReportSavedSound();
+                  toast.success(`Template "${deletedName}" berhasil dihapus.`);
+                  setPendingDeleteTemplate(null);
                 }
               }}
               className="btn-3d-crimson px-4 py-2 text-xs font-bold rounded-xl cursor-pointer"

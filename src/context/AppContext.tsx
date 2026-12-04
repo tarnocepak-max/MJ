@@ -43,13 +43,7 @@ import {
   summarizeWorkOrderClassifications
 } from '../services/woClassificationService';
 import { isTicketVisibleToInstallerToday } from '../services/woLifecycleService';
-import { countTicketMyRepublicWoAssigned } from '../services/ticketMyRepublicHelpers';
-import { shouldShowSyncLoadingToast } from '../utils/syncToastPolicy';
-import {
-  installerGpsTracker,
-  buildInstallerGpsFailure,
-  INSTALLER_AUTO_GPS_STAGE_LABELS
-} from '../services/installerGpsTrackingService';
+import { installerGpsTracker } from '../services/installerGpsTrackingService';
 import { validateMandatoryRemarks } from '../utils/verificationRemarksHelpers';
 import {
   AssignmentActionResult,
@@ -63,7 +57,6 @@ import {
 } from '../services/assignmentClientHelpers';
 import {
   dedupedFetch,
-  clearInFlightFetch,
   getWoCache,
   setWoCache,
   invalidateWoCache,
@@ -77,10 +70,8 @@ import {
 import {
   DebouncedDomainSyncCoordinator,
   deriveGlobalSyncStatus,
-  GLOBAL_AUTO_SYNC_INTERVAL_MS,
   GlobalSyncVisualStatus,
-  SequenceGuard,
-  shouldAdvanceWatermark
+  SequenceGuard
 } from '../services/globalRealtimeSyncService';
 
 import {
@@ -132,7 +123,6 @@ import {
   formatJakartaTimestamp
 } from '../services/workSessionService';
 import { useToast } from './ToastContext';
-import { useAnimation } from './AnimationContext';
 import { saveTicketsOffline, cacheMasterData, getOfflineTickets } from '../services/offlineDb';
 import {
   evaluateServerConflictForOfflineMutation,
@@ -203,8 +193,6 @@ import {
 import type { SoftDeleteOperationState } from '../services/supabaseDb';
 import {
   apiFetchJson,
-  createCombinedSignal,
-  createTimeoutError,
   parseSafeApiResponse,
   runBoundedConcurrency,
   formatApiTransportError,
@@ -212,73 +200,12 @@ import {
   HEAVY_API_TIMEOUT_MS
 } from '../utils/apiClient';
 
-export interface LoginFlashError {
-  message: string;
-  actionHint?: string;
-  code?: string;
-  identifier?: string;
-  role?: UserRole;
-}
-
-export interface PendingInstallerAuthPayload {
-  user: User;
-  accessToken?: string;
-  refreshToken?: string;
-  expiresAt?: string;
-  sessionId: string;
-  sessionVersion?: number;
-}
-
-export interface PreAuthInstallerLoginPayload extends PendingInstallerAuthPayload {
-  latitude: number;
-  longitude: number;
-  accuracyMeters?: number | null;
-  lastLocationAt?: string | null;
-}
-
 interface AppContextType {
   // Current user & RBAC
   currentUser: User;
   isLoggedIn: boolean;
-  login: (
-    username: string,
-    password: string,
-    options?: {
-      onStageChange?: (stageLabel: string) => void;
-      preCapturedPosition?: GeolocationPosition | null;
-      deferInstallerPortalEntry?: boolean;
-    }
-  ) => Promise<{
-    success: boolean;
-    error?: string;
-    user?: User;
-    pendingInstallerConfirmation?: boolean;
-    pendingInstallerPayload?: PendingInstallerAuthPayload;
-    errorCode?: string;
-    diagnosticCode?: string;
-    requestId?: string;
-    technicalDetails?: string;
-    actionHint?: string;
-  }>;
-  syncPendingInstallerOperationalData: (
-    payload: PendingInstallerAuthPayload,
-    options?: { syncWorkOrders?: boolean }
-  ) => Promise<{
-    ok: boolean;
-    error?: string;
-    errorCode?: string;
-  }>;
-  completePreAuthenticatedInstallerLogin: (
-    payload: PreAuthInstallerLoginPayload
-  ) => Promise<{
-    success: boolean;
-    error?: string;
-    user?: User;
-  }>;
-  logout: (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => void;
-  loginFlashError: LoginFlashError | null;
-  clearLoginFlashError: () => void;
-  installerAutoGpsStage: string | null;
+  login: (username: string, password: string) => Promise<{ success: boolean; error?: string; user?: User; errorCode?: string }>;
+  logout: () => void;
   refreshAuthSession: () => Promise<boolean>;
   users: User[];
   hasPermission: (permission: Permission) => boolean;
@@ -340,15 +267,15 @@ interface AppContextType {
   syncStatus: DataSyncStatus;
   lastSyncTime: string | null;
   syncError: string | null;
-  refreshDatabaseData: (options?: { userInitiated?: boolean }) => Promise<void>;
+  refreshDatabaseData: () => Promise<void>;
 
   // User Management (Super Admin Exclusive)
   registerDispatchAccount: (data: { name: string; username: string; phone?: string; email?: string }) => { success: boolean; user?: User; error?: string };
   registerLeaderAccount: (data: { name: string; username: string; phone?: string; contractor: string; area: string; email?: string }) => { success: boolean; user?: User; error?: string };
-  registerInstallerAccount: (data: { name: string; username: string; phone: string; email?: string; area?: string }) => Promise<{ success: boolean; user?: User; error?: string }>;
+  registerInstallerAccount: (data: { name: string; username: string; phone: string; email?: string }) => { success: boolean; user?: User; error?: string };
   toggleUserStatus: (userId: string) => { success: boolean; error?: string };
   resetUserPassword: (userId: string) => { success: boolean; newPassword?: string; error?: string };
-  deleteUser: (userId: string, reason: string, permanent?: boolean) => Promise<{ success: boolean; error?: string }>;
+  deleteUser: (userId: string, reason: string, permanent?: boolean) => { success: boolean; error?: string };
   updateUser: (userId: string, updates: Partial<User>) => Promise<{ success: boolean; error?: string }>;
   executeComprehensiveDeduplication: () => Promise<DuplicateAuditReport>;
 
@@ -490,15 +417,8 @@ interface AppContextType {
   approveProgressReport: (
     ticketId: string,
     notes: string,
-    options?: {
-      woAgentStatus?: DispatchApprovalWoAgentStatus;
-      remarksAgent?: string;
-      remarksSource?: string;
-      referencedHistoryId?: string;
-      reusedExistingRemarks?: boolean;
-      ticketSnapshot?: Ticket;
-    }
-  ) => Promise<{ success: boolean; error?: string; code?: string; ticket?: Ticket }>;
+    options?: { woAgentStatus?: DispatchApprovalWoAgentStatus; remarksAgent?: string }
+  ) => Promise<{ success: boolean; error?: string }>;
   bulkApproveProgressReports: (
     ticketIds: string[],
     remarks: string,
@@ -512,18 +432,6 @@ interface AppContextType {
     error?: string;
   }>;
   rejectProgressReport: (ticketId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
-  submitKendalaReport: (
-    ticketId: string,
-    payload: {
-      reasonId?: string;
-      reasonLabel: string;
-      description: string;
-      fileData: string;
-      fileName: string;
-      mimeType: string;
-      targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
-    }
-  ) => Promise<{ success: boolean; error?: string; ticket?: Ticket }>;
 
   // Report Dropdown Categories (Report Status, Reason Report, Rootcause)
   reportDropdownCategories: ReportDropdownCategory[];
@@ -543,12 +451,10 @@ interface AppContextType {
   exceptionTickets: Ticket[];
   overdueSummary: OverdueSummaryMetrics;
   classificationSummary: WoClassificationSummary;
-  ticketMyRepublicCount: number;
   refreshOverdueTickets: () => Promise<void>;
-  refreshActiveTickets: (options?: { userInitiated?: boolean }) => Promise<void>;
-  refreshTicketById: (ticketId: string) => Promise<Ticket | null>;
+  refreshActiveTickets: () => Promise<void>;
   getTicketById: (id: string) => Ticket | undefined;
-  createTicket: (ticket: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>) => Promise<Ticket>;
+  createTicket: (ticket: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>) => Ticket;
   updateTicket: (
     id: string,
     updates: Partial<Ticket>,
@@ -571,7 +477,7 @@ interface AppContextType {
     newAppointmentDate?: string;
     error?: string;
   }>;
-  updateTicketStatus: (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => Promise<{ success: boolean; error?: string }>;
+  updateTicketStatus: (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => void;
   reopenTicket: (
     ticketId: string,
     reason: string
@@ -595,7 +501,7 @@ interface AppContextType {
     needsResume?: boolean;
     error?: string;
   }>;
-  deleteCustomerData: (customerId: string, reason: string) => Promise<{ success: boolean; error?: string }>;
+  deleteCustomerData: (customerId: string, reason: string) => { success: boolean; error?: string };
   bulkImportTickets: (
     imported: Partial<Ticket>[],
     options?: { duplicatePolicy?: 'skip' | 'update_allowed' | 'review' }
@@ -679,9 +585,9 @@ interface AppContextType {
 
   // WhatsApp Operations
   templates: WhatsAppTemplate[];
-  createTemplate: (template: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>) => Promise<{ success: boolean; data?: WhatsAppTemplate; error?: string }>;
-  updateTemplate: (id: string, updates: Partial<WhatsAppTemplate>) => Promise<{ success: boolean; error?: string }>;
-  deleteTemplate: (id: string) => Promise<{ success: boolean; error?: string }>;
+  createTemplate: (template: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>) => WhatsAppTemplate;
+  updateTemplate: (id: string, updates: Partial<WhatsAppTemplate>) => void;
+  deleteTemplate: (id: string) => void;
   getWhatsAppPreviewForTicket: (ticketId: string, templateId?: string) => { text: string; url: string; error?: string; missingVars: string[] };
   recordWhatsAppOpened: (ticketId: string, url: string, messageBody: string) => void;
   recordWhatsAppConfirmed: (ticketId: string, notes: string) => void;
@@ -731,11 +637,11 @@ interface AppContextType {
   // Central Database Sync & Health
   isDataLoading: boolean;
   dataLoadError: string | null;
-  loadCentralData: (options?: { userInitiated?: boolean }) => Promise<void>;
+  loadCentralData: () => Promise<void>;
   syncStage: 'idle' | 'phase1_critical' | 'phase2_secondary' | 'phase3_background' | 'complete';
   isProgressiveHydrating: boolean;
   markTicketEditing: (ticketId: string | null | undefined, isEditing: boolean) => void;
-  revalidateWoView: (viewKey: string, options?: { force?: boolean; userInitiated?: boolean }) => Promise<void>;
+  revalidateWoView: (viewKey: string, options?: { force?: boolean }) => Promise<void>;
   loadTicketDetailOnDemand: (ticketId: string) => Promise<{ ticket?: Ticket; messages?: TicketMessage[]; activities?: any[] } | null>;
   completeMandatoryPasswordChange: (payload: {
     user: User;
@@ -837,19 +743,9 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { toast, showToast } = useToast();
-  const {
-    startDataLoadingOperation,
-    updateDataLoadingOperationProgress,
-    completeDataLoadingOperation,
-    failDataLoadingOperation,
-    removeBackgroundOperation
-  } = useAnimation();
   const { isOnline, enqueueChange, registerAppSyncHandler, setIsOfflineModalOpen } = useOfflineSync();
   const [isDataLoading, setIsDataLoading] = useState<boolean>(false);
   const [dataLoadError, setDataLoadError] = useState<string | null>(null);
-  const [loginFlashError, setLoginFlashError] = useState<LoginFlashError | null>(null);
-  const clearLoginFlashError = () => setLoginFlashError(null);
-  const [installerAutoGpsStage, setInstallerAutoGpsStage] = useState<string | null>(null);
   const [syncStage, setSyncStage] = useState<'idle' | 'phase1_critical' | 'phase2_secondary' | 'phase3_background' | 'complete'>('idle');
   const [isProgressiveHydrating, setIsProgressiveHydrating] = useState<boolean>(false);
   const lastDeltaWatermarkRef = useRef<string>(new Date().toISOString());
@@ -861,9 +757,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deltaSyncAbortRef = useRef<AbortController | null>(null);
   const deltaSyncRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phase3IdleTimerRef = useRef<number | null>(null);
-  const syncSeqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
-  const explicitDataReloadRef = useRef<boolean>(false);
-  const initialSyncDoneRef = useRef<boolean>(false);
 
   const cancelPendingDeltaRetry = () => {
     if (deltaSyncRetryTimerRef.current) {
@@ -1281,12 +1174,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  // Supabase Express SSE Subscriptions & Master Global Sync (10s auto-sync for all active roles)
+  // Supabase Express SSE Subscriptions & Master Sync
   useEffect(() => {
-    if (!isLoggedIn || !currentUser?.id || !hasActiveAuthSession()) {
-      return;
-    }
-
     let unsubWorkOrders: (() => void) | null = null;
     let unsubMessages: (() => void) | null = null;
     let unsubPresence: (() => void) | null = null;
@@ -1302,7 +1191,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleOnline = () => {
       setIsBrowserOnline(true);
-      if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession()) return;
       cancelPendingDeltaRetry();
       setSyncStatus('SYNCING');
       setDatabaseStatus('connecting');
@@ -1310,7 +1198,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         runDeltaSync({ force: true }).catch(() => {});
         scheduleKpiRefreshRef.current?.();
       } else {
-        refreshDatabaseData({ userInitiated: false }).catch(() => {});
+        refreshDatabaseData().catch(() => {});
       }
     };
     const handleOffline = () => {
@@ -1328,9 +1216,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cancelPendingDeltaRetry();
         return;
       }
-      if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession() || !navigator.onLine) return;
+      if (isCancelled || !navigator.onLine) return;
       if (currentUserRef.current?.mustChangePassword) return;
-      if (shouldThrottleViewRevalidation('window:focus', GLOBAL_AUTO_SYNC_INTERVAL_MS)) return;
+      if (shouldThrottleViewRevalidation('window:focus', 10_000)) return;
       if (ticketsRef.current.length > 0) {
         runDeltaSync().catch(() => {});
         scheduleKpiRefreshRef.current?.();
@@ -1351,7 +1239,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (ticketsRef.current.length > 0) {
             tasks.push(runDeltaSync().catch(() => {}));
           } else {
-            tasks.push(refreshDatabaseData({ userInitiated: false }).catch(() => {}));
+            tasks.push(refreshDatabaseData().catch(() => {}));
           }
         }
 
@@ -1840,21 +1728,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    // Global Auto-Sync Coordinator (10-second base interval):
-    // - Keeps SSE as primary realtime push and runs lightweight incremental Delta Sync every 10s as periodic catch-up & fallback.
-    // - Applies bounded exponential backoff on failures so background polling never loops aggressively.
-    // - Pauses automatically when offline, hidden, or logged out, and cleans up on unmount/logout.
+    // Adaptive Delta Sync Coordinator:
+    // - Uses live recommendedPollMs (15s on Vercel/serverless Delta Polling, 30s safety catch-up when SSE isn't connected).
+    // - Applies bounded exponential backoff even past 5 consecutive failures so background polling never loops aggressively.
+    // - Pauses automatically when offline or tab is hidden, and restarts cleanly on online/visible events.
     let deltaPollTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleNextDeltaPoll = () => {
-      if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession()) return;
+      if (isCancelled) return;
       if (deltaPollTimer) {
         clearTimeout(deltaPollTimer);
         deltaPollTimer = null;
       }
       const rtStatus = supabaseDb.getRealtimeStatus();
       const baseMs = rtStatus.transport === 'delta_polling'
-        ? Math.max(5_000, rtStatus.recommendedPollMs || GLOBAL_AUTO_SYNC_INTERVAL_MS)
-        : GLOBAL_AUTO_SYNC_INTERVAL_MS;
+        ? Math.max(5_000, rtStatus.recommendedPollMs || 15_000)
+        : 30_000;
       const errStreak = syncRetryCountRef.current;
       const delayMs = errStreak > 0
         ? Math.min(120_000, baseMs * Math.pow(2, Math.min(errStreak - 1, 3))) + Math.floor(Math.random() * 1500)
@@ -1862,7 +1750,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       deltaPollTimer = setTimeout(async () => {
         deltaPollTimer = null;
-        if (isCancelled || !isLoggedInRef.current || !hasActiveAuthSession()) return;
+        if (isCancelled) return;
         const canPoll =
           (typeof navigator === 'undefined' || navigator.onLine) &&
           (typeof document === 'undefined' || document.visibilityState === 'visible') &&
@@ -1870,13 +1758,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           !deltaSyncRetryTimerRef.current;
 
         if (canPoll) {
-          try {
-            if (ticketsRef.current.length > 0) {
-              await runDeltaSync();
-            } else {
-              await loadCentralData();
-            }
-          } catch {}
+          const liveRt = supabaseDb.getRealtimeStatus();
+          const isDeltaTransport = liveRt.transport === 'delta_polling';
+          if (isDeltaTransport || liveRt.state !== 'connected') {
+            try {
+              if (ticketsRef.current.length > 0) {
+                await runDeltaSync();
+              } else {
+                await loadCentralData();
+              }
+            } catch {}
+          }
         }
         scheduleNextDeltaPoll();
       }, delayMs);
@@ -1921,141 +1813,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [isLoggedIn, currentUser?.id]);
 
-  const wasInstallerTrackingRef = useRef<boolean>(false);
-
-  // Automatic Installer Live GPS Authentication & Realtime Synchronization
+  // Automatic Installer Live GPS Tracking strictly bound to authenticated Installer session
   useEffect(() => {
     if (!isLoggedIn || !currentUser?.id || currentUser.role !== 'installer') {
-      setInstallerAutoGpsStage(null);
-      if (wasInstallerTrackingRef.current || (isLoggedIn && currentUser?.role && currentUser.role !== 'installer')) {
-        installerGpsTracker.stopTracking();
-      }
-      wasInstallerTrackingRef.current = false;
-      return;
-    }
-    wasInstallerTrackingRef.current = true;
-    if (currentUser.mustChangePassword) {
-      setInstallerAutoGpsStage(null);
+      installerGpsTracker.stopTracking();
       return;
     }
 
-    let cancelled = false;
-
-    const ensureAutomaticGpsVerified = async () => {
+    const startTrackingFromSession = () => {
       let sessionIdFromStorage: string | null = null;
-      let tokenFromStorage: string | null = null;
       try {
         const rawSess = safeLocalStorageGet('morajaws_auth_session');
         if (rawSess) {
           const parsed = JSON.parse(rawSess);
           sessionIdFromStorage = parsed?.sessionId || null;
-          tokenFromStorage = parsed?.accessToken || parsed?.token || null;
         }
       } catch {}
 
-      if (installerGpsTracker.isVerifiedForSession(currentUser.id, sessionIdFromStorage)) {
-        if (!cancelled) setInstallerAutoGpsStage(null);
-        return;
-      }
-
-      if (!cancelled) {
-        setInstallerAutoGpsStage(INSTALLER_AUTO_GPS_STAGE_LABELS.checking_permission);
-      }
-      const gpsResult = await installerGpsTracker.performAutomaticInitialGpsSync({
-        userId: currentUser.id,
-        role: currentUser.role,
-        sessionId: sessionIdFromStorage,
-        accessToken: tokenFromStorage,
-        onStageChange: (_stageKey, label) => {
-          if (!cancelled) setInstallerAutoGpsStage(label);
-        }
-      });
-      if (cancelled) return;
-
-      if (!gpsResult.ok) {
-        setInstallerAutoGpsStage(null);
-        const errMsg =
-          gpsResult.errorMessage ||
-          'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.';
-        toast.error(errMsg, 'Akses Portal Installer Diblokir');
-        logout({
-          silentToast: true,
-          loginFlashError: {
-            message: errMsg,
-            actionHint: gpsResult.actionHint,
-            code: gpsResult.reason,
-            identifier: currentUser.username,
-            role: currentUser.role
-          }
-        });
-        return;
-      }
-
-      setInstallerAutoGpsStage(INSTALLER_AUTO_GPS_STAGE_LABELS.opening_portal);
-      invalidateWoCache();
-      await loadCentralData();
-      if (!cancelled) {
-        setInstallerAutoGpsStage(null);
-      }
+      installerGpsTracker
+        .startForAuthenticatedInstaller({
+          userId: currentUser.id,
+          role: currentUser.role,
+          sessionId: sessionIdFromStorage
+        })
+        .catch(() => {});
     };
 
-    void ensureAutomaticGpsVerified();
+    startTrackingFromSession();
 
-    const unsubRevokeWatch = installerGpsTracker.subscribe(snap => {
-      if (cancelled || !isLoggedInRef.current || currentUserRef.current?.role !== 'installer') return;
-      if (currentUserRef.current?.mustChangePassword) return;
-      if (
-        snap.stage === 'LOCATION_ERROR' &&
-        (snap.permissionState === 'denied' || snap.locationStatus === 'Permission Denied')
-      ) {
-        const failure = buildInstallerGpsFailure('PERMISSION_DENIED');
-        toast.error(failure.errorMessage!, 'Izin Lokasi Dicabut');
-        logout({
-          silentToast: true,
-          loginFlashError: {
-            message: failure.errorMessage!,
-            actionHint: failure.actionHint,
-            code: failure.reason,
-            identifier: currentUserRef.current?.username,
-            role: currentUserRef.current?.role
-          }
-        });
-      }
-    });
-
-    const handleAuthChanged = () => {
-      if (!isLoggedInRef.current) return;
-      void ensureAutomaticGpsVerified();
-    };
-
-    window.addEventListener('morajaws:auth-changed', handleAuthChanged);
+    window.addEventListener('morajaws:auth-changed', startTrackingFromSession);
     return () => {
-      cancelled = true;
-      unsubRevokeWatch();
-      window.removeEventListener('morajaws:auth-changed', handleAuthChanged);
+      window.removeEventListener('morajaws:auth-changed', startTrackingFromSession);
     };
-  }, [isLoggedIn, currentUser?.id, currentUser?.role, currentUser?.mustChangePassword]);
+  }, [isLoggedIn, currentUser?.id, currentUser?.role]);
 
   // Explicit Supabase PostgreSQL data refresh via Express proxy
-  const refreshDatabaseData = async (options?: { userInitiated?: boolean }) => {
-    const isUser = options?.userInitiated !== false;
+  const refreshDatabaseData = async () => {
     if (!navigator.onLine) {
       setSyncStatus('OFFLINE');
       setDatabaseStatus('offline');
-      if (isUser) {
-        toast.warning('Koneksi internet terputus. Menggunakan data offline lokal.', 'Mode Offline');
-      }
+      toast.warning('Koneksi internet terputus. Menggunakan data offline lokal.', 'Mode Offline');
       return;
     }
     setSyncStatus('SYNCING');
     setDatabaseStatus('connecting');
     invalidateWoCache();
-    explicitDataReloadRef.current = isUser;
-    try {
-      await loadCentralData({ userInitiated: isUser });
-    } finally {
-      explicitDataReloadRef.current = false;
-    }
+    await loadCentralData();
   };
 
   const markTicketEditing = (ticketId: string | null | undefined, isEditing: boolean) => {
@@ -2196,16 +1999,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
 
-    if (data.serverTime && shouldAdvanceWatermark(lastDeltaWatermarkRef.current, data.serverTime)) {
+    if (data.serverTime) {
       lastDeltaWatermarkRef.current = data.serverTime;
     }
 
     if (data.realtimeTransport || data.sseSupported === false) {
-      supabaseDb.setTransportHintFromServer(
-        data.realtimeTransport,
-        data.sseSupported,
-        Number(data.recommendedPollMs) || GLOBAL_AUTO_SYNC_INTERVAL_MS
-      );
+      supabaseDb.setTransportHintFromServer(data.realtimeTransport, data.sseSupported, 15000);
     }
 
     setDatabaseStatus('connected');
@@ -2218,9 +2017,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { resolvedRole, resolvedUserId, resolvedActive, passwordChangeRequired };
   };
 
-  const runDeltaSync = async (options?: { force?: boolean; userInitiated?: boolean }): Promise<void> => {
-    if (!isLoggedInRef.current || !hasActiveAuthSession()) return;
-    getAuthHeaders();
+  const runDeltaSync = async (options?: { force?: boolean }): Promise<void> => {
+    if (!hasActiveAuthSession()) return;
+    const headers = getAuthHeaders();
     if (currentUserRef.current?.mustChangePassword) return;
     if (!navigator.onLine) {
       cancelPendingDeltaRetry();
@@ -2229,44 +2028,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    if (options?.force) {
-      if (deltaSyncAbortRef.current) {
-        deltaSyncAbortRef.current.abort();
-        deltaSyncAbortRef.current = null;
-      }
-      clearInFlightFetch('sync:delta');
+    if (options?.force && deltaSyncAbortRef.current) {
+      deltaSyncAbortRef.current.abort();
+      deltaSyncAbortRef.current = null;
     }
 
     return dedupedFetch('sync:delta', async () => {
-      const seq = syncSeqGuardRef.current.next('sync:delta');
-      const sessionUserId = currentUserRef.current?.id;
       const controller = new AbortController();
       deltaSyncAbortRef.current = controller;
-      const isUser = Boolean(options?.userInitiated || explicitDataReloadRef.current);
-      const showSyncToast = shouldShowSyncLoadingToast({
-        initialSyncDone: initialSyncDoneRef.current,
-        userInitiated: isUser,
-        hasActiveSession: hasActiveAuthSession()
-      });
-      const deltaOpId = showSyncToast
-        ? startDataLoadingOperation({
-            operationId: 'op_load_delta_sync',
-            moduleName: 'Sinkronisasi Work Order',
-            sourceName: 'Supabase Realtime Delta',
-            stage: 'Menghubungkan ke database',
-            loadedCount: null,
-            totalCount: null,
-            onRetry: () => {
-              void runDeltaSync({ force: true, userInitiated: true });
-            }
-          })
-        : null;
       try {
         cancelPendingDeltaRetry();
         setSyncStatus('SYNCING');
-        if (deltaOpId) {
-          updateDataLoadingOperationProgress(deltaOpId, { stage: 'Mengambil data' });
-        }
         // Subtract a 5s safety overlap window so serverless/DB clock skew never skips concurrent writes
         const rawWatermark = lastDeltaWatermarkRef.current;
         const parsedWatermarkMs = rawWatermark ? Date.parse(rawWatermark) : NaN;
@@ -2279,26 +2051,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           { timeoutMs: 18_000 }
         );
         const parsedDelta = await parseSafeApiResponse<any>(res, '/api/sync/delta');
-        if (
-          controller.signal.aborted ||
-          !isLoggedInRef.current ||
-          !hasActiveAuthSession() ||
-          currentUserRef.current?.id !== sessionUserId ||
-          !syncSeqGuardRef.current.isLatest('sync:delta', seq)
-        ) {
-          if (deltaOpId && (syncSeqGuardRef.current.isLatest('sync:delta', seq) || !isLoggedInRef.current)) {
-            removeBackgroundOperation(deltaOpId);
-          }
-          return;
-        }
         if (!res.ok) {
           if (res.status === 401) {
-            if (deltaOpId) removeBackgroundOperation(deltaOpId);
             return;
           }
           if (res.status === 403 && parsedDelta.data?.code === 'PASSWORD_CHANGE_REQUIRED') {
             setCurrentUser(prev => ({ ...prev, mustChangePassword: true }));
-            if (deltaOpId) removeBackgroundOperation(deltaOpId);
             return;
           }
           throw new Error(parsedDelta.error || `Delta sync HTTP ${res.status}`);
@@ -2306,22 +2064,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const data = parsedDelta.data;
         if (!data?.success) throw new Error(parsedDelta.error || data?.error || 'Delta sync gagal');
 
-        if (deltaOpId) {
-          updateDataLoadingOperationProgress(deltaOpId, {
-            stage: 'Memproses data',
-            loadedCount:
-              (Array.isArray(data.tickets) ? data.tickets.length : 0) +
-              (Array.isArray(data.ticketMessages) ? data.ticketMessages.length : 0),
-            totalCount: null
-          });
-        }
-
         if (data.realtimeTransport || data.sseSupported === false) {
-          supabaseDb.setTransportHintFromServer(
-            data.realtimeTransport,
-            data.sseSupported,
-            Number(data.recommendedPollMs) || GLOBAL_AUTO_SYNC_INTERVAL_MS
-          );
+          supabaseDb.setTransportHintFromServer(data.realtimeTransport, data.sseSupported, 15000);
         }
 
         const activeRole = currentUserRef.current?.role;
@@ -2470,14 +2214,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setTodayWIB(data.operationalDateWIB);
           setOperationalDateState(data.operationalDateWIB);
         }
-        if (
-          data.serverTime &&
-          shouldAdvanceWatermark(lastDeltaWatermarkRef.current, data.serverTime)
-        ) {
+        if (data.serverTime) {
           lastDeltaWatermarkRef.current = data.serverTime;
-        }
-        if (deltaOpId) {
-          updateDataLoadingOperationProgress(deltaOpId, { stage: 'Menyinkronkan data' });
         }
         supabaseDb.setDeltaPollingSyncOutcome(true, { eventAt: data.serverTime });
         setDatabaseStatus('connected');
@@ -2485,31 +2223,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLastSyncTime(new Date().toISOString());
         setSyncError(null);
         syncRetryCountRef.current = 0;
-        if (hasActiveAuthSession()) {
-          initialSyncDoneRef.current = true;
-        }
-        if (deltaOpId) {
-          completeDataLoadingOperation(deltaOpId, {
-            stage: 'Memperbarui tampilan',
-            loadedCount: updatedTickets.length + deltaMessages.length,
-            totalCount: null
-          });
-        }
       } catch (err: any) {
-        if (err?.name === 'AbortError') {
-          if (deltaOpId && (syncSeqGuardRef.current.isLatest('sync:delta', seq) || !isLoggedInRef.current)) {
-            removeBackgroundOperation(deltaOpId);
-          }
-          return;
-        }
-        if (hasActiveAuthSession()) {
-          initialSyncDoneRef.current = true;
-        }
+        if (err?.name === 'AbortError') return;
         syncRetryCountRef.current += 1;
         const errMsg = err?.message || 'Gagal sinkronisasi delta';
-        if (deltaOpId) {
-          failDataLoadingOperation(deltaOpId, errMsg);
-        }
         supabaseDb.setDeltaPollingSyncOutcome(false, { error: errMsg, attempt: syncRetryCountRef.current });
         setSyncStatus('ERROR');
         setSyncError(errMsg);
@@ -2540,10 +2257,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const revalidateWoView = async (
-    viewKey: string,
-    options?: { force?: boolean; userInitiated?: boolean }
-  ): Promise<void> => {
+  const revalidateWoView = async (viewKey: string, options?: { force?: boolean }): Promise<void> => {
     if (!hasActiveAuthSession()) return;
     if (currentUserRef.current?.mustChangePassword) return;
     if (!navigator.onLine) {
@@ -2553,12 +2267,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!options?.force && shouldThrottleViewRevalidation(`view:${viewKey}`, 6_000)) {
       return;
     }
-    const isUser = Boolean(options?.userInitiated);
     if (ticketsRef.current.length === 0) {
-      await loadCentralData({ userInitiated: isUser });
+      await loadCentralData();
       return;
     }
-    await runDeltaSync({ force: options?.force, userInitiated: isUser });
+    await runDeltaSync({ force: options?.force });
   };
 
   const loadTicketDetailOnDemand = async (
@@ -2651,7 +2364,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const loadCentralData = async (options?: { userInitiated?: boolean }) => {
+  const loadCentralData = async () => {
     return dedupedFetch('central:bootstrap', async () => {
       if (centralBootAbortRef.current) {
         centralBootAbortRef.current.abort();
@@ -2681,40 +2394,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDataLoadError(null);
       setSyncStage('phase1_critical');
 
-      const isUser = Boolean(options?.userInitiated || explicitDataReloadRef.current);
-      const shouldTrackCentralLoading = shouldShowSyncLoadingToast({
-        initialSyncDone: initialSyncDoneRef.current,
-        userInitiated: isUser,
-        hasActiveSession: hasActiveAuthSession()
-      });
-      const centralOpId = shouldTrackCentralLoading
-        ? startDataLoadingOperation({
-            operationId: 'op_load_central_data',
-            moduleName: 'Work Orders & Master Data',
-            sourceName: 'Supabase PostgreSQL',
-            stage: 'Menghubungkan ke database',
-            loadedCount: null,
-            totalCount: null,
-            onRetry: () => {
-              void loadCentralData({ userInitiated: true });
-            }
-          })
-        : null;
-      let backendTotalTickets: number | null = null;
-      let centralOpFinalized = false;
-      let trackedCentralOpId: string | null = centralOpId;
-
-      const cleanupCentralOpIfOwned = () => {
-        if (
-          trackedCentralOpId &&
-          !centralOpFinalized &&
-          (centralBootAbortRef.current === bootController || centralBootAbortRef.current === null || !hasActiveAuthSession())
-        ) {
-          centralOpFinalized = true;
-          removeBackgroundOperation(trackedCentralOpId);
-        }
-      };
-
       try {
         const headers = getAuthHeaders();
         let resolvedRole: UserRole = currentUser.role;
@@ -2722,43 +2401,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let resolvedActive: boolean = currentUser.active;
         let passwordChangeRequired = false;
 
-        if (centralOpId) {
-          updateDataLoadingOperationProgress(centralOpId, { stage: 'Mengambil data' });
-        }
-
         // PHASE 1 — Critical Shell, RBAC, First-Paint Work Orders (light payload)
         const critRes = await authenticatedFetch('/api/bootstrap?mode=critical', {
           signal: bootController.signal
         });
-        if (bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
-          return;
-        }
+        if (bootController.signal.aborted) return;
         if (!critRes.ok) {
           if (critRes.status === 401) {
-            cleanupCentralOpIfOwned();
             setIsDataLoading(false);
             setDatabaseLoading(false);
             return;
-          }
-          if (hasActiveAuthSession()) {
-            initialSyncDoneRef.current = true;
           }
           if (critRes.status === 503) {
             const errData = await critRes.json().catch(() => ({}));
             setDatabaseStatus('error');
             setSyncStatus('ERROR');
             setSyncError(errData.message || 'Database authoritative Supabase PostgreSQL tidak tersedia.');
-            if (centralOpId) {
-              centralOpFinalized = true;
-              failDataLoadingOperation(
-                centralOpId,
-                errData.message || 'Database authoritative Supabase PostgreSQL tidak tersedia.'
-              );
-            }
-          } else if (centralOpId) {
-            centralOpFinalized = true;
-            failDataLoadingOperation(centralOpId, `Gagal memuat data (HTTP ${critRes.status}).`);
           }
           setIsDataLoading(false);
           setDatabaseLoading(false);
@@ -2767,22 +2425,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const refreshedHeaders = getAuthHeaders();
 
         const critData = await critRes.json();
-        if (bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
-          return;
-        }
+        if (bootController.signal.aborted) return;
         if (critData && critData.success) {
           const phase1Meta = applyBootstrapHydration(critData, { isPhase2Full: false, headers: refreshedHeaders });
           resolvedRole = phase1Meta.resolvedRole;
           resolvedUserId = phase1Meta.resolvedUserId;
           resolvedActive = phase1Meta.resolvedActive;
           passwordChangeRequired = phase1Meta.passwordChangeRequired;
-          if (centralOpId) {
-            updateDataLoadingOperationProgress(centralOpId, {
-              stage: 'Memproses data',
-              loadedCount: Array.isArray(critData.tickets) ? critData.tickets.length : null
-            });
-          }
         }
 
         // Release critical UI immediately after Phase 1
@@ -2790,26 +2439,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDatabaseLoading(false);
 
         if (!refreshedHeaders['Authorization'] && !critData?.isAuthenticated && !isLoggedInRef.current) {
-          cleanupCentralOpIfOwned();
           setAuditLogs([]);
           setIsDropdownCategoriesLoading(false);
           setSyncStage('complete');
           return;
         }
 
-        if (
-          passwordChangeRequired ||
-          (resolvedRole === 'installer' && !installerGpsTracker.isVerifiedForSession(resolvedUserId))
-        ) {
-          if (hasActiveAuthSession()) {
-            initialSyncDoneRef.current = true;
-          }
+        if (passwordChangeRequired) {
           setIsDropdownCategoriesLoading(false);
           setSyncStage('complete');
-          if (centralOpId) {
-            centralOpFinalized = true;
-            completeDataLoadingOperation(centralOpId, { stage: 'Memperbarui tampilan' });
-          }
           return;
         }
 
@@ -2821,17 +2459,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             window.setTimeout(resolve, 0);
           }
         });
-        if (bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
-          return;
-        }
+        if (bootController.signal.aborted) return;
 
         // PHASE 2 — Paginated Progressive WO Hydration + Secondary Bootstrap + Global Configs (no limit=ALL, no localStorage)
         setSyncStage('phase2_secondary');
         setIsProgressiveHydrating(true);
-
-        const activeLoadOpId = centralOpId;
-        trackedCentralOpId = activeLoadOpId;
 
         const fetchPaginatedFullChunks = async (): Promise<{
           tickets: Ticket[];
@@ -2859,17 +2491,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
             collected.push(...firstJson.tickets);
             earliestServerTime = firstJson.serverTime;
-
-            if (typeof firstJson.total === 'number' && Number.isFinite(firstJson.total) && firstJson.total >= 0) {
-              backendTotalTickets = firstJson.total;
-            }
-            if (activeLoadOpId) {
-              updateDataLoadingOperationProgress(activeLoadOpId, {
-                stage: 'Mengambil data',
-                loadedCount: collected.length,
-                totalCount: backendTotalTickets
-              });
-            }
 
             const rawTotalPages = Math.max(1, Number(firstJson.totalPages || 1));
             if (rawTotalPages > MAX_HYDRATION_PAGES) {
@@ -2903,13 +2524,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               collected.push(...pageJson.tickets);
               setTickets(prev => mergeProgressiveHydration(prev, pageJson.tickets));
-              if (activeLoadOpId) {
-                updateDataLoadingOperationProgress(activeLoadOpId, {
-                  stage: 'Mengambil data',
-                  loadedCount: collected.length,
-                  totalCount: backendTotalTickets
-                });
-              }
             }
 
             return { tickets: collected, serverTime: earliestServerTime, ok: true, complete };
@@ -2929,18 +2543,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           bootstrapGlobalConfigs().catch(() => null)
         ]);
 
-        if (bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
-          return;
-        }
-
-        if (activeLoadOpId) {
-          updateDataLoadingOperationProgress(activeLoadOpId, {
-            stage: 'Menyinkronkan data',
-            loadedCount: progressiveFullRes.ok ? progressiveFullRes.tickets.length : null,
-            totalCount: backendTotalTickets
-          });
-        }
+        if (bootController.signal.aborted) return;
 
         if (secondaryBootRes && secondaryBootRes.success) {
           const p2Meta = applyBootstrapHydration(secondaryBootRes, { isPhase2Full: true, headers: refreshedHeaders });
@@ -2967,9 +2570,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        // Invalidate any older in-flight delta sync started before Phase 2 snapshot completed
-        syncSeqGuardRef.current.next('sync:delta');
-
         // Advance watermark conservatively to earliest timestamp from Phase 2 start so concurrent updates are caught by next delta
         const candidateWatermarks = [
           phase2StartIso,
@@ -2978,7 +2578,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ]
           .filter((w): w is string => Boolean(w) && Number.isFinite(Date.parse(w!)))
           .sort((a, b) => Date.parse(a) - Date.parse(b));
-        if (candidateWatermarks.length > 0 && shouldAdvanceWatermark(lastDeltaWatermarkRef.current, candidateWatermarks[0])) {
+        if (candidateWatermarks.length > 0) {
           lastDeltaWatermarkRef.current = candidateWatermarks[0];
         }
 
@@ -3045,10 +2645,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             loadChatCategoriesFromSupabase().catch(() => null),
             loadReportDropdownCategoriesFromSupabase().catch(() => null)
           ]);
-          if (bootController.signal.aborted) {
-            cleanupCentralOpIfOwned();
-            return;
-          }
+          if (bootController.signal.aborted) return;
           if (Array.isArray(hierData) && hierData.length > 0) setHierarchicalStatuses(hierData);
           if (Array.isArray(chatCatsData) && chatCatsData.length > 0) setChatCategories(chatCatsData);
           if (Array.isArray(reportCatsData) && reportCatsData.length > 0) setReportDropdownCategories(reportCatsData);
@@ -3077,18 +2674,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         setIsDropdownCategoriesLoading(false);
         setIsProgressiveHydrating(false);
-        if (hasActiveAuthSession()) {
-          initialSyncDoneRef.current = true;
-        }
 
         // PHASE 3 — Deferred Background Collections (Users Directory, Audit Logs) scheduled on browser idle
         setSyncStage('phase3_background');
         const runPhase3Background = () => {
           phase3IdleTimerRef.current = null;
-          if (bootController.signal.aborted || !hasActiveAuthSession()) {
-            cleanupCentralOpIfOwned();
-            return;
-          }
+          if (bootController.signal.aborted || !hasActiveAuthSession()) return;
           void (async () => {
             try {
               const canViewAudit = Boolean(
@@ -3126,21 +2717,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } finally {
               if (!bootController.signal.aborted) {
                 setSyncStage('complete');
-                if (activeLoadOpId && !centralOpFinalized) {
-                  centralOpFinalized = true;
-                  if (progressiveFullRes.ok || secondaryBootRes?.success) {
-                    completeDataLoadingOperation(activeLoadOpId, {
-                      stage: 'Memperbarui tampilan',
-                      loadedCount: progressiveFullRes.ok ? progressiveFullRes.tickets.length : ticketsRef.current.length,
-                      totalCount: backendTotalTickets
-                    });
-                  } else {
-                    failDataLoadingOperation(
-                      activeLoadOpId,
-                      'Gagal memuat data. Silakan coba kembali.'
-                    );
-                  }
-                }
               }
             }
           })();
@@ -3154,20 +2730,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } catch (err: any) {
         if (err?.name === 'AbortError' || bootController.signal.aborted) {
-          cleanupCentralOpIfOwned();
           return;
-        }
-        if (hasActiveAuthSession()) {
-          initialSyncDoneRef.current = true;
         }
         console.warn('[CentralData] Sync error:', err);
         setDataLoadError(err?.message || 'Gagal memuat status sesi');
         setDatabaseStatus('error');
         setSyncStatus('ERROR');
-        if (centralOpId && !centralOpFinalized) {
-          centralOpFinalized = true;
-          failDataLoadingOperation(centralOpId, err?.message || 'Gagal memuat status sesi');
-        }
       } finally {
         if (centralBootAbortRef.current === bootController) {
           centralBootAbortRef.current = null;
@@ -3182,37 +2750,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Bootstrap from central backend on startup
   useEffect(() => {
     loadCentralData();
-  }, []);
-
-  // Reconcile local Work Orders & KPI whenever a background permanent deletion finishes on ANY route
-  useEffect(() => {
-    const handlePermDeleteCompleted = (event: Event) => {
-      const detail = (event as CustomEvent)?.detail;
-      const op = detail?.operation;
-      if (!op || !Array.isArray(op.results)) return;
-      const removedWoIds = new Set<string>(
-        op.results
-          .filter(
-            (r: any) =>
-              r?.category === 'work_orders' &&
-              (r?.status === 'deleted' || r?.status === 'already_deleted') &&
-              r?.recordId
-          )
-          .map((r: any) => String(r.recordId))
-      );
-      if (removedWoIds.size > 0) {
-        setTickets(prev => {
-          const next = prev.filter(t => !removedWoIds.has(String(t.id)));
-          setWoCache('wo:full', next, new Date().toISOString());
-          return next;
-        });
-      }
-      refreshKpiSummary({ silent: true }).catch(() => {});
-    };
-    window.addEventListener('morajaws:perm-delete-completed', handlePermDeleteCompleted);
-    return () => {
-      window.removeEventListener('morajaws:perm-delete-completed', handlePermDeleteCompleted);
-    };
   }, []);
 
   // Automatically sign out to login screen when an unrecoverable TOKEN_EXPIRED / SESSION_REVOKED occurs
@@ -3249,8 +2786,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsDataLoading(false);
       setDatabaseLoading(false);
       setIsProgressiveHydrating(false);
-      removeBackgroundOperation('op_load_central_data');
-      removeBackgroundOperation('op_load_delta_sync');
 
       if (wasActive) {
         toast.warning(
@@ -3568,7 +3103,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setRolePermissions({ ...DEFAULT_ROLE_PERMISSIONS, ...res.rolePermissions } as Record<UserRole, string[]>);
           setRolePermissionsVersion(res.version || 1);
         } else {
-          await loadCentralData({ userInitiated: true });
+          await loadCentralData();
         }
         toast.info(`Konfigurasi "${conflict.key}" diperbarui dari versi terbaru di database.`, 'Versi Terbaru Dimuat');
       } catch (err: any) {
@@ -3780,6 +3315,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const kpiRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const kpiAbortRef = useRef<AbortController | null>(null);
+  const syncSeqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
 
   const refreshKpiSummary = React.useCallback(
     async (opts?: { date?: string; contractor?: string; area?: string; silent?: boolean }) => {
@@ -3931,15 +3467,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Authoritative backend sync for today's active WOs (uses lightweight delta sync when cache exists)
-  const refreshActiveTickets = async (options?: { userInitiated?: boolean }) => {
+  const refreshActiveTickets = async () => {
     try {
       if (!hasActiveAuthSession()) return;
-      const isUser = Boolean(options?.userInitiated);
       if (ticketsRef.current.length > 0) {
-        await runDeltaSync({ force: true, userInitiated: isUser });
+        await runDeltaSync({ force: true });
         return;
       }
-      await loadCentralData({ userInitiated: isUser });
+      await loadCentralData();
     } catch {}
   };
 
@@ -4014,26 +3549,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   // Authentication & Session (Phase 13E: Supabase Auth as Sole Production Mechanism)
-  const login = async (
-    username: string,
-    password: string,
-    options?: {
-      onStageChange?: (stageLabel: string) => void;
-      preCapturedPosition?: GeolocationPosition | null;
-      deferInstallerPortalEntry?: boolean;
-    }
-  ): Promise<{
-    success: boolean;
-    error?: string;
-    user?: User;
-    pendingInstallerConfirmation?: boolean;
-    pendingInstallerPayload?: PendingInstallerAuthPayload;
-    errorCode?: string;
-    diagnosticCode?: string;
-    requestId?: string;
-    technicalDetails?: string;
-    actionHint?: string;
-  }> => {
+  const login = async (username: string, password: string): Promise<{ success: boolean; error?: string; user?: User; errorCode?: string }> => {
     const cleanUser = username.trim();
     if (!cleanUser) {
       return { success: false, error: 'Nama pengguna atau email wajib diisi.', errorCode: 'INVALID_INPUT' };
@@ -4050,93 +3566,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     }
 
-    setLoginFlashError(null);
-    options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.verifying_account);
-
-    const preCoords = options?.preCapturedPosition?.coords;
-    const preGpsPayload =
-      preCoords &&
-      Number.isFinite(preCoords.latitude) &&
-      Number.isFinite(preCoords.longitude) &&
-      !(Math.abs(preCoords.latitude) < 0.000001 && Math.abs(preCoords.longitude) < 0.000001)
-        ? {
-            latitude: Number(preCoords.latitude.toFixed(7)),
-            longitude: Number(preCoords.longitude.toFixed(7)),
-            accuracy:
-              Number.isFinite(preCoords.accuracy) && preCoords.accuracy >= 0
-                ? Math.round(preCoords.accuracy)
-                : null,
-            speed:
-              typeof preCoords.speed === 'number' && Number.isFinite(preCoords.speed) && preCoords.speed >= 0
-                ? Number(preCoords.speed.toFixed(2))
-                : null,
-            heading:
-              typeof preCoords.heading === 'number' && Number.isFinite(preCoords.heading) && preCoords.heading >= 0
-                ? Number(preCoords.heading.toFixed(1))
-                : null,
-            timestamp: new Date(options?.preCapturedPosition?.timestamp || Date.now()).toISOString()
-          }
-        : undefined;
-
-    const combined = createCombinedSignal(undefined, DEFAULT_API_TIMEOUT_MS);
     try {
       // Primary Production Authentication Gateway: /api/auth/login (MoraJaws Custom Auth)
-      let serverRes: Response;
-      try {
-        serverRes = await fetch('/api/auth/login', {
-          method: 'POST',
-          credentials: 'include',
-          signal: combined.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifier: cleanUser,
-            password,
-            ...(preGpsPayload ? { gpsLocation: preGpsPayload } : {})
-          })
-        });
-      } finally {
-        combined.cleanup();
-      }
+      const serverRes = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: cleanUser,
+          password
+        })
+      });
 
-      const parsed = await parseSafeApiResponse<any>(serverRes, '/api/auth/login');
-      const data = parsed.data || {};
+      const data = await serverRes.json().catch(() => ({}));
 
-      if (!parsed.ok || !data.success) {
-        const errCode = parsed.code || data.code || (serverRes.status === 503 ? 'DATABASE_UNAVAILABLE' : 'MJ-AUTH-001');
-        const diagnosticCode = data.diagnosticCode || (parsed.isHtml ? parsed.code : undefined);
-        const requestId = parsed.requestId || data.requestId;
-        const backendErrorMsg = parsed.error || data.error;
+      if (!serverRes.ok || !data.success) {
+        const errCode = data.code || 'MJ-AUTH-001';
+        let errorMsg = data.error || 'Autentikasi gagal. Kredensial tidak cocok.';
 
-        let errorMsg = backendErrorMsg || 'Autentikasi gagal. Kredensial tidak cocok.';
-
-        if (errCode === 'DATABASE_UNAVAILABLE' || serverRes.status === 503 || parsed.isHtml) {
-          errorMsg = backendErrorMsg || 'Database authoritative Supabase PostgreSQL tidak dapat diakses saat login.';
+        if (errCode === 'DATABASE_UNAVAILABLE' || serverRes.status === 503) {
+          errorMsg = 'Database authoritative Supabase PostgreSQL tidak dapat diakses saat login.';
         } else if (serverRes.status === 404 || errCode === 'auth/user-not-found' || errCode === 'ACCOUNT_NOT_FOUND') {
           errorMsg = `Nama pengguna atau email "${cleanUser}" tidak ditemukan. Hubungi Superadmin untuk mendapatkan akses MoraJaws.`;
         } else if (serverRes.status === 403 || errCode === 'auth/user-disabled' || errCode === 'ACCOUNT_DISABLED' || errCode === 'ACCOUNT_DELETED') {
-          errorMsg = backendErrorMsg || 'Akun Anda telah dinonaktifkan oleh Administrator. Hubungi Super Admin.';
+          errorMsg = data.error || 'Akun Anda telah dinonaktifkan oleh Administrator. Hubungi Super Admin.';
         } else if (serverRes.status === 429 || errCode === 'auth/too-many-requests' || errCode === 'ACCOUNT_LOCKED') {
-          errorMsg = backendErrorMsg || 'Terlalu banyak percobaan login yang gagal. Akses akun ditangguhkan sementara demi keamanan.';
+          errorMsg = data.error || 'Terlalu banyak percobaan login yang gagal. Akses akun ditangguhkan sementara demi keamanan.';
         } else if (errCode === 'AUTH_INVALID_CREDENTIALS' || errCode === 'INVALID_CREDENTIALS' || errCode === 'auth/wrong-password') {
-          errorMsg = backendErrorMsg || 'Autentikasi gagal. Kredensial tidak cocok.';
+          errorMsg = data.error || 'Autentikasi gagal. Kredensial tidak cocok.';
         }
 
-        const diagParts = [
-          diagnosticCode || errCode,
-          data.diagnostic?.originalCode ? `PG:${data.diagnostic.originalCode}` : null,
-          data.diagnostic?.failedOperation ? `Op:${data.diagnostic.failedOperation}` : null,
-          requestId ? `Ref:${requestId}` : null
-        ].filter(Boolean);
-        const technicalDetails = diagParts.length > 0 ? `[${diagParts.join(' | ')}] ${errorMsg}` : errorMsg;
-
-        addAuditLog('Login Attempt Failed', 'auth', cleanUser, technicalDetails);
+        addAuditLog('Login Attempt Failed', 'auth', cleanUser, errorMsg);
         return {
           success: false,
           error: errorMsg,
-          errorCode: errCode,
-          diagnosticCode,
-          requestId,
-          technicalDetails
+          errorCode: errCode
         };
       }
 
@@ -4145,90 +3609,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...rawUser,
         lastLoginAt: new Date().toISOString()
       };
-
-      const accessToken = data.tokens?.accessToken || data.token;
-      const refreshToken = data.tokens?.refreshToken;
-      const expiresIn = data.tokens?.expiresIn;
-      const expiresAt = data.tokens?.expiresAt || (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
-      let resolvedSessionId = data.sessionId || null;
-
-      // Two-step Installer login flow: pause before GPS pairing and portal entry until user confirms
-      if (authedUser.role === 'installer' && !authedUser.mustChangePassword && options?.deferInstallerPortalEntry) {
-        return {
-          success: true,
-          user: authedUser,
-          pendingInstallerConfirmation: true,
-          pendingInstallerPayload: {
-            user: authedUser,
-            accessToken,
-            refreshToken,
-            expiresAt,
-            sessionId: resolvedSessionId || '',
-            sessionVersion: data.sessionVersion || (authedUser as any).sessionVersion || 1
-          }
-        };
-      }
-
-      // Mandatory Automatic Installer GPS & Monitoring Maps Synchronization Gate before granting Portal access
-      if (authedUser.role === 'installer' && !authedUser.mustChangePassword) {
-        const gpsResult = await installerGpsTracker.performAutomaticInitialGpsSync({
-          userId: authedUser.id,
-          role: authedUser.role,
-          sessionId: resolvedSessionId,
-          accessToken,
-          preCapturedPosition: options?.preCapturedPosition || null,
-          preSyncedLocation: data.trackingLocation || null,
-          onStageChange: (_stageKey, label) => {
-            options?.onStageChange?.(label);
-          }
-        });
-
-        if (!gpsResult.ok) {
-          installerGpsTracker.stopTracking();
-          try {
-            await fetch('/api/auth/logout', {
-              method: 'POST',
-              credentials: 'include',
-              headers: {
-                'Content-Type': 'application/json',
-                ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
-              }
-            });
-          } catch {}
-
-          const blockedMsg =
-            gpsResult.errorMessage ||
-            'Izin lokasi diperlukan untuk mengakses Portal Installer. Aktifkan izin lokasi pada browser Anda.';
-          const diagCode = gpsResult.reason || 'GPS_POSITION_UNAVAILABLE';
-          const diagParts = [
-            diagCode,
-            gpsResult.diagnostic?.originalCode ? `PG:${gpsResult.diagnostic.originalCode}` : null,
-            gpsResult.diagnostic?.failedOperation ? `Op:${gpsResult.diagnostic.failedOperation}` : null
-          ].filter(Boolean);
-          const technicalDetails =
-            diagParts.length > 0 ? `[${diagParts.join(' | ')}] ${blockedMsg}` : blockedMsg;
-
-          setLoginFlashError({
-            message: blockedMsg,
-            actionHint: gpsResult.actionHint,
-            code: diagCode,
-            identifier: authedUser.username || cleanUser,
-            role: authedUser.role
-          });
-          addAuditLog('Installer GPS Gate Blocked Login', 'auth', authedUser.id, technicalDetails);
-          return {
-            success: false,
-            error: blockedMsg,
-            errorCode: diagCode,
-            diagnosticCode: diagCode,
-            technicalDetails,
-            actionHint: gpsResult.actionHint
-          };
-        }
-
-        resolvedSessionId = gpsResult.sessionId || resolvedSessionId;
-        options?.onStageChange?.(INSTALLER_AUTO_GPS_STAGE_LABELS.opening_portal);
-      }
 
       setUsers(prev => {
         const exists = prev.find(u => u.id === authedUser.id);
@@ -4239,6 +3619,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       setCurrentUser(authedUser);
       setIsLoggedIn(true);
+
+      const accessToken = data.tokens?.accessToken || data.token;
+      const refreshToken = data.tokens?.refreshToken;
+      const expiresIn = data.tokens?.expiresIn;
+      const expiresAt = data.tokens?.expiresAt || (expiresIn ? new Date(Date.now() + expiresIn * 1000).toISOString() : undefined);
 
       safeLocalStorageSet('morajaws_logged_in', 'true');
       safeLocalStorageSet(
@@ -4254,7 +3639,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           token: accessToken,
           accessToken,
           refreshToken,
-          sessionId: resolvedSessionId,
+          sessionId: data.sessionId,
           sessionVersion: data.sessionVersion || (authedUser as any).sessionVersion || 1,
           expiresAt
         })
@@ -4264,10 +3649,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch (e) {}
 
       addAuditLog('Login Success', 'auth', authedUser.id, `Pengguna ${authedUser.name} (${authedUser.role}) berhasil login ke sistem via MoraJaws Custom Auth`);
+      if (authedUser.role === 'installer' && data.sessionId) {
+        installerGpsTracker
+          .startForAuthenticatedInstaller({
+            userId: authedUser.id,
+            role: authedUser.role,
+            sessionId: data.sessionId
+          })
+          .catch(() => {});
+      }
 
       // Non-blocking progressive sync after login (unless user must change password first)
       if (!authedUser.mustChangePassword) {
-        initialSyncDoneRef.current = false;
         void loadCentralData();
       } else {
         setIsDataLoading(false);
@@ -4279,163 +3672,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, user: authedUser };
 
     } catch (err: any) {
-      combined.cleanup();
-      const effectiveErr = combined.didTimeout() ? createTimeoutError(DEFAULT_API_TIMEOUT_MS) : err;
-      const transport = formatApiTransportError(
-        effectiveErr,
-        'Terjadi gangguan saat memproses autentikasi.',
-        DEFAULT_API_TIMEOUT_MS
-      );
       console.error('[Auth] Login exception:', err);
       return {
         success: false,
-        error: transport.message,
-        errorCode: transport.code === 'TIMEOUT' || transport.code === 'NETWORK_ERROR' ? transport.code : 'AUTH_EXCEPTION',
-        technicalDetails: `[${transport.code}] ${transport.message}`
+        error: err?.message || 'Terjadi gangguan saat memproses autentikasi.',
+        errorCode: 'AUTH_EXCEPTION'
       };
     }
-  };
-
-  const syncPendingInstallerOperationalData = async (
-    payload: PendingInstallerAuthPayload,
-    options?: { syncWorkOrders?: boolean }
-  ): Promise<{ ok: boolean; error?: string; errorCode?: string }> => {
-    const authHeaders: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(payload.accessToken ? { Authorization: `Bearer ${payload.accessToken}` } : {})
-    };
-    const combined = createCombinedSignal(undefined, DEFAULT_API_TIMEOUT_MS);
-    try {
-      const critRes = await fetch('/api/bootstrap?mode=critical', {
-        method: 'GET',
-        credentials: 'include',
-        signal: combined.signal,
-        headers: authHeaders
-      });
-      const critParsed = await parseSafeApiResponse<any>(critRes, '/api/bootstrap?mode=critical');
-      if (!critParsed.ok || !critParsed.data?.success) {
-        return {
-          ok: false,
-          error: critParsed.error || critParsed.data?.error || 'Gagal menyinkronkan data operasional Installer.',
-          errorCode: critParsed.code || critParsed.data?.code || 'BOOTSTRAP_SYNC_FAILED'
-        };
-      }
-      applyBootstrapHydration(critParsed.data, { isPhase2Full: false, headers: authHeaders });
-
-      if (options?.syncWorkOrders) {
-        const woRes = await fetch('/api/work-orders/progressive?phase=full&page=1&limit=250', {
-          method: 'GET',
-          credentials: 'include',
-          signal: combined.signal,
-          headers: authHeaders
-        });
-        const woParsed = await parseSafeApiResponse<any>(woRes, '/api/work-orders/progressive');
-        if (!woParsed.ok || !woParsed.data?.success) {
-          return {
-            ok: false,
-            error: woParsed.error || woParsed.data?.error || 'Gagal menyinkronkan daftar Work Order Installer.',
-            errorCode: woParsed.code || woParsed.data?.code || 'WORK_ORDERS_SYNC_FAILED'
-          };
-        }
-        const liveTodayWIB = getJakartaDateString(0);
-        const rawTickets: Ticket[] = Array.isArray(woParsed.data.tickets) ? woParsed.data.tickets : [];
-        const scopedToday = rawTickets.filter(
-          t => t && !t.isDeleted && !t.isArchived && isTicketVisibleToInstallerToday(t, liveTodayWIB)
-        );
-        setTickets(scopedToday);
-        setWoCache('wo:full', scopedToday, woParsed.data.serverTime);
-      }
-
-      return { ok: true };
-    } catch (err: any) {
-      const effectiveErr = combined.didTimeout() ? createTimeoutError(DEFAULT_API_TIMEOUT_MS) : err;
-      const transport = formatApiTransportError(
-        effectiveErr,
-        'Gagal menyinkronkan data Installer ke server.',
-        DEFAULT_API_TIMEOUT_MS
-      );
-      return {
-        ok: false,
-        error: transport.message,
-        errorCode: transport.code
-      };
-    } finally {
-      combined.cleanup();
-    }
-  };
-
-  const completePreAuthenticatedInstallerLogin = async (payload: PreAuthInstallerLoginPayload) => {
-    const authedUser: User = {
-      ...payload.user,
-      lastLoginAt: payload.user.lastLoginAt || new Date().toISOString()
-    };
-    if (authedUser.role !== 'installer') {
-      return { success: false, error: 'Sesi pra-verifikasi GPS hanya berlaku untuk akun Installer.' };
-    }
-    if (!authedUser.mustChangePassword && !installerGpsTracker.isVerifiedForSession(authedUser.id, payload.sessionId)) {
-      await installerGpsTracker.hydrateVerifiedLoginSessionSnapshot({
-        userId: authedUser.id,
-        sessionId: payload.sessionId,
-        accessToken: payload.accessToken,
-        latitude: payload.latitude,
-        longitude: payload.longitude,
-        accuracyMeters: payload.accuracyMeters ?? null,
-        lastLocationAt: payload.lastLocationAt || new Date().toISOString()
-      });
-    }
-
-    setLoginFlashError(null);
-    setUsers(prev => {
-      const exists = prev.find(u => u.id === authedUser.id);
-      if (exists) {
-        return prev.map(u => (u.id === authedUser.id ? { ...u, ...authedUser } : u));
-      }
-      return [...prev, authedUser];
-    });
-    setCurrentUser(authedUser);
-    setIsLoggedIn(true);
-
-    safeLocalStorageSet('morajaws_logged_in', 'true');
-    safeLocalStorageSet(
-      'morajaws_auth_session',
-      JSON.stringify({
-        userId: authedUser.id,
-        username: authedUser.username,
-        role: authedUser.role,
-        name: authedUser.name,
-        contractor: authedUser.contractor,
-        area: authedUser.area,
-        loginAt: authedUser.lastLoginAt,
-        token: payload.accessToken,
-        accessToken: payload.accessToken,
-        refreshToken: payload.refreshToken,
-        sessionId: payload.sessionId,
-        sessionVersion: payload.sessionVersion || (authedUser as any).sessionVersion || 1,
-        expiresAt: payload.expiresAt
-      })
-    );
-    try {
-      window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
-    } catch {}
-
-    addAuditLog(
-      'Login Success',
-      'auth',
-      authedUser.id,
-      `Pengguna ${authedUser.name} (${authedUser.role}) masuk portal dengan sesi GPS terverifikasi (${payload.sessionId})`
-    );
-
-    if (!authedUser.mustChangePassword) {
-      initialSyncDoneRef.current = false;
-      void loadCentralData();
-    } else {
-      setIsDataLoading(false);
-      setSyncStage('complete');
-    }
-    try {
-      window.dispatchEvent(new CustomEvent('morajaws:event-sound', { detail: { event: 'ready' } }));
-    } catch {}
-    return { success: true, user: authedUser };
   };
 
   const refreshAuthSession = async (): Promise<boolean> => {
@@ -4444,19 +3687,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Authentication & Session: Pure MoraJaws Custom Authentication backed by Supabase PostgreSQL
 
-  const logout = (options?: { silentToast?: boolean; loginFlashError?: LoginFlashError | null }) => {
-    initialSyncDoneRef.current = false;
+  const logout = () => {
     addAuditLog('User Logout', 'auth', currentUser.id, `Pengguna ${currentUser.name} (${currentUser.role}) logout dari sistem`);
     installerGpsTracker.stopTracking();
-    setInstallerAutoGpsStage(null);
-    setLoginFlashError(options?.loginFlashError || null);
     cancelPendingDeltaRetry();
-    syncSeqGuardRef.current.reset();
-    clearInFlightFetch('sync:delta');
-    clearInFlightFetch('central:bootstrap');
-    lastDeltaWatermarkRef.current = '';
-    syncRetryCountRef.current = 0;
-    protectedEditNotifiedRef.current.clear();
     if (centralBootAbortRef.current) {
       centralBootAbortRef.current.abort();
       centralBootAbortRef.current = null;
@@ -4464,14 +3698,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (deltaSyncAbortRef.current) {
       deltaSyncAbortRef.current.abort();
       deltaSyncAbortRef.current = null;
-    }
-    if (kpiAbortRef.current) {
-      kpiAbortRef.current.abort();
-      kpiAbortRef.current = null;
-    }
-    if (kpiRefreshTimerRef.current) {
-      clearTimeout(kpiRefreshTimerRef.current);
-      kpiRefreshTimerRef.current = null;
     }
     if (phase3IdleTimerRef.current !== null) {
       clearTimeout(phase3IdleTimerRef.current);
@@ -4483,8 +3709,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentUser(UNAUTHENTICATED_USER);
     setTicketMessages([]);
     setTickets([]);
-    setLastSyncTime(null);
-    setSyncError(null);
     deliveredTriggeredRef.current.clear();
     notifiedChatSoundIdsRef.current.clear();
     notifiedWoEventKeysRef.current.clear();
@@ -4492,8 +3716,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     safeLocalStorageSet('morajaws_logged_in', 'false');
     safeLocalStorageRemove('morajaws_auth_session');
     safeLocalStorageRemove(STORAGE_KEYS.MESSAGES);
-    removeBackgroundOperation('op_load_central_data');
-    removeBackgroundOperation('op_load_delta_sync');
     try {
       window.dispatchEvent(new CustomEvent('morajaws:auth-changed'));
     } catch (e) {}
@@ -4511,9 +3733,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Reload public bootstrap after logout
     loadCentralData();
 
-    if (!options?.silentToast) {
-      toast.info('Anda telah berhasil logout dari sistem MoraJaws.', 'Logout');
-    }
+    toast.info('Anda telah berhasil logout dari sistem MoraJaws.', 'Logout');
   };
 
   const syncRotatedPasswordSessionState = (payload: {
@@ -4578,10 +3798,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncRotatedPasswordSessionState(payload);
     invalidateWoCache();
     toast.success('Kata sandi baru aktif. Memuat data operasional MoraJaws...', 'Keamanan Diperbarui');
-    if (payload.user?.role !== 'installer') {
-      initialSyncDoneRef.current = false;
-      await loadCentralData();
-    }
+    await loadCentralData();
   };
 
   const hasPermission = (permission: Permission) => checkPermission(currentUser.role, permission);
@@ -4736,19 +3953,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [scopedTickets, todayWIB]);
 
-  // Single Source of Truth: WO Assigned Aggregate Count for Ticket MyRepublic across Dashboard, Sidebar, and Bottom Nav
-  const ticketMyRepublicCount = React.useMemo(
-    () => countTicketMyRepublicWoAssigned(tickets, scopedTickets, currentUser?.role),
-    [tickets, scopedTickets, currentUser?.role]
-  );
-
   const refreshOverdueTickets = async () => {
     await refreshActiveTickets();
   };
 
 
 
-  const deleteUser = async (userId: string, reason: string, permanent: boolean = false): Promise<{ success: boolean; error?: string }> => {
+  const deleteUser = (userId: string, reason: string, permanent: boolean = false): { success: boolean; error?: string } => {
     if (currentUser.role !== 'super_admin') {
       const err = 'Akses Ditolak: Hanya Super Admin yang berwenang menghapus akun pengguna.';
       addAuditLog('Unauthorized User Deletion', 'auth', userId, `${currentUser.name} (${currentUser.role}) mencoba menghapus akun pengguna`);
@@ -4770,9 +3981,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const now = new Date().toISOString();
-    const prevUsersSnapshot = users;
     if (permanent) {
       setUsers(prev => prev.filter(u => u.id !== userId));
+      supabaseDb.deleteUser(userId, reason)
+        .then(res => {
+          if (res.success) {
+            toast.warning(`Akun ${target.name} (@${target.username}) telah dihapus dari Supabase PostgreSQL.`, 'Akun Dihapus');
+          } else {
+            toast.error('Gagal menghapus user di Supabase PostgreSQL: ' + (res.error?.message || 'Error'));
+          }
+        })
+        .catch(err => toast.error('Gagal menghapus user di Supabase PostgreSQL: ' + (err?.message || err)));
+      addAuditLog('User Permanently Deleted', 'auth', userId, `Super Admin ${currentUser.name} menghapus akun ${target.name} (@${target.username}). Alasan: ${reason}`);
     } else {
       const softDeleted = {
         ...target,
@@ -4783,104 +4003,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deletionReason: reason
       };
       setUsers(prev => prev.map(u => (u.id === userId ? softDeleted : u)));
+      supabaseDb.deleteUser(userId, reason)
+        .then(res => {
+          if (res.success) {
+            toast.warning(`Akun ${target.name} (@${target.username}) berhasil dinonaktifkan & ditandai terhapus di Supabase PostgreSQL.`, 'Akun Dihapus (Soft Delete)');
+          } else {
+            toast.error('Gagal memperbarui status user di Supabase PostgreSQL: ' + (res.error?.message || 'Error'));
+          }
+        })
+        .catch(err => toast.error('Gagal memperbarui status user di Supabase PostgreSQL: ' + (err?.message || err)));
+      addAuditLog('User Soft Deleted', 'auth', userId, `Super Admin ${currentUser.name} menonaktifkan & menandai terhapus (soft delete) akun ${target.name} (@${target.username}). Alasan: ${reason}`);
     }
 
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.deleteUser(userId, reason);
-      if (!res.success) {
-        const msg = res.error?.message || 'Gagal menghapus user di Supabase PostgreSQL.';
-        setUsers(prevUsersSnapshot);
-        setSyncStatus('ERROR');
-        toast.error(msg, 'Hapus User Gagal');
-        return { success: false, error: msg };
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      if (permanent) {
-        toast.warning(`Akun ${target.name} (@${target.username}) telah dihapus dari Supabase PostgreSQL.`, 'Akun Dihapus');
-        addAuditLog('User Permanently Deleted', 'auth', userId, `Super Admin ${currentUser.name} menghapus akun ${target.name} (@${target.username}). Alasan: ${reason}`);
-      } else {
-        toast.warning(`Akun ${target.name} (@${target.username}) berhasil dinonaktifkan & ditandai terhapus di Supabase PostgreSQL.`, 'Akun Dihapus (Soft Delete)');
-        addAuditLog('User Soft Deleted', 'auth', userId, `Super Admin ${currentUser.name} menonaktifkan & menandai terhapus (soft delete) akun ${target.name} (@${target.username}). Alasan: ${reason}`);
-      }
-      return { success: true };
-    } catch (err: any) {
-      const msg = err?.message || 'Gagal menghapus user di Supabase PostgreSQL.';
-      setUsers(prevUsersSnapshot);
-      setSyncStatus('ERROR');
-      toast.error(msg, 'Hapus User Gagal');
-      return { success: false, error: msg };
-    }
+    return { success: true };
   };
 
   const updateUser = async (userId: string, updates: Partial<User>): Promise<{ success: boolean; error?: string }> => {
-    const targetUser = users.find(u => u.id === userId);
-    if (!targetUser) {
-      return { success: false, error: 'Pengguna tidak ditemukan.' };
-    }
-
-    const norm = (val?: string | null) => String(val || '').trim().toLowerCase();
-    const isAreaInScope = (a?: string | null, b?: string | null) => {
-      const na = norm(a);
-      const nb = norm(b);
-      if (!na || !nb) return true;
-      return na === nb || na.includes(nb) || nb.includes(na);
-    };
-
     if (currentUser.role !== 'super_admin' && currentUser.id !== userId) {
       const isLeaderManagingOwnInstaller =
         currentUser.role === 'leader' &&
-        targetUser.role === 'installer' &&
-        isContractorScopeMatchClient(
-          currentUser.contractorId,
-          currentUser.contractor,
-          targetUser.contractorId,
-          targetUser.contractor
-        ) &&
-        isAreaInScope(targetUser.area, currentUser.area);
-
+        users.find(u => u.id === userId)?.role === 'installer' &&
+        users.find(u => u.id === userId)?.contractor === currentUser.contractor;
       if (!isLeaderManagingOwnInstaller) {
-        const err = 'Akses Ditolak: Anda hanya dapat mengubah data Installer dalam cakupan kontraktor dan area Anda.';
+        const err = 'Akses Ditolak: Anda tidak memiliki wewenang untuk mengubah data pengguna ini.';
         toast.error(err, 'Akses Ditolak');
         return { success: false, error: err };
       }
     }
 
-    if (currentUser.role === 'leader' && currentUser.id !== userId) {
-      if (updates.role !== undefined && updates.role !== 'installer') {
-        const err = 'Akses Ditolak: Leader tidak dapat mengubah role akun Installer.';
-        toast.error(err, 'Akses Ditolak');
-        return { success: false, error: err };
-      }
-      if (
-        (updates.contractor !== undefined && norm(updates.contractor) !== '') ||
-        (updates.contractorId !== undefined && norm(updates.contractorId) !== '')
-      ) {
-        if (
-          !isContractorScopeMatchClient(
-            currentUser.contractorId,
-            currentUser.contractor,
-            updates.contractorId,
-            updates.contractor
-          )
-        ) {
-          const err = 'Akses Ditolak: Leader tidak dapat memindahkan Installer ke kontraktor lain.';
-          toast.error(err, 'Cakupan Dibatasi');
-          return { success: false, error: err };
-        }
-      }
-      if (updates.area !== undefined && currentUser.area && norm(updates.area) && !isAreaInScope(updates.area, currentUser.area)) {
-        const err = `Akses Ditolak: Area "${updates.area}" berada di luar cakupan area Leader (${currentUser.area}).`;
-        toast.error(err, 'Cakupan Area Dibatasi');
-        return { success: false, error: err };
-      }
-    }
-
-    if (currentUser.role === 'super_admin' && targetUser.role !== 'installer' && updates.role === 'installer') {
-      const err = 'Akses Ditolak: Superadmin tidak dapat mengubah akun staff menjadi Installer. Pendaftaran Installer dilakukan oleh Leader.';
-      toast.error(err, 'Pemisahan Role');
-      return { success: false, error: err };
+    const targetUser = users.find(u => u.id === userId);
+    if (!targetUser) {
+      return { success: false, error: 'Pengguna tidak ditemukan.' };
     }
 
     // Name and Username uniqueness validation
@@ -5007,7 +4160,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return report;
   };
 
-  const deleteCustomerData = async (customerId: string, reason: string): Promise<{ success: boolean; error?: string }> => {
+  const deleteCustomerData = (customerId: string, reason: string): { success: boolean; error?: string } => {
     if (currentUser.role !== 'super_admin') {
       toast.error('Akses Ditolak: Hanya Super Admin yang berwenang menghapus data pelanggan.', 'Akses Ditolak');
       return { success: false, error: 'Akses Ditolak: Hanya Super Admin yang berwenang menghapus data pelanggan.' };
@@ -5038,29 +4191,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (affectedTickets.length > 0) {
       setSyncStatus('SYNCING');
-      try {
-        const results = await Promise.all(
-          affectedTickets.map(t => supabaseDb.updateWorkOrder(t.id, t).then(res => ({ id: t.id, res })))
-        );
-        const failedIds = new Set(results.filter(r => !r.res?.success).map(r => r.id));
-        if (failedIds.size > 0) {
-          setTickets(prev => prev.map(t => (failedIds.has(t.id) && prevSnapshots.get(t.id)) ? prevSnapshots.get(t.id)! : t));
+      Promise.all(affectedTickets.map(t => supabaseDb.updateWorkOrder(t.id, t).then(res => ({ id: t.id, res }))))
+        .then((results) => {
+          const failedIds = new Set(results.filter(r => !r.res?.success).map(r => r.id));
+          if (failedIds.size > 0) {
+            setTickets(prev => prev.map(t => (failedIds.has(t.id) && prevSnapshots.get(t.id)) ? prevSnapshots.get(t.id)! : t));
+            setSyncStatus('ERROR');
+            toast.error(`Gagal menganonimkan ${failedIds.size} tiket di Supabase PostgreSQL.`, 'Penyimpanan Gagal');
+            return;
+          }
+          setSyncStatus('SAVED');
+          setLastSyncTime(new Date().toISOString());
+          addAuditLog('Customer Data Anonymized', 'ticket', customerId, `Super Admin ${currentUser.name} menganonimkan data pelanggan ID ${customerId}. Alasan: ${reason}. Work Order tetap aktif.`);
+          toast.info(`Data identitas pelanggan ID ${customerId} pada ${affectedTickets.length} tiket berhasil diproses tanpa menghapus Work Order.`, 'Data Pelanggan Diproses');
+        })
+        .catch(err => {
+          setTickets(prev => prev.map(t => prevSnapshots.get(t.id) || t));
           setSyncStatus('ERROR');
-          const msg = `Gagal menganonimkan ${failedIds.size} tiket di Supabase PostgreSQL.`;
-          toast.error(msg, 'Penyimpanan Gagal');
-          return { success: false, error: msg };
-        }
-        setSyncStatus('SAVED');
-        setLastSyncTime(new Date().toISOString());
-        addAuditLog('Customer Data Anonymized', 'ticket', customerId, `Super Admin ${currentUser.name} menganonimkan data pelanggan ID ${customerId}. Alasan: ${reason}. Work Order tetap aktif.`);
-        toast.info(`Data identitas pelanggan ID ${customerId} pada ${affectedTickets.length} tiket berhasil diproses tanpa menghapus Work Order.`, 'Data Pelanggan Diproses');
-      } catch (err: any) {
-        setTickets(prev => prev.map(t => prevSnapshots.get(t.id) || t));
-        setSyncStatus('ERROR');
-        const msg = 'Gagal menganonimkan data pelanggan: ' + (err?.message || err);
-        toast.error(msg, 'Penyimpanan Gagal');
-        return { success: false, error: msg };
-      }
+          toast.error('Gagal menganonimkan data pelanggan: ' + (err?.message || err), 'Penyimpanan Gagal');
+        });
     }
 
     return { success: true };
@@ -5254,91 +4403,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true, user: newUser };
   };
 
-  const registerInstallerAccount = async (data: {
-    name: string;
-    username: string;
-    phone: string;
-    email?: string;
-    area?: string;
-  }): Promise<{ success: boolean; user?: User; error?: string }> => {
-    // Strict RBAC Separation: ONLY Leader may register new Installer accounts within their contractor & area scope
-    if (currentUser.role !== 'leader') {
-      const err =
-        currentUser.role === 'super_admin'
-          ? 'Akses Ditolak: Pendaftaran akun Installer baru dilakukan oleh Leader melalui modul Management Installer.'
-          : 'Akses Ditolak: Hanya Leader yang berwenang mendaftarkan akun Installer baru.';
-      addAuditLog(
-        'Unauthorized Installer Registration Blocked',
-        'auth',
-        'installer',
-        `Ditolak: ${currentUser.name} (${currentUser.role}) mencoba mendaftarkan akun Installer.`
-      );
-      toast.error(err, 'Akses Ditolak');
-      return { success: false, error: err };
+  const registerInstallerAccount = (data: { name: string; username: string; phone: string; email?: string }) => {
+    // Both Leader (for their contractor/area) and Super Admin can register installers
+    if (currentUser.role !== 'leader' && currentUser.role !== 'super_admin') {
+      toast.error('Hanya Leader / Korlap atau Super Admin yang berwenang mendaftarkan Installer.', 'Akses Ditolak');
+      return { success: false, error: 'Hanya Leader / Korlap atau Super Admin yang berwenang mendaftarkan Installer.' };
     }
 
     const cleanName = data.name.trim().replace(/\s+/g, ' ');
     const cleanUsername = data.username.trim().toLowerCase().replace(/\s+/g, '');
-    const cleanEmail = data.email?.trim().toLowerCase() || '';
-    const cleanPhone = data.phone.trim();
-    if (!cleanName || !cleanUsername || !cleanPhone) {
-      return { success: false, error: 'Nama lengkap, username login, dan nomor WhatsApp wajib diisi.' };
+    if (!cleanName || !cleanUsername) {
+      return { success: false, error: 'Nama lengkap dan username login wajib diisi.' };
     }
 
-    // Check uniqueness of name, username, and email across non-deleted users
+    // Check uniqueness of both name and username across all registered users
     const isNameTaken = users.some(u => !u.isDeleted && u.name.trim().replace(/\s+/g, ' ').toLowerCase() === cleanName.toLowerCase());
     const isUsernameTaken = users.some(u => !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername);
-    const isEmailTaken = Boolean(
-      cleanEmail && users.some(u => !u.isDeleted && (u.email || '').trim().toLowerCase() === cleanEmail)
-    );
 
-    if (isNameTaken || isUsernameTaken || isEmailTaken) {
-      const err = 'AKUN SUDAH TERDAFTAR – Nama, username, atau email sudah digunakan.';
+    if (isNameTaken || isUsernameTaken) {
+      const err = 'AKUN SUDAH TERDAFTAR – Nama atau username sudah digunakan.';
       toast.error(err, 'Registrasi Ditolak');
       return { success: false, error: err };
     }
 
     // Contractor and Area strictly locked to Leader's authorized scope
-    const contractorObj = contractors.find(c =>
-      isContractorScopeMatchClient(currentUser.contractorId, currentUser.contractor, c.id, c.name)
-    );
-    const contractorName = (currentUser.contractor || contractorObj?.name || '').trim();
-    const contractorId = currentUser.contractorId || contractorObj?.id;
-    const requestedArea = (data.area || '').trim();
-    const leaderArea = (currentUser.area || '').trim();
-
-    if (!contractorName) {
-      const err = 'Scope kontraktor Leader belum ditetapkan. Hubungi Superadmin sebelum mendaftarkan Installer.';
-      toast.error(err, 'Scope Tidak Lengkap');
-      return { success: false, error: err };
-    }
-
-    if (requestedArea && leaderArea) {
-      const rLow = requestedArea.toLowerCase();
-      const lLow = leaderArea.toLowerCase();
-      if (rLow !== lLow && !rLow.includes(lLow) && !lLow.includes(rLow)) {
-        const err = `Area "${requestedArea}" berada di luar cakupan area Leader (${leaderArea}).`;
-        toast.error(err, 'Scope Area Ditolak');
-        return { success: false, error: err };
-      }
-    }
-
-    const assignedArea = requestedArea || leaderArea || contractorObj?.coverageAreas[0] || '';
-    if (!assignedArea) {
-      const err = 'Area operasional Leader belum ditetapkan. Hubungi Superadmin sebelum mendaftarkan Installer.';
-      toast.error(err, 'Area Wajib Ditetapkan');
-      return { success: false, error: err };
-    }
+    const contractorName = currentUser.role === 'leader'
+      ? (currentUser.contractor || '')
+      : (contractors[0]?.name || '');
+    const contractorObj = contractors.find(c => c.name === contractorName);
+    const assignedArea = currentUser.role === 'leader'
+      ? (currentUser.area || contractorObj?.coverageAreas[0] || '')
+      : (contractorObj?.coverageAreas[0] || '');
 
     const newUser: User = {
       id: 'u-' + Date.now(),
       name: cleanName,
       username: cleanUsername,
-      email: cleanEmail || `${cleanUsername}@installer.morajaws.net`,
-      phone: cleanPhone,
+      email: data.email?.trim() || `${cleanUsername}@installer.morajaws.net`,
+      phone: data.phone.trim(),
       role: 'installer',
       contractor: contractorName,
-      contractorId,
+      contractorId: contractorObj?.id,
       area: assignedArea,
       active: true,
       mustChangePassword: true,
@@ -5346,27 +4451,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setUsers(prev => [...prev, newUser]);
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.createUser(newUser);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menyimpan akun Installer ke Supabase.');
-      }
-      const persistedUser = res.data ? { ...newUser, ...res.data } : newUser;
-      setUsers(prev => prev.map(u => (u.id === newUser.id ? persistedUser : u)));
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Installer Account Registered', 'auth', persistedUser.id, `Leader ${currentUser.name} registered Installer: ${persistedUser.name} under ${contractorName} (${assignedArea})`);
-      toast.success('BERHASIL – Akun Installer berhasil dibuat dan tersimpan ke Supabase PostgreSQL.', 'Registrasi Sukses');
-      return { success: true, user: persistedUser };
-    } catch (e: any) {
-      console.warn('[Supabase] Error saving installer user:', e);
-      setUsers(prev => prev.filter(u => u.id !== newUser.id));
-      setSyncStatus('ERROR');
-      const msg = e?.message || 'Gagal menyimpan akun Installer ke database.';
-      toast.error(msg, 'Sinkronisasi Gagal');
-      return { success: false, error: msg };
-    }
+    void supabaseDb
+      .createUser(newUser)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal menyimpan akun Installer ke Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error saving installer user:', e);
+        setUsers(prev => prev.filter(u => u.id !== newUser.id));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal menyimpan akun Installer ke database.', 'Sinkronisasi Gagal');
+      });
+    addAuditLog('Installer Account Registered', 'auth', newUser.id, `${currentUser.name} registered Installer: ${newUser.name} under ${contractorName} (${assignedArea})`);
+
+    toast.success('BERHASIL – Akun Installer berhasil dibuat.', 'Registrasi Sukses');
+    return { success: true, user: newUser };
   };
 
   const toggleUserStatus = (userId: string): { success: boolean; error?: string } => {
@@ -6735,37 +5836,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     options?: {
       woAgentStatus?: DispatchApprovalWoAgentStatus;
       remarksAgent?: string;
-      remarksSource?: string;
-      referencedHistoryId?: string;
-      reusedExistingRemarks?: boolean;
-      ticketSnapshot?: Ticket;
     }
-  ): Promise<{ success: boolean; error?: string; code?: string; ticket?: Ticket }> => {
+  ): Promise<{ success: boolean; error?: string }> => {
     if (currentUser.role !== 'dispatch' && currentUser.role !== 'super_admin') {
-      return { success: false, code: 'REQUIRE_DISPATCH_ROLE', error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang menyetujui laporan.' };
+      return { success: false, error: 'Akses Ditolak: Hanya Dispatch dan Super Admin yang berwenang menyetujui laporan.' };
     }
 
     const remarksCheck = validateMandatoryRemarks(notes);
     if (!remarksCheck.valid) {
-      return { success: false, code: 'MANDATORY_REMARKS_REQUIRED', error: remarksCheck.error || 'Remarks wajib diisi sebelum approve WO.' };
+      return { success: false, error: remarksCheck.error || 'Remarks wajib diisi sebelum approve WO.' };
     }
     const cleanRemarks = remarksCheck.trimmed;
 
-    const ticket = options?.ticketSnapshot || getTicketById(ticketId);
-    if (!ticket) return { success: false, code: 'NOT_FOUND', error: 'Tiket tidak ditemukan.' };
+    const ticket = getTicketById(ticketId);
+    if (!ticket) return { success: false, error: 'Tiket tidak ditemukan.' };
 
     // 1. Validasi: Dispatch Approval hanya dapat diproses jika WO benar-benar dalam status BUTUH APPROVAL
     if (ticket.approvalStatus === 'APPROVED') {
       return {
         success: false,
-        code: 'ALREADY_APPROVED',
         error: `WO ${ticket.woNumber} sudah diverifikasi (${ticket.dispatchApprovalStatus || 'APPROVED'}) dengan hasil Ticket Closed.`
       };
     }
     if (ticket.approvalStatus !== 'BUTUH APPROVAL') {
       return {
         success: false,
-        code: 'APPROVAL_STATE_INVALID',
         error: 'Validasi Gagal: Dispatch Approval hanya dapat diproses jika tiket berstatus BUTUH APPROVAL.'
       };
     }
@@ -6775,7 +5870,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!hasReport) {
       return {
         success: false,
-        code: 'REPORT_NOT_FOUND',
         error: 'Validasi Gagal: Laporan pengerjaan teknisi tidak ditemukan pada tiket ini.'
       };
     }
@@ -6786,7 +5880,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (explicitRaw !== undefined && String(explicitRaw).trim() !== '' && !finalWoAgentStatus) {
       return {
         success: false,
-        code: 'INVALID_WO_AGENT_STATUS',
         error: 'Status WO Agent wajib dipilih dari: Done, Pending, Reschedule, atau Cancel.'
       };
     }
@@ -6798,6 +5891,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const now = new Date().toISOString();
     const dispatchUid = currentUser.id || (currentUser as any).userId || '';
 
+    // Perbarui status approval pada progress report terakhir tanpa merusak histori
     const updatedReports = (ticket.progressReports || []).map((p, idx) =>
       idx === 0
         ? {
@@ -6825,9 +5919,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       woAgentStatus: finalWoAgentStatus,
       ticketResult: 'Closed',
       approvalNotes: cleanRemarks,
-      remarksSource: options?.remarksSource,
-      reusedExistingRemarks: options?.reusedExistingRemarks,
-      ...(options?.referencedHistoryId ? { referencedHistoryId: options.referencedHistoryId } : {}),
       reportStatusLabel: ticket.reportStatusLabel,
       actionType: 'APPROVED' as const,
       previousStatus: ticket.approvalStatus || 'BUTUH APPROVAL',
@@ -6837,7 +5928,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       actorRole: currentUser.role
     };
 
-    const fallbackUpdatedTicket: Ticket = {
+    // Update atomik: Dispatch Approval -> Status WO Agent final + Ticket Result Closed
+    const updatedTicket: Ticket = {
       ...ticket,
       approvalStatus: 'APPROVED',
       dispatchApprovalStatus: dispatchApprovalLabel,
@@ -6847,9 +5939,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       approvedBy: currentUser.name,
       approvedById: dispatchUid,
       approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
-      ...(options?.remarksAgent !== undefined && options.remarksAgent.trim()
-        ? { remarksAgent: options.remarksAgent.trim() }
-        : {}),
+      ...(options?.remarksAgent !== undefined ? { remarksAgent: options.remarksAgent.trim() || cleanRemarks } : {}),
       progressReports: updatedReports,
       technicalReport: ticket.technicalReport
         ? {
@@ -6877,51 +5967,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedBy: currentUser.name
     };
 
-    // Persist ke Backend Transactional Approve Endpoint TERLEBIH DAHULU (tanpa mutasi status prematur)
+    setTickets(prev => prev.map(t => (t.id === ticketId ? updatedTicket : t)));
+
+    const activity: TicketActivity = {
+      id: 'act-' + Date.now(),
+      ticketId,
+      woNumber: ticket.woNumber,
+      action: `${dispatchApprovalLabel} (Ticket Closed)`,
+      description: `${currentUser.name} menyelesaikan verifikasi WO Agent -> ${finalWoAgentStatus} & Ticket Result -> Closed. Remarks: ${cleanRemarks}`,
+      performedBy: currentUser.name,
+      userRole: currentUser.role,
+      timestamp: now
+    };
+    setTicketActivities(prev => [activity, ...prev]);
+
+    addAuditLog(
+      'Dispatch Approval & Ticket Closed',
+      'ticket',
+      ticketId,
+      `Dispatch ${currentUser.name} menetapkan ${dispatchApprovalLabel} untuk WO ${ticket.woNumber} (WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed). Remarks: ${cleanRemarks}`
+    );
+
+    // Persist ke Backend Transactional Approve Endpoint
     try {
       setSyncStatus('SYNCING');
-      const res = await supabaseDb.approveWorkOrderReport(ticket.id, cleanRemarks, {
+      const res = await supabaseDb.approveWorkOrderReport(updatedTicket.id, cleanRemarks, {
         woAgentStatus: finalWoAgentStatus,
-        ...(options?.remarksAgent !== undefined && options.remarksAgent.trim()
-          ? { remarksAgent: options.remarksAgent.trim() }
-          : {}),
-        remarksSource: options?.remarksSource,
-        referencedHistoryId: options?.referencedHistoryId,
-        reusedExistingRemarks: options?.reusedExistingRemarks
+        remarksAgent: options?.remarksAgent?.trim() || cleanRemarks
       });
       if (!res.success) {
-        const errCode = res.error?.code;
-        const errMsg = res.error?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.';
-        if (errCode === 'ALREADY_APPROVED' || res.error?.httpStatus === 409) {
-          void refreshTicketById(ticketId);
-        }
-        setSyncStatus('ERROR');
-        return { success: false, code: errCode, error: errMsg };
+        throw new Error(res.error?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.');
       }
-
-      const confirmedTicket: Ticket =
-        res.data && res.data.id ? { ...ticket, ...res.data } : fallbackUpdatedTicket;
-      setTickets(prev => prev.map(t => (t.id === ticketId ? confirmedTicket : t)));
-
-      const activity: TicketActivity = {
-        id: 'act-' + Date.now(),
-        ticketId,
-        woNumber: ticket.woNumber,
-        action: `${dispatchApprovalLabel} (Ticket Closed)`,
-        description: `${currentUser.name} menyelesaikan verifikasi WO Agent -> ${finalWoAgentStatus} & Ticket Result -> Closed. Remarks: ${cleanRemarks}`,
-        performedBy: currentUser.name,
-        userRole: currentUser.role,
-        timestamp: confirmedTicket.approvedAt || now
-      };
-      setTicketActivities(prev => [activity, ...prev]);
-
-      addAuditLog(
-        'Dispatch Approval & Ticket Closed',
-        'ticket',
-        ticketId,
-        `Dispatch ${currentUser.name} menetapkan ${dispatchApprovalLabel} untuk WO ${ticket.woNumber} (WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed). Remarks: ${cleanRemarks}`
-      );
-
+      if (res.data && res.data.id) {
+        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
+      }
       setSyncStatus('SAVED');
       setLastSyncTime(new Date().toISOString());
       scheduleKpiRefreshRef.current?.();
@@ -6929,16 +6008,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         `${dispatchApprovalLabel} tersimpan. Status WO Agent: ${finalWoAgentStatus}, Ticket Result: Closed.`,
         'Verifikasi Dispatch Selesai'
       );
-      return { success: true, ticket: confirmedTicket };
     } catch (err: any) {
       console.error('[Supabase] Error saving approved report:', err);
+      // Rollback local state jika gagal
+      setTickets(prev => prev.map(t => (t.id === ticketId ? ticket : t)));
       setSyncStatus('ERROR');
-      return {
-        success: false,
-        code: err?.code,
-        error: err?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.'
-      };
+      return { success: false, error: err?.message || 'Gagal menyimpan status approval ke Supabase PostgreSQL.' };
     }
+
+    return { success: true };
   };
 
   const bulkApproveProgressReports = async (
@@ -6994,9 +6072,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatus('SYNCING');
       const res = await supabaseDb.bulkApproveWorkOrderReports(ticketIds, remarksCheck.trimmed, {
         woAgentStatus: options?.woAgentStatus,
-        ...(options?.remarksAgent !== undefined && options.remarksAgent.trim()
-          ? { remarksAgent: options.remarksAgent.trim() }
-          : {})
+        remarksAgent: options?.remarksAgent || remarksCheck.trimmed
       });
       const updatedList = Array.isArray(res.data) ? res.data : [];
       if (updatedList.length > 0) {
@@ -7119,45 +6195,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     return { success: true };
-  };
-
-  const submitKendalaReport = async (
-    ticketId: string,
-    payload: {
-      reasonId?: string;
-      reasonLabel: string;
-      description: string;
-      fileData: string;
-      fileName: string;
-      mimeType: string;
-      targetInstallerStatus?: 'Pending Technical' | 'Failed / Cancelled';
-    }
-  ): Promise<{ success: boolean; error?: string; ticket?: Ticket }> => {
-    try {
-      setSyncStatus('SYNCING');
-      const res = await supabaseDb.submitKendalaReport(ticketId, payload);
-      if (!res.success) {
-        setSyncStatus('ERROR');
-        const msg = res.error?.message || 'Gagal mengirim laporan kendala ke server.';
-        return { success: false, error: msg };
-      }
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
-      }
-      if (res.messageEntry && res.messageEntry.id) {
-        setTicketMessages(prev =>
-          prev.some(m => m.id === res.messageEntry.id) ? prev : [...prev, res.messageEntry]
-        );
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      toast.warning(`Laporan kendala (${payload.reasonLabel}) telah dikirim.`, 'Kendala Dilaporkan');
-      return { success: true, ticket: res.data || undefined };
-    } catch (err: any) {
-      setSyncStatus('ERROR');
-      return { success: false, error: err?.message || 'Gagal mengirim laporan kendala.' };
-    }
   };
 
   // -------------------------------------------------------------
@@ -7924,29 +6961,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return tickets.find(t => t.id === id);
   };
 
-  const refreshTicketById = async (ticketId: string): Promise<Ticket | null> => {
-    const cleanId = String(ticketId || '').trim();
-    if (!cleanId) return null;
-    try {
-      const res = await supabaseDb.getWorkOrderById(cleanId);
-      if (!res.success || !res.data || !res.data.id) {
-        return null;
-      }
-      const freshTicket = res.data;
-      setTickets(prev => {
-        const exists = prev.some(t => t.id === freshTicket.id);
-        return exists
-          ? prev.map(t => (t.id === freshTicket.id ? { ...t, ...freshTicket } : t))
-          : [freshTicket, ...prev];
-      });
-      return freshTicket;
-    } catch (err) {
-      console.error('[Supabase] Error refreshing single ticket:', err);
-      return null;
-    }
-  };
-
-  const createTicket = async (data: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>): Promise<Ticket> => {
+  const createTicket = (data: Omit<Ticket, 'id' | 'createdAt' | 'updatedAt' | 'isArchived'>): Ticket => {
     const rawWo = data.woNumber || (data as any).workOrderNumber || '';
     const normWo = normalizeWoNumber(rawWo);
 
@@ -7985,31 +7000,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setTickets(prev => deduplicateTicketsInMemory([processed, ...prev]));
     setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.createWorkOrder(processed);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menyimpan tiket baru');
-      }
-      const authoritative = res.data && res.data.id ? { ...processed, ...res.data } : processed;
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === processed.id ? authoritative : t)));
-      }
-      if (logs.length > 0) {
-        setTicketActivities(prev => [...logs, ...prev]);
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog('Ticket Created', 'ticket', processed.id, `Created Work Order ${processed.woNumber} for ${processed.customerName}`);
-      return authoritative;
-    } catch (e: any) {
-      console.warn('[Supabase] Error saving created ticket:', e);
-      setTickets(prev => prev.filter(t => t.id !== processed.id));
-      setSyncStatus('ERROR');
-      const msg = e?.message || String(e || 'Gagal menyimpan Work Order baru ke database.');
-      toast.error('Gagal menyimpan Work Order baru ke database: ' + msg, 'Penyimpanan Gagal');
-      throw new Error(msg);
+    supabaseDb.createWorkOrder(processed)
+      .then((res) => {
+        if (!res.success) throw new Error(res.error?.message || 'Gagal menyimpan tiket baru');
+        if (res.data && res.data.id) {
+          setTickets(prev => prev.map(t => (t.id === processed.id ? { ...t, ...res.data } : t)));
+        }
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        addAuditLog('Ticket Created', 'ticket', processed.id, `Created Work Order ${processed.woNumber} for ${processed.customerName}`);
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error saving created ticket:', e);
+        setTickets(prev => prev.filter(t => t.id !== processed.id));
+        setSyncStatus('ERROR');
+        toast.error('Gagal menyimpan Work Order baru ke database: ' + (e?.message || e), 'Penyimpanan Gagal');
+      });
+
+    if (logs.length > 0) {
+      setTicketActivities(prev => [...logs, ...prev]);
     }
+
+    return processed;
   };
 
   const updateTicket = (
@@ -8837,16 +7849,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const updateTicketStatus = async (
-    ticketId: string,
-    statusAgent?: any,
-    statusInstaller?: any,
-    remarks?: string
-  ): Promise<{ success: boolean; error?: string }> => {
+  const updateTicketStatus = (ticketId: string, statusAgent?: any, statusInstaller?: any, remarks?: string) => {
     const target = getTicketById(ticketId);
-    if (!target) {
-      return { success: false, error: 'Tiket tidak ditemukan.' };
-    }
+    if (!target) return;
 
     const updatedTicketItem: Ticket = {
       ...target,
@@ -8864,27 +7869,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTickets(prev => prev.map(t => (t.id === ticketId ? updatedTicketItem : t)));
 
     setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.updateWorkOrder(updatedTicketItem.id, updatedTicketItem);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal memperbarui status');
-      }
-      if (res.data && res.data.id) {
-        setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      scheduleKpiRefreshRef.current?.();
-      addAuditLog('Status Changed', 'ticket', ticketId, `Agent: ${statusAgent || '-'}, Installer: ${statusInstaller || '-'}`);
-      toast.info(`Status WO ${target?.woNumber || ticketId} diperbarui (${statusInstaller || statusAgent || 'Updated'}).`, 'Status Berubah');
-      return { success: true };
-    } catch (err: any) {
-      setTickets(prev => prev.map(t => (t.id === ticketId ? target : t)));
-      setSyncStatus('ERROR');
-      const msg = err?.message || 'Gagal memperbarui status tiket di Supabase PostgreSQL.';
-      toast.error('Gagal memperbarui status tiket di Supabase PostgreSQL: ' + msg, 'Gagal');
-      return { success: false, error: msg };
-    }
+    supabaseDb.updateWorkOrder(updatedTicketItem.id, updatedTicketItem)
+      .then((res) => {
+        if (!res.success) throw new Error(res.error?.message || 'Gagal memperbarui status');
+        if (res.data && res.data.id) {
+          setTickets(prev => prev.map(t => (t.id === ticketId ? { ...t, ...res.data } : t)));
+        }
+        setSyncStatus('SAVED');
+        setLastSyncTime(new Date().toISOString());
+        scheduleKpiRefreshRef.current?.();
+        addAuditLog('Status Changed', 'ticket', ticketId, `Agent: ${statusAgent || '-'}, Installer: ${statusInstaller || '-'}`);
+        toast.info(`Status WO ${target?.woNumber || ticketId} diperbarui (${statusInstaller || statusAgent || 'Updated'}).`, 'Status Berubah');
+      })
+      .catch(err => {
+        setTickets(prev => prev.map(t => (t.id === ticketId ? target : t)));
+        setSyncStatus('ERROR');
+        toast.error('Gagal memperbarui status tiket di Supabase PostgreSQL: ' + (err?.message || err), 'Gagal');
+      });
   };
 
   const archiveTicket = async (ticketId: string): Promise<{ success: boolean; error?: string }> => {
@@ -10050,13 +9051,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
   };
 
-  const createTemplate = async (
-    data: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>
-  ): Promise<{ success: boolean; data?: WhatsAppTemplate; error?: string }> => {
+  const createTemplate = (data: Omit<WhatsAppTemplate, 'id' | 'version' | 'lastUpdated'>): WhatsAppTemplate => {
     if (!isTemplateAuthorized()) {
       const errMsg = 'Akses Ditolak: Hanya Superadmin dan Dispatch yang diizinkan menambah Template WhatsApp.';
       toast.error(errMsg, 'Akses Ditolak');
-      return { success: false, error: errMsg };
+      throw new Error(errMsg);
     }
     const newTpl: WhatsAppTemplate = {
       ...data,
@@ -10065,41 +9064,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       lastUpdated: new Date().toISOString()
     };
     setTemplates(prev => [newTpl, ...prev]);
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.saveWaTemplate(newTpl);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menyimpan template WhatsApp ke Supabase.');
-      }
-      const persisted = res.data ? { ...newTpl, ...res.data } : newTpl;
-      setTemplates(prev => prev.map(t => (t.id === newTpl.id ? persisted : t)));
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Template Created', 'template', persisted.id, `Created WhatsApp template: ${persisted.name}`);
-      return { success: true, data: persisted };
-    } catch (e: any) {
-      console.warn('[Supabase] Error saving template:', e);
-      setTemplates(prev => prev.filter(t => t.id !== newTpl.id));
-      setSyncStatus('ERROR');
-      const msg = e?.message || 'Gagal menyimpan template WhatsApp ke database.';
-      toast.error(msg, 'Sinkronisasi Gagal');
-      return { success: false, error: msg };
-    }
+    void supabaseDb
+      .saveWaTemplate(newTpl)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal menyimpan template WhatsApp ke Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error saving template:', e);
+        setTemplates(prev => prev.filter(t => t.id !== newTpl.id));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal menyimpan template WhatsApp ke database.', 'Sinkronisasi Gagal');
+      });
+    addAuditLog('Template Created', 'template', newTpl.id, `Created WhatsApp template: ${newTpl.name}`);
+    return newTpl;
   };
 
-  const updateTemplate = async (
-    id: string,
-    updates: Partial<WhatsAppTemplate>
-  ): Promise<{ success: boolean; error?: string }> => {
+  const updateTemplate = (id: string, updates: Partial<WhatsAppTemplate>) => {
     if (!isTemplateAuthorized()) {
       const errMsg = 'Akses Ditolak: Hanya Superadmin dan Dispatch yang diizinkan mengubah Template WhatsApp.';
       toast.error(errMsg, 'Akses Ditolak');
-      return { success: false, error: errMsg };
+      return;
     }
     const previousTpl = templates.find(t => t.id === id);
-    if (!previousTpl) {
-      return { success: false, error: 'Template WhatsApp tidak ditemukan.' };
-    }
+    if (!previousTpl) return;
     const updatedTpl: WhatsAppTemplate = {
       ...previousTpl,
       ...updates,
@@ -10108,54 +9097,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedBy: currentUser.name
     };
     setTemplates(prev => prev.map(t => (t.id === id ? updatedTpl : t)));
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.saveWaTemplate(updatedTpl);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal memperbarui template WhatsApp di Supabase.');
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Template Updated', 'template', id, `Updated WhatsApp template: ${updates.name || id}`);
-      return { success: true };
-    } catch (e: any) {
-      console.warn('[Supabase] Error updating template:', e);
-      setTemplates(prev => prev.map(t => (t.id === id ? previousTpl : t)));
-      setSyncStatus('ERROR');
-      const msg = e?.message || 'Gagal memperbarui template WhatsApp di database.';
-      toast.error(msg, 'Sinkronisasi Gagal');
-      return { success: false, error: msg };
-    }
+    void supabaseDb
+      .saveWaTemplate(updatedTpl)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal memperbarui template WhatsApp di Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error updating template:', e);
+        setTemplates(prev => prev.map(t => (t.id === id ? previousTpl : t)));
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal memperbarui template WhatsApp di database.', 'Sinkronisasi Gagal');
+      });
+    addAuditLog('Template Updated', 'template', id, `Updated WhatsApp template: ${updates.name || id}`);
   };
 
-  const deleteTemplate = async (id: string): Promise<{ success: boolean; error?: string }> => {
-    if (currentUser.role !== 'super_admin') {
-      const errMsg = 'Akses Ditolak: Hanya Superadmin yang berwenang menghapus Template WhatsApp.';
+  const deleteTemplate = (id: string) => {
+    if (!isTemplateAuthorized()) {
+      const errMsg = 'Akses Ditolak: Hanya Superadmin dan Dispatch yang diizinkan menghapus Template WhatsApp.';
       toast.error(errMsg, 'Akses Ditolak');
-      return { success: false, error: errMsg };
+      return;
     }
     const previousTpl = templates.find(t => t.id === id);
     setTemplates(prev => prev.filter(t => t.id !== id));
-    setSyncStatus('SYNCING');
-    try {
-      const res = await supabaseDb.deleteWaTemplate(id);
-      if (!res.success) {
-        throw new Error(res.error?.message || 'Gagal menghapus template WhatsApp di Supabase.');
-      }
-      setSyncStatus('SAVED');
-      setLastSyncTime(new Date().toISOString());
-      addAuditLog('Template Deleted', 'template', id, `Deleted template ${id}`);
-      return { success: true };
-    } catch (e: any) {
-      console.warn('[Supabase] Error deleting template:', e);
-      if (previousTpl) {
-        setTemplates(prev => [previousTpl, ...prev]);
-      }
-      setSyncStatus('ERROR');
-      const msg = e?.message || 'Gagal menghapus template WhatsApp di database.';
-      toast.error(msg, 'Sinkronisasi Gagal');
-      return { success: false, error: msg };
-    }
+    void supabaseDb
+      .deleteWaTemplate(id)
+      .then(res => {
+        if (!res.success) {
+          throw new Error(res.error?.message || 'Gagal menghapus template WhatsApp di Supabase.');
+        }
+      })
+      .catch(e => {
+        console.warn('[Supabase] Error deleting template:', e);
+        if (previousTpl) {
+          setTemplates(prev => [previousTpl, ...prev]);
+        }
+        setSyncStatus('ERROR');
+        toast.error(e?.message || 'Gagal menghapus template WhatsApp di database.', 'Sinkronisasi Gagal');
+      });
+    addAuditLog('Template Deleted', 'template', id, `Deleted template ${id}`);
   };
 
   // -------------------------------------------------------------
@@ -10837,7 +9818,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         approveProgressReport,
         bulkApproveProgressReports,
         rejectProgressReport,
-        submitKendalaReport,
         tickets,
         scopedTickets,
         activeTodayTickets,
@@ -10846,10 +9826,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         exceptionTickets,
         overdueSummary,
         classificationSummary,
-        ticketMyRepublicCount,
         refreshOverdueTickets,
         refreshActiveTickets,
-        refreshTicketById,
         getTicketById,
         createTicket,
         updateTicket,
@@ -10916,11 +9894,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         isDataLoading,
         dataLoadError,
-        loginFlashError,
-        clearLoginFlashError,
-        installerAutoGpsStage,
-        syncPendingInstallerOperationalData,
-        completePreAuthenticatedInstallerLogin,
         loadCentralData,
         syncStage,
         isProgressiveHydrating,

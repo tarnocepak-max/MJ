@@ -15,7 +15,7 @@ test('DEFAULT_NAVIGATION_CONFIG places report_data_wo solely under work_order_op
   const matches = DEFAULT_NAVIGATION_CONFIG.submenuItems.filter(item => item.id === 'report_data_wo');
   assert.equal(matches.length, 1);
   assert.equal(matches[0].categoryId, 'work_order_ops');
-  assert.equal(matches[0].order, 3);
+  assert.equal(matches[0].order, 4);
   assert.deepEqual(matches[0].roles, ['super_admin', 'dispatch']);
   assert.equal(
     DEFAULT_NAVIGATION_CONFIG.submenuItems.some(
@@ -29,7 +29,7 @@ test('DEFAULT_SUBMENU_ITEMS places report_data_wo solely under work_order_ops wi
   const matches = DEFAULT_SUBMENU_ITEMS.filter(item => item.id === 'report_data_wo');
   assert.equal(matches.length, 1);
   assert.equal(matches[0].categoryId, 'work_order_ops');
-  assert.equal(matches[0].order, 3);
+  assert.equal(matches[0].order, 4);
   assert.deepEqual(matches[0].roles, ['super_admin', 'dispatch']);
   assert.equal(
     DEFAULT_SUBMENU_ITEMS.some(
@@ -61,7 +61,7 @@ test('normalizeNavigationConfig migrates legacy report_data_wo from reports_anal
   const reportItem = normalized.submenuItems.find(item => item.id === 'report_data_wo');
   assert.ok(reportItem);
   assert.equal(reportItem.categoryId, 'work_order_ops');
-  assert.equal(reportItem.order, 3);
+  assert.equal(reportItem.order, 4);
 });
 
 test('buildFloatingSidebarWorkspace moves persisted report_data_wo into work_order_ops and omits empty reports_analytics', () => {

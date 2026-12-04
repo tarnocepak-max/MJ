@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
-import { getSupabaseBackendClient, getSupabaseClientConfigDiagnostic, isSupabaseConfigured } from './supabaseClient.ts';
+import { getSupabaseBackendClient, isSupabaseConfigured } from './supabaseClient.ts';
 import {
   findUserInSupabaseDetailed,
   getUsersFromSupabase,
@@ -8,8 +8,7 @@ import {
   updateUserInSupabase,
   postgresRowToUser,
   userToPostgresRow,
-  classifySupabaseError,
-  type SupabaseOpError
+  classifySupabaseError
 } from './supabaseAdapter.ts';
 import type { ServerUser, ServerSession } from '../server.ts';
 import { db, saveDatabaseToDisk, isLocalJsonModeAllowed, logServerAuditAsync, hashPasswordLegacy } from '../server.ts';
@@ -60,144 +59,6 @@ export interface CustomAuthResult<T = any> {
     code: string;
     message: string;
     details?: any;
-    httpStatus?: number;
-    diagnosticCode?: string;
-    correlationId?: string;
-  };
-}
-
-function mapSupabaseFailureToAuthError(
-  errOrOp: SupabaseOpError | any,
-  failedOperation: string,
-  overrideDiagnosticCode?: string
-): NonNullable<CustomAuthResult['error']> {
-  const correlationId =
-    (errOrOp && typeof errOrOp === 'object' && errOrOp.correlationId) ||
-    `auth_db_${crypto.randomBytes(6).toString('hex')}`;
-  const timestamp = new Date().toISOString();
-
-  if (!errOrOp || errOrOp.code === 'NOT_CONFIGURED' || errOrOp.category === 'not_configured') {
-    const diag = getSupabaseClientConfigDiagnostic();
-    const diagnosticCode =
-      overrideDiagnosticCode ||
-      (diag.reasonCode === 'INVALID_URL' ||
-      diag.reasonCode === 'INVALID_SERVICE_ROLE_KEY' ||
-      diag.reasonCode === 'CROSS_ENV_VIOLATION'
-        ? 'INVALID_SUPABASE_CONFIG'
-        : 'SUPABASE_NOT_CONFIGURED');
-
-    console.error('[CustomAuth][DB_UNAVAILABLE]', {
-      correlationId,
-      service: 'supabase_postgresql',
-      failedOperation,
-      diagnosticCode,
-      reasonCode: diag.reasonCode,
-      activeEnv: diag.activeEnv,
-      httpStatus: 503,
-      message: diag.message,
-      timestamp
-    });
-
-    return {
-      code: 'DATABASE_UNAVAILABLE',
-      diagnosticCode,
-      httpStatus: 503,
-      correlationId,
-      message: diag.message || 'Database authoritative Supabase tidak tersedia dan mode lokal JSON dinonaktifkan.',
-      details: {
-        correlationId,
-        service: 'supabase_postgresql',
-        failedOperation,
-        reasonCode: diag.reasonCode,
-        activeEnv: diag.activeEnv,
-        timestamp
-      }
-    };
-  }
-
-  const classified: SupabaseOpError =
-    errOrOp.category && errOrOp.correlationId
-      ? errOrOp
-      : classifySupabaseError(errOrOp, { operation: failedOperation, correlationId });
-
-  let diagnosticCode = overrideDiagnosticCode || 'DATABASE_QUERY_ERROR';
-  let userMessage = 'Database authoritative Supabase PostgreSQL tidak dapat diakses saat memproses autentikasi.';
-
-  if (!overrideDiagnosticCode) {
-    switch (classified.category) {
-      case 'starting_up':
-        diagnosticCode = 'DATABASE_STARTING_UP';
-        userMessage =
-          'Database authoritative Supabase PostgreSQL sedang dalam proses pemulihan atau startup (COMING_UP). Silakan tunggu beberapa saat lalu coba kembali.';
-        break;
-      case 'timeout':
-        diagnosticCode = 'DATABASE_TIMEOUT';
-        userMessage =
-          'Koneksi ke database authoritative Supabase PostgreSQL melebihi batas waktu (timeout). Silakan coba kembali.';
-        break;
-      case 'network':
-        diagnosticCode = 'DATABASE_UNREACHABLE';
-        userMessage =
-          'Jalur koneksi ke database authoritative Supabase PostgreSQL sedang tidak dapat dijangkau.';
-        break;
-      case 'schema':
-        diagnosticCode = 'SCHEMA_NOT_INITIALIZED';
-        userMessage =
-          'Skema tabel autentikasi pada database Supabase PostgreSQL belum siap atau cache skema belum diperbarui.';
-        break;
-      case 'auth_key':
-        diagnosticCode = 'DATABASE_AUTH_ERROR';
-        userMessage =
-          'Otentikasi layanan backend ke Supabase PostgreSQL ditolak. Periksa konfigurasi kredensial server.';
-        break;
-      case 'permission':
-        diagnosticCode = 'DATABASE_PERMISSION_ERROR';
-        userMessage =
-          'Izin akses database (RLS/privilege) ditolak saat memverifikasi akun staf.';
-        break;
-      default:
-        diagnosticCode = 'DATABASE_QUERY_ERROR';
-        userMessage =
-          'Database PostgreSQL mengalami kendala saat memproses permintaan autentikasi.';
-        break;
-    }
-  } else if (overrideDiagnosticCode === 'SESSION_PERSIST_FAILED') {
-    userMessage =
-      classified.category === 'starting_up'
-        ? 'Database PostgreSQL sedang dalam pemulihan sehingga sesi login belum dapat disimpan. Silakan coba lagi sebentar.'
-        : 'Gagal menyimpan sesi login staf ke database authoritative PostgreSQL.';
-  }
-
-  console.error('[CustomAuth][DB_UNAVAILABLE]', {
-    correlationId,
-    service: 'supabase_postgresql',
-    failedOperation,
-    diagnosticCode,
-    originalCode: classified.code,
-    category: classified.category,
-    table: classified.table,
-    httpStatus: 503,
-    upstreamHttpStatus: classified.httpStatus,
-    message: classified.message,
-    hint: classified.hint,
-    timestamp
-  });
-
-  return {
-    code: 'DATABASE_UNAVAILABLE',
-    diagnosticCode,
-    httpStatus: 503,
-    correlationId,
-    message: userMessage,
-    details: {
-      correlationId,
-      service: 'supabase_postgresql',
-      failedOperation,
-      category: classified.category,
-      originalCode: classified.code,
-      table: classified.table,
-      timestamp
-    }
   };
 }
 
@@ -699,22 +560,9 @@ export async function persistNewAuthSession(params: {
       }
     ]);
     if (sessErr) {
-      const classified = classifySupabaseError(sessErr, {
-        table: 'auth_sessions',
-        operation: 'INSERT_AUTH_SESSION'
-      });
-      console.warn('[CustomAuth] Failed to insert into auth_sessions:', {
-        correlationId: classified.correlationId,
-        code: classified.code,
-        category: classified.category,
-        message: classified.message
-      });
+      console.warn('[CustomAuth] Failed to insert into auth_sessions:', sessErr.message);
       if (!isLocalJsonModeAllowed()) {
-        const err = new Error(`Gagal menyimpan sesi autentikasi ke database: ${sessErr.message}`) as Error & {
-          classifiedError?: SupabaseOpError;
-        };
-        err.classifiedError = classified;
-        throw err;
+        throw new Error(`Gagal menyimpan sesi autentikasi ke database: ${sessErr.message}`);
       }
     }
 
@@ -729,22 +577,9 @@ export async function persistNewAuthSession(params: {
       }
     ]);
     if (rtErr) {
-      const classified = classifySupabaseError(rtErr, {
-        table: 'refresh_tokens',
-        operation: 'INSERT_REFRESH_TOKEN'
-      });
-      console.warn('[CustomAuth] Failed to insert into refresh_tokens:', {
-        correlationId: classified.correlationId,
-        code: classified.code,
-        category: classified.category,
-        message: classified.message
-      });
+      console.warn('[CustomAuth] Failed to insert into refresh_tokens:', rtErr.message);
       if (!isLocalJsonModeAllowed()) {
-        const err = new Error(`Gagal menyimpan refresh token ke database: ${rtErr.message}`) as Error & {
-          classifiedError?: SupabaseOpError;
-        };
-        err.classifiedError = classified;
-        throw err;
+        throw new Error(`Gagal menyimpan refresh token ke database: ${rtErr.message}`);
       }
     }
   }
@@ -799,7 +634,6 @@ export async function verifyAccessToken(
   const client = getSupabaseBackendClient();
 
   let matchedSession: StoredAuthSession | null = null;
-  let sessionLookupError: SupabaseOpError | null = null;
 
   // 1. Check Supabase PostgreSQL auth_sessions
   if (client) {
@@ -811,12 +645,7 @@ export async function verifyAccessToken(
         .limit(1)
         .maybeSingle();
 
-      if (error) {
-        sessionLookupError = classifySupabaseError(error, {
-          table: 'auth_sessions',
-          operation: 'VERIFY_ACCESS_TOKEN'
-        });
-      } else if (data) {
+      if (!error && data) {
         matchedSession = {
           id: data.id,
           userId: data.user_id,
@@ -832,24 +661,17 @@ export async function verifyAccessToken(
         };
       }
     } catch (err) {
-      sessionLookupError = classifySupabaseError(err, {
-        table: 'auth_sessions',
-        operation: 'VERIFY_ACCESS_TOKEN'
-      });
+      console.warn('[CustomAuth] DB verify session warning:', err);
     }
   }
 
   if (!client && !isLocalJsonModeAllowed()) {
     return {
       success: false,
-      error: mapSupabaseFailureToAuthError({ code: 'NOT_CONFIGURED' }, 'VERIFY_ACCESS_TOKEN')
-    };
-  }
-
-  if (!matchedSession && sessionLookupError) {
-    return {
-      success: false,
-      error: mapSupabaseFailureToAuthError(sessionLookupError, 'VERIFY_ACCESS_TOKEN')
+      error: {
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Database authoritative Supabase tidak tersedia dan mode lokal JSON dinonaktifkan.'
+      }
     };
   }
 
@@ -907,31 +729,15 @@ export async function verifyAccessToken(
 
   // 2. Fetch authoritative user from Supabase PostgreSQL users table
   let authoritativeUser: ServerUser | null = null;
-  let userLookupError: SupabaseOpError | null = null;
   if (client) {
     try {
       const userRes = await findUserInSupabaseDetailed(matchedSession.userId);
-      if (userRes.success) {
-        authoritativeUser = userRes.data || null;
-      } else {
-        userLookupError = userRes.error || classifySupabaseError({ message: 'User lookup failed' }, {
-          table: 'users',
-          operation: 'VERIFY_TOKEN_USER_LOOKUP'
-        });
+      if (userRes.success && userRes.data) {
+        authoritativeUser = userRes.data;
       }
     } catch (err) {
-      userLookupError = classifySupabaseError(err, {
-        table: 'users',
-        operation: 'VERIFY_TOKEN_USER_LOOKUP'
-      });
+      console.warn('[CustomAuth] Fetch user detail exception:', err);
     }
-  }
-
-  if (!authoritativeUser && userLookupError) {
-    return {
-      success: false,
-      error: mapSupabaseFailureToAuthError(userLookupError, 'VERIFY_TOKEN_USER_LOOKUP')
-    };
   }
 
   if (!authoritativeUser && isLocalJsonModeAllowed()) {
@@ -1052,7 +858,6 @@ export async function rotateRefreshToken(
   const client = getSupabaseBackendClient();
 
   let matchedRt: StoredRefreshToken | null = null;
-  let rtLookupError: SupabaseOpError | null = null;
 
   // 1. Look up in Supabase PostgreSQL refresh_tokens table
   if (client) {
@@ -1064,12 +869,7 @@ export async function rotateRefreshToken(
         .limit(1)
         .maybeSingle();
 
-      if (error) {
-        rtLookupError = classifySupabaseError(error, {
-          table: 'refresh_tokens',
-          operation: 'ROTATE_REFRESH_TOKEN_LOOKUP'
-        });
-      } else if (data) {
+      if (!error && data) {
         matchedRt = {
           id: data.id,
           userId: data.user_id,
@@ -1082,24 +882,17 @@ export async function rotateRefreshToken(
         };
       }
     } catch (err) {
-      rtLookupError = classifySupabaseError(err, {
-        table: 'refresh_tokens',
-        operation: 'ROTATE_REFRESH_TOKEN_LOOKUP'
-      });
+      console.warn('[CustomAuth] DB query refresh token warning:', err);
     }
   }
 
   if (!client && !isLocalJsonModeAllowed()) {
     return {
       success: false,
-      error: mapSupabaseFailureToAuthError({ code: 'NOT_CONFIGURED' }, 'ROTATE_REFRESH_TOKEN_LOOKUP')
-    };
-  }
-
-  if (!matchedRt && rtLookupError) {
-    return {
-      success: false,
-      error: mapSupabaseFailureToAuthError(rtLookupError, 'ROTATE_REFRESH_TOKEN_LOOKUP')
+      error: {
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Database authoritative Supabase tidak tersedia dan mode lokal JSON dinonaktifkan.'
+      }
     };
   }
 
@@ -1162,30 +955,11 @@ export async function rotateRefreshToken(
 
   // 2. Fetch authoritative user
   let user: ServerUser | null = null;
-  let rtUserLookupError: SupabaseOpError | null = null;
   if (client) {
-    try {
-      const userRes = await findUserInSupabaseDetailed(matchedRt.userId);
-      if (userRes.success) {
-        user = userRes.data || null;
-      } else {
-        rtUserLookupError = userRes.error || classifySupabaseError({ message: 'User lookup failed' }, {
-          table: 'users',
-          operation: 'ROTATE_REFRESH_TOKEN_USER_LOOKUP'
-        });
-      }
-    } catch (err) {
-      rtUserLookupError = classifySupabaseError(err, {
-        table: 'users',
-        operation: 'ROTATE_REFRESH_TOKEN_USER_LOOKUP'
-      });
+    const userRes = await findUserInSupabaseDetailed(matchedRt.userId);
+    if (userRes.success && userRes.data) {
+      user = userRes.data;
     }
-  }
-  if (!user && rtUserLookupError) {
-    return {
-      success: false,
-      error: mapSupabaseFailureToAuthError(rtUserLookupError, 'ROTATE_REFRESH_TOKEN_USER_LOOKUP')
-    };
   }
   if (!user && isLocalJsonModeAllowed()) {
     user = db.users.find((u: any) => u.id === matchedRt!.userId) || null;
@@ -1244,22 +1018,12 @@ export async function rotateRefreshToken(
   // Update Supabase PostgreSQL
   if (client) {
     try {
-      const { error: revOldErr } = await client
+      await client
         .from('refresh_tokens')
         .update({ revoked_at: nowIso, replaced_by_token_hash: newRtHash })
         .eq('id', matchedRt.id);
-      if (revOldErr && !isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          error: mapSupabaseFailureToAuthError(
-            classifySupabaseError(revOldErr, { table: 'refresh_tokens', operation: 'ROTATE_REVOKE_OLD_TOKEN' }),
-            'ROTATE_REVOKE_OLD_TOKEN',
-            'SESSION_PERSIST_FAILED'
-          )
-        };
-      }
 
-      const { error: insNewErr } = await client.from('refresh_tokens').insert([
+      await client.from('refresh_tokens').insert([
         {
           id: newRtRecord.id,
           user_id: user.id,
@@ -1269,18 +1033,8 @@ export async function rotateRefreshToken(
           created_at: nowIso
         }
       ]);
-      if (insNewErr && !isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          error: mapSupabaseFailureToAuthError(
-            classifySupabaseError(insNewErr, { table: 'refresh_tokens', operation: 'ROTATE_INSERT_NEW_TOKEN' }),
-            'ROTATE_INSERT_NEW_TOKEN',
-            'SESSION_PERSIST_FAILED'
-          )
-        };
-      }
 
-      const { error: updSessErr } = await client
+      await client
         .from('auth_sessions')
         .update({
           session_id_hash: newSessionHash,
@@ -1289,23 +1043,7 @@ export async function rotateRefreshToken(
           last_activity_at: nowIso
         })
         .eq('id', matchedRt.sessionId);
-      if (updSessErr && !isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          error: mapSupabaseFailureToAuthError(
-            classifySupabaseError(updSessErr, { table: 'auth_sessions', operation: 'ROTATE_UPDATE_SESSION' }),
-            'ROTATE_UPDATE_SESSION',
-            'SESSION_PERSIST_FAILED'
-          )
-        };
-      }
     } catch (err: any) {
-      if (!isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          error: mapSupabaseFailureToAuthError(err, 'ROTATE_REFRESH_TOKEN_PERSIST', 'SESSION_PERSIST_FAILED')
-        };
-      }
       console.warn('[CustomAuth] DB token rotation warning:', err?.message || err);
     }
   }
@@ -1562,7 +1300,10 @@ export async function loginWithCustomAuth(params: {
     if (!userRes.success) {
       return {
         success: false,
-        error: mapSupabaseFailureToAuthError(userRes.error, 'LOGIN_USER_LOOKUP')
+        error: {
+          code: 'DATABASE_UNAVAILABLE',
+          message: 'Database PostgreSQL tidak dapat diakses saat memverifikasi identitas pengguna.'
+        }
       };
     }
     user = userRes.data;
@@ -1571,7 +1312,10 @@ export async function loginWithCustomAuth(params: {
   if (!client && !isLocalJsonModeAllowed()) {
     return {
       success: false,
-      error: mapSupabaseFailureToAuthError({ code: 'NOT_CONFIGURED' }, 'LOGIN_DB_INIT')
+      error: {
+        code: 'DATABASE_UNAVAILABLE',
+        message: 'Database authoritative Supabase tidak tersedia dan mode lokal JSON dinonaktifkan.'
+      }
     };
   }
 
@@ -1743,13 +1487,12 @@ export async function loginWithCustomAuth(params: {
     sessionId = persisted.sessionId;
     expiresAt = persisted.expiresAt;
   } catch (sessErr: any) {
-    const classified = (sessErr as any)?.classifiedError || classifySupabaseError(sessErr, {
-      table: 'auth_sessions',
-      operation: 'LOGIN_SESSION_PERSIST'
-    });
     return {
       success: false,
-      error: mapSupabaseFailureToAuthError(classified, 'LOGIN_SESSION_PERSIST', 'SESSION_PERSIST_FAILED')
+      error: {
+        code: 'SESSION_PERSIST_FAILED',
+        message: sessErr?.message || 'Gagal membuat sesi login di database authoritative.'
+      }
     };
   }
 

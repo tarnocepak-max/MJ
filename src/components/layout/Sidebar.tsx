@@ -4,11 +4,7 @@ import { useUIConfig } from '../../context/UIConfigContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
 import { Ticket, StandaloneMenuItem as StandaloneMenuConfig } from '../../types/index.ts';
 import { getTicketAppointmentDate } from '../../services/appointmentDateParser';
-import {
-  countLeaderUnsignWorkOrders,
-  formatLeaderUnsignBadge
-} from '../../services/assignmentClientHelpers';
-import { canAccessVerificationDesk } from '../../services/authService';
+import { evaluateTicketMyRepublicStatus } from '../../services/ticketMyRepublicHelpers';
 import { buildFloatingSidebarWorkspace } from '../../utils/uiLayoutHelpers';
 import { SidebarBrand } from './sidebar/SidebarBrand';
 import { StandaloneMenuItem } from './sidebar/StandaloneMenuItem';
@@ -155,8 +151,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setIsChangePasswordModalOpen,
     hasPermission,
     rolePermissions,
-    totalLiveChatUnreadCount,
-    ticketMyRepublicCount
+    totalLiveChatUnreadCount
   } = useApp();
   const {
     isMobileView,
@@ -224,17 +219,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (menuId === 'tickets') {
       return ['super_admin', 'dispatch'].includes(userRole);
     }
-    if (menuId === 'verification_desk') {
-      return canAccessVerificationDesk(userRole, hasPermission);
-    }
     if (menuId === 'overdue_wo') {
       return ['super_admin', 'dispatch', 'leader'].includes(userRole);
     }
-    if (menuId === 'quota_settings' || menuId === 'staff_attendance') {
+    if (menuId === 'quota_settings') {
       return userRole === 'super_admin';
-    }
-    if (menuId === 'installer_mgmt') {
-      return userRole === 'super_admin' || userRole === 'leader';
     }
     if (menuId === 'database_management' || menuId === 'data_deletion') {
       return userRole === 'super_admin' || (userRole === 'dispatch' && hasPermission('delete_wo_data'));
@@ -256,11 +245,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return reqPerm ? hasPermission(reqPerm) : true;
   };
 
+  // Ticket indicators strictly calculate WO with Appointment Date = Today (Asia/Jakarta, reactive 00:00 WIB)
+  const todayActiveTickets = useMemo(() => {
+    return scopedTickets.filter(t => {
+      if (t.isArchived || t.isDeleted) return false;
+      return getTicketAppointmentDate(t) === todayWIB;
+    });
+  }, [scopedTickets, todayWIB]);
 
-  const unassignedCount = useMemo(
-    () => countLeaderUnsignWorkOrders(tickets, currentUser, todayWIB),
-    [tickets, currentUser, todayWIB]
-  );
+  const unassignedCount = todayActiveTickets.filter(t => !t.installerName).length;
+  const myRepublicTicketsCount = useMemo(() => {
+    if (userRole !== 'super_admin' && userRole !== 'dispatch') return 0;
+    return tickets.filter(
+      t =>
+        evaluateTicketMyRepublicStatus(t, userRole, {
+          todayWIB,
+          enforceTodayWIB: true,
+          actorUserId: currentUser?.id,
+          actorAuthUserId: currentUser?.authUserId,
+          actorUserIds: [currentUser?.userId],
+          enforceActorScope: userRole === 'dispatch'
+        }).includeInTicketMyRepublic
+    ).length;
+  }, [tickets, userRole, todayWIB, currentUser?.id, currentUser?.authUserId, currentUser?.userId]);
   const butuhApprovalCount = useMemo(
     () =>
       (canCrossDateSearch ? tickets : scopedTickets).filter(
@@ -297,20 +304,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const rawList: StandaloneMenuConfig[] = Array.isArray(standaloneMenus) ? standaloneMenus : [];
     const list: StandaloneMenuConfig[] = rawList.map(m => (m ? { ...m } : m));
 
-    if (!list.some(m => m && m.id === 'verification_desk') && (userRole === 'super_admin' || userRole === 'dispatch')) {
-      const legacySub = Array.isArray(submenuItems)
-        ? submenuItems.find(s => s && s.id === 'verification_desk')
-        : undefined;
+    const hasVerificationDesk =
+      list.some(m => m && m.id === 'verification_desk') ||
+      (Array.isArray(submenuItems) && submenuItems.some(s => s && s.id === 'verification_desk'));
+    if (!hasVerificationDesk && (userRole === 'super_admin' || userRole === 'dispatch')) {
       list.push({
         id: 'verification_desk',
-        label: legacySub?.label || 'Antrean Verifikasi',
-        icon: legacySub?.icon || 'Inbox',
-        order: 5,
-        visible: legacySub?.visible !== undefined ? legacySub.visible : true,
-        roles:
-          Array.isArray(legacySub?.roles) && legacySub.roles.length > 0
-            ? legacySub.roles
-            : ['super_admin', 'dispatch']
+        label: 'Antrean Verifikasi',
+        icon: 'Inbox',
+        order: 1.5,
+        visible: true,
+        roles: ['super_admin', 'dispatch']
       });
     }
 
@@ -388,7 +392,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (sub.visible === false) return false;
             const subId = String(sub.id || '');
             const subCatId = String(sub.categoryId || '');
-            if (subId === 'schedule' || subId === 'schedule_calendar' || subId === 'verification_desk') {
+            if (subId === 'schedule' || subId === 'schedule_calendar') {
               return false;
             }
             // Role DISPATCH tidak boleh melihat pendaftaran/menu installer
@@ -399,6 +403,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (
               userRole === 'leader' &&
               (subId === 'report_installer' ||
+                subId === 'installer_mgmt' ||
                 subId === 'offline_sync' ||
                 subId === 'quota_settings' ||
                 subId === 'setup' ||
@@ -435,7 +440,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       .filter(cat => cat.submenus.length > 0);
   }, [isInstaller, navCategories, submenuItems, userRole, rolePermissions]);
 
-  // Pure runtime reorganization into Standalone Main Navigation + 5 Workspace Accordion categories
+  // Pure runtime reorganization into 4 Main Navigation + 5 Workspace Accordion categories
   const { mainMenus, workspaceCategories } = useMemo(
     () => buildFloatingSidebarWorkspace(filteredStandaloneMenus, filteredCategoriesWithSubmenus),
     [filteredStandaloneMenus, filteredCategoriesWithSubmenus]
@@ -630,11 +635,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'rose'
         };
       }
-      if ((itemId === 'wo_assignment' || itemId === 'leader_portal') && unassignedCount > 0) {
-        const badgeText = formatLeaderUnsignBadge(unassignedCount);
-        if (badgeText) {
-          return { text: badgeText, color: 'amber' };
-        }
+      if (itemId === 'wo_assignment' && unassignedCount > 0) {
+        return { text: `${unassignedCount} Belum`, color: 'amber' };
       }
       if (itemId === 'overdue_wo' && overdueSummary.totalOverdue > 0) {
         return {
@@ -642,11 +644,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           color: 'rose'
         };
       }
-      if (itemId === 'tickets' && ticketMyRepublicCount > 0) {
+      if (itemId === 'tickets' && myRepublicTicketsCount > 0) {
         return {
-          text: ticketMyRepublicCount,
-          color: 'purple',
-          exact: true
+          text: myRepublicTicketsCount > 99 ? '99+' : myRepublicTicketsCount,
+          color: 'purple'
         };
       }
       if (defaultBadge !== undefined) {
@@ -654,7 +655,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
       return null;
     },
-    [butuhApprovalCount, totalLiveChatUnreadCount, unassignedCount, overdueSummary.totalOverdue, ticketMyRepublicCount]
+    [butuhApprovalCount, totalLiveChatUnreadCount, unassignedCount, overdueSummary.totalOverdue, myRepublicTicketsCount]
   );
 
   // KHUSUS ROLE INSTALLER: Sidebar HILANG SEPENUHNYA (Bottom Navigation ONLY)
@@ -916,7 +917,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         ) : (
           <>
-            {/* Section B — Main Navigation (Standalone Menus) */}
+            {/* Section B — Main Navigation (4 Standalone Menus) */}
             <section className="space-y-1.5" data-testid="sidebar-section-operational">
               <div className="px-2 text-[10px] font-extrabold text-[var(--theme-sb-text-secondary)] dark:text-[#8B8495] uppercase tracking-[0.12em]">
                 Main Navigation

@@ -58,7 +58,7 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
   const isSuperAdmin = currentUser.role === 'super_admin';
   const REQUIRED_PHRASE = deleteMode === 'permanent' ? 'HAPUS PERMANEN' : 'HAPUS';
 
-  const handleExecuteDelete = async () => {
+  const handleExecuteDelete = () => {
     setError(null);
 
     if (!isSuperAdmin) {
@@ -77,26 +77,23 @@ export const SuperAdminDeleteModal: React.FC<SuperAdminDeleteModalProps> = ({
     }
 
     setIsSubmitting(true);
-    try {
-      const permanent = deleteMode === 'permanent';
-      let res: { success: boolean; error?: string } = { success: false };
+    const permanent = deleteMode === 'permanent';
 
-      if (targetType === 'customer') {
-        res = await deleteCustomerData(targetId, reason.trim());
-      } else if (targetType === 'user') {
-        res = await deleteUser(targetId, reason.trim(), permanent);
-      }
+    let res: { success: boolean; error?: string } = { success: false };
 
-      if (res.success) {
-        onSuccess?.();
-        onClose();
-      } else {
-        setError(res.error || 'Gagal menghapus data.');
-      }
-    } catch (err: any) {
-      setError(err?.message || 'Gagal menghapus data.');
-    } finally {
-      setIsSubmitting(false);
+    if (targetType === 'customer') {
+      res = deleteCustomerData(targetId, reason.trim());
+    } else if (targetType === 'user') {
+      res = deleteUser(targetId, reason.trim(), permanent);
+    }
+
+    setIsSubmitting(false);
+
+    if (res.success) {
+      onSuccess?.();
+      onClose();
+    } else {
+      setError(res.error || 'Gagal menghapus data.');
     }
   };
 

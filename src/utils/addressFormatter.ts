@@ -1063,33 +1063,3 @@ export function buildTicketAddressSearchHaystack(ticket?: Partial<Ticket> | null
     .join(' ')
     .toLowerCase();
 }
-
-/**
- * Normalizes a sub-district / kecamatan name to a consistent "Kec. <Name>" display label.
- */
-export function normalizeKecamatanLabel(raw?: string | null): string {
-  if (!isMeaningfulAddressValue(raw)) return '';
-  const cleaned = decodeHtmlAndBreaks(raw)
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^(?:kecamatan|kec\.?|sub[\s-]*district)\s+/i, '')
-    .trim();
-  if (!isMeaningfulAddressValue(cleaned)) return '';
-  return `Kec. ${smartCapitalizeSegment(cleaned)}`;
-}
-
-/**
- * Normalizes a city/regency/daerah label cleanly without redundant administrative boilerplate.
- */
-export function normalizeDaerahLabel(raw?: string | null): string {
-  if (!isMeaningfulAddressValue(raw)) return '';
-  const cleaned = decodeHtmlAndBreaks(raw)
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^(?:kota\s+administrasi|kota\s+adm\.?)\s+/i, 'Kota ')
-    .replace(/^(?:regency\s+of|city\s+of)\s+/i, '')
-    .trim();
-  if (!isMeaningfulAddressValue(cleaned)) return '';
-  return smartCapitalizeSegment(cleaned);
-}
-

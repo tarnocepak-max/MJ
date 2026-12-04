@@ -20,12 +20,13 @@ import {
   Printer,
   Radio,
   RefreshCw,
-  Sliders
+  Sliders,
+  Wifi,
+  WifiOff
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { useToast } from '../../context/ToastContext';
-import { useAnimation } from '../../context/AnimationContext';
 import { supabaseDb } from '../../services/supabaseDb';
 import type { Ticket } from '../../types/index';
 import type {
@@ -144,9 +145,8 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
   paused = false,
   onTelemetryMetaChange
 }) => {
-  const { currentUser, scopedTickets, refreshDatabaseData, realtimeConnectionState } = useApp();
+  const { currentUser, scopedTickets, refreshDatabaseData, databaseStatus, realtimeConnectionState, globalSyncStatus } = useApp();
   const { toast } = useToast();
-  const { triggerRefresh } = useAnimation();
 
   const isLeader = currentUser.role === 'leader';
   const canEditThresholds = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
@@ -286,14 +286,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     try {
-      await triggerRefresh(
-        async () => {
-          await Promise.all([refreshDatabaseData(), loadTelemetry(true)]);
-        },
-        'Refreshing SLA Telemetry...',
-        'Menyelaraskan metrik kepatuhan vendor dari database',
-        { mode: 'banner' }
-      );
+      await Promise.all([refreshDatabaseData(), loadTelemetry(true)]);
       toast.success(
         'Data WO dan metrik kepatuhan vendor berhasil disinkronkan dari database.',
         'Telemetri SLA Diperbarui'
@@ -557,6 +550,27 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wide uppercase ${
+                    !autoSync
+                      ? 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-950/50 dark:text-amber-300'
+                      : globalSyncStatus.pillClass
+                  }`}
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      !autoSync ? 'bg-[#C88735]' : globalSyncStatus.dotClass
+                    }`}
+                  />
+                  <span>
+                    {!autoSync
+                      ? 'AUTO-SYNC PAUSED'
+                      : globalSyncStatus.isLiveSse
+                      ? 'LIVE SSE REAL-TIME'
+                      : globalSyncStatus.label.toUpperCase()}
+                  </span>
+                </div>
+
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-[#35105E] dark:text-[#D8B4FE] text-[11px] font-bold tracking-wide uppercase">
                   <Database className="w-3.5 h-3.5" />
                   <span>{telemetry.databaseSource === 'supabase' ? 'SUPABASE POSTGRESQL' : 'LOCAL DEV STORE'}</span>
@@ -1809,12 +1823,29 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         </div>
       </section>
 
-      {/* 5. SLA TELEMETRY FOOTER BAR */}
+      {/* 5. LIVE TELEMETRY LOG FOOTER BAR */}
       <footer
         className={`card-3d-lavender rounded-xl p-3.5 flex flex-col gap-2 text-[var(--theme-text-secondary)] dark:text-[#A78BFA] text-xs ${
           isCompactUI ? 'items-start' : 'md:flex-row items-center justify-between'
         }`}
       >
+        <div className="flex items-center gap-2">
+          <span
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+              sseConnected && databaseStatus === 'connected' ? 'bg-[#218A63] dark:bg-[#16A36A]' : 'bg-[#C88735]'
+            }`}
+          />
+          {sseConnected && databaseStatus === 'connected' ? (
+            <Wifi className="w-3.5 h-3.5 text-[#218A63] dark:text-[#16A36A] shrink-0" />
+          ) : (
+            <WifiOff className="w-3.5 h-3.5 text-[#C88735] shrink-0" />
+          )}
+          <span>
+            Realtime Stream: <strong className="text-[var(--theme-text-primary)] dark:text-white font-mono">/api/supabase/realtime/stream</strong>{' '}
+            {autoSync ? 'terhubung (Event-Driven + 30s Sync).' : 'mode sinkronisasi manual.'}
+          </span>
+        </div>
+
         <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
           <span>Source: {telemetry.databaseSource === 'supabase' ? 'Supabase PostgreSQL' : 'Local Dev Store'}</span>
           <span>•</span>

@@ -51,8 +51,7 @@ import {
   FileText,
   RefreshCw,
   ArrowRightLeft,
-  ChevronRight,
-  Inbox
+  ChevronRight
 } from 'lucide-react';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import {
@@ -90,9 +89,7 @@ const AVAILABLE_ICONS: { name: string; label: string; component: React.ElementTy
   { name: 'Settings', label: 'Pengaturan', component: SettingsIcon },
   { name: 'RefreshCw', label: 'Sinkronisasi', component: RefreshCw },
   { name: 'Database', label: 'Database', component: Database },
-  { name: 'CheckCircle2', label: 'Selesai / Tugas', component: CheckCircle2 },
-  { name: 'Inbox', label: 'Antrean / Inbox', component: Inbox },
-  { name: 'AlertTriangle', label: 'Peringatan / Overdue', component: AlertTriangle }
+  { name: 'CheckCircle2', label: 'Selesai / Tugas', component: CheckCircle2 }
 ];
 
 export const getIconComp = (iconName?: string): React.ElementType => {
@@ -2701,7 +2698,7 @@ export const NavigationConfigView: React.FC = () => {
         }
       >
         <p className="text-xs text-[var(--theme-text-secondary)] dark:text-purple-300 leading-relaxed">
-          Tindakan ini akan mengembalikan susunan 5 Menu Utama Mandiri dan 5 Kategori Workspace Accordion (Work Order Operations, Contractor &amp; Field Operations, Reports &amp; Analytics, Database &amp; Data Integrity, System Administration) ke konfigurasi standar.
+          Tindakan ini akan mengembalikan susunan 4 Menu Utama Mandiri dan 5 Kategori Workspace Accordion (Work Order Operations, Contractor &amp; Field Operations, Reports &amp; Analytics, Database &amp; Data Integrity, System Administration) ke konfigurasi standar.
         </p>
       </ResponsiveModal>
 

@@ -698,11 +698,22 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
           active: editActive
         });
 
+        await updateUser(editingUser.id, {
+          name: trimmedName,
+          username: cleanUsername,
+          role: editRole,
+          contractor: nextContractor || undefined,
+          area: nextArea || undefined,
+          phone: editPhone.trim() || undefined,
+          email: editEmail.trim() || undefined,
+          active: editActive
+        });
+
         if (apiRes.ok || apiRes.status === 200) {
-          await refreshDatabaseData?.();
           toast.success(`Data akun ${trimmedName} berhasil diperbarui di Supabase PostgreSQL.`, 'Perubahan Tersimpan');
           triggerNotice('success', `Profil pengguna ${trimmedName} (@${cleanUsername}) berhasil diperbarui.`);
           setEditingUser(null);
+          await refreshDatabaseData?.();
         } else {
           const msg = apiRes.data?.error || 'Gagal memperbarui profil pengguna.';
           toast.error(msg, 'Gagal Update');
@@ -735,10 +746,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
     try {
       await withFloatingLoading(`user_token_${resetModalUser.id}`, 'Menerbitkan token reset...', async () => {
         const res = await adminIssueSingleUseResetToken(resetModalUser.id, 24);
-        const issuedToken = res.data?.oneTimeToken || res.data?.resetToken || res.data?.oneTimeResetToken;
-        if (res.ok && res.data?.success && issuedToken) {
+        if (res.ok && res.data?.success && res.data?.oneTimeToken) {
           setIssuedTokenResult({
-            token: issuedToken,
+            token: res.data.oneTimeToken,
             expiresAt: res.data.expiresAt
           });
           toast.success(
@@ -888,7 +898,9 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
         ? 'sa'
         : createRole === 'dispatch'
         ? 'dp'
-        : 'ld';
+        : createRole === 'leader'
+        ? 'ld'
+        : 'tk';
     let candidate = base || `mj_${rolePrefix}_${Math.floor(100 + Math.random() * 900)}`;
     if (users.some(u => u.username.toLowerCase() === candidate)) {
       candidate = `${candidate}_${Math.floor(10 + Math.random() * 90)}`;
@@ -902,11 +914,6 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
   const handleCreateUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreateError(null);
-
-    if (createRole === 'installer') {
-      setCreateError('Akun Installer hanya dapat didaftarkan oleh Leader melalui modul Management Installer.');
-      return;
-    }
 
     const cleanName = createName.trim();
     const cleanUsername = createUsername.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
@@ -932,8 +939,8 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
 
     const hideScopeFields = isCentralOpsRole(createRole);
 
-    if (createRole === 'leader' && !createContractor.trim()) {
-      setCreateError('Vendor Mitra / Kontraktor wajib dipilih untuk role Leader Area.');
+    if ((createRole === 'leader' || createRole === 'installer') && !createContractor.trim()) {
+      setCreateError('Vendor Mitra / Kontraktor wajib dipilih untuk role Leader Area atau Teknisi / Installer.');
       return;
     }
 
@@ -944,7 +951,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
       : undefined;
 
     if (
-      createRole === 'leader' &&
+      (createRole === 'leader' || createRole === 'installer') &&
       contractors.length > 0 &&
       !matchedContractor
     ) {
@@ -1166,7 +1173,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
             </h2>
 
             <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] max-w-2xl leading-relaxed">
-              Kelola registrasi akun staff (Superadmin, Dispatcher, Leader Area) serta pembaruan dan pemulihan akses akun terdaftar pada Supabase PostgreSQL. Pendaftaran akun Installer baru dikelola khusus oleh Leader di modul Management Installer.
+              Kelola akun superadmin, dispatcher, leader area, dan teknisi lapangan FTTH beserta otorisasi akses sistem pada Supabase PostgreSQL.
             </p>
           </div>
 
@@ -1178,7 +1185,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
               className="btn-3d-primary min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
               <UserPlus className="w-4 h-4 shrink-0" />
-              <span>+ Tambah Akun Staff</span>
+              <span>+ Tambah User Baru</span>
             </button>
 
             <button
@@ -2012,17 +2019,17 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                   </span>
                   <span className="w-1.5 h-1.5 rounded-full bg-[#CBD5E1] dark:bg-[#5B35B1]" />
                   <span className="font-mono text-[10.5px] font-bold text-[var(--theme-text-muted)] dark:text-[#C5B3DF]">
-                    RBAC 3-ROLE STAFF • SUPABASE AUTH
+                    RBAC 4-ROLE • SUPABASE AUTH
                   </span>
                 </div>
                 <h2
                   id="create-user-modal-title"
                   className="font-display text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tracking-tight"
                 >
-                  Tambah Akun Staff Baru
+                  Tambah Akun User Baru
                 </h2>
                 <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#CABDE8] mt-0.5">
-                  Daftarkan akun Superadmin, Dispatcher, atau Leader Area ke Supabase PostgreSQL. Akun Installer didaftarkan oleh Leader melalui menu Management Installer.
+                  Daftarkan akun superadmin, dispatcher, leader area, atau teknisi lapangan FTTH ke Supabase PostgreSQL.
                 </p>
               </div>
 
@@ -2272,15 +2279,15 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {[
                     {
                       role: 'super_admin' as UserRole,
                       title: 'Superadmin',
                       tier: 'Tier 0 (Root Level)',
-                      desc: 'Kontrol penuh sistem, manajemen akun staff, audit log, & konfigurasi master.',
+                      desc: 'Kontrol penuh sistem, manajemen akun, audit log, & konfigurasi master.',
                       summaryTitle: 'SUPERADMIN',
-                      summaryDesc: 'Hak akses penuh mencakup manajemen user staff & RBAC, App Setting, database sync, monitoring maps, serta verifikasi seluruh Work Order.',
+                      summaryDesc: 'Hak akses penuh mencakup manajemen user & RBAC, App Setting, database sync, monitoring maps, serta verifikasi seluruh Work Order.',
                       icon: <Shield className="w-4 h-4" />,
                       iconBg: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#3d0066] dark:text-white'
                     },
@@ -2298,11 +2305,21 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                       role: 'leader' as UserRole,
                       title: 'Leader Area',
                       tier: 'Tier 2 (Coordinator)',
-                      desc: 'Assign WO teknisi, registrasi akun Installer, approval lapangan, & monitoring basecamp.',
+                      desc: 'Assign WO teknisi, approval kendala lapangan, & monitoring basecamp.',
                       summaryTitle: 'LEADER AREA',
-                      summaryDesc: 'Hak akses mencakup monitoring klaster area, pembagian tugas harian untuk teknisi mitra, registrasi Installer di Management Installer, serta rekapitulasi performa area.',
+                      summaryDesc: 'Hak akses mencakup monitoring klaster area, pembagian tugas harian untuk teknisi mitra, pendaftaran teknisi, serta rekapitulasi performa area.',
                       icon: <Users className="w-4 h-4" />,
                       iconBg: 'bg-[var(--theme-primary-soft)] dark:bg-[#2E1459] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]'
+                    },
+                    {
+                      role: 'installer' as UserRole,
+                      title: 'Teknisi / Installer',
+                      tier: 'Tier 3 (Field App)',
+                      desc: 'Akses tugas lapangan, check-in GPS, upload foto eviden & redaman OPM.',
+                      summaryTitle: 'INSTALLER / TEKNISI',
+                      summaryDesc: 'Hak akses khusus portal teknisi lapangan untuk menerima tugas WO terassign, update progress teknis, bukti foto OPM, dan LiveChat WO.',
+                      icon: <Wrench className="w-4 h-4" />,
+                      iconBg: 'bg-[var(--theme-secondary-soft)] dark:bg-[#2E1459] text-[#2E7D8B] dark:text-[#DAB9FF]'
                     }
                   ].map(item => {
                     const isSelected = createRole === item.role;
@@ -2418,31 +2435,31 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div className="flex flex-col gap-1.5">
                       <label className="text-xs text-[var(--theme-text-primary)] dark:text-white font-bold">
-                        Area / Cluster Regional {createRole === 'leader' && <span className="text-[#BA1A1A]">*</span>}
+                        Area / Cluster Regional {(createRole === 'leader' || createRole === 'installer') && <span className="text-[#BA1A1A]">*</span>}
                       </label>
                       <SearchableAreaDropdown
                         value={createArea}
                         onChange={setCreateArea}
                         areas={coverageAreas}
                         placeholder="Pilih atau cari area..."
-                        required={createRole === 'leader'}
+                        required={createRole === 'leader' || createRole === 'installer'}
                       />
                     </div>
 
                     <div className="flex flex-col gap-1.5">
                       <label className="text-xs text-[var(--theme-text-primary)] dark:text-white font-bold">
-                        Vendor Mitra / Contractor {createRole === 'leader' && <span className="text-[#BA1A1A]">*</span>}
+                        Vendor Mitra / Contractor {(createRole === 'leader' || createRole === 'installer') && <span className="text-[#BA1A1A]">*</span>}
                       </label>
                       <SearchableContractorDropdown
                         value={createContractor}
                         onChange={setCreateContractor}
                         contractors={contractors}
                         placeholder={
-                          createRole === 'leader'
+                          createRole === 'leader' || createRole === 'installer'
                             ? 'Cari & pilih nama kontraktor...'
                             : 'Cari & pilih mitra (opsional)...'
                         }
-                        required={createRole === 'leader'}
+                        required={createRole === 'leader' || createRole === 'installer'}
                       />
                     </div>
                   </div>
@@ -2823,24 +2840,14 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({ onOpenRo
                 <select
                   value={editRole}
                   onChange={e => setEditRole(e.target.value as UserRole)}
-                  disabled={editingUser.id === currentUser.id || editingUser.role === 'installer'}
-                  className="tactile-debossed-input w-full min-h-[40px] px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl text-[var(--theme-text-primary)] dark:text-white font-bold disabled:opacity-70"
+                  disabled={editingUser.id === currentUser.id}
+                  className="tactile-debossed-input w-full min-h-[40px] px-3 py-2 bg-[var(--theme-bg)] dark:bg-[#160d29] border border-[var(--theme-border)] dark:border-[#3b1d78] rounded-xl text-[var(--theme-text-primary)] dark:text-white font-bold"
                 >
-                  {editingUser.role === 'installer' ? (
-                    <option value="installer">4. Installer (Akun Terdaftar)</option>
-                  ) : (
-                    <>
-                      <option value="super_admin">1. Superadmin</option>
-                      <option value="dispatch">2. Dispatch</option>
-                      <option value="leader">3. Leader Area</option>
-                    </>
-                  )}
+                  <option value="super_admin">1. Superadmin</option>
+                  <option value="dispatch">2. Dispatch</option>
+                  <option value="leader">3. Leader Area</option>
+                  <option value="installer">4. Installer</option>
                 </select>
-                {editingUser.role === 'installer' && (
-                  <p className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#C5B3DF] mt-1">
-                    Role Installer tetap dipertahankan dan assignment kontraktor/area tervalidasi sesuai cakupan sistem.
-                  </p>
-                )}
               </div>
 
               {!isCentralOpsRole(editRole) && (

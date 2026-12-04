@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback, Suspense } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Ticket,
@@ -26,6 +26,7 @@ import {
   getMasterCacheValue,
   deleteMasterCacheValue
 } from '../../services/offlineDb';
+import { CompactSyncIndicator } from '../offline/CompactSyncIndicator';
 import {
   safeLocalStorageGet,
   safeLocalStorageSet,
@@ -38,16 +39,10 @@ import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import { acquireCurrentDeviceGps } from '../../services/geolocationService';
 import { GeoTagCameraModal, CapturedPhotoPayload } from '../camera/GeoTagCameraModal';
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
-import type { ParsedBarcodePayload } from '../camera/BarcodeScannerModal';
-import { lazyWithChunkRetry } from '../../utils/lazyChunkRecovery';
+import { BarcodeScannerModal, ParsedBarcodePayload } from '../camera/BarcodeScannerModal';
 import { WorkOrderAddressBlock } from './WorkOrderAddressBlock';
 import { QuickCopyWoPanel } from '../tickets/QuickCopyWoPanel';
 import { formatWorkOrderAddress } from '../../utils/addressFormatter';
-
-const BarcodeScannerModal = lazyWithChunkRetry(
-  () => import('../camera/BarcodeScannerModal').then(m => ({ default: m.BarcodeScannerModal })),
-  'BarcodeScannerModal'
-);
 import {
   ArrowLeft,
   ArrowRight,
@@ -60,6 +55,7 @@ import {
   Copy,
   Check,
   Camera,
+  History,
   AlertCircle,
   X,
   XCircle,
@@ -107,6 +103,8 @@ import {
   formatFullviewTimeValue,
   resolveWorkOrderHeaderStatusBadges
 } from '../../utils/fullviewWorkflow';
+import { HistoryReportTimeline } from '../reports/HistoryReportTimeline';
+import { buildTimelineEntriesFromTicket } from '../../utils/historyReportTimelineHelpers';
 import {
   evaluatePhotoEvidenceCompleteness,
   evaluateReportPhotoEvidenceRequirement,
@@ -217,6 +215,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const photoSectionRef = useRef<HTMLElement>(null);
   const technicalAccordionRef = useRef<HTMLDetailsElement>(null);
   const signatureSectionRef = useRef<HTMLDetailsElement>(null);
+  const historySectionRef = useRef<HTMLElement>(null);
   const uploadingSlotKeysRef = useRef<Set<PhotoSlotKey>>(new Set());
 
   const [showSuccessAlert, setShowSuccessAlert] = useState(false);
@@ -1163,6 +1162,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [isChatActive, setIsChatActive] = useState(false);
+  const [showHistorySection, setShowHistorySection] = useState(true);
 
   const chatFileInputRef = useRef<HTMLInputElement>(null);
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
@@ -1237,66 +1237,64 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     };
   }, [activeTicket.id, sendTypingIndicator]);
 
-  const attachChatFile = (file: File) => {
-    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
-    if (!validTypes.includes(file.type)) {
-      const msg = 'Format foto harus JPG, JPEG, PNG, atau WebP.';
-      setChatError(msg);
-      toast.error(msg, 'Format Tidak Didukung');
-      setTimeout(() => setChatError(null), 4000);
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      const msg = `Ukuran file "${file.name}" melebihi batas 5MB.`;
-      setChatError(msg);
-      toast.error(msg, 'File Terlalu Besar');
-      setTimeout(() => setChatError(null), 4000);
-      return;
-    }
-
-    const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
-    const localPreviewUrl = URL.createObjectURL(file);
-    setChatAttachments(prev => [
-      ...prev,
-      {
-        id: tempId,
-        type: 'image',
-        url: localPreviewUrl,
-        fileName: file.name,
-        fileSize: file.size,
-        mimeType: file.type,
-        uploadStatus: 'uploading'
-      }
-    ]);
-
-    uploadChatAttachment(activeTicket.id, file)
-      .then(res => {
-        if (res.success && res.attachment) {
-          setChatAttachments(prev =>
-            prev.map(a => (a.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : a))
-          );
-          toast.info(`Foto "${file.name}" terunggah & siap dikirim.`, 'Lampiran Ditambahkan');
-        } else {
-          setChatAttachments(prev =>
-            prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: res.error } : a))
-          );
-          toast.error(res.error || `Gagal mengunggah "${file.name}".`, 'Upload Gagal');
-        }
-      })
-      .catch(() => {
-        setChatAttachments(prev =>
-          prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: 'Upload gagal' } : a))
-        );
-        toast.error(`Gagal mengunggah "${file.name}".`, 'Upload Gagal');
-      });
-  };
-
   const handleChatFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach(attachChatFile);
+    Array.from(files).forEach(file => {
+      const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+      if (!validTypes.includes(file.type)) {
+        const msg = 'Format foto harus JPG, JPEG, PNG, atau WebP.';
+        setChatError(msg);
+        toast.error(msg, 'Format Tidak Didukung');
+        setTimeout(() => setChatError(null), 4000);
+        return;
+      }
+
+      if (file.size > 5 * 1024 * 1024) {
+        const msg = `Ukuran file "${file.name}" melebihi batas 5MB.`;
+        setChatError(msg);
+        toast.error(msg, 'File Terlalu Besar');
+        setTimeout(() => setChatError(null), 4000);
+        return;
+      }
+
+      const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
+      const localPreviewUrl = URL.createObjectURL(file);
+      setChatAttachments(prev => [
+        ...prev,
+        {
+          id: tempId,
+          type: 'image',
+          url: localPreviewUrl,
+          fileName: file.name,
+          fileSize: file.size,
+          mimeType: file.type,
+          uploadStatus: 'uploading'
+        }
+      ]);
+
+      uploadChatAttachment(activeTicket.id, file)
+        .then(res => {
+          if (res.success && res.attachment) {
+            setChatAttachments(prev =>
+              prev.map(a => (a.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : a))
+            );
+            toast.info(`Foto "${file.name}" terunggah & siap dikirim.`, 'Lampiran Ditambahkan');
+          } else {
+            setChatAttachments(prev =>
+              prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: res.error } : a))
+            );
+            toast.error(res.error || `Gagal mengunggah "${file.name}".`, 'Upload Gagal');
+          }
+        })
+        .catch(() => {
+          setChatAttachments(prev =>
+            prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: 'Upload gagal' } : a))
+          );
+          toast.error(`Gagal mengunggah "${file.name}".`, 'Upload Gagal');
+        });
+    });
 
     if (chatFileInputRef.current) {
       chatFileInputRef.current.value = '';
@@ -1643,6 +1641,14 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     onBack();
   };
 
+  // -------------------------------------------------------------
+  // HISTORY PROGRESS REPORTS LIST (COLLAPSIBLE VERSION TIMELINE)
+  // -------------------------------------------------------------
+  const progressHistoryEntries = useMemo(
+    () => buildTimelineEntriesFromTicket(activeTicket),
+    [activeTicket]
+  );
+
   const customerContacts = useMemo(() => extractCustomerContacts(activeTicket), [activeTicket]);
   const locationExtraMeta = useMemo(() => extractLocationExtraMeta(activeTicket), [activeTicket]);
   const startTimeDisplay = useMemo(
@@ -1831,6 +1837,16 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <CompactSyncIndicator
+              compact
+              testId="fullview-compact-sync-indicator"
+              onClick={
+                failedCount > 0 || (pendingCount > 0 && isOnline)
+                  ? () => void (failedCount > 0 ? retryFailed() : syncNow('manual'))
+                  : undefined
+              }
+            />
+
             <div className="relative">
               <button
                 type="button"
@@ -2782,6 +2798,54 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               </details>
             </>
           )}
+
+          {/* ============================================================ */}
+          {/* BOTTOM SECTION: HISTORY REPORT WO (READ-ONLY)                */}
+          {/* ============================================================ */}
+          <section
+            ref={historySectionRef}
+            data-testid="history-report-wo-section"
+            className="mj-enterprise-card rounded-2xl overflow-hidden"
+          >
+            <button
+              type="button"
+              onClick={() => setShowHistorySection(prev => !prev)}
+              className="w-full p-4 flex items-center justify-between gap-2 cursor-pointer select-none text-left"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                  <History className="w-3.5 h-3.5" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                    History Report WO
+                  </h2>
+                  <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
+                    Riwayat pengiriman status laporan &amp; aktivitas WO (read-only)
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] border border-[var(--theme-border)] dark:border-[#4B386B]">
+                  {progressHistoryEntries.length} Versi
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 ${
+                    showHistorySection ? 'rotate-180' : ''
+                  }`}
+                />
+              </div>
+            </button>
+
+            {showHistorySection && (
+              <div className="px-3.5 sm:px-4 pb-4 pt-3 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                <HistoryReportTimeline
+                  entries={progressHistoryEntries}
+                  contextKey={activeTicket.id}
+                />
+              </div>
+            )}
+          </section>
         </div>
       </main>
 
@@ -3235,7 +3299,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         onActivateChat={() => setIsChatActive(true)}
         onSelectCategory={handleChatCategorySelect}
         onFileSelect={handleChatFileSelect}
-        onAttachFile={attachChatFile}
         onRemoveAttachment={handleRemoveAttachment}
         onSendMessage={handleSendChatMessage}
         onZoomImage={url => setLightboxState({ url })}
@@ -3327,7 +3390,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           woNumber={activeTicket.woNumber}
           technicianName={currentUser.name || activeTicket.installerName || 'Teknisi'}
           customerName={activeTicket.customerName}
-          customerId={activeTicket.customerId || activeTicket.idCustomer || ''}
           onConfirmPhoto={handleConfirmCameraCapture}
         />
       )}
@@ -3345,32 +3407,26 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       )}
 
       {/* Barcode / QR Scanner Modal for ONT & Wi-Fi Device SN */}
-      {showBarcodeScannerModal && (
-        <Suspense fallback={null}>
-          <BarcodeScannerModal
-            isOpen={showBarcodeScannerModal}
-            onClose={() => {
-              setShowBarcodeScannerModal(false);
-              setBarcodeScannerSlot(null);
-            }}
-            title={
-              barcodeScannerSlot
-                ? 'Scan Barcode SN & MAC ONT (Slot 06)'
-                : 'Scan Barcode SN ONT / Perangkat Wi-Fi'
-            }
-            subtitle={
-              barcodeScannerSlot
-                ? 'Arahkan kamera barcode ke stiker SN & MAC ONT — otomatis mengisi SN dan foto bukti'
-                : 'Arahkan kamera ke stiker barcode atau QR Code Serial Number perangkat'
-            }
-            woNumber={activeTicket.woNumber}
-            technicianName={currentUser.name || activeTicket.installerName || 'Teknisi'}
-            customerId={activeTicket.customerId || activeTicket.idCustomer || ''}
-            initialSerialNumber={ontSerialNumber}
-            onConfirmSerialNumber={handleConfirmBarcodeSn}
-          />
-        </Suspense>
-      )}
+      <BarcodeScannerModal
+        isOpen={showBarcodeScannerModal}
+        onClose={() => {
+          setShowBarcodeScannerModal(false);
+          setBarcodeScannerSlot(null);
+        }}
+        title={
+          barcodeScannerSlot
+            ? 'Scan Barcode SN & MAC ONT (Slot 06)'
+            : 'Scan Barcode SN ONT / Perangkat Wi-Fi'
+        }
+        subtitle={
+          barcodeScannerSlot
+            ? 'Arahkan kamera barcode ke stiker SN & MAC ONT — otomatis mengisi SN dan foto bukti'
+            : 'Arahkan kamera ke stiker barcode atau QR Code Serial Number perangkat'
+        }
+        woNumber={activeTicket.woNumber}
+        initialSerialNumber={ontSerialNumber}
+        onConfirmSerialNumber={handleConfirmBarcodeSn}
+      />
 
       {/* Photo Lightbox Modal */}
       <PhotoLightboxModal

@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
-import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, User } from '../../types';
 import {
   formatAppointmentDateDisplay,
@@ -96,12 +95,12 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
     kpiSummary,
     isKpiLoading,
     isDataLoading,
+    globalSyncStatus,
     activeKpiDrilldown,
     setActiveKpiDrilldown,
     refreshDatabaseData
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
-  const { triggerRefresh } = useAnimation();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && tickets.length === 0));
 
@@ -142,14 +141,7 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
   const handleManualSync = async () => {
     setIsSyncing(true);
     try {
-      await triggerRefresh(
-        async () => {
-          await refreshDatabaseData();
-        },
-        'Refreshing Leader Progress...',
-        'Menyelaraskan progres tim lapangan dan status Work Order',
-        { mode: 'banner' }
-      );
+      await refreshDatabaseData();
     } finally {
       setIsSyncing(false);
     }
@@ -605,10 +597,21 @@ export const LeaderProgressDashboardView: React.FC<LeaderProgressDashboardViewPr
             className={`mj-btn-leader-neutral inline-flex items-center gap-1.5 px-3 py-2 text-xs text-[var(--theme-text-primary)] dark:text-purple-100 cursor-pointer ${
               isSyncing ? 'mj-btn-loading' : ''
             }`}
-            title="Muat ulang progres lapangan terbaru dari server"
+            title={`Sinkronkan progres lapangan terbaru dari server (${globalSyncStatus.label})`}
           >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isSyncing || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                  ? 'bg-amber-500 animate-ping'
+                  : globalSyncStatus.state === 'connected'
+                  ? 'bg-emerald-500 animate-pulse'
+                  : globalSyncStatus.state === 'polling'
+                  ? 'bg-amber-500'
+                  : 'bg-rose-500'
+              }`}
+            />
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#d0bcff] ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Memuat...' : 'Refresh Data'}</span>
+            <span>{isSyncing ? 'Sinkron...' : globalSyncStatus.label}</span>
           </button>
 
           <button

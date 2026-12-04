@@ -384,7 +384,8 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
     users,
     todayWIB,
     ticketActivities,
-    refreshActiveTickets
+    refreshActiveTickets,
+    lastSyncTime
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
   const { toast } = useToast();
@@ -1175,7 +1176,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
   const handleSyncLive = async () => {
     setIsSyncingMap(true);
     try {
-      await Promise.all([refreshActiveTickets({ userInitiated: true }), fetchLiveInstallers()]);
+      await Promise.all([refreshActiveTickets(), fetchLiveInstallers()]);
       toast.success('Data peta, Live GPS Teknisi & Work Order diperbarui dari server.', 'Sinkronisasi Peta');
     } catch {
       toast.error('Gagal memuat data terbaru dari server.', 'Sinkronisasi Gagal');
@@ -2460,7 +2461,7 @@ export const MonitoringMapsView: React.FC<MonitoringMapsViewProps> = ({
                   Status Legend
                 </span>
                 <span className="text-[9.5px] font-mono text-[var(--theme-text-muted)] dark:text-[#cabde8]">
-                  Live GIS
+                  {lastSyncTime ? `Sync ${formatJakartaTimeOnly(lastSyncTime)}` : 'Live GIS'}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-semibold text-[var(--theme-text-secondary)] dark:text-[#cabde8]">

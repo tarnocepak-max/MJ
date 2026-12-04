@@ -47,7 +47,7 @@ interface LeaderTechnicianManagementViewProps {
     username: string;
     phone: string;
     email?: string;
-  }) => Promise<{ success: boolean; error?: string }>;
+  }) => { success: boolean; error?: string };
 }
 
 type TechFilterType = 'all' | 'field' | 'standby' | 'issue' | 'full';
@@ -93,7 +93,6 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
   const [instUsername, setInstUsername] = useState('');
   const [instPhone, setInstPhone] = useState('');
   const [instEmail, setInstEmail] = useState('');
-  const [isRegisteringInstaller, setIsRegisteringInstaller] = useState(false);
 
   // Team Broadcast Sheet Modal State
   const [isBroadcastOpen, setIsBroadcastOpen] = useState(false);
@@ -261,34 +260,27 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
     return enrichedTechs;
   }, [enrichedTechs, broadcastAudience]);
 
-  const handleSubmitAddInstaller = async (e: React.FormEvent) => {
+  const handleSubmitAddInstaller = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isRegisteringInstaller) return;
     if (!instName.trim() || !instUsername.trim() || !instPhone.trim()) {
       toast.error('Nama lengkap, username login, dan nomor WhatsApp wajib diisi.', 'Data Belum Lengkap');
       return;
     }
-    setIsRegisteringInstaller(true);
-    try {
-      const res = await onRegisterInstaller({
-        name: instName.trim(),
-        username: instUsername.trim(),
-        phone: instPhone.trim(),
-        email: instEmail.trim() || undefined
-      });
-      if (res.success) {
-        setInstName('');
-        setInstUsername('');
-        setInstPhone('');
-        setInstEmail('');
-        setShowAddForm(false);
-      } else {
-        toast.error(res.error || 'Gagal mendaftarkan teknisi baru.', 'Pendaftaran Gagal');
-      }
-    } catch (err: any) {
-      toast.error(err?.message || 'Gagal mendaftarkan teknisi baru.', 'Pendaftaran Gagal');
-    } finally {
-      setIsRegisteringInstaller(false);
+    const res = onRegisterInstaller({
+      name: instName.trim(),
+      username: instUsername.trim(),
+      phone: instPhone.trim(),
+      email: instEmail.trim() || undefined
+    });
+    if (res.success) {
+      toast.success(`Teknisi ${instName.trim()} berhasil ditambahkan (aktivasi aman melalui token reset sandi / sandi kuat).`, 'Teknisi Terdaftar');
+      setInstName('');
+      setInstUsername('');
+      setInstPhone('');
+      setInstEmail('');
+      setShowAddForm(false);
+    } else {
+      toast.error(res.error || 'Gagal mendaftarkan teknisi baru.', 'Pendaftaran Gagal');
     }
   };
 
@@ -335,7 +327,7 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
             }`}
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
+            <span>Live Sync</span>
           </button>
 
           {isLeaderRole && (
@@ -447,11 +439,10 @@ export const LeaderTechnicianManagementView: React.FC<LeaderTechnicianManagement
             </button>
             <button
               type="submit"
-              disabled={isRegisteringInstaller}
-              className="mj-btn-leader-primary px-5 py-2 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="mj-btn-leader-primary px-5 py-2 text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>{isRegisteringInstaller ? 'Menyimpan...' : 'Simpan Akun Teknisi'}</span>
+              <span>Simpan Akun Teknisi</span>
             </button>
           </div>
         </form>

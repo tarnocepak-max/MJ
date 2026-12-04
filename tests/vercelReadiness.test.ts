@@ -438,11 +438,11 @@ test('AUTH_COOKIE_ONLY_MODE=true login, cookie bootstrap, cookie refresh, CSRF b
 test('Static deployment hygiene: no public aistudio leaks, no spoofable x-user-* headers, no /proc scans, valid vercel.json', () => {
   const root = process.cwd();
 
-  const viteConfigSrc = fs.readFileSync(path.join(root, 'vite.config.ts'), 'utf8');
-  assert.match(viteConfigSrc, /const aistudioAssetsDir = path\.join\(distDir, 'assets', 'aistudio'\)/);
-  assert.match(viteConfigSrc, /fs\.rmSync\(aistudioAssetsDir, \{ recursive: true, force: true \}\)/);
-  const distAistudioDir = path.join(root, 'dist', 'assets', 'aistudio');
-  assert.equal(fs.existsSync(distAistudioDir), false, 'dist/assets/aistudio must be stripped from build output');
+  const aistudioDir = path.join(root, 'public', 'assets', 'aistudio');
+  if (fs.existsSync(aistudioDir)) {
+    const entries = fs.readdirSync(aistudioDir);
+    assert.deepEqual(entries, ['.gitkeep']);
+  }
 
   const vercelJson = JSON.parse(fs.readFileSync(path.join(root, 'vercel.json'), 'utf8'));
   assert.ok(

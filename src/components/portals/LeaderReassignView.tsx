@@ -189,8 +189,8 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
   installers,
   auditFeed,
   isLeaderRole,
-  databaseStatus: _databaseStatus,
-  syncStatus: _syncStatus,
+  databaseStatus,
+  syncStatus,
   quotaUtilizationPct,
   totalMaxSlots,
   summaryMetrics,
@@ -731,8 +731,11 @@ export const LeaderReassignView: React.FC<LeaderReassignViewProps> = ({
                 <span className="px-2.5 py-0.5 rounded-md bg-[var(--theme-primary-soft)] dark:bg-[#35105E] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] text-[10.5px] font-extrabold uppercase tracking-wider">
                   CLUSTER DISPATCH CONTROL
                 </span>
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
-                  <span>{todayAppointmentDisplay}</span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#218A63] dark:text-emerald-300">
+                  <RefreshCw className={`w-3 h-3 ${syncStatus === 'SYNCING' ? 'animate-spin' : ''}`} />
+                  <span>
+                    {databaseStatus === 'connected' ? 'Live Sync Active' : 'Mode Offline'} · {todayAppointmentDisplay}
+                  </span>
                 </span>
               </div>
 

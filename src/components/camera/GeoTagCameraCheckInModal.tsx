@@ -30,7 +30,6 @@ import {
   acquireCurrentDeviceGps,
   applyGeoTagWatermarkToCanvas,
   buildGpsSnapshotFromCoords,
-  buildWatermarkLines,
   queryLocationPermissionStatus
 } from '../../services/geolocationService.ts';
 import {
@@ -40,12 +39,10 @@ import {
   getTicketRegisteredCoordinates,
   isValidCoordinatePair
 } from '../../services/mapsService.ts';
-import { resolveAreaFromCoordinates } from '../../services/reverseGeocodeService.ts';
 import { formatJakartaTimeOnly } from '../../services/workSessionService.ts';
 import { WorkOrderAddressBlock } from '../portals/WorkOrderAddressBlock';
 import { formatWorkOrderAddress } from '../../utils/addressFormatter.ts';
 import { useModalLayer } from '../../hooks/useModalLayer';
-import { drawVideoWysiwygFrame } from '../../utils/cameraCrop.ts';
 
 interface GeoTagCameraCheckInModalProps {
   isOpen: boolean;
@@ -70,7 +67,6 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
   const { toast } = useToast();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const viewportRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const watchIdRef = useRef<number | null>(null);
 
@@ -91,10 +87,6 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
   const [gpsSnapshot, setGpsSnapshot] = useState<GpsPositionSnapshot | null>(null);
   const [gpsErrorMsg, setGpsErrorMsg] = useState<string>('');
   const [isRefreshingGps, setIsRefreshingGps] = useState<boolean>(false);
-  const [areaInfo, setAreaInfo] = useState<{ kecamatan: string; daerah: string }>({
-    kecamatan: '-',
-    daerah: '-'
-  });
   const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
 
   const [capturedPhoto, setCapturedPhoto] = useState<{
@@ -328,23 +320,6 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
     };
   }, [isOpen, facingMode, startCamera, startGpsTracking, stopCameraStream, stopGpsWatch]);
 
-  useEffect(() => {
-    if (!isOpen || !gpsSnapshot || !isValidCoordinatePair(gpsSnapshot.latitude, gpsSnapshot.longitude)) {
-      return;
-    }
-    let cancelled = false;
-    resolveAreaFromCoordinates(gpsSnapshot.latitude, gpsSnapshot.longitude).then(res => {
-      if (cancelled) return;
-      setAreaInfo({
-        kecamatan: res.kecamatan || '-',
-        daerah: res.daerah || '-'
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, gpsSnapshot?.latitude, gpsSnapshot?.longitude]);
-
   const handleToggleTorch = async () => {
     const track = streamRef.current?.getVideoTracks()[0];
     if (!track || !torchSupported) {
@@ -409,28 +384,36 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
       }
     }
 
+    const srcW = video.videoWidth;
+    const srcH = video.videoHeight;
     const zoomNumeric = parseFloat(zoomMode.replace('x', ''));
-    const digitalZoom =
-      !hardwareZoomRange && zoomNumeric === 2
-        ? 1.35
-        : !hardwareZoomRange && zoomNumeric === 3
-        ? 1.7
-        : !hardwareZoomRange && zoomNumeric === 1
-        ? 1.03
-        : 1;
+    const cropFactor = !hardwareZoomRange && zoomNumeric > 1 ? zoomNumeric : 1;
+    const cropW = srcW / cropFactor;
+    const cropH = srcH / cropFactor;
+    const cropX = (srcW - cropW) / 2;
+    const cropY = (srcH - cropH) / 2;
 
-    const frame = drawVideoWysiwygFrame({
-      video,
-      viewportEl: viewportRef.current,
-      digitalZoomScale: digitalZoom,
-      mirrorHorizontal: facingMode === 'user',
-      maxEdge: 1600
-    });
-    if (!frame) return;
+    const maxEdge = 1600;
+    const scale = Math.min(1, maxEdge / Math.max(cropW, cropH));
+    const outW = Math.max(320, Math.round(cropW * scale));
+    const outH = Math.max(240, Math.round(cropH * scale));
 
-    const cleanCanvas = frame.canvas;
-    const outW = frame.width;
-    const outH = frame.height;
+    const cleanCanvas = document.createElement('canvas');
+    cleanCanvas.width = outW;
+    cleanCanvas.height = outH;
+    const ctx = cleanCanvas.getContext('2d');
+    if (!ctx) return;
+
+    if (facingMode === 'user') {
+      ctx.save();
+      ctx.translate(outW, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+      ctx.restore();
+    } else {
+      ctx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+    }
+
     const capturedAtIso = new Date().toISOString();
     const cleanDataUrl = cleanCanvas.toDataURL('image/jpeg', 0.88);
 
@@ -445,9 +428,6 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
         slotTitle: 'Check-In Foto Rumah Pelanggan',
         technicianName: currentUser?.name || 'Teknisi',
         customerName: ticket.customerName,
-        customerId: ticket.customerId || ticket.idCustomer,
-        kecamatan: areaInfo.kecamatan,
-        daerah: areaInfo.daerah,
         capturedAtIso,
         latitude: finalGps?.latitude,
         longitude: finalGps?.longitude,
@@ -644,31 +624,16 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
       ? 'scale-100'
       : 'scale-[1.03]';
 
-  const liveWatermarkLines = buildWatermarkLines({
-    woNumber: ticket.woNumber,
-    slotTitle: 'Check-In Foto Rumah Pelanggan',
-    technicianName: currentUser?.name || 'Teknisi',
-    customerName: ticket.customerName,
-    customerId: ticket.customerId || ticket.idCustomer,
-    kecamatan: areaInfo.kecamatan,
-    daerah: areaInfo.daerah,
-    capturedAtIso: capturedPhoto?.capturedAtIso || nowIso,
-    latitude: activeGps?.latitude,
-    longitude: activeGps?.longitude,
-    accuracyMeters: activeGps?.accuracyMeters,
-    geotagStatus: activeGps?.geotagStatus
-  });
-
   return (
     <div
       style={{ zIndex: cameraZ }}
-      className="fixed inset-0 h-[100dvh] w-full bg-[var(--theme-bg)] dark:bg-[#0B0F1A] text-[var(--theme-text-primary)] dark:text-slate-100 flex flex-col overflow-hidden select-none"
+      className="fixed inset-0 bg-[#141121] text-[#e6dff7] flex flex-col overflow-hidden select-none"
       role="dialog"
       aria-modal="true"
       aria-label={`Check-In Foto Rumah WO ${ticket.woNumber}`}
     >
       {/* 1. FULLSCREEN LIVE CAMERA VIEWPORT + AMBIENT HUD LAYERS */}
-      <div ref={viewportRef} className="relative flex-1 w-full h-full overflow-hidden flex flex-col justify-between bg-black">
+      <div className="relative flex-1 w-full h-full overflow-hidden flex flex-col justify-between bg-[#0f0c1c]">
         {/* Live Camera Video or Captured Image Preview */}
         {!capturedPhoto ? (
           <video
@@ -684,18 +649,18 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
           <img
             src={capturedPhoto.watermarkedDataUrl}
             alt="Preview Foto Rumah Check-In"
-            className="absolute inset-0 w-full h-full object-contain bg-black"
+            className="absolute inset-0 w-full h-full object-contain bg-[#0f0c1c]"
           />
         )}
 
-        {/* Ambient High-Contrast Edge Scrims */}
+        {/* Ambient Cyberpunk Shadow Scrims (High Contrast HUD Readability) */}
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-56 bg-gradient-to-b from-slate-950/75 via-slate-950/25 to-transparent pointer-events-none"
+          className="absolute inset-x-0 top-0 h-56 bg-gradient-to-b from-[#141121]/85 via-[#141121]/35 to-transparent pointer-events-none"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-slate-950/85 via-slate-950/45 to-transparent pointer-events-none"
+          className="absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-[#141121] via-[#141121]/65 to-transparent pointer-events-none"
         />
 
         {/* Rule of Thirds Grid Overlay */}
@@ -706,14 +671,14 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
               showGrid ? 'opacity-60' : 'opacity-0'
             }`}
           >
-            <div className="border-r border-b border-white/20" />
-            <div className="border-r border-b border-white/20" />
-            <div className="border-b border-white/20" />
-            <div className="border-r border-b border-white/20" />
-            <div className="border-r border-b border-white/20" />
-            <div className="border-b border-white/20" />
-            <div className="border-r border-white/20" />
-            <div className="border-r border-white/20" />
+            <div className="border-r border-b border-[#d0bcff]/15" />
+            <div className="border-r border-b border-[#d0bcff]/15" />
+            <div className="border-b border-[#d0bcff]/15" />
+            <div className="border-r border-b border-[#d0bcff]/15" />
+            <div className="border-r border-b border-[#d0bcff]/15" />
+            <div className="border-b border-[#d0bcff]/15" />
+            <div className="border-r border-[#d0bcff]/15" />
+            <div className="border-r border-[#d0bcff]/15" />
             <div />
           </div>
         )}
@@ -725,25 +690,28 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
             className="absolute inset-0 flex items-center justify-center pointer-events-none px-6"
           >
             <div className="relative w-56 h-52 sm:w-64 sm:h-56 flex items-center justify-center">
-              <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-emerald-400 rounded-tl-sm shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
-              <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-emerald-400 rounded-tr-sm shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
-              <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-emerald-400 rounded-bl-sm shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
-              <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-emerald-400 rounded-br-sm shadow-[0_0_8px_rgba(16,185,129,0.5)]" />
+              {/* Mint Corner Brackets */}
+              <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-[#40efb7] rounded-tl-sm shadow-[0_0_8px_rgba(64,239,183,0.5)]" />
+              <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-[#40efb7] rounded-tr-sm shadow-[0_0_8px_rgba(64,239,183,0.5)]" />
+              <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-[#40efb7] rounded-bl-sm shadow-[0_0_8px_rgba(64,239,183,0.5)]" />
+              <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-[#40efb7] rounded-br-sm shadow-[0_0_8px_rgba(64,239,183,0.5)]" />
 
-              <div className="w-12 h-12 rounded-full border border-white/45 flex items-center justify-center">
-                <div className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" />
+              {/* Center Crosshair Target */}
+              <div className="w-12 h-12 rounded-full border border-[#d0bcff]/45 flex items-center justify-center">
+                <div className="w-2 h-2 rounded-full bg-[#40efb7] shadow-[0_0_10px_#40efb7]" />
               </div>
 
-              <div className="absolute -top-8 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-950/75 backdrop-blur-md border border-white/15">
-                <Crosshair className="w-3 h-3 text-emerald-400 shrink-0" />
-                <span className="font-mono text-[10px] font-semibold tracking-wider text-white uppercase">
+              {/* Live AR Target Readout */}
+              <div className="absolute -top-8 flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#0f0c1c]/75 backdrop-blur-md border border-white/10">
+                <Crosshair className="w-3 h-3 text-[#40efb7] shrink-0" />
+                <span className="font-mono text-[10px] font-semibold tracking-wider text-[#e6dff7] uppercase">
                   {checkGpsLocked && activeGps
                     ? `FOKUS RUMAH • ±${Math.round(activeGps.accuracyMeters)}m`
                     : 'FOKUS RUMAH & PAGAR'}
                 </span>
               </div>
 
-              <div className="absolute -bottom-7 flex items-center justify-between w-full px-1 font-mono text-[10px] text-slate-200">
+              <div className="absolute -bottom-7 flex items-center justify-between w-full px-1 font-mono text-[10px] text-[#d0bcff]/85">
                 <span>
                   DIST:{' '}
                   {distanceToRegisteredMeters !== null
@@ -763,36 +731,36 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
 
         {/* Camera Loading / Error State (Zero Gallery Bypass) */}
         {!capturedPhoto && cameraState !== 'ready' && (
-          <div className="absolute inset-0 bg-[var(--theme-bg)]/95 dark:bg-[#0B0F1A]/95 flex flex-col items-center justify-center p-6 text-center z-10 space-y-3.5">
+          <div className="absolute inset-0 bg-[#141121]/95 flex flex-col items-center justify-center p-6 text-center z-10 space-y-3.5">
             {cameraState === 'initializing' ? (
               <>
-                <div className="w-14 h-14 rounded-2xl bg-[var(--theme-surface)] dark:bg-[#161D2E] border border-[var(--theme-border-strong)] dark:border-white/15 flex items-center justify-center shadow-lg">
-                  <Loader2 className="w-7 h-7 text-[var(--theme-primary)] dark:text-cyan-400 animate-spin" />
+                <div className="w-14 h-14 rounded-2xl bg-[#2b2839] border border-[#d0bcff]/25 flex items-center justify-center shadow-lg">
+                  <Loader2 className="w-7 h-7 text-[#d0bcff] animate-spin" />
                 </div>
                 <div className="space-y-1">
-                  <p className="font-display text-sm font-semibold text-[var(--theme-text-primary)] dark:text-white">
+                  <p className="font-display text-sm font-semibold text-[#e6dff7]">
                     Membuka Kamera Hardware Langsung...
                   </p>
-                  <p className="text-[11px] font-mono text-[var(--theme-text-secondary)] dark:text-slate-300">
+                  <p className="text-[11px] font-mono text-[#cbc3d7]">
                     MoraJaws LiveSecure™ Anti-Galeri Verification
                   </p>
                 </div>
               </>
             ) : (
               <>
-                <div className="w-14 h-14 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-600 dark:text-rose-300 flex items-center justify-center">
+                <div className="w-14 h-14 rounded-2xl bg-[#93000a]/40 border border-[#ffb4ab]/40 text-[#ffb4ab] flex items-center justify-center">
                   <TriangleAlert className="w-7 h-7" />
                 </div>
                 <div className="max-w-xs space-y-1.5">
-                  <div className="font-display font-bold text-base text-[var(--theme-text-primary)] dark:text-white">
+                  <div className="font-display font-bold text-base text-[#e6dff7]">
                     Kamera Langsung Diperlukan
                   </div>
-                  <p className="text-xs text-rose-700 dark:text-rose-200 leading-relaxed">{cameraErrorMsg}</p>
+                  <p className="text-xs text-[#ffdad6] leading-relaxed">{cameraErrorMsg}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => startCamera(facingMode)}
-                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg active:scale-95 transition-transform"
+                  className="px-4 py-2.5 rounded-xl bg-[#d0bcff] hover:bg-[#e9ddff] text-[#3c0091] text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg active:scale-95 transition-transform"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Coba Buka Kamera Lagi</span>
@@ -811,38 +779,38 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
               onClick={onClose}
               disabled={isSubmitting}
               aria-label="Kembali"
-              className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-[var(--theme-surface)]/90 dark:bg-[#161D2E]/85 backdrop-blur-xl border border-[var(--theme-border-strong)] dark:border-white/15 flex items-center justify-center text-[var(--theme-text-primary)] dark:text-slate-100 shadow-md active:scale-95 transition-transform shrink-0 cursor-pointer disabled:opacity-50"
+              className="w-11 h-11 rounded-full bg-[#2b2839]/80 backdrop-blur-xl border border-white/10 flex items-center justify-center text-[#e6dff7] shadow-md active:scale-95 transition-transform shrink-0 cursor-pointer disabled:opacity-50"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
 
             {/* Customer & WO Core Metadata Card */}
-            <div className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-[var(--theme-surface)]/90 dark:bg-[#161D2E]/85 backdrop-blur-xl border border-[var(--theme-border-strong)] dark:border-white/15 flex flex-col justify-center shadow-md">
+            <div className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-[#2b2839]/80 backdrop-blur-xl border border-white/10 flex flex-col justify-center shadow-md">
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.75)] shrink-0" />
-                <span className="font-mono text-[11.5px] text-[var(--theme-primary-deep)] dark:text-violet-300 font-bold tracking-wider truncate">
+                <span className="w-2 h-2 rounded-full bg-[#40efb7] shadow-[0_0_6px_#40efb7] shrink-0" />
+                <span className="font-mono text-[11.5px] text-[#d0bcff] font-bold tracking-wider truncate">
                   {ticket.woNumber}
                 </span>
               </div>
-              <p className="font-display text-[15px] sm:text-[16px] font-semibold text-[var(--theme-text-primary)] dark:text-white leading-tight truncate">
+              <p className="font-display text-[16px] sm:text-[17px] font-semibold text-[#e6dff7] leading-tight truncate">
                 {ticket.customerName || 'Pelanggan'}
               </p>
-              <span className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 truncate">
+              <span className="text-[11px] text-[#cbc3d7] truncate">
                 {ticket.ticketCategory || ticket.appointmentType || 'FTTH'} • {headerLocationLabel}
               </span>
             </div>
 
             {/* Header Actions: Flash, Grid & SOP Help */}
-            <div className="flex items-center gap-1 bg-[var(--theme-surface)]/90 dark:bg-[#161D2E]/85 backdrop-blur-xl border border-[var(--theme-border-strong)] dark:border-white/15 p-1 rounded-full shadow-md shrink-0">
+            <div className="flex items-center gap-1 bg-[#2b2839]/80 backdrop-blur-xl border border-white/10 p-1 rounded-full shadow-md shrink-0">
               <button
                 type="button"
                 onClick={handleToggleTorch}
                 title={torchSupported ? 'Toggle Lampu Flash' : 'Flash Kamera'}
                 aria-label="Toggle Flash"
-                className={`w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                className={`w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
                   torchEnabled
-                    ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
-                    : 'text-[var(--theme-text-primary)] dark:text-slate-100 hover:text-[var(--theme-primary)]'
+                    ? 'bg-[#40efb7]/20 text-[#40efb7]'
+                    : 'text-[#e6dff7] hover:text-[#40efb7]'
                 }`}
               >
                 <Zap className="w-4 h-4" />
@@ -852,10 +820,10 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                 onClick={() => setShowGrid(v => !v)}
                 title="Garis Bantu Komposisi (Rule of Thirds)"
                 aria-label="Toggle Grid"
-                className={`w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                className={`w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
                   showGrid
-                    ? 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:text-violet-300'
-                    : 'text-[var(--theme-text-secondary)] dark:text-slate-300 hover:text-[var(--theme-text-primary)]'
+                    ? 'bg-[#d0bcff]/20 text-[#d0bcff]'
+                    : 'text-[#cbc3d7] hover:text-[#e6dff7]'
                 }`}
               >
                 <Grid3x3 className="w-4 h-4" />
@@ -865,10 +833,10 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                 onClick={() => setShowHelpTip(v => !v)}
                 title="Panduan SOP Foto Rumah"
                 aria-label="Panduan SOP"
-                className={`w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
+                className={`w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition-all cursor-pointer ${
                   showHelpTip
-                    ? 'bg-[var(--theme-primary)] text-white'
-                    : 'text-[var(--theme-text-secondary)] dark:text-slate-300 hover:text-[var(--theme-text-primary)]'
+                    ? 'bg-[#d0bcff] text-[#3c0091]'
+                    : 'text-[#cbc3d7] hover:text-[#e6dff7]'
                 }`}
               >
                 <HelpCircle className="w-4 h-4" />
@@ -882,30 +850,28 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
             <button
               type="button"
               onClick={() => setIsNotesSheetOpen(true)}
-              aria-label="Buka Panel Telemetry GPS dan Catatan"
-              className="min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[var(--theme-surface)]/90 dark:bg-[#111827]/85 backdrop-blur-lg border border-[var(--theme-border-strong)] dark:border-white/15 shadow-sm hover:bg-[var(--theme-surface-soft)] dark:hover:bg-slate-800 transition-colors cursor-pointer min-w-0"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#0f0c1c]/82 backdrop-blur-lg border border-white/10 shadow-sm hover:bg-[#2b2839] transition-colors cursor-pointer min-w-0"
             >
               <span className={`w-2 h-2 rounded-full shrink-0 ${gpsChipMeta.dotCls}`} />
-              <span className="font-mono text-[10px] font-semibold tracking-wider truncate text-[var(--theme-text-primary)] dark:text-slate-100">
+              <span className={`font-mono text-[10px] font-semibold tracking-wider truncate ${gpsChipMeta.textCls}`}>
                 {gpsChipMeta.label}
               </span>
-              <span className="text-[var(--theme-text-secondary)] dark:text-slate-300 font-mono text-[10px] shrink-0">
+              <span className="text-[#cbc3d7] font-mono text-[10px] shrink-0">
                 {gpsChipMeta.accuracyLabel}
               </span>
-              <span className="text-[var(--theme-border-strong)] dark:text-white/30 font-mono text-[10px]">|</span>
-              <span className="font-mono text-[10px] text-[var(--theme-text-primary)] dark:text-slate-200 shrink-0">{currentTimeWib}</span>
-              <ChevronDown className="w-3.5 h-3.5 text-[var(--theme-text-secondary)] dark:text-slate-300 shrink-0" />
+              <span className="text-[#cbc3d7]/40 font-mono text-[10px]">|</span>
+              <span className="font-mono text-[10px] text-[#e6dff7] shrink-0">{currentTimeWib}</span>
+              <ChevronDown className="w-3.5 h-3.5 text-[#cbc3d7] shrink-0" />
             </button>
 
             {/* Right Chip: SOP Validation Pill */}
             <button
               type="button"
               onClick={() => setIsNotesSheetOpen(true)}
-              aria-label="Status Kelengkapan SOP Check-In"
-              className={`min-h-[36px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-full backdrop-blur-lg border shadow-sm shrink-0 cursor-pointer transition-colors ${
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full backdrop-blur-lg border shadow-sm shrink-0 cursor-pointer transition-colors ${
                 sopPassedCount === 3
-                  ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
-                  : 'bg-amber-500/20 border-amber-500/45 text-amber-900 dark:text-amber-300'
+                  ? 'bg-[#00d29c]/20 border-[#40efb7]/35 text-[#40efb7]'
+                  : 'bg-amber-500/20 border-amber-400/35 text-amber-300'
               }`}
             >
               <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
@@ -915,11 +881,11 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
             </button>
           </div>
 
-          {/* Anti-Gallery LiveSecure Watermark Stamp */}
+          {/* Anti-Gallery LiveSecure Watermark Stamp (Aligned cleanly without colliding) */}
           <div className="flex justify-end pointer-events-none">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/75 backdrop-blur-md border border-white/15 shadow-sm">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-              <span className="font-mono text-[9.5px] text-emerald-300 tracking-widest uppercase">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0f0c1c]/75 backdrop-blur-md border border-white/10 shadow-sm">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#40efb7] animate-ping" />
+              <span className="font-mono text-[9.5px] text-[#40efb7] tracking-widest uppercase">
                 MoraJaws LiveSecure™ • Anti-Galeri
               </span>
             </div>
@@ -927,19 +893,19 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
 
           {/* Inline SOP Guide Popover */}
           {showHelpTip && (
-            <div className="rounded-2xl bg-[var(--theme-surface)]/95 dark:bg-[#161D2E]/95 backdrop-blur-xl border border-[var(--theme-primary-border)] dark:border-white/15 px-3.5 py-2.5 text-[11px] text-[var(--theme-text-primary)] dark:text-slate-100 flex items-start justify-between gap-3 shadow-xl">
+            <div className="rounded-2xl bg-[#211d2e]/95 backdrop-blur-xl border border-[#d0bcff]/30 px-3.5 py-2.5 text-[11px] text-[#e6dff7] flex items-start justify-between gap-3 shadow-xl">
               <div className="space-y-1">
-                <div className="font-display font-bold text-xs text-[var(--theme-text-primary)] dark:text-white">
+                <div className="font-display font-bold text-xs text-[#e6dff7]">
                   Panduan Check-In Foto Rumah GPS
                 </div>
-                <p className="text-[var(--theme-text-secondary)] dark:text-slate-300 leading-relaxed">
+                <p className="text-[#cbc3d7] leading-relaxed">
                   Ambil foto tampak depan rumah/pagar pelanggan menggunakan kamera langsung. Upload galeri diblokir otomatis demi validasi GPS &amp; anti-spoof. Setelah konfirmasi, foto rumah, koordinat GPS, dan waktu Check-In langsung tersinkron ke Dispatch.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowHelpTip(false)}
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center text-[var(--theme-text-secondary)] dark:text-slate-300 hover:text-[var(--theme-text-primary)] dark:hover:text-white cursor-pointer shrink-0"
+                className="p-1 text-[#cbc3d7] hover:text-white cursor-pointer shrink-0"
                 aria-label="Tutup panduan"
               >
                 <X className="w-4 h-4" />
@@ -951,32 +917,12 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
         {/* Middle Spacer */}
         <div className="flex-1 pointer-events-none" />
 
-        {/* Live Shared Watermark Strip (viewfinder only) */}
-        {!capturedPhoto && cameraState === 'ready' && (
-          <div
-            data-testid="checkin-live-watermark-overlay"
-            className="relative z-10 mx-3.5 mb-2 px-3 py-2 rounded-xl bg-[#0B1222]/85 backdrop-blur-md border border-white/15 pointer-events-none"
-          >
-            <div className="font-mono text-[9.5px] sm:text-[10.5px] font-semibold leading-snug space-y-0.5">
-              {liveWatermarkLines.map((line, idx) => (
-                <div
-                  key={idx}
-                  style={{ color: line.color }}
-                  className={`truncate ${line.dividerBefore ? 'mt-1 pt-1 border-t border-white/20' : ''}`}
-                >
-                  {line.text}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* 4. ERGONOMIC BOTTOM CAMERA CONTROLS (Thumb Arc) */}
         <div className="relative z-20 flex flex-col items-center gap-3 px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           {!capturedPhoto ? (
             <>
               {/* Zoom Preset Pill Strip */}
-              <div className="flex items-center p-1 rounded-full bg-[var(--theme-surface)]/90 dark:bg-[#111827]/85 backdrop-blur-xl border border-[var(--theme-border-strong)] dark:border-white/15 shadow-lg">
+              <div className="flex items-center p-1 rounded-full bg-[#0f0c1c]/85 backdrop-blur-xl border border-white/10 shadow-lg">
                 {ZOOM_PRESETS.map(preset => {
                   const active = zoomMode === preset;
                   return (
@@ -985,11 +931,10 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                       type="button"
                       disabled={cameraState !== 'ready'}
                       onClick={() => handleSelectZoom(preset)}
-                      aria-label={`Zoom ${preset}`}
-                      className={`min-h-[36px] px-3 py-1 rounded-full font-mono text-[10.5px] transition-all cursor-pointer disabled:opacity-40 ${
+                      className={`px-3 py-1 rounded-full font-mono text-[10.5px] transition-all cursor-pointer disabled:opacity-40 ${
                         active
-                          ? 'bg-[var(--theme-primary)] text-white font-bold shadow-md'
-                          : 'text-[var(--theme-text-secondary)] dark:text-slate-300 hover:text-[var(--theme-text-primary)]'
+                          ? 'bg-[#d0bcff] text-[#3c0091] font-bold shadow-md'
+                          : 'text-[#cbc3d7] hover:text-[#e6dff7]'
                       }`}
                     >
                       {preset}
@@ -1004,28 +949,28 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                 <button
                   type="button"
                   onClick={() => setIsNotesSheetOpen(true)}
-                  aria-label="Buka Catatan Lapangan"
-                  className="relative flex flex-col items-center justify-center w-14 h-14 min-w-[44px] min-h-[44px] rounded-2xl bg-[var(--theme-surface)]/90 dark:bg-[#161D2E]/88 backdrop-blur-xl border border-[var(--theme-border-strong)] dark:border-white/15 shadow-md active:scale-95 transition-transform cursor-pointer"
+                  className="relative flex flex-col items-center justify-center w-14 h-14 rounded-2xl bg-[#2b2839]/85 backdrop-blur-xl border border-white/10 shadow-md active:scale-95 transition-transform cursor-pointer"
                 >
-                  <FileText className="w-5 h-5 text-[var(--theme-primary)] dark:text-violet-300" />
-                  <span className="font-mono text-[9.5px] text-[var(--theme-text-secondary)] dark:text-slate-300 mt-1">Catatan</span>
+                  <FileText className="w-5 h-5 text-[#d0bcff]" />
+                  <span className="font-mono text-[9.5px] text-[#cbc3d7] mt-1">Catatan</span>
                   <span
-                    className={`absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-[var(--theme-surface)] dark:border-[#0B0F1A] ${
-                      fieldNotes.trim() ? 'bg-emerald-400' : 'bg-[var(--theme-primary)]'
+                    className={`absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-[#141121] ${
+                      fieldNotes.trim() ? 'bg-[#40efb7]' : 'bg-[#d0bcff]'
                     }`}
                   />
                 </button>
 
-                {/* Center Shutter Button */}
+                {/* Center Shutter Button: Futuristic Concentric Core */}
                 <button
                   type="button"
                   onClick={handleCaptureShutter}
                   disabled={cameraState !== 'ready'}
                   aria-label="Ambil Foto Rumah Check-In"
-                  className="group relative flex items-center justify-center w-20 h-20 rounded-full bg-[var(--theme-surface)]/80 dark:bg-slate-800/75 backdrop-blur-xl shadow-xl active:scale-90 transition-transform disabled:opacity-45 cursor-pointer border border-[var(--theme-primary-border)] dark:border-white/20"
+                  className="group relative flex items-center justify-center w-20 h-20 rounded-full bg-[#363244]/65 backdrop-blur-xl shadow-[0_0_30px_rgba(208,188,255,0.3)] active:scale-90 transition-transform disabled:opacity-45 cursor-pointer"
                 >
-                  <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-[var(--theme-primary)] to-emerald-400 flex items-center justify-center shadow-lg group-hover:opacity-95">
-                    <Camera className="w-7 h-7 text-white" />
+                  <div className="absolute inset-1 rounded-full border-2 border-[#d0bcff]/55 group-hover:border-[#40efb7] transition-colors" />
+                  <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-[#d0bcff] to-[#40efb7] flex items-center justify-center shadow-lg group-hover:opacity-95">
+                    <Camera className="w-7 h-7 text-[#141121]" />
                   </div>
                 </button>
 
@@ -1033,25 +978,24 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                 <button
                   type="button"
                   onClick={() => setFacingMode(prev => (prev === 'environment' ? 'user' : 'environment'))}
-                  aria-label="Ganti Lensa Kamera"
-                  className="flex flex-col items-center justify-center w-14 h-14 min-w-[44px] min-h-[44px] rounded-2xl bg-[var(--theme-surface)]/90 dark:bg-[#161D2E]/88 backdrop-blur-xl border border-[var(--theme-border-strong)] dark:border-white/15 shadow-md active:scale-95 transition-transform text-[var(--theme-text-primary)] dark:text-slate-100 cursor-pointer"
+                  className="flex flex-col items-center justify-center w-14 h-14 rounded-2xl bg-[#2b2839]/85 backdrop-blur-xl border border-white/10 shadow-md active:scale-95 transition-transform text-[#e6dff7] cursor-pointer"
                 >
                   <SwitchCamera className="w-5 h-5" />
-                  <span className="font-mono text-[9.5px] text-[var(--theme-text-secondary)] dark:text-slate-300 mt-1">Lensa</span>
+                  <span className="font-mono text-[9.5px] text-[#cbc3d7] mt-1">Lensa</span>
                 </button>
               </div>
             </>
           ) : (
             /* Post-Capture Review & Production Check-In Confirmation Dock */
-            <div className="w-full max-w-md rounded-2xl bg-[var(--theme-surface)]/95 dark:bg-[#161D2E]/95 backdrop-blur-2xl border border-[var(--theme-border-strong)] dark:border-white/15 p-3.5 space-y-3 shadow-2xl">
+            <div className="w-full max-w-md rounded-2xl bg-[#2b2839]/92 backdrop-blur-2xl border border-white/15 p-3.5 space-y-3 shadow-2xl">
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2 min-w-0">
-                  <CheckCircle2 className="w-4.5 h-4.5 text-emerald-500 shrink-0" />
+                  <CheckCircle2 className="w-4.5 h-4.5 text-[#40efb7] shrink-0" />
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white truncate">
+                    <div className="text-xs font-bold text-[#e6dff7] truncate">
                       Foto Rumah Terambil (Kamera Langsung)
                     </div>
-                    <div className="font-mono text-[10px] text-[var(--theme-text-secondary)] dark:text-slate-300 truncate">
+                    <div className="font-mono text-[10px] text-[#cbc3d7] truncate">
                       {hasValidGps && activeGps
                         ? `${formatCoordinates(activeGps.latitude, activeGps.longitude)} • ±${Math.round(
                             activeGps.accuracyMeters
@@ -1066,7 +1010,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                     type="button"
                     onClick={() => setIsNotesSheetOpen(true)}
                     disabled={isSubmitting}
-                    className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 text-[11px] font-semibold text-[var(--theme-primary-deep)] dark:text-violet-200 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="px-2.5 py-1.5 rounded-lg bg-[#0f0c1c]/80 hover:bg-[#363244] border border-white/10 text-[11px] font-semibold text-[#d0bcff] flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     <span>{fieldNotes.trim() ? 'Edit Catatan' : 'Catatan'}</span>
@@ -1075,7 +1019,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                     type="button"
                     onClick={handleRetake}
                     disabled={isSubmitting}
-                    className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 text-[11px] font-bold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                     <span>Ulangi</span>
@@ -1084,13 +1028,13 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
               </div>
 
               {!hasValidGps && (
-                <div className="rounded-xl bg-amber-500/15 border border-amber-500/40 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-900 dark:text-amber-200">
+                <div className="rounded-xl bg-amber-500/15 border border-amber-400/35 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200">
                   <span className="truncate">GPS wajib terkunci sebelum konfirmasi check-in.</span>
                   <button
                     type="button"
                     onClick={handleRefreshGps}
                     disabled={isRefreshingGps}
-                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-mono text-[10px] font-bold text-amber-900 dark:text-amber-100 flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="px-2 py-1 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 font-mono text-[10px] font-bold text-amber-200 flex items-center gap-1 shrink-0 cursor-pointer"
                   >
                     <RefreshCw className={`w-3 h-3 ${isRefreshingGps ? 'animate-spin' : ''}`} />
                     <span>Kunci GPS</span>
@@ -1102,7 +1046,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                 type="button"
                 onClick={handleConfirmCheckIn}
                 disabled={!canConfirmCheckIn}
-                className="w-full min-h-[48px] rounded-xl bg-gradient-to-r from-[var(--theme-primary)] to-emerald-500 hover:opacity-95 disabled:opacity-45 disabled:cursor-not-allowed text-white font-display font-extrabold text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-all cursor-pointer"
+                className="w-full min-h-[46px] rounded-xl bg-gradient-to-r from-[#d0bcff] to-[#40efb7] hover:opacity-95 disabled:opacity-45 disabled:cursor-not-allowed text-[#141121] font-display font-extrabold text-xs tracking-wide uppercase flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] transition-all cursor-pointer"
               >
                 {isSubmitting ? (
                   <>
@@ -1124,11 +1068,11 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
           )}
 
           {/* Quick Safety SOP Micro-Audit Legend */}
-          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-slate-200 font-mono text-[10px] opacity-90 text-center">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[#cbc3d7] font-mono text-[10px] opacity-85 text-center">
             <span className="flex items-center gap-1">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  checkGeofenceOk ? 'bg-emerald-400' : 'bg-amber-400'
+                  checkGeofenceOk ? 'bg-[#40efb7]' : 'bg-amber-400'
                 }`}
               />
               {distanceToRegisteredMeters !== null
@@ -1141,7 +1085,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
             <span className="flex items-center gap-1">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  checkCameraOk ? 'bg-emerald-400' : 'bg-amber-400'
+                  checkCameraOk ? 'bg-[#40efb7]' : 'bg-amber-400'
                 }`}
               />
               {checkCameraOk ? 'Hardware Sensor Ready' : 'Menunggu Sensor Kamera'}
@@ -1160,7 +1104,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
         {/* Capture Toast Confirmation Notice */}
         <div
           aria-live="polite"
-          className={`fixed top-14 left-1/2 -translate-x-1/2 z-50 transition-all duration-300 pointer-events-none flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-500 text-white shadow-xl ${
+          className={`fixed top-14 left-1/2 -translate-x-1/2 z-50 transition-all duration-300 pointer-events-none flex items-center gap-2 px-4 py-2 rounded-full bg-[#00d29c] text-[#00543d] shadow-xl ${
             captureToastVisible ? 'translate-y-0 opacity-100' : '-translate-y-16 opacity-0'
           }`}
         >
@@ -1181,7 +1125,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
       )}
 
       <div
-        className={`fixed inset-x-0 bottom-0 z-50 transform transition-transform duration-300 ease-out flex flex-col bg-[var(--theme-surface)]/98 dark:bg-[#111827]/98 backdrop-blur-2xl rounded-t-3xl border-t border-[var(--theme-border-strong)] dark:border-white/15 shadow-2xl ${
+        className={`fixed inset-x-0 bottom-0 z-50 transform transition-transform duration-300 ease-out flex flex-col bg-[#2b2839]/96 backdrop-blur-2xl rounded-t-3xl border-t border-white/15 shadow-2xl ${
           isNotesSheetOpen ? 'translate-y-0' : 'translate-y-full pointer-events-none'
         }`}
         aria-hidden={!isNotesSheetOpen}
@@ -1193,7 +1137,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
           aria-label="Tutup panel catatan lapangan"
           className="w-full flex flex-col items-center pt-3 pb-2 cursor-pointer"
         >
-          <span className="w-10 h-1 rounded-full bg-[var(--theme-border-strong)] dark:bg-slate-600" />
+          <span className="w-10 h-1 rounded-full bg-[#494454]" />
         </button>
 
         {/* Sheet Content Container */}
@@ -1201,8 +1145,8 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
           {/* Header Row with Dismiss */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <MapPin className="w-5 h-5 text-emerald-500 shrink-0" />
-              <h3 className="font-display text-base font-semibold text-[var(--theme-text-primary)] dark:text-white truncate">
+              <MapPin className="w-5 h-5 text-[#40efb7] shrink-0" />
+              <h3 className="font-display text-base font-semibold text-[#e6dff7] truncate">
                 Catatan Lapangan &amp; Posisi ODP
               </h3>
             </div>
@@ -1210,24 +1154,24 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
               type="button"
               onClick={() => setIsNotesSheetOpen(false)}
               aria-label="Tutup"
-              className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-full bg-[var(--theme-surface-soft)] dark:bg-white/10 flex items-center justify-center text-[var(--theme-text-secondary)] dark:text-slate-300 hover:text-[var(--theme-text-primary)] dark:hover:text-white active:scale-95 cursor-pointer shrink-0"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 rounded-full bg-[#363244] flex items-center justify-center text-[#cbc3d7] hover:text-white active:scale-95 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
           {/* Telemetry Diagnostics Readout Box */}
-          <div className="p-3 rounded-xl bg-[var(--theme-bg-secondary)] dark:bg-[#0B0F1A]/90 border border-[var(--theme-border)] dark:border-white/10 flex flex-col gap-2.5">
+          <div className="p-3 rounded-xl bg-[#0f0c1c]/85 border border-white/10 flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] text-[var(--theme-primary-deep)] dark:text-violet-300 tracking-wider font-semibold uppercase">
+              <span className="font-mono text-[10px] text-[#d0bcff] tracking-wider font-semibold uppercase">
                 SENSOR TELEMETRY
               </span>
               <div className="flex items-center gap-1.5">
                 <span
                   className={`font-mono text-[10px] px-2 py-0.5 rounded-full font-semibold ${
                     hasValidGps
-                      ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/20'
-                      : 'text-amber-800 dark:text-amber-300 bg-amber-500/20'
+                      ? 'text-[#40efb7] bg-[#00d29c]/20'
+                      : 'text-amber-300 bg-amber-500/20'
                   }`}
                 >
                   {hasValidGps ? 'CHECK-IN VALID' : 'MENUNGGU GPS'}
@@ -1236,8 +1180,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                   type="button"
                   onClick={handleRefreshGps}
                   disabled={isRefreshingGps || Boolean(capturedPhoto)}
-                  aria-label="Refresh atau Kunci Ulang GPS"
-                  className="min-h-[36px] px-2.5 py-1 rounded-md bg-[var(--theme-surface)] dark:bg-white/10 hover:bg-[var(--theme-primary-soft)] dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 font-mono text-[10px] font-bold text-[var(--theme-text-primary)] dark:text-slate-100 flex items-center gap-1 cursor-pointer disabled:opacity-45"
+                  className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 border border-white/10 font-mono text-[10px] font-bold text-[#e6dff7] flex items-center gap-1 cursor-pointer disabled:opacity-45"
                 >
                   <RefreshCw className={`w-3 h-3 ${isRefreshingGps ? 'animate-spin' : ''}`} />
                   <span>{hasValidGps ? 'Lock Ulang' : 'Kunci GPS'}</span>
@@ -1245,20 +1188,20 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 text-[var(--theme-text-primary)] dark:text-slate-100">
+            <div className="grid grid-cols-2 gap-2.5 text-[#e6dff7]">
               <div className="flex flex-col">
-                <span className="text-[var(--theme-text-secondary)] dark:text-slate-400 font-mono text-[10px]">Latitude / Longitude</span>
-                <span className="font-mono text-xs text-[var(--theme-text-primary)] dark:text-slate-100 mt-0.5 tabular-nums">
+                <span className="text-[#cbc3d7] font-mono text-[10px]">Latitude / Longitude</span>
+                <span className="font-mono text-xs text-[#e6dff7] mt-0.5 tabular-nums">
                   {hasValidGps && activeGps
                     ? formatCoordinates(activeGps.latitude, activeGps.longitude)
                     : '—'}
                 </span>
               </div>
               <div className="flex flex-col">
-                <span className="text-[var(--theme-text-secondary)] dark:text-slate-400 font-mono text-[10px]">Radius Check-In</span>
+                <span className="text-[#cbc3d7] font-mono text-[10px]">Radius Check-In</span>
                 <span
                   className={`font-mono text-xs mt-0.5 tabular-nums ${
-                    checkGeofenceOk ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-300'
+                    checkGeofenceOk ? 'text-[#40efb7]' : 'text-amber-300'
                   }`}
                 >
                   {distanceToRegisteredMeters !== null
@@ -1269,16 +1212,16 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                 </span>
               </div>
               <div className="flex flex-col">
-                <span className="text-[var(--theme-text-secondary)] dark:text-slate-400 font-mono text-[10px]">Elevasi / Alt</span>
-                <span className="font-mono text-xs text-[var(--theme-text-primary)] dark:text-slate-100 mt-0.5 tabular-nums">
+                <span className="text-[#cbc3d7] font-mono text-[10px]">Elevasi / Alt</span>
+                <span className="font-mono text-xs text-[#e6dff7] mt-0.5 tabular-nums">
                   {typeof activeGps?.altitudeMeters === 'number'
                     ? `${activeGps.altitudeMeters.toFixed(1)} m ASL`
                     : 'N/A'}
                 </span>
               </div>
               <div className="flex flex-col">
-                <span className="text-[var(--theme-text-secondary)] dark:text-slate-400 font-mono text-[10px]">Akurasi &amp; Heading</span>
-                <span className="font-mono text-xs text-[var(--theme-text-primary)] dark:text-slate-100 mt-0.5 tabular-nums">
+                <span className="text-[#cbc3d7] font-mono text-[10px]">Akurasi &amp; Heading</span>
+                <span className="font-mono text-xs text-[#e6dff7] mt-0.5 tabular-nums">
                   {hasValidGps && activeGps
                     ? `±${Math.round(activeGps.accuracyMeters)}m${
                         typeof activeGps.headingDeg === 'number'
@@ -1290,7 +1233,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[var(--theme-border)] dark:border-white/10">
+            <div className="pt-2 border-t border-white/10">
               <WorkOrderAddressBlock
                 ticket={ticket}
                 variant="camera"
@@ -1300,31 +1243,31 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
             </div>
 
             {gpsErrorMsg && (
-              <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[11px] text-rose-800 dark:text-rose-200 flex items-center gap-1.5">
-                <TriangleAlert className="w-3.5 h-3.5 shrink-0 text-rose-500 dark:text-rose-300" />
+              <div className="rounded-lg bg-[#93000a]/60 border border-[#ffb4ab]/40 px-2.5 py-1.5 text-[11px] text-[#ffdad6] flex items-center gap-1.5">
+                <TriangleAlert className="w-3.5 h-3.5 shrink-0 text-[#ffb4ab]" />
                 <span className="leading-snug">{gpsErrorMsg}</span>
               </div>
             )}
 
             {/* 3-Step SOP Validation Breakdown */}
-            <div className="pt-2 border-t border-[var(--theme-border)] dark:border-white/10 space-y-1 text-[11px]">
+            <div className="pt-2 border-t border-white/10 space-y-1 text-[11px]">
               <div className="flex items-center gap-2">
                 <CheckCircle2
                   className={`w-3.5 h-3.5 shrink-0 ${
-                    checkCameraOk ? 'text-emerald-500 dark:text-emerald-400' : 'text-[var(--theme-text-muted)]'
+                    checkCameraOk ? 'text-[#40efb7]' : 'text-[#958ea0]'
                   }`}
                 />
-                <span className={checkCameraOk ? 'text-[var(--theme-text-primary)] dark:text-slate-100' : 'text-[var(--theme-text-muted)]'}>
+                <span className={checkCameraOk ? 'text-[#e6dff7]' : 'text-[#958ea0]'}>
                   Kamera Hardware Langsung Aktif (Anti-Galeri)
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 {checkGpsLocked ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500 dark:text-emerald-400" />
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#40efb7]" />
                 ) : (
-                  <Satellite className="w-3.5 h-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
+                  <Satellite className="w-3.5 h-3.5 shrink-0 text-amber-400" />
                 )}
-                <span className={checkGpsLocked ? 'text-[var(--theme-text-primary)] dark:text-slate-100' : 'text-amber-700 dark:text-amber-200'}>
+                <span className={checkGpsLocked ? 'text-[#e6dff7]' : 'text-amber-200'}>
                   {checkGpsLocked && activeGps
                     ? `GPS Terkunci Akurat (±${Math.round(activeGps.accuracyMeters)}m ≤ 50m)`
                     : hasValidGps && activeGps
@@ -1334,11 +1277,11 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
               </div>
               <div className="flex items-center gap-2">
                 {checkGeofenceOk ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500 dark:text-emerald-400" />
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#40efb7]" />
                 ) : (
-                  <TriangleAlert className="w-3.5 h-3.5 shrink-0 text-amber-500 dark:text-amber-400" />
+                  <TriangleAlert className="w-3.5 h-3.5 shrink-0 text-amber-400" />
                 )}
-                <span className={checkGeofenceOk ? 'text-[var(--theme-text-primary)] dark:text-slate-100' : 'text-amber-700 dark:text-amber-200'}>
+                <span className={checkGeofenceOk ? 'text-[#e6dff7]' : 'text-amber-200'}>
                   {distanceToRegisteredMeters !== null
                     ? distanceToRegisteredMeters <= GEOFENCE_SOP_LIMIT_METERS
                       ? `Radius Sesuai GIS Target (${formatDistanceMetersLabel(distanceToRegisteredMeters)})`
@@ -1354,10 +1297,10 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
           {/* Quick ODP Identification Form Field */}
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
-              <label htmlFor="odp-notes-input" className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300">
+              <label htmlFor="odp-notes-input" className="font-mono text-[11px] text-[#cbc3d7]">
                 Deskripsi Fisik &amp; Posisi ODP Induk (Opsional)
               </label>
-              <span className="font-mono text-[10.5px] text-[var(--theme-primary-deep)] dark:text-violet-300 tabular-nums">
+              <span className="font-mono text-[10.5px] text-[#d0bcff] tabular-nums">
                 {fieldNotes.length} / 120
               </span>
             </div>
@@ -1369,7 +1312,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
               disabled={isSubmitting}
               onChange={e => setFieldNotes(e.target.value)}
               placeholder="Contoh: Pagar hitam No. 42B, kabel drop optik dari tiang depan kiri..."
-              className="w-full bg-[var(--theme-surface-soft)] dark:bg-[#0B0F1A] text-[var(--theme-text-primary)] dark:text-slate-100 p-3 rounded-xl text-xs sm:text-sm placeholder:text-[var(--theme-text-muted)] border border-[var(--theme-border-strong)] dark:border-white/15 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] resize-none transition-all shadow-inner"
+              className="w-full bg-[#0f0c1c] text-[#e6dff7] p-3 rounded-xl text-xs sm:text-sm placeholder:text-[#958ea0]/60 border border-white/10 focus:outline-none focus:ring-1 focus:ring-[#d0bcff] resize-none transition-all shadow-inner"
             />
           </div>
 
@@ -1381,7 +1324,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => handleAppendTag(tag)}
-                className="min-h-[36px] px-3 py-1 rounded-full bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-[var(--theme-primary)] hover:text-white text-[var(--theme-text-secondary)] dark:text-slate-300 font-mono text-[10px] active:scale-95 transition-colors cursor-pointer disabled:opacity-50"
+                className="px-2.5 py-1 rounded-full bg-[#363244] hover:bg-[#d0bcff] hover:text-[#3c0091] text-[#cbc3d7] font-mono text-[10px] active:scale-95 transition-colors cursor-pointer disabled:opacity-50"
               >
                 + {tag}
               </button>
@@ -1392,7 +1335,7 @@ export const GeoTagCameraCheckInModal: React.FC<GeoTagCameraCheckInModalProps> =
           <button
             type="button"
             onClick={() => setIsNotesSheetOpen(false)}
-            className="w-full min-h-[48px] py-3.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] text-white font-display text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-transform cursor-pointer"
+            className="w-full py-3.5 rounded-xl bg-[#d0bcff] hover:bg-[#e9ddff] text-[#3c0091] font-display text-sm font-bold flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-transform cursor-pointer"
           >
             <Save className="w-4 h-4" />
             <span>Simpan Catatan Check-In</span>

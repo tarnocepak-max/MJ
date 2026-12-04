@@ -27,7 +27,6 @@ export interface FloatingLiveChatModalProps {
   onActivateChat: () => void;
   onSelectCategory: (cat: string) => void;
   onFileSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  onAttachFile?: (file: File) => void;
   onRemoveAttachment: (id: string) => void;
   onSendMessage: (e?: React.FormEvent, directText?: string) => void;
   onZoomImage: (url: string) => void;

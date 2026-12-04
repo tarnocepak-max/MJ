@@ -52,6 +52,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, Permission[]> = {
     'login',
     'manage_users',
     'create_user',
+    'create_installer',
     'update_user',
     'toggle_user_status',
     'delete_user',
@@ -133,30 +134,6 @@ export function getRolePermissionsSnapshot(): Record<UserRole, Permission[]> {
 export function hasPermission(role: UserRole, permission: Permission): boolean {
   const permissions = ROLE_PERMISSIONS[role];
   return Array.isArray(permissions) ? permissions.includes(permission) : false;
-}
-
-export function canAccessVerificationDesk(
-  role?: UserRole | string | null,
-  permissionChecker?: (permission: Permission) => boolean,
-  navMenuItem?: { visible?: boolean; roles?: string[] } | null
-): boolean {
-  const normRole = String(role || '').trim().toLowerCase() as UserRole;
-  if (normRole !== 'super_admin' && normRole !== 'dispatch') {
-    return false;
-  }
-  if (navMenuItem) {
-    if (navMenuItem.visible === false) return false;
-    if (Array.isArray(navMenuItem.roles) && navMenuItem.roles.length > 0 && !navMenuItem.roles.includes(normRole)) {
-      return false;
-    }
-  }
-  if (normRole === 'super_admin') {
-    return true;
-  }
-  if (permissionChecker) {
-    return permissionChecker('view_all_wo') && permissionChecker('edit_technical_report');
-  }
-  return hasPermission('dispatch', 'view_all_wo') && hasPermission('dispatch', 'edit_technical_report');
 }
 
 // SHA-256 password hash generator with salt
@@ -563,45 +540,6 @@ export async function adminIssueSingleUseResetToken(targetUserId: string, ttlHou
     body: JSON.stringify({ ttlHours })
   }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
   const data = await readAuthJsonResponse(res, `/api/admin/users/${targetUserId}/issue-reset-token`);
-  return { ok: res.ok, status: res.status, data };
-}
-
-/**
- * Management Installer API calls (Leader registers within contractor/area scope; Superadmin & scoped Leader update)
- */
-export async function getInstallersList() {
-  const res = await authenticatedFetch('/api/installers', {
-    method: 'GET'
-  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
-  const data = await readAuthJsonResponse(res, '/api/installers');
-  return { ok: res.ok, status: res.status, data };
-}
-
-export async function leaderCreateInstaller(installerData: {
-  name: string;
-  username: string;
-  phone: string;
-  email?: string;
-  area?: string;
-  contractor?: string;
-  contractorId?: string;
-  active?: boolean;
-  password?: string;
-}) {
-  const res = await authenticatedFetch('/api/installers', {
-    method: 'POST',
-    body: JSON.stringify(installerData)
-  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
-  const data = await readAuthJsonResponse(res, '/api/installers');
-  return { ok: res.ok, status: res.status, data };
-}
-
-export async function updateInstallerAccount(installerId: string, installerData: Partial<User>) {
-  const res = await authenticatedFetch(`/api/installers/${encodeURIComponent(installerId)}`, {
-    method: 'PATCH',
-    body: JSON.stringify(installerData)
-  }, { timeoutMs: DEFAULT_API_TIMEOUT_MS });
-  const data = await readAuthJsonResponse(res, `/api/installers/${installerId}`);
   return { ok: res.ok, status: res.status, data };
 }
 

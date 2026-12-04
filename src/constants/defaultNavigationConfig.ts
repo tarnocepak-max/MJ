@@ -57,7 +57,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       allowMultipleOpen: true
     }
   ],
-  // 5 Standalone Main Navigation Menus
+  // 4 Standalone Main Navigation Menus
   standaloneMenus: [
     {
       id: 'dashboard',
@@ -94,24 +94,25 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin', 'dispatch', 'leader'],
       badgeKey: 'overdueTickets',
       badgeColor: 'rose'
-    },
-    {
-      id: 'verification_desk',
-      name: 'Antrean Verifikasi',
-      icon: 'Inbox',
-      order: 5,
-      visible: true,
-      roles: ['super_admin', 'dispatch']
     }
   ],
   submenuItems: [
     // 1. Work Order Operations
     {
+      id: 'verification_desk',
+      name: 'Antrean Verifikasi',
+      icon: 'Inbox',
+      categoryId: 'work_order_ops',
+      order: 1,
+      visible: true,
+      roles: ['super_admin', 'dispatch']
+    },
+    {
       id: 'import',
       name: 'Import Data WO',
       icon: 'FileSpreadsheet',
       categoryId: 'work_order_ops',
-      order: 1,
+      order: 2,
       visible: true,
       roles: ['super_admin']
     },
@@ -120,7 +121,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Form Sameday',
       icon: 'Zap',
       categoryId: 'work_order_ops',
-      order: 2,
+      order: 3,
       visible: true,
       roles: ['dispatch'],
       badgeKey: 'express',
@@ -131,7 +132,7 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       name: 'Report Data WO',
       icon: 'BarChart3',
       categoryId: 'work_order_ops',
-      order: 3,
+      order: 4,
       visible: true,
       roles: ['super_admin', 'dispatch']
     },
@@ -174,15 +175,6 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       order: 4,
       visible: true,
       roles: ['super_admin', 'dispatch', 'leader']
-    },
-    {
-      id: 'installer_mgmt',
-      name: 'Management Installer',
-      icon: 'UserPlus',
-      categoryId: 'contractor_field_ops',
-      order: 5,
-      visible: true,
-      roles: ['super_admin', 'leader']
     },
 
     // 3. Reports & Analytics (reserved for future analytics items)
@@ -295,20 +287,11 @@ export const DEFAULT_NAVIGATION_CONFIG: NavigationConfig = {
       roles: ['super_admin']
     },
     {
-      id: 'staff_attendance',
-      name: 'Absensi & Monitoring Staf',
-      icon: 'UserCheck',
-      categoryId: 'system_admin',
-      order: 8,
-      visible: true,
-      roles: ['super_admin']
-    },
-    {
       id: 'system_health',
       name: 'System Health',
       icon: 'Activity',
       categoryId: 'system_admin',
-      order: 9,
+      order: 8,
       visible: true,
       roles: ['super_admin'],
       badgeKey: 'live',

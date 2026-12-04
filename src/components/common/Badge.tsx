@@ -1,14 +1,11 @@
 import React from 'react';
-import { CalendarClock, CheckCircle2, Clock, FileText, RotateCcw, ShieldAlert } from 'lucide-react';
 import {
-  Ticket,
   WhatsAppConfirmationStatus,
   TicketStatusWOAgent,
   TicketStatusWOInstaller,
   WOApprovalStatus,
   UserRole
 } from '../../types';
-import { resolveTechnicianReportStatus } from '../../services/woLifecycleService';
 
 export type StatusBadgeVariant =
   | 'auto'
@@ -310,7 +307,7 @@ export function resolveUnifiedStatusVisual(
   return buildVisual(u, 'slate_neutral', false);
 }
 
-export const UNIFIED_BADGE_BASE_CLASS =
+const UNIFIED_BADGE_BASE_CLASS =
   'inline-flex items-center gap-1 sm:gap-1.5 font-bold uppercase tracking-wide tabular-nums border rounded-full whitespace-nowrap max-w-full min-w-0 shrink-0 transition-all duration-200 backdrop-blur-sm';
 
 interface StatusBadgeProps {
@@ -615,62 +612,5 @@ export const RoleBadge: React.FC<RoleBadgeProps> = ({
     </span>
   );
 };
-
-export interface StatusReportTeknisiBadgeProps {
-  ticket: Ticket | null | undefined;
-  showPrefixLabel?: boolean;
-  size?: 'xs' | 'sm';
-  className?: string;
-}
-
-export const StatusReportTeknisiBadge: React.FC<StatusReportTeknisiBadgeProps> = ({
-  ticket,
-  showPrefixLabel = true,
-  size = 'xs',
-  className = ''
-}) => {
-  const resolved = resolveTechnicianReportStatus(ticket);
-  const palette = getNeonBadgeToneClasses(resolved.tone);
-
-  const IconComp =
-    resolved.key === 'REPORT_SUBMITTED'
-      ? CheckCircle2
-      : resolved.key === 'REPORT_PENDING'
-      ? Clock
-      : resolved.key === 'REPORT_RESCHEDULE'
-      ? CalendarClock
-      : resolved.key === 'REPORT_UNSUCCESS'
-      ? ShieldAlert
-      : resolved.key === 'REPORT_REVISION'
-      ? RotateCcw
-      : FileText;
-
-  const badgeSizeClass =
-    size === 'sm'
-      ? 'px-2.5 py-1 text-[10.5px] leading-[15px]'
-      : 'px-2 sm:px-2.5 py-0.5 text-[10px] leading-[14px]';
-
-  return (
-    <div
-      data-testid="status-report-teknisi-badge"
-      data-report-status-key={resolved.key}
-      title={resolved.detail}
-      className={`inline-flex flex-wrap items-center gap-1.5 max-w-full ${className}`.trim()}
-    >
-      {showPrefixLabel && (
-        <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#cabde8] whitespace-nowrap">
-          STATUS REPORT TEKNISI
-        </span>
-      )}
-      <span
-        className={`${UNIFIED_BADGE_BASE_CLASS} ${badgeSizeClass} ${palette.container}`}
-      >
-        <IconComp className="w-3 h-3 shrink-0" />
-        <span className="truncate">{resolved.label}</span>
-      </span>
-    </div>
-  );
-};
-
 
 

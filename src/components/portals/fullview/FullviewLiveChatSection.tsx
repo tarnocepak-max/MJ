@@ -10,8 +10,6 @@ import { useApp } from '../../../context/AppContext';
 import { LiveChatHeader } from '../../chat/LiveChatHeader';
 import { LiveChatMessageStream } from '../../chat/LiveChatMessageStream';
 import { LiveChatComposer } from '../../chat/LiveChatComposer';
-import { GeoTagCameraModal } from '../../camera/GeoTagCameraModal';
-import { dataUrlToJpegFile } from '../../../utils/cameraCrop';
 
 interface FullviewLiveChatSectionProps {
   chatSectionRef: React.RefObject<HTMLDivElement | null>;
@@ -34,7 +32,6 @@ interface FullviewLiveChatSectionProps {
   onActivateChat: () => void;
   onSelectCategory: (cat: string) => void;
   onFileSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  onAttachFile?: (file: File) => void;
   onRemoveAttachment: (id: string) => void;
   onSendMessage: (e?: React.FormEvent, directText?: string) => void;
   onZoomImage: (url: string) => void;
@@ -61,7 +58,6 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
   onActivateChat,
   onSelectCategory,
   onFileSelect,
-  onAttachFile,
   onRemoveAttachment,
   onSendMessage,
   onZoomImage
@@ -82,7 +78,6 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
   const [hasOlderMessages, setHasOlderMessages] = useState(true);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [showContextStrip, setShowContextStrip] = useState(false);
-  const [showLiveCamera, setShowLiveCamera] = useState(false);
 
   const isInstaller = currentUser?.role === 'installer';
   const isSuperAdminOrDispatch = currentUser?.role === 'super_admin' || currentUser?.role === 'dispatch';
@@ -218,33 +213,7 @@ export const FullviewLiveChatSection: React.FC<FullviewLiveChatSectionProps> = (
         errorMessage={chatError}
         categoryDropupTestId="fullview-chat-category-dropup"
         compact
-        cameraOnly={isInstaller}
-        onOpenLiveCamera={isInstaller ? () => setShowLiveCamera(true) : undefined}
       />
-
-      {isInstaller && showLiveCamera && (
-        <GeoTagCameraModal
-          isOpen={showLiveCamera}
-          onClose={() => setShowLiveCamera(false)}
-          slotKey="customer_install"
-          slotTitle="Foto LiveChat Lapangan"
-          slotHint="Foto kamera langsung dengan GPS & stempel bukti MoraJaws"
-          woNumber={activeTicket.woNumber}
-          technicianName={currentUser?.name || 'Teknisi'}
-          customerName={activeTicket.customerName}
-          customerId={activeTicket.customerId || activeTicket.idCustomer || undefined}
-          onConfirmPhoto={payload => {
-            const file = dataUrlToJpegFile(payload.fileData, payload.fileName);
-            if (onAttachFile) {
-              onAttachFile(file);
-            } else {
-              onFileSelect({
-                target: { files: [file], value: '' }
-              } as unknown as React.ChangeEvent<HTMLInputElement>);
-            }
-          }}
-        />
-      )}
     </div>
   );
 };

@@ -21,7 +21,6 @@ import {
   Zap
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import {
   computeClientKpiSummary,
@@ -75,7 +74,6 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
-  const { triggerRefresh } = useAnimation();
 
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [selectedSlot, setSelectedSlot] = useState<string>('ALL');
@@ -226,14 +224,7 @@ export const StitchDispatchWorkspace: React.FC<StitchDispatchWorkspaceProps> = (
     if (isRefreshing) return;
     setIsRefreshing(true);
     try {
-      await triggerRefresh(
-        async () => {
-          await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
-        },
-        'Refreshing Dispatch Queue...',
-        `Memperbarui antrean triage Dispatch (${todayWIB})`,
-        { mode: 'banner' }
-      );
+      await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
       toast.success(`Antrean triage Dispatch (${todayWIB}) diperbarui.`);
     } catch {
       toast.error('Gagal memperbarui data antrean Dispatch.');

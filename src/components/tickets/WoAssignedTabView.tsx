@@ -26,7 +26,6 @@ import {
   WoAssignedRowItem,
   WoAssignedSortDirection,
   WoAssignedSortKey,
-  computeWoAssignedSyncSignature,
   toWoAssignedRow
 } from '../../services/ticketMyRepublicHelpers';
 import {
@@ -78,14 +77,9 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
     tickets: contextTickets,
     contractorsList,
     areasList,
-    isProgressiveHydrating,
-    ticketMyRepublicCount,
-    isDataLoading,
-    revalidateWoView
+    isProgressiveHydrating
   } = useApp();
   const { isCompactUI } = useResponsiveViewport();
-  const ticketMyRepublicCountRef = useRef(ticketMyRepublicCount);
-  ticketMyRepublicCountRef.current = ticketMyRepublicCount;
 
   const [filters, setFilters] = useState<WoAssignedFilterState>(DEFAULT_FILTERS);
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -96,6 +90,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
 
   const [serverTickets, setServerTickets] = useState<Ticket[]>([]);
   const [serverTotal, setServerTotal] = useState(0);
+  const [serverTotalAssigned, setServerTotalAssigned] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [serverFacets, setServerFacets] = useState<{
     areas: string[];
@@ -142,10 +137,21 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
   ]);
 
   // Auto-revalidate debounced when realtime assignment/progress updates arrive in AppContext
-  const assignmentFingerprint = useMemo(
-    () => computeWoAssignedSyncSignature(contextTickets),
-    [contextTickets]
-  );
+  const assignmentFingerprint = useMemo(() => {
+    return contextTickets
+      .filter(
+        t =>
+          !t.isDeleted &&
+          !t.isArchived &&
+          (t.installerId || t.installerName || t.assignedTo || t.statusWOInstaller !== 'Unassigned')
+      )
+      .slice(0, 80)
+      .map(
+        t =>
+          `${t.id}:${t.updatedAt || ''}:${t.installerId || ''}:${t.installerName || ''}:${t.statusWOAgent || ''}:${t.statusWOInstaller || ''}:${t.approvalStatus || ''}`
+      )
+      .join('|');
+  }, [contextTickets]);
 
   const firstFingerprintRef = useRef<string | null>(null);
   useEffect(() => {
@@ -207,10 +213,8 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
         setServerTickets(res.data.tickets || []);
         setServerTotal(Number(res.data.total || 0));
         const nextTotalAssigned = Number(res.data.totalAssigned || 0);
+        setServerTotalAssigned(nextTotalAssigned);
         onTotalAssignedChange?.(nextTotalAssigned);
-        if (nextTotalAssigned !== ticketMyRepublicCountRef.current) {
-          void revalidateWoView('ticket_myrepublic_assigned');
-        }
         setTotalPages(Math.max(1, Number(res.data.totalPages || 1)));
         setServerFacets(
           res.data.facets || {
@@ -239,8 +243,7 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
       sortDir,
       currentPage,
       pageSize,
-      onTotalAssignedChange,
-      revalidateWoView
+      onTotalAssignedChange
     ]
   );
 
@@ -364,9 +367,9 @@ export const WoAssignedTabView: React.FC<WoAssignedTabViewProps> = ({
             </span>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono font-bold bg-[var(--theme-surface)] dark:bg-[#160D29] text-[var(--theme-text-primary)] dark:text-[#EEDBFF] border border-[var(--theme-primary-border)] dark:border-[#35105E] tabular-nums">
               <span>Menampilkan:</span>
-              <AnimatedCount value={serverTotal} formatter={v => String(Math.round(v))} isLoading={isLoading} />
+              <AnimatedCount value={serverTotal} isLoading={isLoading} />
               <span className="text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
-                / <AnimatedCount value={ticketMyRepublicCount} formatter={v => String(Math.round(v))} isLoading={isDataLoading && ticketMyRepublicCount === 0} /> WO
+                / <AnimatedCount value={serverTotalAssigned} isLoading={isLoading} /> WO
               </span>
             </span>
           </div>

@@ -275,7 +275,7 @@ export const DEFAULT_NAVIGATION_ITEMS: NavigationMenuItem[] = [
   // =========================================================================
   { id: 'wo_assignment', label: 'Assign WO', category: 'WO CONTRACTOR', order: 9, visible: true, roles: ['leader'] },
   { id: 'progress_dashboard', label: 'Dashboard Progress WO', category: 'WO CONTRACTOR', order: 10, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
-  { id: 'installer_mgmt', label: 'Management Installer', category: 'WO CONTRACTOR', order: 11, visible: true, roles: ['super_admin', 'leader'] },
+  { id: 'installer_mgmt', label: 'Pendaftaran Akun Teknisi', category: 'WO CONTRACTOR', order: 11, visible: true, roles: ['super_admin', 'leader'] },
   { id: 'contractor_recap', label: 'Rekap Total WO per Kontraktor', category: 'WO CONTRACTOR', order: 13, visible: true, roles: ['super_admin', 'dispatch', 'leader'] },
 
   // =========================================================================
@@ -367,8 +367,6 @@ export const sanitizeNavigationItems = (items: NavigationMenuItem[]): Navigation
       label:
         item.id === 'setup'
           ? 'App Setting'
-          : item.id === 'installer_mgmt'
-          ? 'Management Installer'
           : item.label === 'Dashboard Area'
           ? 'Dashboard Leader'
           : item.label
@@ -592,43 +590,13 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return sanitizeNavCategories(DEFAULT_CANONICAL_CATEGORIES);
   });
 
-  // 2. Canonical Main Standalone Menus (Sanitized & Migrated)
+  // 2. Canonical Main Standalone Menus (Sanitized)
   const [standaloneMenus, setStandaloneMenusState] = useState<StandaloneMenuItem[]>(() => {
     try {
       const saved = safeLocalStorageGet(NAV_STANDALONE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const list: StandaloneMenuItem[] = [...parsed];
-          if (!list.some(m => m && m.id === 'verification_desk')) {
-            try {
-              const savedSubs = safeLocalStorageGet(NAV_SUBMENUS_KEY);
-              if (savedSubs) {
-                const parsedSubs = JSON.parse(savedSubs);
-                const legacySub = Array.isArray(parsedSubs)
-                  ? parsedSubs.find((s: any) => s && s.id === 'verification_desk')
-                  : null;
-                if (legacySub) {
-                  const maxOrder = list.reduce((max, m) => Math.max(max, Number(m?.order || 0)), 0);
-                  list.push({
-                    id: 'verification_desk',
-                    label: legacySub.label?.trim() || 'Antrean Verifikasi',
-                    icon: legacySub.icon?.trim() || 'Inbox',
-                    order: Math.max(5, maxOrder + 1),
-                    visible: legacySub.visible !== undefined ? Boolean(legacySub.visible) : true,
-                    roles:
-                      Array.isArray(legacySub.roles) && legacySub.roles.length > 0
-                        ? legacySub.roles
-                        : ['super_admin', 'dispatch']
-                  });
-                }
-              }
-            } catch {
-              // ignore legacy submenu parse error
-            }
-          }
-          return sanitizeStandaloneMenus(list);
-        }
+        if (Array.isArray(parsed) && parsed.length > 0) return sanitizeStandaloneMenus(parsed);
       }
     } catch (e) {
       console.warn('Failed to parse saved standaloneMenus', e);
@@ -801,10 +769,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const cleanId = item.label.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_') || `sub_${Date.now()}`;
     if (isRemovedScheduleMenu(cleanId, item.label)) {
       toast.warning('Menu Schedule telah dinonaktifkan dari navigasi MoraJaws.');
-      return;
-    }
-    if (cleanId === 'verification_desk' || cleanId === 'antrean_verifikasi') {
-      toast.warning('Menu Antrean Verifikasi merupakan Menu Mandiri (Standalone) dan tidak dapat ditambahkan sebagai submenu.');
       return;
     }
     const newSub: NavSubmenuItem = {
@@ -2163,8 +2127,6 @@ export const UIConfigProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     </UIConfigContext.Provider>
   );
 };
-
-export const useOptionalUIConfig = () => useContext(UIConfigContext);
 
 export const useUIConfig = () => {
   const context = useContext(UIConfigContext);

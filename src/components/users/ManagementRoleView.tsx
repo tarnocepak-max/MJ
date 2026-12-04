@@ -253,7 +253,7 @@ export const ManagementRoleView: React.FC<ManagementRoleViewProps> = ({ onJumpSe
     { key: 'manage_field_mapping', label: 'Mengelola Mapping Field & Alias', category: 'Manajemen Data' },
     { key: 'database_management', label: 'Mengakses Menu Database Management', category: 'Manajemen Data' },
     { key: 'manage_users', label: 'Kelola Pengguna Umum & Staff', category: 'Administrasi Akun' },
-    { key: 'create_installer', label: 'Mendaftarkan Akun Teknisi / Installer (Khusus Leader Area)', category: 'Administrasi Akun' },
+    { key: 'create_installer', label: 'Mendaftarkan Akun Teknisi (Installer)', category: 'Administrasi Akun' },
     { key: 'delete_user', label: 'Menghapus Akun Pengguna', category: 'Administrasi Akun' },
     { key: 'view_audit_logs', label: 'Melihat Audit Log & History (Superadmin)', category: 'Keamanan' },
     { key: 'delete_wo_data', label: 'Menghapus Data Work Order (Superadmin)', category: 'Keamanan' },

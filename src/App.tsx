@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef, Suspense } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { UIConfigProvider, useUIConfig } from './context/UIConfigContext';
 import { ToastProvider, useToast } from './context/ToastContext';
-import { AnimationProvider, useAnimation } from './context/AnimationContext';
+import { AnimationProvider } from './context/AnimationContext';
 import { OfflineSyncProvider } from './context/OfflineSyncContext';
 import { MoraJawsSoundProvider, useMoraJawsSound } from './context/SoundContext';
 import { ConfigConflictModal } from './components/common/ConfigConflictModal';
@@ -14,9 +14,21 @@ import { AndroidBottomNav } from './components/layout/AndroidBottomNav';
 import { LeaderBottomNav, LeaderTabType } from './components/layout/LeaderBottomNav';
 import { InstallerBottomNav } from './components/layout/InstallerBottomNav';
 
+import { DashboardOverview } from './components/dashboard/DashboardOverview';
+import { DispatchVerificationDesk } from './components/dashboard/DispatchVerificationDesk';
+import { TicketsTable } from './components/tickets/TicketsTable';
+import { OverdueWorkOrdersView } from './components/tickets/OverdueWorkOrdersView';
+import { FormSamedayView } from './components/sameday/FormSamedayView';
+
+import { LeaderPortal } from './components/portals/LeaderPortal';
+import { LeaderProgressDashboardView } from './components/portals/LeaderProgressDashboardView';
+import { InstallerPortal, classifyInstallerStatus, StatusFilterCategory } from './components/portals/InstallerPortal';
+import { InstallerDashboardView } from './components/portals/InstallerDashboardView';
+import { InstallerWhatsAppCenter } from './components/whatsapp/InstallerWhatsAppCenter';
+import { ManagementDataPortal } from './components/portals/ManagementDataPortal';
+import { InstallerGpsGate } from './components/maps/InstallerGpsGate';
 import {
   installerGpsTracker,
-  INSTALLER_AUTO_GPS_STAGE_LABELS,
   type InstallerGpsUiSnapshot
 } from './services/installerGpsTrackingService';
 import { isValidCoordinatePair } from './services/mapsService';
@@ -26,80 +38,20 @@ import { ForcePasswordChangeModal } from './components/auth/ForcePasswordChangeM
 import { ChangePasswordModal } from './components/auth/ChangePasswordModal';
 import { SessionManagementModal } from './components/settings/SessionManagementModal';
 import { OfflineBanner } from './components/offline/OfflineBanner';
+import { TicketDetailModal } from './components/tickets/TicketDetailModal';
+import { WhatsAppSendModal } from './components/whatsapp/WhatsAppSendModal';
 
 import { Ticket } from './types';
-import { Menu, Navigation } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { MoraJawsErrorBoundary } from './components/common/MoraJawsErrorBoundary';
 import { LazyModuleErrorBoundary } from './components/common/LazyModuleErrorBoundary';
 import { lazyWithChunkRetry } from './utils/lazyChunkRecovery';
 import { getTicketAppointmentDate } from './services/appointmentDateParser';
-import {
-  isTicketVisibleToInstallerToday,
-  classifyInstallerStatus,
-  type StatusFilterCategory
-} from './services/woLifecycleService';
+import { isTicketVisibleToInstallerToday } from './services/woLifecycleService';
 import { ThemeBrandBackground } from './components/common/MoraRepublicBrandVisuals';
 import { safeLocalStorageGet, safeLocalStorageSet } from './utils/safeStorage';
 import { useBottomNavVisibility } from './hooks/useModalLayer';
 import type { DeletionNavContext } from './services/deletionManagementService';
-import { canAccessVerificationDesk } from './services/authService';
-import { countLeaderUnsignWorkOrders } from './services/assignmentClientHelpers';
-import { StaffAttendanceDialog } from './components/attendance/StaffAttendanceDialog';
-import { fetchTodayAttendance } from './services/staffAttendanceService';
-import { useStaffPresenceHeartbeat } from './hooks/useStaffPresenceHeartbeat';
-
-const DashboardOverview = lazyWithChunkRetry(
-  () => import('./components/dashboard/DashboardOverview').then(m => ({ default: m.DashboardOverview })),
-  'DashboardOverview'
-);
-const DispatchVerificationDesk = lazyWithChunkRetry(
-  () => import('./components/dashboard/DispatchVerificationDesk').then(m => ({ default: m.DispatchVerificationDesk })),
-  'DispatchVerificationDesk'
-);
-const TicketsTable = lazyWithChunkRetry(
-  () => import('./components/tickets/TicketsTable').then(m => ({ default: m.TicketsTable })),
-  'TicketsTable'
-);
-const OverdueWorkOrdersView = lazyWithChunkRetry(
-  () => import('./components/tickets/OverdueWorkOrdersView').then(m => ({ default: m.OverdueWorkOrdersView })),
-  'OverdueWorkOrdersView'
-);
-const FormSamedayView = lazyWithChunkRetry(
-  () => import('./components/sameday/FormSamedayView').then(m => ({ default: m.FormSamedayView })),
-  'FormSamedayView'
-);
-const LeaderPortal = lazyWithChunkRetry(
-  () => import('./components/portals/LeaderPortal').then(m => ({ default: m.LeaderPortal })),
-  'LeaderPortal'
-);
-const LeaderProgressDashboardView = lazyWithChunkRetry(
-  () => import('./components/portals/LeaderProgressDashboardView').then(m => ({ default: m.LeaderProgressDashboardView })),
-  'LeaderProgressDashboardView'
-);
-const InstallerPortal = lazyWithChunkRetry(
-  () => import('./components/portals/InstallerPortal').then(m => ({ default: m.InstallerPortal })),
-  'InstallerPortal'
-);
-const InstallerDashboardView = lazyWithChunkRetry(
-  () => import('./components/portals/InstallerDashboardView').then(m => ({ default: m.InstallerDashboardView })),
-  'InstallerDashboardView'
-);
-const InstallerWhatsAppCenter = lazyWithChunkRetry(
-  () => import('./components/whatsapp/InstallerWhatsAppCenter').then(m => ({ default: m.InstallerWhatsAppCenter })),
-  'InstallerWhatsAppCenter'
-);
-const ManagementDataPortal = lazyWithChunkRetry(
-  () => import('./components/portals/ManagementDataPortal').then(m => ({ default: m.ManagementDataPortal })),
-  'ManagementDataPortal'
-);
-const TicketDetailModal = lazyWithChunkRetry(
-  () => import('./components/tickets/TicketDetailModal').then(m => ({ default: m.TicketDetailModal })),
-  'TicketDetailModal'
-);
-const WhatsAppSendModal = lazyWithChunkRetry(
-  () => import('./components/whatsapp/WhatsAppSendModal').then(m => ({ default: m.WhatsAppSendModal })),
-  'WhatsAppSendModal'
-);
 
 const SetupHubView = lazyWithChunkRetry(
   () => import('./components/setup/SetupHubView').then(m => ({ default: m.SetupHubView })),
@@ -160,17 +112,6 @@ const GoogleSheetsSyncView = lazyWithChunkRetry(
 const MonitoringMapsView = lazyWithChunkRetry(
   () => import('./components/maps/MonitoringMapsView').then(m => ({ default: m.MonitoringMapsView })),
   'MonitoringMapsView'
-);
-const ManagementInstallerView = lazyWithChunkRetry(
-  () => import('./components/users/ManagementInstallerView').then(m => ({ default: m.ManagementInstallerView })),
-  'ManagementInstallerView'
-);
-const StaffAttendanceMonitoringView = lazyWithChunkRetry(
-  () =>
-    import('./components/attendance/StaffAttendanceMonitoringView').then(m => ({
-      default: m.StaffAttendanceMonitoringView
-    })),
-  'StaffAttendanceMonitoringView'
 );
 
 interface AccessDeniedRedirectViewProps {
@@ -246,22 +187,12 @@ const MainLayout: React.FC = () => {
     setIsChangePasswordModalOpen,
     applyRotatedPasswordSession,
     completeMandatoryPasswordChange,
-    logout,
-    databaseLoading,
-    isDataLoading,
-    installerAutoGpsStage
+    logout
   } = useApp();
   const { config, setSidebarState, isMobileView, uiConflict, resolveUiConflict, clearUiConflict } = useUIConfig();
   const { soundConflict, resolveSoundConflict, clearSoundConflict } = useMoraJawsSound();
   const { toast } = useToast();
-  const {
-    isLoading,
-    loadingConfig,
-    startLoading,
-    stopLoading,
-    recoverActivePermanentDeleteOperations
-  } = useAnimation();
-  const bootLoaderTriggeredRef = useRef(false);
+
   const { isHidden: isBottomNavHidden } = useBottomNavVisibility();
   const isInstaller = Boolean(isLoggedIn && currentUser?.role === 'installer');
   const [gpsSnapshot, setGpsSnapshot] = useState<InstallerGpsUiSnapshot>(() =>
@@ -310,159 +241,6 @@ const MainLayout: React.FC = () => {
         gpsSnapshot.locationStatus !== 'Permission Denied' &&
         gpsSnapshot.locationStatus !== 'GPS Disabled')
   );
-
-  // Lightweight independent Online/Offline staff presence heartbeat
-  useStaffPresenceHeartbeat({
-    enabled: Boolean(
-      isLoggedIn &&
-        currentUser?.id &&
-        currentUser?.mustChangePassword !== true
-    ),
-    userId: currentUser?.id
-  });
-
-  // Daily WIB Staff Attendance gate (checked once per workday after login, password change & installer GPS gate)
-  const attendanceKey = isLoggedIn && currentUser?.id ? `${currentUser.id}:${todayWIB}` : '';
-  const [attendanceGate, setAttendanceGate] = useState<{
-    key: string;
-    status: 'idle' | 'checking' | 'required' | 'verified' | 'error';
-    attendanceDateWIB?: string;
-    errorMessage?: string;
-  }>({ key: '', status: 'idle' });
-  const [attendanceCheckNonce, setAttendanceCheckNonce] = useState(0);
-
-  const isAttendanceEligibleGate = Boolean(
-    isLoggedIn &&
-      currentUser?.id &&
-      currentUser?.mustChangePassword !== true &&
-      (!isInstaller || isInstallerGpsConnected)
-  );
-
-  const isAttendanceCleared = Boolean(
-    attendanceKey &&
-      attendanceGate.key === attendanceKey &&
-      attendanceGate.status === 'verified'
-  );
-
-  useEffect(() => {
-    if (!isLoggedIn || !currentUser?.id) {
-      setAttendanceGate({ key: '', status: 'idle' });
-      return;
-    }
-    if (!isAttendanceEligibleGate || !attendanceKey) {
-      return;
-    }
-
-    let cancelled = false;
-    setAttendanceGate(prev =>
-      prev.key === attendanceKey && prev.status === 'verified'
-        ? prev
-        : { key: attendanceKey, status: 'checking' }
-    );
-
-    fetchTodayAttendance()
-      .then(res => {
-        if (cancelled) return;
-        if (res.requireAttendance === false || res.hasCheckedInToday) {
-          setAttendanceGate({
-            key: attendanceKey,
-            status: 'verified',
-            attendanceDateWIB: res.attendanceDateWIB || todayWIB
-          });
-        } else {
-          setAttendanceGate({
-            key: attendanceKey,
-            status: 'required',
-            attendanceDateWIB: res.attendanceDateWIB || todayWIB
-          });
-        }
-      })
-      .catch(err => {
-        if (cancelled) return;
-        setAttendanceGate({
-          key: attendanceKey,
-          status: 'error',
-          errorMessage: err?.message || 'Gagal memverifikasi status absensi harian.'
-        });
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isLoggedIn, currentUser?.id, isAttendanceEligibleGate, attendanceKey, todayWIB, attendanceCheckNonce]);
-
-  useEffect(() => {
-    if (!isLoggedIn || currentUser?.mustChangePassword || currentUser?.role !== 'super_admin') {
-      return;
-    }
-    void recoverActivePermanentDeleteOperations({
-      userId: currentUser.id,
-      role: currentUser.role
-    });
-  }, [
-    isLoggedIn,
-    currentUser?.id,
-    currentUser?.mustChangePassword,
-    currentUser?.role,
-    recoverActivePermanentDeleteOperations
-  ]);
-
-  useEffect(() => {
-    if (!isLoggedIn || currentUser?.mustChangePassword) {
-      bootLoaderTriggeredRef.current = false;
-      if (isLoading && loadingConfig.fullScreen === true) {
-        stopLoading({ immediate: true });
-      }
-      return;
-    }
-
-    if ((isInstaller && !isInstallerGpsConnected) || !isAttendanceCleared) {
-      return;
-    }
-
-    if (
-      !bootLoaderTriggeredRef.current &&
-      !isLoading &&
-      databaseLoading &&
-      tickets.length === 0
-    ) {
-      bootLoaderTriggeredRef.current = true;
-      startLoading({
-        fullScreen: true,
-        title: 'MoraJaws',
-        subtitle: 'Synchronizing Session'
-      });
-    }
-  }, [
-    isLoggedIn,
-    currentUser?.mustChangePassword,
-    isInstaller,
-    isInstallerGpsConnected,
-    isAttendanceCleared,
-    databaseLoading,
-    tickets.length,
-    isLoading,
-    loadingConfig.fullScreen,
-    startLoading,
-    stopLoading
-  ]);
-
-  useEffect(() => {
-    if (!isLoading || loadingConfig.fullScreen !== true) return;
-    if (!isLoggedIn || currentUser?.mustChangePassword || (!databaseLoading && !isDataLoading)) {
-      stopLoading(
-        !isLoggedIn || currentUser?.mustChangePassword ? { immediate: true } : undefined
-      );
-    }
-  }, [
-    isLoading,
-    loadingConfig.fullScreen,
-    isLoggedIn,
-    currentUser?.mustChangePassword,
-    databaseLoading,
-    isDataLoading,
-    stopLoading
-  ]);
 
   const installerAllowedTabs = useMemo(
     () => [
@@ -600,37 +378,6 @@ const MainLayout: React.FC = () => {
       setting_droplist: 'setting_droplist',
       system_health: 'system_health'
     };
-    if (activeTab === 'verification_desk' && !canAccessVerificationDesk(currentUser.role, hasPermission)) {
-      const safeHome =
-        currentUser.role === 'installer'
-          ? 'installer_dashboard'
-          : currentUser.role === 'leader'
-          ? 'wo_assignment'
-          : currentUser.role === 'dispatch'
-          ? 'tickets'
-          : 'dashboard';
-      setActiveTab(safeHome);
-      toast.warning(
-        'Hak akses untuk Antrean Verifikasi tidak tersedia untuk akun Anda.',
-        'Hak Akses Diperbarui'
-      );
-      return;
-    }
-    // super_admin already returns early at the top of this effect; only leader (and super_admin) may access installer_mgmt
-    if (activeTab === 'installer_mgmt' && currentUser.role !== 'leader') {
-      const safeHome =
-        currentUser.role === 'installer'
-          ? 'installer_dashboard'
-          : currentUser.role === 'dispatch'
-          ? 'tickets'
-          : 'dashboard';
-      setActiveTab(safeHome);
-      toast.warning(
-        'Menu Management Installer hanya tersedia untuk Superadmin dan Leader Area.',
-        'Hak Akses Dibatasi'
-      );
-      return;
-    }
     const reqPerm = tabPermMap[activeTab];
     if (reqPerm && !hasPermission(reqPerm)) {
       const safeHome =
@@ -687,12 +434,6 @@ const MainLayout: React.FC = () => {
     if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
       targetTab = getRoleSafeDefaultTab(currentUser?.role);
     }
-    if (targetTab === 'installer_mgmt' && currentUser?.role !== 'super_admin' && currentUser?.role !== 'leader') {
-      targetTab = getRoleSafeDefaultTab(currentUser?.role);
-    }
-    if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
-      targetTab = getRoleSafeDefaultTab(currentUser?.role);
-    }
     if (targetTab === 'database_management') {
       setDataDeletionNavContext(null);
     }
@@ -731,12 +472,6 @@ const MainLayout: React.FC = () => {
         if (currentUser?.role !== 'super_admin' && targetTab === 'quota_settings') {
           targetTab = getRoleSafeDefaultTab(currentUser?.role);
         }
-        if (targetTab === 'installer_mgmt' && currentUser?.role !== 'super_admin' && currentUser?.role !== 'leader') {
-          targetTab = getRoleSafeDefaultTab(currentUser?.role);
-        }
-        if (targetTab === 'verification_desk' && !canAccessVerificationDesk(currentUser?.role, hasPermission)) {
-          targetTab = getRoleSafeDefaultTab(currentUser?.role);
-        }
         setActiveTab(targetTab);
         if (
           ['progress_dashboard', 'wo_assignment', 'reassign_wo', 'contractor_recap', 'monitoring_maps'].includes(
@@ -770,10 +505,18 @@ const MainLayout: React.FC = () => {
     return 'wo_assignment';
   }, [activeTab, leaderSubTab]);
 
-  // Scoped unassigned (Unsign) tickets count for Leader's contractor & area (strictly today WIB)
+  // Scoped unassigned tickets count for Leader's contractor (strictly today WIB)
   const leaderUnassignedCount = useMemo(() => {
     if (!isLoggedIn || currentUser?.role !== 'leader') return 0;
-    return countLeaderUnsignWorkOrders(tickets, currentUser, todayWIB);
+    const myContractor = String(currentUser?.contractor || '').toLowerCase().trim();
+    return tickets.filter(t => {
+      if (t.isArchived || t.isDeleted) return false;
+      if (getTicketAppointmentDate(t) !== todayWIB) return false;
+      if (t.installerName) return false;
+      if (!myContractor) return true;
+      const tContractor = String(t.contactorName || t.contractorName || '').toLowerCase().trim();
+      return (tContractor && myContractor && (tContractor.includes(myContractor) || myContractor.includes(tContractor)));
+    }).length;
   }, [isLoggedIn, tickets, currentUser, todayWIB]);
 
   // Helper matching for logged-in technician
@@ -930,102 +673,14 @@ const MainLayout: React.FC = () => {
     );
   }
 
-  // Automatic Installer GPS Gate: Never mount Installer Portal until device GPS is granted, valid, and synced to Monitoring Maps
+  // Strict Installer GPS Gate: Do not render Installer Portal until browser GPS is granted, locked, and synced to Monitoring Maps
   if (isInstaller && !isInstallerGpsConnected) {
     return (
-      <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-4 relative overflow-hidden">
-        <ThemeBrandBackground variant="login" />
-        <div
-          data-testid="installer-auto-gps-stage"
-          className="relative z-10 w-full max-w-sm rounded-2xl bg-white/90 dark:bg-[#0F0B2E]/90 border border-[#DDD6FE] dark:border-violet-400/25 shadow-[0_20px_50px_rgba(76,29,149,0.22)] backdrop-blur-xl px-5 py-5 flex items-center gap-3.5"
-        >
-          <div className="w-10 h-10 rounded-xl bg-[#F4F1FF] dark:bg-violet-500/20 border border-[#DDD6FE] dark:border-violet-400/30 flex items-center justify-center shrink-0">
-            <Navigation className="w-5 h-5 text-[#7C3AED] dark:text-cyan-300 animate-pulse" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-[#1E1B3A] dark:text-white truncate">
-              {installerAutoGpsStage || INSTALLER_AUTO_GPS_STAGE_LABELS.checking_permission}
-            </p>
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-white/65 truncate mt-0.5">
-              Portal Installer MoraJaws
-            </p>
-          </div>
-          <div className="w-4 h-4 border-2 border-[#7C3AED]/25 border-t-[#7C3AED] dark:border-cyan-300/25 dark:border-t-cyan-300 rounded-full animate-spin shrink-0" />
-        </div>
-      </div>
-    );
-  }
-
-  // Mandatory Daily Staff Attendance Gate (WIB workday): Block portal access until checked in
-  if (!isAttendanceCleared) {
-    if (attendanceGate.key === attendanceKey && attendanceGate.status === 'required') {
-      return (
-        <StaffAttendanceDialog
-          user={currentUser}
-          attendanceDateWIB={attendanceGate.attendanceDateWIB || todayWIB}
-          onAttendanceCompleted={() => {
-            setAttendanceGate({
-              key: attendanceKey,
-              status: 'verified',
-              attendanceDateWIB: attendanceGate.attendanceDateWIB || todayWIB
-            });
-            toast.success('Absensi harian berhasil dicatat. Selamat bertugas!', 'Absensi Tercatat');
-          }}
-          onLogout={logout}
-        />
-      );
-    }
-
-    if (attendanceGate.key === attendanceKey && attendanceGate.status === 'error') {
-      return (
-        <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-4 relative overflow-hidden">
-          <ThemeBrandBackground variant="login" />
-          <div className="relative z-10 w-full max-w-sm rounded-2xl bg-white/95 dark:bg-[#0F0B2E]/95 border border-rose-200 dark:border-rose-500/35 shadow-2xl backdrop-blur-xl p-5 space-y-3 text-center">
-            <h2 className="text-sm font-extrabold text-[var(--theme-text-primary)] dark:text-white">
-              Verifikasi Absensi Gagal
-            </h2>
-            <p className="text-xs text-[var(--theme-text-secondary)] dark:text-white/75 leading-relaxed">
-              {attendanceGate.errorMessage || 'Tidak dapat menghubungi layanan absensi harian.'}
-            </p>
-            <div className="flex items-center justify-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => logout()}
-                className="btn-3d-lilac px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                Keluar
-              </button>
-              <button
-                type="button"
-                onClick={() => setAttendanceCheckNonce(n => n + 1)}
-                className="btn-3d-primary px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                Coba Lagi
-              </button>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    return (
-      <div className="min-h-dvh bg-[var(--theme-bg)] dark:bg-[#070B24] flex items-center justify-center p-4 relative overflow-hidden">
-        <ThemeBrandBackground variant="login" />
-        <div className="relative z-10 w-full max-w-sm rounded-2xl bg-white/90 dark:bg-[#0F0B2E]/90 border border-[#DDD6FE] dark:border-violet-400/25 shadow-[0_20px_50px_rgba(76,29,149,0.22)] backdrop-blur-xl px-5 py-5 flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-[#F4F1FF] dark:bg-violet-500/20 border border-[#DDD6FE] dark:border-violet-400/30 flex items-center justify-center shrink-0">
-            <Navigation className="w-5 h-5 text-[#7C3AED] dark:text-cyan-300 animate-pulse" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-[#1E1B3A] dark:text-white truncate">
-              Memeriksa status absensi harian...
-            </p>
-            <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-white/65 truncate mt-0.5">
-              Portal Staf MoraJaws · {todayWIB} WIB
-            </p>
-          </div>
-          <div className="w-4 h-4 border-2 border-[#7C3AED]/25 border-t-[#7C3AED] dark:border-cyan-300/25 dark:border-t-cyan-300 rounded-full animate-spin shrink-0" />
-        </div>
-      </div>
+      <InstallerGpsGate
+        currentUser={currentUser}
+        gpsSnapshot={gpsSnapshot}
+        onLogout={logout}
+      />
     );
   }
 
@@ -1195,14 +850,11 @@ const MainLayout: React.FC = () => {
           />
         );
       case 'verification_desk': {
-        const canAccessVerification = canAccessVerificationDesk(currentUser.role, hasPermission);
+        const canAccessVerification =
+          currentUser.role === 'super_admin' ||
+          currentUser.role === 'dispatch';
         if (!canAccessVerification) {
-          const redirectTarget =
-            currentUser.role === 'leader'
-              ? 'leader_portal'
-              : currentUser.role === 'dispatch'
-              ? 'tickets'
-              : 'dashboard';
+          const redirectTarget = currentUser.role === 'leader' ? 'leader_portal' : 'dashboard';
           return (
             <AccessDeniedRedirectView
               title="Akses Ditolak: Dispatch Verification & QC Desk"
@@ -1371,18 +1023,15 @@ const MainLayout: React.FC = () => {
           />
         );
       case 'installer_mgmt':
-        if (currentUser.role !== 'super_admin' && currentUser.role !== 'leader') {
-          const redirectTarget = isInstaller ? 'installer_dashboard' : 'tickets';
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Management Installer"
-              description={`Modul Management Installer hanya dapat diakses oleh Leader Area dan Superadmin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
-              onRedirect={tab => navigateTo(tab)}
-            />
-          );
-        }
-        return <ManagementInstallerView />;
+        return (
+          <LeaderPortal
+            onSelectTicket={handleOpenTicketDetail}
+            onOpenWhatsApp={handleOpenWhatsAppModal}
+            onNavigate={tab => navigateTo(tab)}
+            activeLeaderTab="installer_mgmt"
+            onLeaderTabChange={tab => navigateTo(tab)}
+          />
+        );
       case 'quota_settings':
         if (currentUser.role !== 'super_admin') {
           const redirectTarget = isInstaller
@@ -1602,27 +1251,6 @@ const MainLayout: React.FC = () => {
           );
         }
         return <AuditLogViewer />;
-      }
-      case 'staff_attendance': {
-        if (currentUser.role !== 'super_admin') {
-          const redirectTarget = isInstaller
-            ? 'installer_dashboard'
-            : currentUser.role === 'leader'
-            ? 'leader_portal'
-            : currentUser.role === 'dispatch'
-            ? 'tickets'
-            : 'dashboard';
-          return (
-            <AccessDeniedRedirectView
-              title="Akses Ditolak: Monitoring Absensi Staf"
-              description={`Menu Absensi & Monitoring Staf hanya tersedia untuk Super Admin. Role Anda (${currentUser.role}) tidak memiliki izin.`}
-              redirectTarget={redirectTarget}
-              onRedirect={setActiveTab}
-              delayMs={1500}
-            />
-          );
-        }
-        return <StaffAttendanceMonitoringView />;
       }
       case 'system_health':
         return <SetupHubView initialTab="health_logs" onNavigateTab={tab => setActiveTab(tab)} />;
@@ -1878,54 +1506,42 @@ const MainLayout: React.FC = () => {
         }}
       />
 
-      {isDetailModalOpen && liveSelectedTicket && (
-        <Suspense fallback={null}>
-          <TicketDetailModal
-            ticket={liveSelectedTicket}
-            isOpen={isDetailModalOpen}
-            defaultTab={detailDefaultTab}
-            onClose={() => {
-              setIsDetailModalOpen(false);
-              setSelectedTicket(null);
-            }}
-            onApprovedAndClosed={() => {
-              setIsDetailModalOpen(false);
-              setSelectedTicket(null);
-              if (currentUser.role === 'dispatch') {
-                navigateTo('dashboard');
-              }
-            }}
-            onOpenWhatsApp={ticket => {
-              setIsDetailModalOpen(false);
-              handleOpenWhatsAppModal(ticket);
-            }}
-          />
-        </Suspense>
-      )}
+      <TicketDetailModal
+        ticket={liveSelectedTicket}
+        isOpen={isDetailModalOpen}
+        defaultTab={detailDefaultTab}
+        onClose={() => {
+          setIsDetailModalOpen(false);
+          setSelectedTicket(null);
+        }}
+        onApprovedAndClosed={() => {
+          setIsDetailModalOpen(false);
+          setSelectedTicket(null);
+          if (currentUser.role === 'dispatch') {
+            navigateTo('dashboard');
+          }
+        }}
+        onOpenWhatsApp={ticket => {
+          setIsDetailModalOpen(false);
+          handleOpenWhatsAppModal(ticket);
+        }}
+      />
 
-      {isWhatsAppModalOpen && whatsAppTicket && (
-        <Suspense fallback={null}>
-          <WhatsAppSendModal
-            ticket={whatsAppTicket}
-            isOpen={isWhatsAppModalOpen}
-            onClose={() => {
-              setIsWhatsAppModalOpen(false);
-              setWhatsAppTicket(null);
-            }}
-          />
-        </Suspense>
+      {whatsAppTicket && (
+        <WhatsAppSendModal
+          ticket={whatsAppTicket}
+          isOpen={isWhatsAppModalOpen}
+          onClose={() => {
+            setIsWhatsAppModalOpen(false);
+            setWhatsAppTicket(null);
+          }}
+        />
       )}
     </div>
   );
 };
 
 export default function App() {
-  useEffect(() => {
-    try {
-      (window as any).__MORAJAWS_MARK_BOOTED__?.();
-    } catch {}
-  }, []);
-
   return (
     <ToastProvider>
       <AnimationProvider>

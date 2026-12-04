@@ -87,7 +87,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
         />
         {badgeInfo && (
           <span
-            className={`absolute -top-1 -right-1 min-w-[17px] w-auto h-[17px] px-1 rounded-full text-[9px] font-mono font-bold flex items-center justify-center tabular-nums whitespace-nowrap ring-2 ring-[var(--theme-sb-bg)] dark:ring-[#160D29] ${
+            className={`absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full text-[9px] font-mono font-bold flex items-center justify-center tabular-nums ring-2 ring-[var(--theme-sb-bg)] dark:ring-[#160D29] ${
               badgeInfo.color === 'rose'
                 ? 'bg-[#D45B66] dark:bg-[#DC4C5A] text-white'
                 : badgeInfo.color === 'amber'
@@ -97,9 +97,7 @@ export const StandaloneMenuItem: React.FC<StandaloneMenuItemProps> = ({
                 : 'bg-[var(--theme-sb-primary)] dark:bg-[#7b1eca] text-white'
             }`}
           >
-            {!badgeInfo.exact && typeof badgeInfo.text === 'number' && badgeInfo.text > 99
-              ? '99+'
-              : badgeInfo.text}
+            {typeof badgeInfo.text === 'number' && badgeInfo.text > 99 ? '99+' : badgeInfo.text}
           </span>
         )}
       </button>

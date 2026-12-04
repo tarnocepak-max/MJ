@@ -1,5 +1,4 @@
-import crypto from 'crypto';
-import { getSupabaseBackendClient, getSupabaseClientConfigDiagnostic } from './supabaseClient.ts';
+import { getSupabaseBackendClient } from './supabaseClient.ts';
 import type { ServerUser } from '../server.ts';
 import {
   doesAreaScopeMatch,
@@ -33,19 +32,6 @@ export const PROTECTED_PRODUCTION_WO_IDS = new Set<string>([
   'wo_imp_1793825458959_262dei'
 ]);
 
-export type SupabaseErrorCategory =
-  | 'not_configured'
-  | 'starting_up'
-  | 'timeout'
-  | 'network'
-  | 'schema'
-  | 'auth_key'
-  | 'permission'
-  | 'validation'
-  | 'duplicate'
-  | 'not_found'
-  | 'internal';
-
 export interface SupabaseOpError {
   code: string;
   message: string;
@@ -54,12 +40,7 @@ export interface SupabaseOpError {
   httpStatus?: number;
   table?: string;
   operation?: string;
-  category?: SupabaseErrorCategory;
-  correlationId?: string;
-  timestamp?: string;
   isConnectionError?: boolean;
-  isStartingUp?: boolean;
-  isTimeout?: boolean;
   isSchemaError?: boolean;
   isDuplicate?: boolean;
   isNotFound?: boolean;
@@ -100,53 +81,14 @@ export interface DateValidationResult {
 
 /**
  * Classifies Supabase / PostgREST errors into structured, distinguishable categories.
- * Differentiates startup/recovery (57P03 / COMING_UP), timeouts, network failures,
- * missing schema, auth key / permission / RLS, validation, duplicate conflicts, and not found.
+ * Differentiates network connection, missing schema, permission/RLS, validation, duplicate conflicts, and not found.
  */
 export function classifySupabaseError(
   error: any,
-  context?: { table?: string; operation?: string; correlationId?: string }
+  context?: { table?: string; operation?: string }
 ): SupabaseOpError {
-  const rawCode = String(error?.code || error?.cause?.code || '').trim();
-  const code = rawCode.toUpperCase();
-  const rawMsg = String(error?.message || error?.cause?.message || '').trim();
-  const msg = rawMsg.toLowerCase();
-  const rawName = String(error?.name || '').toLowerCase();
-  const upstreamStatus = Number(error?.status || error?.statusCode || 0);
-  const correlationId = context?.correlationId || `sb_${crypto.randomBytes(6).toString('hex')}`;
-  const timestamp = new Date().toISOString();
-
-  const isStartingUp =
-    code === '57P03' ||
-    code === '57P01' ||
-    code === '53300' ||
-    code === 'PGRST000' ||
-    code === 'PGRST001' ||
-    code === 'PGRST002' ||
-    code === 'PGRST003' ||
-    upstreamStatus === 502 ||
-    upstreamStatus === 503 ||
-    upstreamStatus === 504 ||
-    msg.includes('starting up') ||
-    msg.includes('shutting down') ||
-    msg.includes('coming_up') ||
-    msg.includes('service unavailable') ||
-    msg.includes('bad gateway') ||
-    msg.includes('gateway timeout') ||
-    msg.includes('project is paused') ||
-    msg.includes('could not connect') ||
-    msg.includes('connection terminated');
-
-  const isTimeout =
-    rawName === 'timeouterror' ||
-    rawName === 'aborterror' ||
-    code === 'ETIMEDOUT' ||
-    code === 'UND_ERR_CONNECT_TIMEOUT' ||
-    code === 'REQUEST_TIMEOUT' ||
-    msg.includes('etimedout') ||
-    msg.includes('timeout') ||
-    msg.includes('timed out') ||
-    msg.includes('melebihi batas waktu');
+  const code = String(error?.code || '').toUpperCase();
+  const msg = String(error?.message || '').toLowerCase();
 
   const isSchemaError =
     code === 'PGRST205' ||
@@ -157,17 +99,9 @@ export function classifySupabaseError(
     msg.includes('does not exist') ||
     msg.includes('relation');
 
-  const isAuthKeyError =
-    code === 'PGRST301' ||
-    code === '28P01' ||
-    code === '28000' ||
-    msg.includes('invalid api key') ||
-    msg.includes('apikey') ||
-    (msg.includes('jwt') && (msg.includes('expired') || msg.includes('invalid') || msg.includes('malformed')));
-
   const isPermissionError =
-    isAuthKeyError ||
     code === '42501' ||
+    code === 'PGRST301' ||
     msg.includes('permission denied') ||
     msg.includes('row-level security') ||
     msg.includes('insufficient privilege');
@@ -193,38 +127,16 @@ export function classifySupabaseError(
     msg.includes('no rows') ||
     msg.includes('not found');
 
-  const isNetworkTransport =
-    isStartingUp ||
-    isTimeout ||
-    code.startsWith('08') ||
-    code === 'ECONNREFUSED' ||
-    code === 'ENOTFOUND' ||
-    code === 'EAI_AGAIN' ||
-    code === 'ECONNRESET' ||
-    code === 'EPIPE' ||
+  const isConnectionError =
     msg.includes('fetch failed') ||
     msg.includes('failed to fetch') ||
-    msg.includes('enotfound') ||
-    msg.includes('eai_again') ||
+    msg.includes('network') ||
     msg.includes('econnrefused') ||
-    msg.includes('econnreset') ||
-    msg.includes('network');
+    msg.includes('etimedout') ||
+    code === 'ECONNREFUSED' ||
+    code === 'ETIMEDOUT';
 
-  const isConnectionError = isNetworkTransport;
-  const isNotConfigured = code === 'NOT_CONFIGURED';
-  const isUnavailable = isConnectionError || isSchemaError || isNotConfigured || isAuthKeyError;
-
-  let category: SupabaseErrorCategory = 'internal';
-  if (isNotConfigured) category = 'not_configured';
-  else if (isStartingUp) category = 'starting_up';
-  else if (isTimeout) category = 'timeout';
-  else if (isNetworkTransport) category = 'network';
-  else if (isSchemaError) category = 'schema';
-  else if (isAuthKeyError) category = 'auth_key';
-  else if (isPermissionError) category = 'permission';
-  else if (isDuplicate) category = 'duplicate';
-  else if (isValidationError) category = 'validation';
-  else if (isNotFound) category = 'not_found';
+  const isUnavailable = isConnectionError || isSchemaError || code === 'NOT_CONFIGURED';
 
   let httpStatus = 500;
   if (isUnavailable) {
@@ -237,24 +149,17 @@ export function classifySupabaseError(
     httpStatus = 400;
   } else if (isNotFound) {
     httpStatus = 404;
-  } else if (upstreamStatus >= 400 && upstreamStatus < 600) {
-    httpStatus = upstreamStatus;
   }
 
   return {
-    code: rawCode || (upstreamStatus ? `HTTP_${upstreamStatus}` : isTimeout ? 'ETIMEDOUT' : 'DB_ERROR'),
-    message: rawMsg || (upstreamStatus ? `Database gateway error (HTTP ${upstreamStatus})` : 'Database operation failed'),
+    code: error?.code || 'DB_ERROR',
+    message: error?.message || 'Database operation failed',
     details: error?.details || undefined,
     hint: error?.hint || undefined,
     httpStatus,
     table: context?.table,
     operation: context?.operation,
-    category,
-    correlationId,
-    timestamp,
     isConnectionError,
-    isStartingUp,
-    isTimeout,
     isSchemaError,
     isDuplicate,
     isNotFound,
@@ -904,10 +809,7 @@ export function postgresRowToTicket(row: any): any {
     statusWOInstaller: row.status_wo_installer || 'Unassigned',
     statusWhatsApp: row.status_whatsapp || 'not_prepared',
     remarksWOInstaller: row.remarks_wo_installer || undefined,
-    remarksAgent:
-      row.remarks_agent !== undefined && row.remarks_agent !== null
-        ? row.remarks_agent || undefined
-        : payload.remarksAgent || undefined,
+    remarksAgent: row.remarks_agent || undefined,
     remarks: row.remarks || undefined,
 
     // Payload restored fields
@@ -1060,25 +962,12 @@ export async function findUserInSupabase(identifier: string): Promise<ServerUser
  * - Returns immediately if database error occurs at any step.
  */
 export async function findUserInSupabaseDetailed(identifier: string): Promise<SupabaseOpResult<ServerUser | null>> {
-  const correlationId = `auth_lookup_${crypto.randomBytes(6).toString('hex')}`;
   const client = getSupabaseBackendClient();
   if (!client) {
-    const diag = getSupabaseClientConfigDiagnostic();
     return {
       success: false,
       data: null,
-      error: {
-        code: 'NOT_CONFIGURED',
-        category: 'not_configured',
-        httpStatus: 503,
-        table: 'users',
-        operation: 'FIND_USER_INIT',
-        correlationId,
-        timestamp: new Date().toISOString(),
-        isUnavailable: true,
-        details: { reasonCode: diag.reasonCode, activeEnv: diag.activeEnv },
-        message: diag.message || 'Supabase client belum dikonfigurasi.'
-      }
+      error: { code: 'NOT_CONFIGURED', message: 'Supabase client belum dikonfigurasi.' }
     };
   }
 
@@ -1086,7 +975,7 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
     return {
       success: false,
       data: null,
-      error: { code: 'INVALID_IDENTIFIER', message: 'Identifier wajib berupa string non-kosong.', correlationId }
+      error: { code: 'INVALID_IDENTIFIER', message: 'Identifier wajib berupa string non-kosong.' }
     };
   }
 
@@ -1095,29 +984,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
     return {
       success: false,
       data: null,
-      error: { code: 'INVALID_IDENTIFIER', message: 'Identifier tidak memuat nilai yang valid.', correlationId }
+      error: { code: 'INVALID_IDENTIFIER', message: 'Identifier tidak memuat nilai yang valid.' }
     };
   }
-
-  const logAndFail = (errObj: any, operation: string): SupabaseOpResult<ServerUser | null> => {
-    const classified = classifySupabaseError(errObj, {
-      table: 'users',
-      operation,
-      correlationId
-    });
-    console.error('[Supabase DAL] User lookup failed:', {
-      correlationId: classified.correlationId,
-      table: classified.table,
-      operation: classified.operation,
-      category: classified.category,
-      code: classified.code,
-      httpStatus: classified.httpStatus,
-      message: classified.message,
-      hint: classified.hint,
-      timestamp: classified.timestamp
-    });
-    return { success: false, data: null, error: classified };
-  };
 
   try {
     // 1. Check exact match on primary key id
@@ -1129,7 +998,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
       .maybeSingle();
 
     if (errId) {
-      return logAndFail(errId, 'SELECT_USER_BY_ID');
+      const classified = classifySupabaseError(errId);
+      console.error('[Supabase DAL] findUser query error (id):', classified.message);
+      return { success: false, data: null, error: classified };
     }
     if (byId) {
       return { success: true, data: postgresRowToUser(byId) };
@@ -1149,7 +1020,8 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
         if (errAuthUid) {
           const errCode = String(errAuthUid.code || '');
           if (!errCode.includes('42703') && !errAuthUid.message?.includes('column')) {
-            return logAndFail(errAuthUid, 'SELECT_USER_BY_AUTH_UID');
+            const classified = classifySupabaseError(errAuthUid);
+            return { success: false, data: null, error: classified };
           }
         }
         if (byAuthUid) {
@@ -1168,7 +1040,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
         .maybeSingle();
 
       if (errEmail) {
-        return logAndFail(errEmail, 'SELECT_USER_BY_EMAIL');
+        const classified = classifySupabaseError(errEmail);
+        console.error('[Supabase DAL] findUser query error (email):', classified.message);
+        return { success: false, data: null, error: classified };
       }
       if (byEmail) {
         return { success: true, data: postgresRowToUser(byEmail) };
@@ -1182,7 +1056,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
         .limit(5);
 
       if (errAlt) {
-        return logAndFail(errAlt, 'SELECT_USER_BY_ALT_EMAIL');
+        const classified = classifySupabaseError(errAlt);
+        console.error('[Supabase DAL] findUser query error (alt_email):', classified.message);
+        return { success: false, data: null, error: classified };
       }
       if (Array.isArray(byAltList) && byAltList.length > 0) {
         const cleanTarget = raw.toLowerCase().trim();
@@ -1203,7 +1079,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
       .maybeSingle();
 
     if (errUser) {
-      return logAndFail(errUser, 'SELECT_USER_BY_USERNAME');
+      const classified = classifySupabaseError(errUser);
+      console.error('[Supabase DAL] findUser query error (username):', classified.message);
+      return { success: false, data: null, error: classified };
     }
     if (byUsername) {
       return { success: true, data: postgresRowToUser(byUsername) };
@@ -1212,7 +1090,9 @@ export async function findUserInSupabaseDetailed(identifier: string): Promise<Su
     // User legitimately not found across all search criteria
     return { success: true, data: null };
   } catch (err: any) {
-    return logAndFail(err, 'FIND_USER_EXCEPTION');
+    const classified = classifySupabaseError(err);
+    console.error('[Supabase DAL] findUser connection exception:', classified.message);
+    return { success: false, data: null, error: classified };
   }
 }
 
@@ -2521,7 +2401,7 @@ export async function getTicketMyRepublicAssignedCandidatesFromSupabase(options:
 
   try {
     const CHUNK_SIZE = 1000;
-    const MAX_CHUNKS = 50;
+    const MAX_CHUNKS = 20;
     const allRows: any[] = [];
     let forceWildcardSelect = false;
 
@@ -3248,9 +3128,6 @@ export async function updateWorkOrderInSupabase(id: string, updates: Record<stri
     if (updates.distributedAt !== undefined) mergedPayload.distributedAt = updates.distributedAt;
     if (updates.distributedBy !== undefined) mergedPayload.distributedBy = updates.distributedBy;
     if (updates.closedById !== undefined) mergedPayload.closedById = updates.closedById;
-    if (updates.remarksAgent !== undefined || updates.remarks_agent !== undefined) {
-      mergedPayload.remarksAgent = updates.remarksAgent !== undefined ? updates.remarksAgent : updates.remarks_agent;
-    }
     if (updates.approvalHistory !== undefined) mergedPayload.approvalHistory = updates.approvalHistory;
     if (updates.verificationHistory !== undefined) mergedPayload.verificationHistory = updates.verificationHistory;
     if (updates.reopenReason !== undefined) mergedPayload.reopenReason = updates.reopenReason;

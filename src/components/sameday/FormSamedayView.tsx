@@ -37,9 +37,8 @@ export const FormSamedayView: React.FC = () => {
   const [remarks, setRemarks] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
     if (!woNumber.trim() || !customerId.trim() || !customerName.trim() || !customerPhone.trim()) {
       toast.error('Mohon lengkapi field wajib (WO Number, Customer ID, Nama, No. HP).', 'Validasi Gagal');
       return;
@@ -52,7 +51,7 @@ export const FormSamedayView: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      const newTicket = await createTicket({
+      const newTicket = createTicket({
         woNumber: woNumber.trim().toUpperCase(),
         workOrderNumber: woNumber.trim().toUpperCase(),
         idCustomer: customerId.trim(),
@@ -79,8 +78,8 @@ export const FormSamedayView: React.FC = () => {
         dateUpload: `${todayStr} ${new Date().toLocaleTimeString('id-ID').slice(0, 5)}`
       });
 
-      toast.success(`Work Order Sameday ${newTicket.woNumber} berhasil dibuat dan tersimpan ke Supabase PostgreSQL!`, 'Sameday Created');
-      // Reset form only after confirmed DB persistence
+      toast.success(`Work Order Sameday ${newTicket.woNumber} berhasil dibuat dan diprioritaskan!`, 'Sameday Created');
+      // Reset form
       setWoNumber(`WO${Date.now().toString().slice(-8)}`);
       setCustomerId('');
       setCustomerName('');

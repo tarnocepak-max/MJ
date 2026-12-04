@@ -115,7 +115,7 @@ export const AuditLogViewer: React.FC = () => {
       setRollbackNotes('');
       await Promise.all([
         fetchVersions(),
-        loadCentralData({ userInitiated: true }).catch(() => {}),
+        loadCentralData().catch(() => {}),
         loadConfigFromSupabase().catch(() => {}),
         reloadNavigationFromSupabase().catch(() => {})
       ]);

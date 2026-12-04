@@ -865,7 +865,6 @@ test('Scenarios 5-6: Realtime SSE + /api/sync/delta immediately adds newly assig
 // ---------------------------------------------------------------------------
 test('Scenario 8: Cross-date UI controls removed completely and App.tsx URL cross-date guard active', () => {
   const portalSrc = fs.readFileSync(path.resolve('src/components/portals/InstallerPortal.tsx'), 'utf8');
-  const workOrderHeaderSrc = fs.readFileSync(path.resolve('src/components/portals/WorkOrderHeader.tsx'), 'utf8');
   const bottomNavSrc = fs.readFileSync(path.resolve('src/components/layout/InstallerBottomNav.tsx'), 'utf8');
   const appSrc = fs.readFileSync(path.resolve('src/App.tsx'), 'utf8');
   const notifSrc = fs.readFileSync(path.resolve('src/components/notification/useNotificationCenter.ts'), 'utf8');
@@ -875,7 +874,7 @@ test('Scenario 8: Cross-date UI controls removed completely and App.tsx URL cros
   assert.equal(portalSrc.includes('setDateScope'), false, 'dateScope state/toggle must be removed');
   assert.equal(portalSrc.includes("if (bucket === 'selesai') return true"), false, 'Historical completed leak must be removed');
   assert.equal(portalSrc.includes('Work Order Lapangan'), true, 'Title Work Order Lapangan preserved');
-  assert.equal(workOrderHeaderSrc.includes('installer-realtime-status'), true, 'Realtime status indicator present in WorkOrderHeader');
+  assert.equal(portalSrc.includes('installer-realtime-status'), true, 'Realtime status indicator present');
 
   assert.equal(bottomNavSrc.includes('installer_history'), false, 'installer_history removed from InstallerBottomNav');
   assert.equal(bottomNavSrc.includes('installer_progress'), false, 'installer_progress removed from InstallerBottomNav');

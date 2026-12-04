@@ -7,8 +7,6 @@ import { ResponsiveModal } from '../common/ResponsiveModal';
 import { LiveChatHeader } from './LiveChatHeader';
 import { LiveChatMessageStream } from './LiveChatMessageStream';
 import { LiveChatComposer } from './LiveChatComposer';
-import { GeoTagCameraModal } from '../camera/GeoTagCameraModal';
-import { dataUrlToJpegFile } from '../../utils/cameraCrop';
 
 interface TicketLiveChatProps {
   ticket: Ticket;
@@ -55,7 +53,6 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
   const [hasOlderMessages, setHasOlderMessages] = useState(true);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [showNewMessageJump, setShowNewMessageJump] = useState(false);
-  const [showLiveCamera, setShowLiveCamera] = useState(false);
 
   const draftsByTicketRef = useRef<Map<string, { text: string; attachments: ChatAttachment[] }>>(new Map());
   const prevTicketIdRef = useRef<string>(ticket.id);
@@ -194,70 +191,68 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
     }
   };
 
-  const attachChatFile = (file: File) => {
-    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
-    if (!validTypes.includes(file.type)) {
-      const msg = 'Format foto harus JPG, JPEG, PNG, atau WebP.';
-      setErrorMessage(msg);
-      toast.error(msg, 'Format Tidak Didukung');
-      setTimeout(() => setErrorMessage(null), 4000);
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      const msg = `Ukuran file "${file.name}" melebihi batas maksimal 5MB.`;
-      setErrorMessage(msg);
-      toast.error(msg, 'File Terlalu Besar');
-      setTimeout(() => setErrorMessage(null), 4000);
-      return;
-    }
-
-    const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
-    const localPreviewUrl = URL.createObjectURL(file);
-    const uploadingPlaceholder: ChatAttachment = {
-      id: tempId,
-      type: 'image',
-      url: localPreviewUrl,
-      fileName: file.name,
-      fileSize: file.size,
-      mimeType: file.type,
-      uploadStatus: 'uploading'
-    };
-    setPendingAttachments(prev => [...prev, uploadingPlaceholder]);
-
-    uploadChatAttachment(ticket.id, file)
-      .then(res => {
-        if (res.success && res.attachment) {
-          setPendingAttachments(prev =>
-            prev.map(att => (att.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : att))
-          );
-          toast.info(`Foto ${file.name} siap dikirim.`, 'Lampiran Terunggah');
-        } else {
-          setPendingAttachments(prev =>
-            prev.map(att =>
-              att.id === tempId
-                ? { ...att, uploadStatus: 'failed', error: res.error || 'Gagal upload' }
-                : att
-            )
-          );
-          toast.error(res.error || `Gagal mengunggah ${file.name}.`, 'Upload Gagal');
-        }
-      })
-      .catch(() => {
-        setPendingAttachments(prev =>
-          prev.map(att =>
-            att.id === tempId ? { ...att, uploadStatus: 'failed', error: 'Koneksi upload gagal' } : att
-          )
-        );
-        toast.error(`Gagal mengunggah ${file.name}.`, 'Upload Gagal');
-      });
-  };
-
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach(attachChatFile);
+    Array.from(files).forEach(file => {
+      const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+      if (!validTypes.includes(file.type)) {
+        const msg = 'Format foto harus JPG, JPEG, PNG, atau WebP.';
+        setErrorMessage(msg);
+        toast.error(msg, 'Format Tidak Didukung');
+        setTimeout(() => setErrorMessage(null), 4000);
+        return;
+      }
+
+      if (file.size > 5 * 1024 * 1024) {
+        const msg = `Ukuran file "${file.name}" melebihi batas maksimal 5MB.`;
+        setErrorMessage(msg);
+        toast.error(msg, 'File Terlalu Besar');
+        setTimeout(() => setErrorMessage(null), 4000);
+        return;
+      }
+
+      const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
+      const localPreviewUrl = URL.createObjectURL(file);
+      const uploadingPlaceholder: ChatAttachment = {
+        id: tempId,
+        type: 'image',
+        url: localPreviewUrl,
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: file.type,
+        uploadStatus: 'uploading'
+      };
+      setPendingAttachments(prev => [...prev, uploadingPlaceholder]);
+
+      uploadChatAttachment(ticket.id, file)
+        .then(res => {
+          if (res.success && res.attachment) {
+            setPendingAttachments(prev =>
+              prev.map(att => (att.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : att))
+            );
+            toast.info(`Foto ${file.name} siap dikirim.`, 'Lampiran Terunggah');
+          } else {
+            setPendingAttachments(prev =>
+              prev.map(att =>
+                att.id === tempId
+                  ? { ...att, uploadStatus: 'failed', error: res.error || 'Gagal upload' }
+                  : att
+              )
+            );
+            toast.error(res.error || `Gagal mengunggah ${file.name}.`, 'Upload Gagal');
+          }
+        })
+        .catch(() => {
+          setPendingAttachments(prev =>
+            prev.map(att =>
+              att.id === tempId ? { ...att, uploadStatus: 'failed', error: 'Koneksi upload gagal' } : att
+            )
+          );
+          toast.error(`Gagal mengunggah ${file.name}.`, 'Upload Gagal');
+        });
+    });
 
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (cameraInputRef.current) cameraInputRef.current.value = '';
@@ -420,27 +415,7 @@ export const TicketLiveChat: React.FC<TicketLiveChatProps> = ({
         onDismissError={() => setErrorMessage(null)}
         categoryDropupTestId="ticket-livechat-category-dropup"
         compact
-        cameraOnly={isInstaller}
-        onOpenLiveCamera={isInstaller ? () => setShowLiveCamera(true) : undefined}
       />
-
-      {isInstaller && showLiveCamera && (
-        <GeoTagCameraModal
-          isOpen={showLiveCamera}
-          onClose={() => setShowLiveCamera(false)}
-          slotKey="customer_install"
-          slotTitle="Foto LiveChat Lapangan"
-          slotHint="Foto kamera langsung dengan GPS & stempel bukti MoraJaws"
-          woNumber={ticket.woNumber}
-          technicianName={currentUser.name || 'Teknisi'}
-          customerName={ticket.customerName}
-          customerId={ticket.customerId || ticket.idCustomer || undefined}
-          onConfirmPhoto={payload => {
-            const file = dataUrlToJpegFile(payload.fileData, payload.fileName);
-            attachChatFile(file);
-          }}
-        />
-      )}
 
       {/* Fullscreen Lightbox / Zoom Modal */}
       <ResponsiveModal

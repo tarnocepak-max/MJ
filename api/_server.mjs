@@ -7,9 +7,9 @@ const require = __moraCreateRequire(import.meta.url);
 import express from "express";
 import http from "http";
 import cookieParser from "cookie-parser";
-import path4 from "path";
-import fs4 from "fs";
-import crypto15 from "crypto";
+import path3 from "path";
+import fs3 from "fs";
+import crypto13 from "crypto";
 import { fileURLToPath } from "url";
 
 // server/supabaseClient.ts
@@ -278,11 +278,9 @@ function resolveRuntimeSupabaseEnv() {
   }
 }
 resolveRuntimeSupabaseEnv();
-var SUPABASE_FETCH_TIMEOUT_MS = 1e4;
 var supabaseInstance = null;
 var lastCheckStatus = {
   status: "not_configured",
-  diagnosticCode: "SUPABASE_NOT_CONFIGURED",
   urlConfigured: false,
   serviceRoleConfigured: false,
   anonKeyConfigured: false,
@@ -356,158 +354,36 @@ function isValidSupabaseUrl(urlString) {
     return false;
   }
 }
-function getSupabaseClientConfigDiagnostic() {
-  const activeEnv = getAppEnvironment();
-  const envCfg = getEnvironmentConfig(activeEnv);
-  const supabaseUrl = (envCfg.supabaseUrl || process.env.SUPABASE_URL || "").trim();
-  const serviceRoleKey = (envCfg.supabaseServiceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
-  const anonKey = (envCfg.supabaseAnonKey || process.env.SUPABASE_ANON_KEY || "").trim();
-  const urlConfigured = isValidSupabaseUrl(supabaseUrl);
-  const serviceRoleConfigured = isValidSupabaseSecretKey(serviceRoleKey);
-  const anonKeyConfigured = isValidSupabasePublishableKey(anonKey);
-  if (!supabaseUrl && !serviceRoleKey) {
-    return {
-      configured: false,
-      reasonCode: "MISSING_CREDENTIALS",
-      activeEnv,
-      urlConfigured,
-      serviceRoleConfigured,
-      anonKeyConfigured,
-      message: `SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi untuk environment "${activeEnv}".`
-    };
-  }
-  if (!supabaseUrl) {
-    return {
-      configured: false,
-      reasonCode: "MISSING_URL",
-      activeEnv,
-      urlConfigured,
-      serviceRoleConfigured,
-      anonKeyConfigured,
-      message: `SUPABASE_URL belum dikonfigurasi untuk environment "${activeEnv}".`
-    };
-  }
-  if (!serviceRoleKey) {
-    return {
-      configured: false,
-      reasonCode: "MISSING_SERVICE_ROLE_KEY",
-      activeEnv,
-      urlConfigured,
-      serviceRoleConfigured,
-      anonKeyConfigured,
-      message: `SUPABASE_SERVICE_ROLE_KEY belum dikonfigurasi untuk environment "${activeEnv}".`
-    };
-  }
-  const extractedProjectId = extractSupabaseProjectId(supabaseUrl);
-  const envValidation = validateEnvironmentStartup(activeEnv);
-  const crossErrors = envValidation.errors.filter((e) => e.toLowerCase().includes("cross-environment"));
-  if (activeEnv === "production" && extractedProjectId === STAGING_SUPABASE_PROJECT_ID || crossErrors.length > 0) {
-    return {
-      configured: false,
-      reasonCode: "CROSS_ENV_VIOLATION",
-      activeEnv,
-      urlConfigured,
-      serviceRoleConfigured,
-      anonKeyConfigured,
-      message: crossErrors[0] || `Pelanggaran isolasi environment Supabase pada "${activeEnv}".`
-    };
-  }
-  if (!urlConfigured) {
-    return {
-      configured: false,
-      reasonCode: "INVALID_URL",
-      activeEnv,
-      urlConfigured,
-      serviceRoleConfigured,
-      anonKeyConfigured,
-      message: "Format SUPABASE_URL tidak valid (wajib URL HTTPS valid pada produksi)."
-    };
-  }
-  if (!serviceRoleConfigured) {
-    return {
-      configured: false,
-      reasonCode: "INVALID_SERVICE_ROLE_KEY",
-      activeEnv,
-      urlConfigured,
-      serviceRoleConfigured,
-      anonKeyConfigured,
-      message: "Format SUPABASE_SERVICE_ROLE_KEY tidak valid (wajib sb_secret_ atau JWT role service_role)."
-    };
-  }
-  return {
-    configured: true,
-    reasonCode: "OK",
-    activeEnv,
-    urlConfigured,
-    serviceRoleConfigured,
-    anonKeyConfigured,
-    message: "Konfigurasi Supabase backend valid."
-  };
-}
-function createBoundedSupabaseFetch(timeoutMs = SUPABASE_FETCH_TIMEOUT_MS) {
-  return async (input, init) => {
-    const controller = new AbortController();
-    const callerSignal = init?.signal;
-    let didTimeout = false;
-    const onCallerAbort = () => {
-      controller.abort(callerSignal?.reason);
-    };
-    if (callerSignal) {
-      if (callerSignal.aborted) {
-        controller.abort(callerSignal.reason);
-      } else {
-        callerSignal.addEventListener("abort", onCallerAbort, { once: true });
-      }
-    }
-    const timer = setTimeout(() => {
-      didTimeout = true;
-      const timeoutErr = new Error(
-        `Koneksi ke Supabase melebihi batas waktu (${Math.max(1, Math.round(timeoutMs / 1e3))} detik).`
-      );
-      timeoutErr.name = "TimeoutError";
-      timeoutErr.code = "ETIMEDOUT";
-      controller.abort(timeoutErr);
-    }, timeoutMs);
-    try {
-      return await fetch(input, {
-        ...init,
-        signal: controller.signal
-      });
-    } catch (err) {
-      if (didTimeout && !callerSignal?.aborted) {
-        const timeoutErr = new Error(
-          `Koneksi ke Supabase melebihi batas waktu (${Math.max(1, Math.round(timeoutMs / 1e3))} detik).`
-        );
-        timeoutErr.name = "TimeoutError";
-        timeoutErr.code = "ETIMEDOUT";
-        throw timeoutErr;
-      }
-      throw err;
-    } finally {
-      clearTimeout(timer);
-      if (callerSignal) {
-        callerSignal.removeEventListener("abort", onCallerAbort);
-      }
-    }
-  };
-}
 function getSupabaseBackendClient() {
   if (supabaseInstance) {
     return supabaseInstance;
   }
-  const diag = getSupabaseClientConfigDiagnostic();
-  if (!diag.configured) {
-    if (diag.reasonCode === "CROSS_ENV_VIOLATION") {
-      console.error(`[Supabase Backend] ${diag.message}`);
-    } else if (diag.reasonCode === "INVALID_URL" || diag.reasonCode === "INVALID_SERVICE_ROLE_KEY") {
-      console.warn(`[Supabase Backend] ${diag.message}`);
-    }
-    return null;
-  }
   const activeEnv = getAppEnvironment();
   const envCfg = getEnvironmentConfig(activeEnv);
   const supabaseUrl = (envCfg.supabaseUrl || process.env.SUPABASE_URL || "").trim();
   const serviceRoleKey = (envCfg.supabaseServiceRoleKey || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || "").trim();
+  if (!supabaseUrl || !serviceRoleKey) {
+    return null;
+  }
+  const extractedProjectId = extractSupabaseProjectId(supabaseUrl);
+  if (activeEnv === "production" && extractedProjectId === STAGING_SUPABASE_PROJECT_ID) {
+    console.error("[Supabase Backend] Cross-environment violation: Production menolak koneksi ke project staging.");
+    return null;
+  }
+  const envValidation = validateEnvironmentStartup(activeEnv);
+  const crossErrors = envValidation.errors.filter((e) => e.toLowerCase().includes("cross-environment"));
+  if (crossErrors.length > 0) {
+    console.error("[Supabase Backend] Cross-environment violation:", crossErrors.join(" | "));
+    return null;
+  }
+  if (!isValidSupabaseUrl(supabaseUrl)) {
+    console.warn("[Supabase Backend] URL Supabase tidak valid atau tidak menggunakan HTTPS.");
+    return null;
+  }
+  if (!isValidSupabaseSecretKey(serviceRoleKey)) {
+    console.warn("[Supabase Backend] SUPABASE_SERVICE_ROLE_KEY tidak valid (wajib berupa sb_secret_ atau format legacy service_role JWT).");
+    return null;
+  }
   try {
     const cleanUrl = new URL(supabaseUrl).origin;
     supabaseInstance = createClient(cleanUrl, serviceRoleKey, {
@@ -515,9 +391,6 @@ function getSupabaseBackendClient() {
         persistSession: false,
         autoRefreshToken: false,
         detectSessionInUrl: false
-      },
-      global: {
-        fetch: createBoundedSupabaseFetch(SUPABASE_FETCH_TIMEOUT_MS)
       }
     });
     return supabaseInstance;
@@ -538,7 +411,6 @@ async function checkSupabaseConnection() {
   if (!supabaseUrl || !serviceRoleKey) {
     lastCheckStatus = {
       status: "not_configured",
-      diagnosticCode: "SUPABASE_NOT_CONFIGURED",
       urlConfigured,
       serviceRoleConfigured,
       anonKeyConfigured,
@@ -549,7 +421,6 @@ async function checkSupabaseConnection() {
   if (!urlConfigured || !serviceRoleConfigured) {
     lastCheckStatus = {
       status: "not_configured",
-      diagnosticCode: !urlConfigured ? "INVALID_SUPABASE_URL" : "INVALID_SERVICE_ROLE_KEY",
       urlConfigured,
       serviceRoleConfigured,
       anonKeyConfigured,
@@ -559,14 +430,12 @@ async function checkSupabaseConnection() {
   }
   const client = getSupabaseBackendClient();
   if (!client) {
-    const diag = getSupabaseClientConfigDiagnostic();
     lastCheckStatus = {
       status: "error",
-      diagnosticCode: diag.reasonCode,
       urlConfigured,
       serviceRoleConfigured,
       anonKeyConfigured,
-      message: diag.message || "Gagal membuat Supabase client backend administratif."
+      message: "Gagal membuat Supabase client backend administratif."
     };
     return lastCheckStatus;
   }
@@ -577,23 +446,9 @@ async function checkSupabaseConnection() {
     if (error) {
       const errorCode = String(error.code || "").toUpperCase();
       const errorMsg = String(error.message || "").toLowerCase();
-      const errStatus = Number(error.status || error.statusCode || 0);
-      if (errorCode === "57P03" || errorCode === "57P01" || errorCode === "53300" || errorCode.startsWith("08") || errorCode === "PGRST000" || errorCode === "PGRST001" || errorCode === "PGRST002" || errorCode === "PGRST003" || errStatus === 502 || errStatus === 503 || errStatus === 504 || errorMsg.includes("starting up") || errorMsg.includes("coming_up") || errorMsg.includes("service unavailable") || errorMsg.includes("bad gateway") || errorMsg.includes("gateway timeout") || errorMsg.includes("could not connect") || errorMsg.includes("project is paused") || errorMsg.includes("fetch failed") || errorMsg.includes("etimedout") || errorMsg.includes("melebihi batas waktu")) {
-        lastCheckStatus = {
-          status: "disconnected",
-          diagnosticCode: errorCode === "57P03" || errorMsg.includes("starting up") ? "DATABASE_STARTING_UP" : "DATABASE_UNAVAILABLE",
-          urlConfigured,
-          serviceRoleConfigured,
-          anonKeyConfigured,
-          latencyMs,
-          message: `Supabase PostgreSQL sedang dalam proses pemulihan atau tidak dapat dihubungi sementara (${error.code || errStatus || "UNAVAILABLE"}).`
-        };
-        return lastCheckStatus;
-      }
       if (errorCode === "PGRST205" || errorCode === "42P01" || errorMsg.includes("schema cache") || errorMsg.includes("does not exist") || errorMsg.includes("relation")) {
         lastCheckStatus = {
           status: "schema_not_initialized",
-          diagnosticCode: "SCHEMA_NOT_INITIALIZED",
           urlConfigured,
           serviceRoleConfigured,
           anonKeyConfigured,
@@ -605,7 +460,6 @@ async function checkSupabaseConnection() {
       if (errorCode === "PGRST301" || errorCode === "42501" || errorCode === "28P01" || errorCode === "28000" || errorMsg.includes("jwt") || errorMsg.includes("apikey") || errorMsg.includes("invalid api key") || errorMsg.includes("unauthorized") || errorMsg.includes("forbidden") || errorMsg.includes("permission denied")) {
         lastCheckStatus = {
           status: "error",
-          diagnosticCode: errorCode === "42501" ? "DATABASE_PERMISSION_ERROR" : "DATABASE_AUTH_ERROR",
           urlConfigured,
           serviceRoleConfigured,
           anonKeyConfigured,
@@ -616,7 +470,6 @@ async function checkSupabaseConnection() {
       }
       lastCheckStatus = {
         status: "error",
-        diagnosticCode: errorCode || "DATABASE_QUERY_ERROR",
         urlConfigured,
         serviceRoleConfigured,
         anonKeyConfigured,
@@ -627,7 +480,6 @@ async function checkSupabaseConnection() {
     }
     lastCheckStatus = {
       status: "connected",
-      diagnosticCode: "OK",
       urlConfigured,
       serviceRoleConfigured,
       anonKeyConfigured,
@@ -639,13 +491,10 @@ async function checkSupabaseConnection() {
     const latencyMs = Date.now() - startTime;
     const errMsg = String(err?.message || "").toLowerCase();
     const errCode = String(err?.code || "").toUpperCase();
-    const errName = String(err?.name || "").toLowerCase();
-    const isTimeoutError = errName === "timeouterror" || errName === "aborterror" || errCode === "ETIMEDOUT" || errCode === "UND_ERR_CONNECT_TIMEOUT" || errMsg.includes("etimedout") || errMsg.includes("timeout") || errMsg.includes("melebihi batas waktu");
-    const isNetworkError = isTimeoutError || errMsg.includes("fetch failed") || errMsg.includes("failed to fetch") || errMsg.includes("enotfound") || errMsg.includes("econnrefused") || errMsg.includes("eai_again") || errMsg.includes("econnreset") || errMsg.includes("network") || errCode === "ENOTFOUND" || errCode === "ECONNREFUSED" || errCode === "EAI_AGAIN" || errCode === "ECONNRESET";
+    const isNetworkError = errMsg.includes("fetch failed") || errMsg.includes("failed to fetch") || errMsg.includes("enotfound") || errMsg.includes("econnrefused") || errMsg.includes("etimedout") || errMsg.includes("eai_again") || errMsg.includes("econnreset") || errMsg.includes("network") || errCode === "ENOTFOUND" || errCode === "ECONNREFUSED" || errCode === "ETIMEDOUT" || errCode === "EAI_AGAIN" || errCode === "ECONNRESET";
     if (isNetworkError) {
       lastCheckStatus = {
         status: "disconnected",
-        diagnosticCode: isTimeoutError ? "DATABASE_TIMEOUT" : "DATABASE_UNREACHABLE",
         urlConfigured,
         serviceRoleConfigured,
         anonKeyConfigured,
@@ -655,7 +504,6 @@ async function checkSupabaseConnection() {
     } else {
       lastCheckStatus = {
         status: "error",
-        diagnosticCode: errCode || "DATABASE_CLIENT_ERROR",
         urlConfigured,
         serviceRoleConfigured,
         anonKeyConfigured,
@@ -697,8 +545,7 @@ var FORWARD_MIGRATIONS = [
   "020_enterprise_import_architecture.sql",
   "021_soft_delete_wo_number_partial_unique_index.sql",
   "022_centralized_deletion_management.sql",
-  "022_customer_merge_non_destructive.sql",
-  "023_staff_attendance_and_presence.sql"
+  "022_customer_merge_non_destructive.sql"
 ];
 var lastMigrationStatus = {
   databaseUrlConfigured: false,
@@ -979,11 +826,8 @@ async function runPendingSupabaseMigrations() {
 }
 
 // server/customAuthService.ts
-import crypto3 from "crypto";
-import bcrypt from "bcryptjs";
-
-// server/supabaseAdapter.ts
 import crypto2 from "crypto";
+import bcrypt from "bcryptjs";
 
 // server/appFlowHelpers.ts
 function norm(val) {
@@ -2010,37 +1854,15 @@ var PROTECTED_PRODUCTION_WO_IDS = /* @__PURE__ */ new Set([
   "wo_imp_1793825458959_262dei"
 ]);
 function classifySupabaseError(error, context) {
-  const rawCode = String(error?.code || error?.cause?.code || "").trim();
-  const code = rawCode.toUpperCase();
-  const rawMsg = String(error?.message || error?.cause?.message || "").trim();
-  const msg = rawMsg.toLowerCase();
-  const rawName = String(error?.name || "").toLowerCase();
-  const upstreamStatus = Number(error?.status || error?.statusCode || 0);
-  const correlationId = context?.correlationId || `sb_${crypto2.randomBytes(6).toString("hex")}`;
-  const timestamp = (/* @__PURE__ */ new Date()).toISOString();
-  const isStartingUp = code === "57P03" || code === "57P01" || code === "53300" || code === "PGRST000" || code === "PGRST001" || code === "PGRST002" || code === "PGRST003" || upstreamStatus === 502 || upstreamStatus === 503 || upstreamStatus === 504 || msg.includes("starting up") || msg.includes("shutting down") || msg.includes("coming_up") || msg.includes("service unavailable") || msg.includes("bad gateway") || msg.includes("gateway timeout") || msg.includes("project is paused") || msg.includes("could not connect") || msg.includes("connection terminated");
-  const isTimeout = rawName === "timeouterror" || rawName === "aborterror" || code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT" || code === "REQUEST_TIMEOUT" || msg.includes("etimedout") || msg.includes("timeout") || msg.includes("timed out") || msg.includes("melebihi batas waktu");
+  const code = String(error?.code || "").toUpperCase();
+  const msg = String(error?.message || "").toLowerCase();
   const isSchemaError = code === "PGRST205" || code === "PGRST204" || code === "42P01" || code === "42703" || msg.includes("schema cache") || msg.includes("does not exist") || msg.includes("relation");
-  const isAuthKeyError = code === "PGRST301" || code === "28P01" || code === "28000" || msg.includes("invalid api key") || msg.includes("apikey") || msg.includes("jwt") && (msg.includes("expired") || msg.includes("invalid") || msg.includes("malformed"));
-  const isPermissionError = isAuthKeyError || code === "42501" || msg.includes("permission denied") || msg.includes("row-level security") || msg.includes("insufficient privilege");
+  const isPermissionError = code === "42501" || code === "PGRST301" || msg.includes("permission denied") || msg.includes("row-level security") || msg.includes("insufficient privilege");
   const isValidationError = code === "22P02" || code === "23502" || code === "23514" || code === "22001" || code === "PGRST102" || msg.includes("invalid input syntax") || msg.includes("violates not-null constraint") || msg.includes("violates check constraint");
   const isDuplicate = code === "23505" || msg.includes("duplicate key") || msg.includes("unique constraint") || msg.includes("already exists");
   const isNotFound = code === "PGRST116" || msg.includes("no rows") || msg.includes("not found");
-  const isNetworkTransport = isStartingUp || isTimeout || code.startsWith("08") || code === "ECONNREFUSED" || code === "ENOTFOUND" || code === "EAI_AGAIN" || code === "ECONNRESET" || code === "EPIPE" || msg.includes("fetch failed") || msg.includes("failed to fetch") || msg.includes("enotfound") || msg.includes("eai_again") || msg.includes("econnrefused") || msg.includes("econnreset") || msg.includes("network");
-  const isConnectionError = isNetworkTransport;
-  const isNotConfigured = code === "NOT_CONFIGURED";
-  const isUnavailable = isConnectionError || isSchemaError || isNotConfigured || isAuthKeyError;
-  let category = "internal";
-  if (isNotConfigured) category = "not_configured";
-  else if (isStartingUp) category = "starting_up";
-  else if (isTimeout) category = "timeout";
-  else if (isNetworkTransport) category = "network";
-  else if (isSchemaError) category = "schema";
-  else if (isAuthKeyError) category = "auth_key";
-  else if (isPermissionError) category = "permission";
-  else if (isDuplicate) category = "duplicate";
-  else if (isValidationError) category = "validation";
-  else if (isNotFound) category = "not_found";
+  const isConnectionError = msg.includes("fetch failed") || msg.includes("failed to fetch") || msg.includes("network") || msg.includes("econnrefused") || msg.includes("etimedout") || code === "ECONNREFUSED" || code === "ETIMEDOUT";
+  const isUnavailable = isConnectionError || isSchemaError || code === "NOT_CONFIGURED";
   let httpStatus = 500;
   if (isUnavailable) {
     httpStatus = 503;
@@ -2052,23 +1874,16 @@ function classifySupabaseError(error, context) {
     httpStatus = 400;
   } else if (isNotFound) {
     httpStatus = 404;
-  } else if (upstreamStatus >= 400 && upstreamStatus < 600) {
-    httpStatus = upstreamStatus;
   }
   return {
-    code: rawCode || (upstreamStatus ? `HTTP_${upstreamStatus}` : isTimeout ? "ETIMEDOUT" : "DB_ERROR"),
-    message: rawMsg || (upstreamStatus ? `Database gateway error (HTTP ${upstreamStatus})` : "Database operation failed"),
+    code: error?.code || "DB_ERROR",
+    message: error?.message || "Database operation failed",
     details: error?.details || void 0,
     hint: error?.hint || void 0,
     httpStatus,
     table: context?.table,
     operation: context?.operation,
-    category,
-    correlationId,
-    timestamp,
     isConnectionError,
-    isStartingUp,
-    isTimeout,
     isSchemaError,
     isDuplicate,
     isNotFound,
@@ -2590,7 +2405,7 @@ function postgresRowToTicket(row) {
     statusWOInstaller: row.status_wo_installer || "Unassigned",
     statusWhatsApp: row.status_whatsapp || "not_prepared",
     remarksWOInstaller: row.remarks_wo_installer || void 0,
-    remarksAgent: row.remarks_agent !== void 0 && row.remarks_agent !== null ? row.remarks_agent || void 0 : payload.remarksAgent || void 0,
+    remarksAgent: row.remarks_agent || void 0,
     remarks: row.remarks || void 0,
     // Payload restored fields
     installerId: payload.installerId || row.installer_id || void 0,
@@ -2700,32 +2515,19 @@ async function findUserInSupabase(identifier) {
   return result.data || null;
 }
 async function findUserInSupabaseDetailed(identifier) {
-  const correlationId = `auth_lookup_${crypto2.randomBytes(6).toString("hex")}`;
   const client = getSupabaseBackendClient();
   if (!client) {
-    const diag = getSupabaseClientConfigDiagnostic();
     return {
       success: false,
       data: null,
-      error: {
-        code: "NOT_CONFIGURED",
-        category: "not_configured",
-        httpStatus: 503,
-        table: "users",
-        operation: "FIND_USER_INIT",
-        correlationId,
-        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-        isUnavailable: true,
-        details: { reasonCode: diag.reasonCode, activeEnv: diag.activeEnv },
-        message: diag.message || "Supabase client belum dikonfigurasi."
-      }
+      error: { code: "NOT_CONFIGURED", message: "Supabase client belum dikonfigurasi." }
     };
   }
   if (!identifier || typeof identifier !== "string") {
     return {
       success: false,
       data: null,
-      error: { code: "INVALID_IDENTIFIER", message: "Identifier wajib berupa string non-kosong.", correlationId }
+      error: { code: "INVALID_IDENTIFIER", message: "Identifier wajib berupa string non-kosong." }
     };
   }
   const raw = identifier.trim();
@@ -2733,32 +2535,15 @@ async function findUserInSupabaseDetailed(identifier) {
     return {
       success: false,
       data: null,
-      error: { code: "INVALID_IDENTIFIER", message: "Identifier tidak memuat nilai yang valid.", correlationId }
+      error: { code: "INVALID_IDENTIFIER", message: "Identifier tidak memuat nilai yang valid." }
     };
   }
-  const logAndFail = (errObj, operation) => {
-    const classified = classifySupabaseError(errObj, {
-      table: "users",
-      operation,
-      correlationId
-    });
-    console.error("[Supabase DAL] User lookup failed:", {
-      correlationId: classified.correlationId,
-      table: classified.table,
-      operation: classified.operation,
-      category: classified.category,
-      code: classified.code,
-      httpStatus: classified.httpStatus,
-      message: classified.message,
-      hint: classified.hint,
-      timestamp: classified.timestamp
-    });
-    return { success: false, data: null, error: classified };
-  };
   try {
     const { data: byId, error: errId } = await client.from("users").select("*").eq("id", raw).limit(1).maybeSingle();
     if (errId) {
-      return logAndFail(errId, "SELECT_USER_BY_ID");
+      const classified = classifySupabaseError(errId);
+      console.error("[Supabase DAL] findUser query error (id):", classified.message);
+      return { success: false, data: null, error: classified };
     }
     if (byId) {
       return { success: true, data: postgresRowToUser(byId) };
@@ -2770,7 +2555,8 @@ async function findUserInSupabaseDetailed(identifier) {
         if (errAuthUid) {
           const errCode = String(errAuthUid.code || "");
           if (!errCode.includes("42703") && !errAuthUid.message?.includes("column")) {
-            return logAndFail(errAuthUid, "SELECT_USER_BY_AUTH_UID");
+            const classified = classifySupabaseError(errAuthUid);
+            return { success: false, data: null, error: classified };
           }
         }
         if (byAuthUid) {
@@ -2782,14 +2568,18 @@ async function findUserInSupabaseDetailed(identifier) {
     if (raw.includes("@")) {
       const { data: byEmail, error: errEmail } = await client.from("users").select("*").ilike("email", escapePostgrestLikeValue(raw)).limit(1).maybeSingle();
       if (errEmail) {
-        return logAndFail(errEmail, "SELECT_USER_BY_EMAIL");
+        const classified = classifySupabaseError(errEmail);
+        console.error("[Supabase DAL] findUser query error (email):", classified.message);
+        return { success: false, data: null, error: classified };
       }
       if (byEmail) {
         return { success: true, data: postgresRowToUser(byEmail) };
       }
       const { data: byAltList, error: errAlt } = await client.from("users").select("*").ilike("alt_email", `%${escapePostgrestLikeValue(raw)}%`).limit(5);
       if (errAlt) {
-        return logAndFail(errAlt, "SELECT_USER_BY_ALT_EMAIL");
+        const classified = classifySupabaseError(errAlt);
+        console.error("[Supabase DAL] findUser query error (alt_email):", classified.message);
+        return { success: false, data: null, error: classified };
       }
       if (Array.isArray(byAltList) && byAltList.length > 0) {
         const cleanTarget = raw.toLowerCase().trim();
@@ -2802,14 +2592,18 @@ async function findUserInSupabaseDetailed(identifier) {
     }
     const { data: byUsername, error: errUser } = await client.from("users").select("*").ilike("username", escapePostgrestLikeValue(raw)).limit(1).maybeSingle();
     if (errUser) {
-      return logAndFail(errUser, "SELECT_USER_BY_USERNAME");
+      const classified = classifySupabaseError(errUser);
+      console.error("[Supabase DAL] findUser query error (username):", classified.message);
+      return { success: false, data: null, error: classified };
     }
     if (byUsername) {
       return { success: true, data: postgresRowToUser(byUsername) };
     }
     return { success: true, data: null };
   } catch (err) {
-    return logAndFail(err, "FIND_USER_EXCEPTION");
+    const classified = classifySupabaseError(err);
+    console.error("[Supabase DAL] findUser connection exception:", classified.message);
+    return { success: false, data: null, error: classified };
   }
 }
 async function getUsersFromSupabase(includeDeleted = false) {
@@ -3756,7 +3550,7 @@ async function getTicketMyRepublicAssignedCandidatesFromSupabase(options = {}) {
   }
   try {
     const CHUNK_SIZE = 1e3;
-    const MAX_CHUNKS = 50;
+    const MAX_CHUNKS = 20;
     const allRows = [];
     let forceWildcardSelect = false;
     for (let chunkIdx = 0; chunkIdx < MAX_CHUNKS; chunkIdx++) {
@@ -4346,9 +4140,6 @@ async function updateWorkOrderInSupabase(id, updates) {
     if (updates.distributedAt !== void 0) mergedPayload.distributedAt = updates.distributedAt;
     if (updates.distributedBy !== void 0) mergedPayload.distributedBy = updates.distributedBy;
     if (updates.closedById !== void 0) mergedPayload.closedById = updates.closedById;
-    if (updates.remarksAgent !== void 0 || updates.remarks_agent !== void 0) {
-      mergedPayload.remarksAgent = updates.remarksAgent !== void 0 ? updates.remarksAgent : updates.remarks_agent;
-    }
     if (updates.approvalHistory !== void 0) mergedPayload.approvalHistory = updates.approvalHistory;
     if (updates.verificationHistory !== void 0) mergedPayload.verificationHistory = updates.verificationHistory;
     if (updates.reopenReason !== void 0) mergedPayload.reopenReason = updates.reopenReason;
@@ -8387,107 +8178,6 @@ function sanitizeAuthUserForClient(u) {
   } = u;
   return safe;
 }
-function mapSupabaseFailureToAuthError(errOrOp, failedOperation, overrideDiagnosticCode) {
-  const correlationId = errOrOp && typeof errOrOp === "object" && errOrOp.correlationId || `auth_db_${crypto3.randomBytes(6).toString("hex")}`;
-  const timestamp = (/* @__PURE__ */ new Date()).toISOString();
-  if (!errOrOp || errOrOp.code === "NOT_CONFIGURED" || errOrOp.category === "not_configured") {
-    const diag = getSupabaseClientConfigDiagnostic();
-    const diagnosticCode2 = overrideDiagnosticCode || (diag.reasonCode === "INVALID_URL" || diag.reasonCode === "INVALID_SERVICE_ROLE_KEY" || diag.reasonCode === "CROSS_ENV_VIOLATION" ? "INVALID_SUPABASE_CONFIG" : "SUPABASE_NOT_CONFIGURED");
-    console.error("[CustomAuth][DB_UNAVAILABLE]", {
-      correlationId,
-      service: "supabase_postgresql",
-      failedOperation,
-      diagnosticCode: diagnosticCode2,
-      reasonCode: diag.reasonCode,
-      activeEnv: diag.activeEnv,
-      httpStatus: 503,
-      message: diag.message,
-      timestamp
-    });
-    return {
-      code: "DATABASE_UNAVAILABLE",
-      diagnosticCode: diagnosticCode2,
-      httpStatus: 503,
-      correlationId,
-      message: diag.message || "Database authoritative Supabase tidak tersedia dan mode lokal JSON dinonaktifkan.",
-      details: {
-        correlationId,
-        service: "supabase_postgresql",
-        failedOperation,
-        reasonCode: diag.reasonCode,
-        activeEnv: diag.activeEnv,
-        timestamp
-      }
-    };
-  }
-  const classified = errOrOp.category && errOrOp.correlationId ? errOrOp : classifySupabaseError(errOrOp, { operation: failedOperation, correlationId });
-  let diagnosticCode = overrideDiagnosticCode || "DATABASE_QUERY_ERROR";
-  let userMessage = "Database authoritative Supabase PostgreSQL tidak dapat diakses saat memproses autentikasi.";
-  if (!overrideDiagnosticCode) {
-    switch (classified.category) {
-      case "starting_up":
-        diagnosticCode = "DATABASE_STARTING_UP";
-        userMessage = "Database authoritative Supabase PostgreSQL sedang dalam proses pemulihan atau startup (COMING_UP). Silakan tunggu beberapa saat lalu coba kembali.";
-        break;
-      case "timeout":
-        diagnosticCode = "DATABASE_TIMEOUT";
-        userMessage = "Koneksi ke database authoritative Supabase PostgreSQL melebihi batas waktu (timeout). Silakan coba kembali.";
-        break;
-      case "network":
-        diagnosticCode = "DATABASE_UNREACHABLE";
-        userMessage = "Jalur koneksi ke database authoritative Supabase PostgreSQL sedang tidak dapat dijangkau.";
-        break;
-      case "schema":
-        diagnosticCode = "SCHEMA_NOT_INITIALIZED";
-        userMessage = "Skema tabel autentikasi pada database Supabase PostgreSQL belum siap atau cache skema belum diperbarui.";
-        break;
-      case "auth_key":
-        diagnosticCode = "DATABASE_AUTH_ERROR";
-        userMessage = "Otentikasi layanan backend ke Supabase PostgreSQL ditolak. Periksa konfigurasi kredensial server.";
-        break;
-      case "permission":
-        diagnosticCode = "DATABASE_PERMISSION_ERROR";
-        userMessage = "Izin akses database (RLS/privilege) ditolak saat memverifikasi akun staf.";
-        break;
-      default:
-        diagnosticCode = "DATABASE_QUERY_ERROR";
-        userMessage = "Database PostgreSQL mengalami kendala saat memproses permintaan autentikasi.";
-        break;
-    }
-  } else if (overrideDiagnosticCode === "SESSION_PERSIST_FAILED") {
-    userMessage = classified.category === "starting_up" ? "Database PostgreSQL sedang dalam pemulihan sehingga sesi login belum dapat disimpan. Silakan coba lagi sebentar." : "Gagal menyimpan sesi login staf ke database authoritative PostgreSQL.";
-  }
-  console.error("[CustomAuth][DB_UNAVAILABLE]", {
-    correlationId,
-    service: "supabase_postgresql",
-    failedOperation,
-    diagnosticCode,
-    originalCode: classified.code,
-    category: classified.category,
-    table: classified.table,
-    httpStatus: 503,
-    upstreamHttpStatus: classified.httpStatus,
-    message: classified.message,
-    hint: classified.hint,
-    timestamp
-  });
-  return {
-    code: "DATABASE_UNAVAILABLE",
-    diagnosticCode,
-    httpStatus: 503,
-    correlationId,
-    message: userMessage,
-    details: {
-      correlationId,
-      service: "supabase_postgresql",
-      failedOperation,
-      category: classified.category,
-      originalCode: classified.code,
-      table: classified.table,
-      timestamp
-    }
-  };
-}
 var LOCAL_AUTH_SESSIONS = [];
 var LOCAL_REFRESH_TOKENS = [];
 var LOCAL_LOGIN_ATTEMPTS = [];
@@ -8613,8 +8303,8 @@ async function verifyUserPasswordEx(password, storedHash) {
       const originalHash = parts[4];
       if (!isNaN(iterations) && salt && originalHash) {
         try {
-          const derivedKey = crypto3.pbkdf2Sync(password, salt, iterations, 32, "sha256");
-          const isValid = crypto3.timingSafeEqual(
+          const derivedKey = crypto2.pbkdf2Sync(password, salt, iterations, 32, "sha256");
+          const isValid = crypto2.timingSafeEqual(
             Buffer.from(derivedKey.toString("hex")),
             Buffer.from(originalHash)
           );
@@ -8627,7 +8317,7 @@ async function verifyUserPasswordEx(password, storedHash) {
   const legacyAttempt = hashPasswordLegacy(password);
   if (legacyAttempt.length === storedHash.length) {
     try {
-      const match = crypto3.timingSafeEqual(Buffer.from(legacyAttempt), Buffer.from(storedHash));
+      const match = crypto2.timingSafeEqual(Buffer.from(legacyAttempt), Buffer.from(storedHash));
       if (match) return { valid: true, needsRehash: true };
     } catch {
     }
@@ -8639,14 +8329,14 @@ async function verifyUserPasswordEx(password, storedHash) {
 }
 function generateSecureAccessToken(sessionVersion = 1) {
   const v = Math.max(1, typeof sessionVersion === "number" ? sessionVersion : 1);
-  return `mora_at_v${v}_${crypto3.randomBytes(32).toString("hex")}`;
+  return `mora_at_v${v}_${crypto2.randomBytes(32).toString("hex")}`;
 }
 function generateSecureRefreshToken(sessionVersion = 1) {
   const v = Math.max(1, typeof sessionVersion === "number" ? sessionVersion : 1);
-  return `mora_rt_v${v}_${crypto3.randomBytes(48).toString("hex")}`;
+  return `mora_rt_v${v}_${crypto2.randomBytes(48).toString("hex")}`;
 }
 function hashToken(token) {
-  return crypto3.createHash("sha256").update(token.trim()).digest("hex");
+  return crypto2.createHash("sha256").update(token.trim()).digest("hex");
 }
 async function checkRateLimitAndLockout(identifier, ipAddress) {
   const now = Date.now();
@@ -8704,7 +8394,7 @@ async function recordLoginAttempt(params) {
   const { identifier, ipAddress, success, reason } = params;
   const cleanId = (identifier || "").trim().toLowerCase();
   const now = Date.now();
-  const attemptId = `att_${now}_${crypto3.randomBytes(6).toString("hex")}`;
+  const attemptId = `att_${now}_${crypto2.randomBytes(6).toString("hex")}`;
   const nowIso = new Date(now).toISOString();
   const key = `${cleanId}_${ipAddress || "unknown"}`;
   const current = MEMORY_RATE_LIMITER.get(key) || { attempts: 0, lastAttemptAt: now };
@@ -8755,8 +8445,8 @@ async function persistNewAuthSession(params) {
   const nowIso = new Date(now).toISOString();
   const expiresAt = new Date(now + ACCESS_TOKEN_TTL_MS).toISOString();
   const refreshExpiresAt = new Date(now + REFRESH_TOKEN_TTL_MS).toISOString();
-  const sessionId = `sess_${now}_${crypto3.randomBytes(8).toString("hex")}`;
-  const rtId = `rt_${now}_${crypto3.randomBytes(8).toString("hex")}`;
+  const sessionId = `sess_${now}_${crypto2.randomBytes(8).toString("hex")}`;
+  const rtId = `rt_${now}_${crypto2.randomBytes(8).toString("hex")}`;
   const sessionHash = hashToken(accessToken);
   const rtHash = hashToken(refreshToken);
   const sessionRecord = {
@@ -8800,20 +8490,9 @@ async function persistNewAuthSession(params) {
       }
     ]);
     if (sessErr) {
-      const classified = classifySupabaseError(sessErr, {
-        table: "auth_sessions",
-        operation: "INSERT_AUTH_SESSION"
-      });
-      console.warn("[CustomAuth] Failed to insert into auth_sessions:", {
-        correlationId: classified.correlationId,
-        code: classified.code,
-        category: classified.category,
-        message: classified.message
-      });
+      console.warn("[CustomAuth] Failed to insert into auth_sessions:", sessErr.message);
       if (!isLocalJsonModeAllowed()) {
-        const err = new Error(`Gagal menyimpan sesi autentikasi ke database: ${sessErr.message}`);
-        err.classifiedError = classified;
-        throw err;
+        throw new Error(`Gagal menyimpan sesi autentikasi ke database: ${sessErr.message}`);
       }
     }
     const { error: rtErr } = await client.from("refresh_tokens").insert([
@@ -8827,20 +8506,9 @@ async function persistNewAuthSession(params) {
       }
     ]);
     if (rtErr) {
-      const classified = classifySupabaseError(rtErr, {
-        table: "refresh_tokens",
-        operation: "INSERT_REFRESH_TOKEN"
-      });
-      console.warn("[CustomAuth] Failed to insert into refresh_tokens:", {
-        correlationId: classified.correlationId,
-        code: classified.code,
-        category: classified.category,
-        message: classified.message
-      });
+      console.warn("[CustomAuth] Failed to insert into refresh_tokens:", rtErr.message);
       if (!isLocalJsonModeAllowed()) {
-        const err = new Error(`Gagal menyimpan refresh token ke database: ${rtErr.message}`);
-        err.classifiedError = classified;
-        throw err;
+        throw new Error(`Gagal menyimpan refresh token ke database: ${rtErr.message}`);
       }
     }
   }
@@ -8883,16 +8551,10 @@ async function verifyAccessToken(token) {
   const now = Date.now();
   const client = getSupabaseBackendClient();
   let matchedSession = null;
-  let sessionLookupError = null;
   if (client) {
     try {
       const { data, error } = await client.from("auth_sessions").select("*").or(`session_id_hash.eq.${tokenHash},token_hash.eq.${tokenHash}`).limit(1).maybeSingle();
-      if (error) {
-        sessionLookupError = classifySupabaseError(error, {
-          table: "auth_sessions",
-          operation: "VERIFY_ACCESS_TOKEN"
-        });
-      } else if (data) {
+      if (!error && data) {
         matchedSession = {
           id: data.id,
           userId: data.user_id,
@@ -8908,22 +8570,16 @@ async function verifyAccessToken(token) {
         };
       }
     } catch (err) {
-      sessionLookupError = classifySupabaseError(err, {
-        table: "auth_sessions",
-        operation: "VERIFY_ACCESS_TOKEN"
-      });
+      console.warn("[CustomAuth] DB verify session warning:", err);
     }
   }
   if (!client && !isLocalJsonModeAllowed()) {
     return {
       success: false,
-      error: mapSupabaseFailureToAuthError({ code: "NOT_CONFIGURED" }, "VERIFY_ACCESS_TOKEN")
-    };
-  }
-  if (!matchedSession && sessionLookupError) {
-    return {
-      success: false,
-      error: mapSupabaseFailureToAuthError(sessionLookupError, "VERIFY_ACCESS_TOKEN")
+      error: {
+        code: "DATABASE_UNAVAILABLE",
+        message: "Database authoritative Supabase tidak tersedia dan mode lokal JSON dinonaktifkan."
+      }
     };
   }
   if (!matchedSession && isLocalJsonModeAllowed()) {
@@ -8970,30 +8626,15 @@ async function verifyAccessToken(token) {
     };
   }
   let authoritativeUser = null;
-  let userLookupError = null;
   if (client) {
     try {
       const userRes = await findUserInSupabaseDetailed(matchedSession.userId);
-      if (userRes.success) {
-        authoritativeUser = userRes.data || null;
-      } else {
-        userLookupError = userRes.error || classifySupabaseError({ message: "User lookup failed" }, {
-          table: "users",
-          operation: "VERIFY_TOKEN_USER_LOOKUP"
-        });
+      if (userRes.success && userRes.data) {
+        authoritativeUser = userRes.data;
       }
     } catch (err) {
-      userLookupError = classifySupabaseError(err, {
-        table: "users",
-        operation: "VERIFY_TOKEN_USER_LOOKUP"
-      });
+      console.warn("[CustomAuth] Fetch user detail exception:", err);
     }
-  }
-  if (!authoritativeUser && userLookupError) {
-    return {
-      success: false,
-      error: mapSupabaseFailureToAuthError(userLookupError, "VERIFY_TOKEN_USER_LOOKUP")
-    };
   }
   if (!authoritativeUser && isLocalJsonModeAllowed()) {
     authoritativeUser = db.users.find((u) => u.id === matchedSession.userId) || null;
@@ -9076,16 +8717,10 @@ async function rotateRefreshToken(rawRefreshToken, ipAddress, userAgent) {
   const now = Date.now();
   const client = getSupabaseBackendClient();
   let matchedRt = null;
-  let rtLookupError = null;
   if (client) {
     try {
       const { data, error } = await client.from("refresh_tokens").select("*").eq("token_hash", rtHash).limit(1).maybeSingle();
-      if (error) {
-        rtLookupError = classifySupabaseError(error, {
-          table: "refresh_tokens",
-          operation: "ROTATE_REFRESH_TOKEN_LOOKUP"
-        });
-      } else if (data) {
+      if (!error && data) {
         matchedRt = {
           id: data.id,
           userId: data.user_id,
@@ -9098,22 +8733,16 @@ async function rotateRefreshToken(rawRefreshToken, ipAddress, userAgent) {
         };
       }
     } catch (err) {
-      rtLookupError = classifySupabaseError(err, {
-        table: "refresh_tokens",
-        operation: "ROTATE_REFRESH_TOKEN_LOOKUP"
-      });
+      console.warn("[CustomAuth] DB query refresh token warning:", err);
     }
   }
   if (!client && !isLocalJsonModeAllowed()) {
     return {
       success: false,
-      error: mapSupabaseFailureToAuthError({ code: "NOT_CONFIGURED" }, "ROTATE_REFRESH_TOKEN_LOOKUP")
-    };
-  }
-  if (!matchedRt && rtLookupError) {
-    return {
-      success: false,
-      error: mapSupabaseFailureToAuthError(rtLookupError, "ROTATE_REFRESH_TOKEN_LOOKUP")
+      error: {
+        code: "DATABASE_UNAVAILABLE",
+        message: "Database authoritative Supabase tidak tersedia dan mode lokal JSON dinonaktifkan."
+      }
     };
   }
   if (!matchedRt && isLocalJsonModeAllowed()) {
@@ -9160,30 +8789,11 @@ async function rotateRefreshToken(rawRefreshToken, ipAddress, userAgent) {
     };
   }
   let user = null;
-  let rtUserLookupError = null;
   if (client) {
-    try {
-      const userRes = await findUserInSupabaseDetailed(matchedRt.userId);
-      if (userRes.success) {
-        user = userRes.data || null;
-      } else {
-        rtUserLookupError = userRes.error || classifySupabaseError({ message: "User lookup failed" }, {
-          table: "users",
-          operation: "ROTATE_REFRESH_TOKEN_USER_LOOKUP"
-        });
-      }
-    } catch (err) {
-      rtUserLookupError = classifySupabaseError(err, {
-        table: "users",
-        operation: "ROTATE_REFRESH_TOKEN_USER_LOOKUP"
-      });
+    const userRes = await findUserInSupabaseDetailed(matchedRt.userId);
+    if (userRes.success && userRes.data) {
+      user = userRes.data;
     }
-  }
-  if (!user && rtUserLookupError) {
-    return {
-      success: false,
-      error: mapSupabaseFailureToAuthError(rtUserLookupError, "ROTATE_REFRESH_TOKEN_USER_LOOKUP")
-    };
   }
   if (!user && isLocalJsonModeAllowed()) {
     user = db.users.find((u) => u.id === matchedRt.userId) || null;
@@ -9218,7 +8828,7 @@ async function rotateRefreshToken(rawRefreshToken, ipAddress, userAgent) {
   matchedRt.revokedAt = nowIso;
   matchedRt.replacedByTokenHash = newRtHash;
   const newRtRecord = {
-    id: `rt_${now}_${crypto3.randomBytes(8).toString("hex")}`,
+    id: `rt_${now}_${crypto2.randomBytes(8).toString("hex")}`,
     userId: user.id,
     sessionId: matchedRt.sessionId,
     tokenHash: newRtHash,
@@ -9230,18 +8840,8 @@ async function rotateRefreshToken(rawRefreshToken, ipAddress, userAgent) {
   LOCAL_REFRESH_TOKENS.push(newRtRecord);
   if (client) {
     try {
-      const { error: revOldErr } = await client.from("refresh_tokens").update({ revoked_at: nowIso, replaced_by_token_hash: newRtHash }).eq("id", matchedRt.id);
-      if (revOldErr && !isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          error: mapSupabaseFailureToAuthError(
-            classifySupabaseError(revOldErr, { table: "refresh_tokens", operation: "ROTATE_REVOKE_OLD_TOKEN" }),
-            "ROTATE_REVOKE_OLD_TOKEN",
-            "SESSION_PERSIST_FAILED"
-          )
-        };
-      }
-      const { error: insNewErr } = await client.from("refresh_tokens").insert([
+      await client.from("refresh_tokens").update({ revoked_at: nowIso, replaced_by_token_hash: newRtHash }).eq("id", matchedRt.id);
+      await client.from("refresh_tokens").insert([
         {
           id: newRtRecord.id,
           user_id: user.id,
@@ -9251,39 +8851,13 @@ async function rotateRefreshToken(rawRefreshToken, ipAddress, userAgent) {
           created_at: nowIso
         }
       ]);
-      if (insNewErr && !isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          error: mapSupabaseFailureToAuthError(
-            classifySupabaseError(insNewErr, { table: "refresh_tokens", operation: "ROTATE_INSERT_NEW_TOKEN" }),
-            "ROTATE_INSERT_NEW_TOKEN",
-            "SESSION_PERSIST_FAILED"
-          )
-        };
-      }
-      const { error: updSessErr } = await client.from("auth_sessions").update({
+      await client.from("auth_sessions").update({
         session_id_hash: newSessionHash,
         token_hash: newSessionHash,
         expires_at: newExpiresAt,
         last_activity_at: nowIso
       }).eq("id", matchedRt.sessionId);
-      if (updSessErr && !isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          error: mapSupabaseFailureToAuthError(
-            classifySupabaseError(updSessErr, { table: "auth_sessions", operation: "ROTATE_UPDATE_SESSION" }),
-            "ROTATE_UPDATE_SESSION",
-            "SESSION_PERSIST_FAILED"
-          )
-        };
-      }
     } catch (err) {
-      if (!isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          error: mapSupabaseFailureToAuthError(err, "ROTATE_REFRESH_TOKEN_PERSIST", "SESSION_PERSIST_FAILED")
-        };
-      }
       console.warn("[CustomAuth] DB token rotation warning:", err?.message || err);
     }
   }
@@ -9446,7 +9020,10 @@ async function loginWithCustomAuth(params) {
     if (!userRes.success) {
       return {
         success: false,
-        error: mapSupabaseFailureToAuthError(userRes.error, "LOGIN_USER_LOOKUP")
+        error: {
+          code: "DATABASE_UNAVAILABLE",
+          message: "Database PostgreSQL tidak dapat diakses saat memverifikasi identitas pengguna."
+        }
       };
     }
     user = userRes.data;
@@ -9454,7 +9031,10 @@ async function loginWithCustomAuth(params) {
   if (!client && !isLocalJsonModeAllowed()) {
     return {
       success: false,
-      error: mapSupabaseFailureToAuthError({ code: "NOT_CONFIGURED" }, "LOGIN_DB_INIT")
+      error: {
+        code: "DATABASE_UNAVAILABLE",
+        message: "Database authoritative Supabase tidak tersedia dan mode lokal JSON dinonaktifkan."
+      }
     };
   }
   if (!user && isLocalJsonModeAllowed()) {
@@ -9591,13 +9171,12 @@ async function loginWithCustomAuth(params) {
     sessionId = persisted.sessionId;
     expiresAt = persisted.expiresAt;
   } catch (sessErr) {
-    const classified = sessErr?.classifiedError || classifySupabaseError(sessErr, {
-      table: "auth_sessions",
-      operation: "LOGIN_SESSION_PERSIST"
-    });
     return {
       success: false,
-      error: mapSupabaseFailureToAuthError(classified, "LOGIN_SESSION_PERSIST", "SESSION_PERSIST_FAILED")
+      error: {
+        code: "SESSION_PERSIST_FAILED",
+        message: sessErr?.message || "Gagal membuat sesi login di database authoritative."
+      }
     };
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
@@ -9678,7 +9257,7 @@ async function verifySupabaseAuthToken(token, expectedSessionVersion) {
 }
 
 // server/passwordResetService.ts
-import crypto4 from "crypto";
+import crypto3 from "crypto";
 var APP_SETTING_JOBS_KEY = "password_reset_jobs_store";
 var MEMORY_JOBS = /* @__PURE__ */ new Map();
 var jobsHydrated = false;
@@ -9819,11 +9398,11 @@ async function persistUserCredentialUpdate(userId, updates) {
   return true;
 }
 async function generateUniqueCryptographicPlaceholderHash() {
-  const highEntropySecret = `MoraRst!${crypto4.randomBytes(24).toString("base64url")}#9`;
+  const highEntropySecret = `MoraRst!${crypto3.randomBytes(24).toString("base64url")}#9`;
   return hashPasswordWithBcrypt(highEntropySecret);
 }
 function generateSingleUseResetTokenPair(ttlHours = 24) {
-  const rawToken = `mora_rst_${crypto4.randomBytes(24).toString("base64url")}`;
+  const rawToken = `mora_rst_${crypto3.randomBytes(24).toString("base64url")}`;
   const clampedHours = Math.max(1, Math.min(168, Number(ttlHours) || 24));
   const now = Date.now();
   return {
@@ -9977,7 +9556,7 @@ async function createAndStartMassResetJob(input) {
     return true;
   });
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const jobId = `pwjob_${Date.now()}_${crypto4.randomBytes(4).toString("hex")}`;
+  const jobId = `pwjob_${Date.now()}_${crypto3.randomBytes(4).toString("hex")}`;
   const job = {
     id: jobId,
     idempotencyKey: cleanIdempotency,
@@ -10330,7 +9909,7 @@ async function consumeResetTokenAndSetPassword(params) {
   }
   let tokenMatch = false;
   try {
-    tokenMatch = crypto4.timingSafeEqual(Buffer.from(candidateHash), Buffer.from(storedHash));
+    tokenMatch = crypto3.timingSafeEqual(Buffer.from(candidateHash), Buffer.from(storedHash));
   } catch {
     tokenMatch = false;
   }
@@ -10396,265 +9975,6 @@ async function consumeResetTokenAndSetPassword(params) {
 
 // server.ts
 import { EventEmitter as EventEmitter2 } from "events";
-
-// src/utils/addressFormatter.ts
-var EMPTY_PLACEHOLDER_SET = /* @__PURE__ */ new Set([
-  "-",
-  "--",
-  "---",
-  ".",
-  "..",
-  ",",
-  "/",
-  "|",
-  "null",
-  "undefined",
-  "n/a",
-  "na",
-  "none",
-  "nil",
-  "kosong",
-  "tidak ada",
-  "belum ada",
-  "belum tersedia",
-  "alamat belum tersedia",
-  "alamat tidak tersedia"
-]);
-var UPPERCASE_PRESERVE = /* @__PURE__ */ new Set([
-  "RT",
-  "RW",
-  "FDT",
-  "FAT",
-  "ODP",
-  "ONT",
-  "FTTH",
-  "DKI",
-  "DI",
-  "BSD",
-  "PIK",
-  "BINTARO",
-  "KM",
-  "II",
-  "III",
-  "IV",
-  "VI",
-  "VII",
-  "VIII",
-  "IX",
-  "XI",
-  "XII"
-]);
-var LOWERCASE_CONNECTORS = /* @__PURE__ */ new Set(["dan", "di", "ke", "dari", "atau"]);
-function decodeHtmlAndBreaks(raw) {
-  if (raw === null || raw === void 0) return "";
-  let str = String(raw);
-  str = str.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\u00A0/g, " ").replace(/<br\s*\/?>/gi, "\n").replace(/<\/?(?:p|div|li)[^>]*>/gi, "\n").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&").replace(/&#39;|&apos;/gi, "'").replace(/&quot;/gi, '"').replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  return str.split("\n").map((line) => line.replace(/[ \t]+/g, " ").trim()).filter(Boolean).join("\n");
-}
-function isMeaningfulAddressValue(value) {
-  if (value === null || value === void 0) return false;
-  const cleaned = decodeHtmlAndBreaks(value).replace(/^[,;:\-\s/|]+|[,;:\-\s/|]+$/g, "").trim();
-  if (!cleaned) return false;
-  return !EMPTY_PLACEHOLDER_SET.has(cleaned.toLowerCase());
-}
-function smartCapitalizeSegment(raw) {
-  const cleaned = raw.replace(/\b(jl|jln|no|kel|kec|kab|ds|gg|rt|rw|blok)\.([A-Za-z0-9])/gi, "$1. $2").replace(/[ \t]+/g, " ").replace(/\s*,\s*/g, ", ").replace(/,{2,}/g, ",").replace(/^[,.\s/|]+|[,.\s/|]+$/g, "").trim();
-  if (!cleaned) return "";
-  const letters = cleaned.replace(/[^A-Za-z]/g, "");
-  const isMostlyAllCaps = letters.length >= 3 && letters === letters.toUpperCase();
-  const isAllLower = letters.length >= 3 && letters === letters.toLowerCase();
-  if (!isMostlyAllCaps && !isAllLower) {
-    return cleaned.replace(/\b(?:jl|jln)\.?(?=\s|$)/gi, "Jl.").replace(/\bno\.?\s*(?=\d)/gi, "No. ").replace(/\b(?:blok|block)\b/gi, "Blok").replace(/\bkel\.?(?=\s|$)/gi, "Kel.").replace(/\bkec\.?(?=\s|$)/gi, "Kec.").replace(/\bkab\.?(?=\s|$)/gi, "Kab.").replace(/\b(?:rt)\b/gi, "RT").replace(/\b(?:rw)\b/gi, "RW").replace(/\b(fdt|fat|odp)\b/gi, (_, code) => code.toUpperCase()).replace(/\.{2,}/g, ".").replace(/\s+/g, " ").trim();
-  }
-  const tokens = cleaned.split(" ");
-  return tokens.map((token, idx) => {
-    const bare = token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-    const upperBare = bare.toUpperCase();
-    if (!bare) return token;
-    if (UPPERCASE_PRESERVE.has(upperBare)) {
-      return token.replace(bare, upperBare);
-    }
-    if (/^(?:[A-Za-z]{1,2}\d+[A-Za-z0-9/-]*|\d+[A-Za-z]{1,2}(?:[/-]\d+)?)$/.test(bare) && bare.length <= 12) {
-      return token.replace(bare, upperBare);
-    }
-    if (/^(?:jl|jln)\.?$/i.test(token)) return "Jl.";
-    if (/^no\.?$/i.test(token)) return "No.";
-    if (/^kel\.?$/i.test(token)) return "Kel.";
-    if (/^kec\.?$/i.test(token)) return "Kec.";
-    if (/^kab\.?$/i.test(token)) return "Kab.";
-    if (/^gg\.?$/i.test(token)) return "Gg.";
-    if (/^(?:blok|block)\.?$/i.test(token)) return "Blok";
-    const lower = bare.toLowerCase();
-    if (idx > 0 && LOWERCASE_CONNECTORS.has(lower)) {
-      return token.replace(bare, lower);
-    }
-    const titled = lower.charAt(0).toUpperCase() + lower.slice(1);
-    return token.replace(bare, titled);
-  }).join(" ").replace(/\s+/g, " ").trim();
-}
-function normalizeKecamatanLabel(raw) {
-  if (!isMeaningfulAddressValue(raw)) return "";
-  const cleaned = decodeHtmlAndBreaks(raw).replace(/\s+/g, " ").trim().replace(/^(?:kecamatan|kec\.?|sub[\s-]*district)\s+/i, "").trim();
-  if (!isMeaningfulAddressValue(cleaned)) return "";
-  return `Kec. ${smartCapitalizeSegment(cleaned)}`;
-}
-function normalizeDaerahLabel(raw) {
-  if (!isMeaningfulAddressValue(raw)) return "";
-  const cleaned = decodeHtmlAndBreaks(raw).replace(/\s+/g, " ").trim().replace(/^(?:kota\s+administrasi|kota\s+adm\.?)\s+/i, "Kota ").replace(/^(?:regency\s+of|city\s+of)\s+/i, "").trim();
-  if (!isMeaningfulAddressValue(cleaned)) return "";
-  return smartCapitalizeSegment(cleaned);
-}
-
-// server/reverseGeocodeService.ts
-var CACHE_TTL_MS = 15 * 60 * 1e3;
-var MAX_CACHE_ENTRIES = 1e3;
-var NOMINATIM_MIN_INTERVAL_MS = 1050;
-var NOMINATIM_TIMEOUT_MS = 4e3;
-var reverseGeocodeCache = /* @__PURE__ */ new Map();
-var nominatimThrottleTail = Promise.resolve();
-var lastNominatimRequestAtMs = 0;
-function buildReverseGeocodeCacheKey(lat, lng) {
-  return `${lat.toFixed(3)},${lng.toFixed(3)}`;
-}
-function validateReverseGeocodeCoordinates(rawLat, rawLng) {
-  if (rawLat === void 0 || rawLat === null || rawLat === "" || rawLng === void 0 || rawLng === null || rawLng === "") {
-    return { valid: false, error: "Parameter koordinat lat dan lng wajib diisi." };
-  }
-  const latitude = typeof rawLat === "number" ? rawLat : Number(String(rawLat).trim());
-  const longitude = typeof rawLng === "number" ? rawLng : Number(String(rawLng).trim());
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-    return { valid: false, error: "Koordinat lat dan lng harus berupa angka valid." };
-  }
-  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
-    return { valid: false, error: "Koordinat lat/lng berada di luar batas geografis valid." };
-  }
-  if (Math.abs(latitude) < 1e-6 && Math.abs(longitude) < 1e-6) {
-    return { valid: false, error: "Koordinat (0, 0) tidak valid untuk reverse geocoding." };
-  }
-  return { valid: true, latitude, longitude };
-}
-function mapNominatimAddressToArea(address) {
-  if (!address || typeof address !== "object") {
-    return { kecamatan: null, daerah: null };
-  }
-  const pickString = (...keys) => {
-    for (const k of keys) {
-      const val = address[k];
-      if (typeof val === "string" && val.trim()) {
-        return val.trim();
-      }
-    }
-    return "";
-  };
-  const rawKecamatan = pickString("city_district", "suburb", "subdistrict", "district");
-  const rawDaerah = pickString("city", "county", "municipality", "regency", "town", "state_district");
-  const kecamatan = normalizeKecamatanLabel(rawKecamatan) || null;
-  const daerah = normalizeDaerahLabel(rawDaerah) || null;
-  return { kecamatan, daerah };
-}
-async function waitForNominatimSlot(minIntervalMs = NOMINATIM_MIN_INTERVAL_MS) {
-  const prev = nominatimThrottleTail;
-  let release;
-  nominatimThrottleTail = new Promise((resolve) => {
-    release = resolve;
-  });
-  await prev;
-  try {
-    const now = Date.now();
-    const elapsed = now - lastNominatimRequestAtMs;
-    if (elapsed < minIntervalMs) {
-      await new Promise((resolve) => setTimeout(resolve, minIntervalMs - elapsed));
-    }
-    lastNominatimRequestAtMs = Date.now();
-  } finally {
-    release();
-  }
-}
-function setCacheEntry(key, entry) {
-  if (reverseGeocodeCache.size >= MAX_CACHE_ENTRIES && !reverseGeocodeCache.has(key)) {
-    const oldestKey = reverseGeocodeCache.keys().next().value;
-    if (oldestKey !== void 0) {
-      reverseGeocodeCache.delete(oldestKey);
-    }
-  }
-  reverseGeocodeCache.set(key, entry);
-}
-async function reverseGeocodeCoordinates(latitude, longitude, options) {
-  const provider = String(options?.provider || process.env.GEOCODER_PROVIDER || "nominatim").trim().toLowerCase();
-  const cacheKey = buildReverseGeocodeCacheKey(latitude, longitude);
-  const cachedEntry = reverseGeocodeCache.get(cacheKey);
-  if (cachedEntry && cachedEntry.expiresAt > Date.now() && cachedEntry.provider === provider) {
-    return {
-      kecamatan: cachedEntry.kecamatan,
-      daerah: cachedEntry.daerah,
-      cached: true,
-      provider
-    };
-  }
-  if (provider !== "nominatim") {
-    return {
-      kecamatan: null,
-      daerah: null,
-      cached: false,
-      provider,
-      degraded: true
-    };
-  }
-  const userAgent = String(process.env.GEOCODER_USER_AGENT || "").trim() || "MoraJaws-FieldOps/1.0 (ops@morajaws.local)";
-  const timeoutMs = options?.timeoutMs ?? NOMINATIM_TIMEOUT_MS;
-  const fetcher = options?.fetcher || ((url, init) => fetch(url, init));
-  if (!options?.bypassThrottle) {
-    await waitForNominatimSlot(options?.minIntervalMs ?? NOMINATIM_MIN_INTERVAL_MS);
-  }
-  const controller = new AbortController();
-  const timeoutHandle = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-      latitude.toFixed(6)
-    )}&lon=${encodeURIComponent(longitude.toFixed(6))}&accept-language=id&addressdetails=1`;
-    const response = await fetcher(url, {
-      headers: {
-        Accept: "application/json",
-        "Accept-Language": "id",
-        "User-Agent": userAgent
-      },
-      signal: controller.signal
-    });
-    if (!response.ok) {
-      return {
-        kecamatan: null,
-        daerah: null,
-        cached: false,
-        provider,
-        degraded: true
-      };
-    }
-    const payload = await response.json().catch(() => null);
-    const mapped = mapNominatimAddressToArea(payload?.address);
-    setCacheEntry(cacheKey, {
-      kecamatan: mapped.kecamatan,
-      daerah: mapped.daerah,
-      provider,
-      expiresAt: Date.now() + CACHE_TTL_MS
-    });
-    return {
-      kecamatan: mapped.kecamatan,
-      daerah: mapped.daerah,
-      cached: false,
-      provider
-    };
-  } catch {
-    return {
-      kecamatan: null,
-      daerah: null,
-      cached: false,
-      provider,
-      degraded: true
-    };
-  } finally {
-    clearTimeout(timeoutHandle);
-  }
-}
 
 // src/utils/photoEvidenceValidation.ts
 var MANDATORY_PHOTO_SLOT_KEYS = [
@@ -11341,122 +10661,6 @@ function extractMandatoryRemarksFromBody(body) {
   }
   const raw = body.remarks !== void 0 ? body.remarks : body.notes !== void 0 ? body.notes : body.reason;
   return validateMandatoryRemarks(raw);
-}
-function hasExplicitRemarksInBody(body) {
-  if (!body || typeof body !== "object") return false;
-  return body.remarks !== void 0 || body.notes !== void 0 || body.reason !== void 0;
-}
-function normalizePersistedRemarkString(raw) {
-  if (typeof raw !== "string") return null;
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed === "-" || trimmed.toLowerCase() === "null" || trimmed.toLowerCase() === "undefined") {
-    return null;
-  }
-  return trimmed;
-}
-function resolvePersistedWoRemarks(ticket, expectedTicketId) {
-  if (!ticket || typeof ticket !== "object") {
-    return { found: false, source: null, remarks: "" };
-  }
-  if (expectedTicketId) {
-    const cleanExpected = String(expectedTicketId).trim();
-    const ticketId = String(ticket.id || "").trim();
-    const woNumber = String(ticket.woNumber || "").trim();
-    if (cleanExpected && ticketId !== cleanExpected && woNumber !== cleanExpected) {
-      return { found: false, source: null, remarks: "" };
-    }
-  }
-  const verificationHistory = Array.isArray(ticket.verificationHistory) ? ticket.verificationHistory : [];
-  const matchingVerifiedEntry = verificationHistory.find((entry) => {
-    if (!entry || typeof entry !== "object") return false;
-    if (entry.actionType && entry.actionType !== "VERIFIED") return false;
-    if (entry.ticketId && ticket.id && String(entry.ticketId).trim() !== String(ticket.id).trim()) {
-      return false;
-    }
-    if (entry.woNumber && ticket.woNumber && String(entry.woNumber).trim() !== String(ticket.woNumber).trim()) {
-      return false;
-    }
-    return Boolean(normalizePersistedRemarkString(entry.remarks));
-  });
-  const topVerificationNotes = normalizePersistedRemarkString(ticket.verificationNotes);
-  if (topVerificationNotes) {
-    return {
-      found: true,
-      source: "dispatch_verification_remarks",
-      remarks: topVerificationNotes,
-      historyId: matchingVerifiedEntry?.id
-    };
-  }
-  const techVerificationNotes = normalizePersistedRemarkString(ticket.technicalReport?.verificationNotes);
-  if (techVerificationNotes && (ticket.technicalReport?.verifiedByDispatch || matchingVerifiedEntry || techVerificationNotes.length > 0)) {
-    return {
-      found: true,
-      source: "dispatch_verification_remarks",
-      remarks: techVerificationNotes,
-      historyId: matchingVerifiedEntry?.id
-    };
-  }
-  const verifiedEntryRemarks = normalizePersistedRemarkString(matchingVerifiedEntry?.remarks);
-  if (verifiedEntryRemarks) {
-    return {
-      found: true,
-      source: "dispatch_verification_remarks",
-      remarks: verifiedEntryRemarks,
-      historyId: matchingVerifiedEntry?.id
-    };
-  }
-  const approvalHistory = Array.isArray(ticket.approvalHistory) ? ticket.approvalHistory : [];
-  const matchingApprovedEntry = approvalHistory.find((entry) => {
-    if (!entry || typeof entry !== "object") return false;
-    if (entry.approvalStatus && String(entry.approvalStatus).trim().toUpperCase() !== "APPROVED") {
-      return false;
-    }
-    return Boolean(normalizePersistedRemarkString(entry.approvalNotes));
-  });
-  const topApprovalNotes = normalizePersistedRemarkString(ticket.approvalNotes);
-  if (topApprovalNotes) {
-    return {
-      found: true,
-      source: "existing_approval_remarks",
-      remarks: topApprovalNotes,
-      historyId: matchingApprovedEntry?.id
-    };
-  }
-  const approvedEntryRemarks = normalizePersistedRemarkString(matchingApprovedEntry?.approvalNotes);
-  if (approvedEntryRemarks) {
-    return {
-      found: true,
-      source: "existing_approval_remarks",
-      remarks: approvedEntryRemarks,
-      historyId: matchingApprovedEntry?.id
-    };
-  }
-  const reopenHistory = Array.isArray(ticket.reopenHistory) ? ticket.reopenHistory : [];
-  const matchingReopenEntry = reopenHistory.find(
-    (entry) => Boolean(normalizePersistedRemarkString(entry?.previousApprovalNotes))
-  );
-  const reopenApprovalNotes = normalizePersistedRemarkString(matchingReopenEntry?.previousApprovalNotes);
-  if (reopenApprovalNotes) {
-    return {
-      found: true,
-      source: "existing_approval_remarks",
-      remarks: reopenApprovalNotes,
-      historyId: matchingReopenEntry?.id || matchingApprovedEntry?.id
-    };
-  }
-  const closeNotes = normalizePersistedRemarkString(ticket.closeNotes);
-  const hasApprovalContext = Boolean(
-    ticket.approvedAt || ticket.closedAt || approvalHistory.length > 0 || reopenHistory.length > 0
-  );
-  if (closeNotes && hasApprovalContext) {
-    return {
-      found: true,
-      source: "existing_approval_remarks",
-      remarks: closeNotes,
-      historyId: matchingApprovedEntry?.id
-    };
-  }
-  return { found: false, source: null, remarks: "" };
 }
 
 // server/woLifecycleService.ts
@@ -14069,7 +13273,7 @@ async function runPhase8ShadowDryRunSuite(caller) {
 }
 
 // server/realtimeHub.ts
-import crypto5 from "crypto";
+import crypto4 from "crypto";
 var MAX_SSE_CONNECTIONS_PER_USER = 3;
 var REALTIME_HEARTBEAT_INTERVAL_MS = 2e4;
 var MAX_SSE_BUFFER_EVENTS = 200;
@@ -14205,7 +13409,7 @@ var RealtimeSandboxHub = class _RealtimeSandboxHub {
       req.socket.setKeepAlive(true, 1e4);
     }
     res.write(":connected mora-jaws-sandbox\n\n");
-    const connectionId = `conn_${Date.now()}_${crypto5.randomBytes(6).toString("hex")}`;
+    const connectionId = `conn_${Date.now()}_${crypto4.randomBytes(6).toString("hex")}`;
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const conn = {
       connectionId,
@@ -14278,7 +13482,7 @@ var RealtimeSandboxHub = class _RealtimeSandboxHub {
       };
     }
     this.sequenceCounter++;
-    const eventId = `evt_sbx_${this.sequenceCounter}_${Date.now()}_${crypto5.randomBytes(3).toString("hex")}`;
+    const eventId = `evt_sbx_${this.sequenceCounter}_${Date.now()}_${crypto4.randomBytes(3).toString("hex")}`;
     const timestamp = (/* @__PURE__ */ new Date()).toISOString();
     const event = {
       id: eventId,
@@ -14496,7 +13700,7 @@ data: ${dataString}
 var realtimeSandboxHub = RealtimeSandboxHub.getInstance();
 
 // server/sandbox/sandboxJournal.ts
-import crypto6 from "crypto";
+import crypto5 from "crypto";
 var SANDBOX_WO_PREFIX2 = "WO-SANDBOX-";
 var RECOMMENDED_CHUNK_SIZE = 200;
 var SandboxJournalEngine = class _SandboxJournalEngine {
@@ -14515,7 +13719,7 @@ var SandboxJournalEngine = class _SandboxJournalEngine {
    * Generates a deterministic journal ID based on aggregateId and mutationId
    */
   generateDeterministicJournalId(aggregateId, mutationId) {
-    const hash = crypto6.createHash("sha256").update(`${aggregateId}:${mutationId}`).digest("hex").slice(0, 12);
+    const hash = crypto5.createHash("sha256").update(`${aggregateId}:${mutationId}`).digest("hex").slice(0, 12);
     return `jrn_${aggregateId}_${hash}`;
   }
   /**
@@ -14534,7 +13738,7 @@ var SandboxJournalEngine = class _SandboxJournalEngine {
    */
   async commitAtomicMutation(input) {
     this.assertSandboxPrefix(input.aggregateId);
-    const mutationId = input.mutationId || `mut_${Date.now()}_${crypto6.randomBytes(6).toString("hex")}`;
+    const mutationId = input.mutationId || `mut_${Date.now()}_${crypto5.randomBytes(6).toString("hex")}`;
     const journalId = this.generateDeterministicJournalId(input.aggregateId, mutationId);
     const nowIso = input.timestamp || (/* @__PURE__ */ new Date()).toISOString();
     const existing = this.journalDocs.get(journalId);
@@ -14699,7 +13903,7 @@ var SandboxJournalEngine = class _SandboxJournalEngine {
 var sandboxJournalEngine = SandboxJournalEngine.getInstance();
 
 // server/sandbox/sandboxOutbox.ts
-import crypto7 from "crypto";
+import crypto6 from "crypto";
 var SandboxOutboxStore = class _SandboxOutboxStore {
   constructor() {
     // Persistent in-memory table store simulating PostgreSQL with UNIQUE constraints & atomic locks
@@ -14737,8 +13941,8 @@ var SandboxOutboxStore = class _SandboxOutboxStore {
       };
     }
     this.sequenceCounter++;
-    const rowId = `obx_${Date.now()}_${crypto7.randomBytes(6).toString("hex")}`;
-    const eventId = `evt_${Date.now()}_${crypto7.randomBytes(6).toString("hex")}`;
+    const rowId = `obx_${Date.now()}_${crypto6.randomBytes(6).toString("hex")}`;
+    const eventId = `evt_${Date.now()}_${crypto6.randomBytes(6).toString("hex")}`;
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const row = {
       id: rowId,
@@ -14975,7 +14179,7 @@ var SandboxRecoveryWorker = class {
 };
 
 // server/installerGpsTrackingService.ts
-import crypto8 from "crypto";
+import crypto7 from "crypto";
 var DEFAULT_GPS_TRACKING_CONFIG = {
   enabled: true,
   autoStartOnLogin: true,
@@ -15336,105 +14540,16 @@ async function resolveTrackingViewForInstaller(installerId, preferredSessionId, 
   if (!installerUser || !session) return null;
   return buildInstallerLiveLocationView(installerUser, session, currentLoc, config);
 }
-function extractPgDiagnostic(err) {
-  return {
-    code: err?.code !== void 0 && err?.code !== null ? String(err.code) : null,
-    message: err?.message ? String(err.message) : String(err || "Database error"),
-    details: err?.details ? String(err.details) : null,
-    hint: err?.hint ? String(err.hint) : null
-  };
-}
-function classifyTrackingDbFailure(err, defaultCode, failedOperation) {
-  const pgError = extractPgDiagnostic(err);
-  const pgCode = (pgError.code || "").toUpperCase();
-  const msgLower = pgError.message.toLowerCase();
-  let code = defaultCode;
-  if (pgCode === "42501" || msgLower.includes("row-level security") || msgLower.includes("permission denied")) {
-    code = "RLS_PERMISSION_DENIED";
-  } else if (pgCode === "42P01" || pgCode === "42703" || pgCode === "PGRST205" || pgCode === "PGRST202" || msgLower.includes("does not exist") || msgLower.includes("schema cache")) {
-    code = "SCHEMA_NOT_INITIALIZED";
-  }
-  let message;
-  if (code === "RLS_PERMISSION_DENIED") {
-    message = `Akses database PostgreSQL ditolak oleh kebijakan RLS/privileges (${pgError.code || "42501"}): ${pgError.message}`;
-  } else if (code === "SCHEMA_NOT_INITIALIZED") {
-    message = `Skema tabel/RPC Live GPS Installer belum tersedia pada Supabase PostgreSQL (${pgError.code || "SCHEMA_MISSING"}): ${pgError.message}`;
-  } else if (code === "MONITORING_SYNC_FAILED") {
-    message = `Gagal menyinkronkan koordinat GPS ke Monitoring Maps pada database PostgreSQL${pgError.code ? ` (${pgError.code})` : ""}: ${pgError.message}`;
-  } else if (code === "TRACKING_SESSION_INSERT_FAILED") {
-    message = `Gagal menyimpan sesi GPS Installer ke tabel installer_sessions${pgError.code ? ` (${pgError.code})` : ""}: ${pgError.message}`;
-  } else {
-    message = `Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL${pgError.code ? ` (${pgError.code})` : ""}: ${pgError.message}`;
-  }
-  return {
-    code,
-    message,
-    failedOperation,
-    pgError
-  };
-}
-async function createInstallerTrackingSessionDetailed(params) {
+async function createInstallerTrackingSession(params) {
   if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
-    return {
-      success: false,
-      session: null,
-      code: "DATABASE_UNAVAILABLE",
-      message: "Database authoritative Supabase tidak tersedia.",
-      failedOperation: "CREATE_INSTALLER_TRACKING_SESSION"
-    };
-  }
-  const cleanInstallerId = String(params.installer?.id || "").trim();
-  const cleanSessionId = String(params.sessionId || "").trim();
-  if (!cleanInstallerId || !cleanSessionId) {
-    return {
-      success: false,
-      session: null,
-      code: "TRACKING_SESSION_INIT_FAILED",
-      message: "Identitas Installer atau sessionId tidak valid untuk inisialisasi sesi tracking GPS.",
-      failedOperation: "VALIDATE_TRACKING_SESSION_INPUT"
-    };
+    return null;
   }
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  const existingLoad = await loadAuthoritativeInstallerSessionDetailed(cleanSessionId);
-  if (existingLoad.error && !isLocalJsonModeAllowed()) {
-    const failure = classifyTrackingDbFailure(
-      existingLoad.error,
-      "TRACKING_SESSION_INIT_FAILED",
-      "LOOKUP_INSTALLER_SESSION"
-    );
-    console.error("[InstallerGPS] Failed querying installer_sessions:", {
-      installerId: cleanInstallerId,
-      sessionId: cleanSessionId,
-      ...failure
-    });
-    return { success: false, session: null, ...failure };
-  }
-  const existingSameSession = existingLoad.session;
-  if (existingSameSession && existingSameSession.installerId === cleanInstallerId && existingSameSession.sessionStatus === "active") {
-    existingSameSession.lastHeartbeatAt = nowIso;
-    existingSameSession.onlineStatus = "Online";
-    existingSameSession.updatedAt = nowIso;
-    upsertRuntimeSessionCache(existingSameSession);
-    if (isSupabaseMode()) {
-      const client = getSupabaseBackendClient();
-      if (client) {
-        try {
-          await client.from("installer_sessions").update({
-            last_heartbeat_at: nowIso,
-            online_status: "Online",
-            updated_at: nowIso
-          }).eq("session_id", cleanSessionId).eq("installer_id", cleanInstallerId);
-        } catch {
-        }
-      }
-    }
-    return { success: true, session: existingSameSession };
-  }
-  const recordId = `inst_sess_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`;
+  const recordId = `inst_sess_${Date.now()}_${crypto7.randomBytes(4).toString("hex")}`;
   const newSession = {
     id: recordId,
-    installerId: cleanInstallerId,
-    sessionId: cleanSessionId,
+    installerId: params.installer.id,
+    sessionId: params.sessionId,
     deviceId: params.deviceId,
     userAgent: params.userAgent,
     loginAt: nowIso,
@@ -15449,38 +14564,15 @@ async function createInstallerTrackingSessionDetailed(params) {
   };
   if (isSupabaseMode()) {
     const client = getSupabaseBackendClient();
-    if (!client) {
-      if (!isLocalJsonModeAllowed()) {
-        return {
-          success: false,
-          session: null,
-          code: "DATABASE_UNAVAILABLE",
-          message: "Koneksi Supabase client backend tidak tersedia.",
-          failedOperation: "INIT_SUPABASE_CLIENT"
-        };
-      }
-    } else {
+    if (client) {
       try {
-        const { error: supersedeErr } = await client.from("installer_sessions").update({
+        await client.from("installer_sessions").update({
           session_status: "superseded",
           online_status: "Offline",
           logout_at: nowIso,
           updated_at: nowIso
-        }).eq("installer_id", cleanInstallerId).eq("session_status", "active");
-        if (supersedeErr) {
-          console.warn("[InstallerGPS] Failed superseding prior installer sessions:", supersedeErr.message);
-          if (!isLocalJsonModeAllowed()) {
-            const supFail = classifyTrackingDbFailure(
-              supersedeErr,
-              "TRACKING_SESSION_INIT_FAILED",
-              "SUPERSEDE_PRIOR_INSTALLER_SESSIONS"
-            );
-            if (supFail.code === "RLS_PERMISSION_DENIED" || supFail.code === "SCHEMA_NOT_INITIALIZED") {
-              return { success: false, session: null, ...supFail };
-            }
-          }
-        }
-        const { error: insErr } = await client.from("installer_sessions").insert([
+        }).eq("installer_id", params.installer.id).eq("session_status", "active");
+        await client.from("installer_sessions").insert([
           {
             id: newSession.id,
             installer_id: newSession.installerId,
@@ -15498,59 +14590,19 @@ async function createInstallerTrackingSessionDetailed(params) {
             updated_at: nowIso
           }
         ]);
-        if (insErr) {
-          if (String(insErr.code || "") === "23505") {
-            const retryLoad = await loadAuthoritativeInstallerSessionDetailed(cleanSessionId);
-            if (retryLoad.session && retryLoad.session.installerId === cleanInstallerId && retryLoad.session.sessionStatus === "active") {
-              upsertRuntimeSessionCache(retryLoad.session);
-              return { success: true, session: retryLoad.session };
-            }
-          }
-          const failure = classifyTrackingDbFailure(
-            insErr,
-            "TRACKING_SESSION_INSERT_FAILED",
-            "INSERT_INSTALLER_SESSION"
-          );
-          console.error("[InstallerGPS] Failed inserting installer_sessions row:", {
-            installerId: cleanInstallerId,
-            sessionId: cleanSessionId,
-            pgCode: failure.pgError.code,
-            pgMessage: failure.pgError.message,
-            pgDetails: failure.pgError.details,
-            pgHint: failure.pgError.hint
-          });
-          if (!isLocalJsonModeAllowed()) {
-            return { success: false, session: null, ...failure };
-          }
-        }
-        const { error: deactivateLocErr } = await client.from("installer_current_locations").update({
+        await client.from("installer_current_locations").update({
           is_active: false,
           location_status: "Location Stale",
           updated_at: nowIso
-        }).eq("installer_id", cleanInstallerId);
-        if (deactivateLocErr) {
-          console.warn("[InstallerGPS] Failed marking prior current location inactive:", deactivateLocErr.message);
-        }
+        }).eq("installer_id", params.installer.id);
       } catch (err) {
-        const failure = classifyTrackingDbFailure(
-          err,
-          "TRACKING_SESSION_INIT_FAILED",
-          "CREATE_INSTALLER_TRACKING_SESSION"
-        );
-        console.error("[InstallerGPS] Supabase createInstallerTrackingSession exception:", {
-          installerId: cleanInstallerId,
-          sessionId: cleanSessionId,
-          ...failure
-        });
-        if (!isLocalJsonModeAllowed()) {
-          return { success: false, session: null, ...failure };
-        }
+        console.warn("[InstallerGPS] Supabase createInstallerTrackingSession warning:", err?.message || err);
       }
     }
   }
   const stores = ensureLocalTrackingStores();
   stores.sessions.forEach((s) => {
-    if (s.installerId === cleanInstallerId && s.sessionStatus === "active") {
+    if (s.installerId === params.installer.id && s.sessionStatus === "active") {
       s.sessionStatus = "superseded";
       s.onlineStatus = "Offline";
       s.logoutAt = nowIso;
@@ -15558,7 +14610,7 @@ async function createInstallerTrackingSessionDetailed(params) {
     }
   });
   upsertRuntimeSessionCache(newSession);
-  const existingLoc = stores.currentLocations.find((c) => c.installerId === cleanInstallerId);
+  const existingLoc = stores.currentLocations.find((c) => c.installerId === params.installer.id);
   if (existingLoc) {
     existingLoc.isActive = false;
     existingLoc.locationStatus = "Location Stale";
@@ -15567,133 +14619,21 @@ async function createInstallerTrackingSessionDetailed(params) {
   if (isLocalJsonModeAllowed()) {
     saveDatabaseToDisk();
   }
-  const view = await resolveTrackingViewForInstaller(cleanInstallerId, cleanSessionId, params.installer);
+  const view = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
   if (view) {
     broadcastSupabaseChange("installer_tracking", "UPSERT", view);
   }
-  return { success: true, session: newSession };
-}
-async function createInstallerTrackingSession(params) {
-  const res = await createInstallerTrackingSessionDetailed(params);
-  return res.session;
+  return newSession;
 }
 async function ensureInstallerTrackingSession(params) {
-  const loaded = await loadAuthoritativeInstallerSessionDetailed(params.sessionId);
-  if (loaded.error && !isLocalJsonModeAllowed()) {
-    const failure = classifyTrackingDbFailure(
-      loaded.error,
-      "TRACKING_SESSION_INIT_FAILED",
-      "LOOKUP_INSTALLER_SESSION"
-    );
-    return {
-      success: false,
-      session: null,
-      view: null,
-      ...failure
-    };
-  }
-  const existing = loaded.session;
+  const existing = await loadAuthoritativeInstallerSession(params.sessionId);
   if (existing && existing.installerId === params.installer.id && existing.sessionStatus === "active") {
     const view2 = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
     return { success: true, session: existing, view: view2 };
   }
-  const created = await createInstallerTrackingSessionDetailed(params);
-  if (!created.success || !created.session) {
-    return {
-      success: false,
-      session: null,
-      view: null,
-      code: created.code || "TRACKING_SESSION_INIT_FAILED",
-      message: created.message || "Gagal menginisialisasi sesi Live GPS Installer.",
-      failedOperation: created.failedOperation || "CREATE_INSTALLER_TRACKING_SESSION",
-      pgError: created.pgError
-    };
-  }
+  const created = await createInstallerTrackingSession(params);
   const view = await resolveTrackingViewForInstaller(params.installer.id, params.sessionId, params.installer);
-  return { success: true, session: created.session, view };
-}
-async function rebindVerifiedTrackingSessionId(params) {
-  const prevId = String(params.previousSessionId || "").trim();
-  const nextId = String(params.newSessionId || "").trim();
-  if (!prevId || !nextId) return null;
-  const existing = await loadAuthoritativeInstallerSession(prevId);
-  if (!existing || existing.installerId !== params.installerId || existing.sessionStatus !== "active") {
-    return null;
-  }
-  const hasLocationTimestamp = Boolean(
-    existing.lastLocationAt && !Number.isNaN(new Date(existing.lastLocationAt).getTime())
-  );
-  if (!hasLocationTimestamp || existing.locationStatus !== "Location Fresh") {
-    return null;
-  }
-  if (prevId === nextId) {
-    return existing;
-  }
-  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-  if (isSupabaseMode()) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        const { error: sessErr } = await client.from("installer_sessions").update({
-          session_id: nextId,
-          last_heartbeat_at: nowIso,
-          online_status: "Online",
-          updated_at: nowIso
-        }).eq("session_id", prevId).eq("installer_id", params.installerId).eq("session_status", "active");
-        if (sessErr) {
-          console.warn("[InstallerGPS] Failed rebinding installer_sessions session_id:", sessErr.message);
-          if (!isLocalJsonModeAllowed()) return null;
-        }
-        await client.from("installer_current_locations").update({
-          session_id: nextId,
-          updated_at: nowIso
-        }).eq("installer_id", params.installerId).eq("session_id", prevId);
-      } catch (err) {
-        console.warn("[InstallerGPS] rebindVerifiedTrackingSessionId warning:", err?.message || err);
-        if (!isLocalJsonModeAllowed()) return null;
-      }
-    }
-  }
-  const stores = ensureLocalTrackingStores();
-  const s = stores.sessions.find(
-    (row) => row.sessionId === prevId && row.installerId === params.installerId && row.sessionStatus === "active"
-  );
-  if (s) {
-    s.sessionId = nextId;
-    s.lastHeartbeatAt = nowIso;
-    s.onlineStatus = "Online";
-    s.updatedAt = nowIso;
-  } else {
-    upsertRuntimeSessionCache({
-      ...existing,
-      sessionId: nextId,
-      lastHeartbeatAt: nowIso,
-      onlineStatus: "Online",
-      updatedAt: nowIso
-    });
-  }
-  const curLoc = stores.currentLocations.find(
-    (row) => row.installerId === params.installerId && row.sessionId === prevId
-  );
-  if (curLoc) {
-    curLoc.sessionId = nextId;
-    curLoc.updatedAt = nowIso;
-  }
-  if (isLocalJsonModeAllowed()) {
-    saveDatabaseToDisk();
-  }
-  const updated = await loadAuthoritativeInstallerSession(nextId) || {
-    ...existing,
-    sessionId: nextId,
-    lastHeartbeatAt: nowIso,
-    onlineStatus: "Online",
-    updatedAt: nowIso
-  };
-  const view = await resolveTrackingViewForInstaller(params.installerId, nextId);
-  if (view) {
-    broadcastSupabaseChange("installer_tracking", "UPSERT", view);
-  }
-  return updated;
+  return { success: Boolean(created), session: created, view };
 }
 async function endInstallerTrackingSession(params) {
   const { installerId, sessionId, reason = "ended" } = params;
@@ -15763,32 +14703,23 @@ async function endInstallerTrackingSession(params) {
   }
   return true;
 }
-async function loadAuthoritativeInstallerSessionDetailed(sessionId) {
+async function loadAuthoritativeInstallerSession(sessionId) {
   if (isSupabaseMode()) {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
         const { data, error } = await client.from("installer_sessions").select("*").eq("session_id", sessionId).maybeSingle();
-        if (error) {
-          return { session: null, error };
-        }
-        if (data) {
+        if (!error && data) {
           const mapped = mapRowToInstallerSession(data);
           upsertRuntimeSessionCache(mapped);
-          return { session: mapped };
+          return mapped;
         }
-        return { session: null };
-      } catch (err) {
-        return { session: null, error: err };
+      } catch {
       }
     }
   }
   const stores = ensureLocalTrackingStores();
-  return { session: stores.sessions.find((s) => s.sessionId === sessionId) || null };
-}
-async function loadAuthoritativeInstallerSession(sessionId) {
-  const res = await loadAuthoritativeInstallerSessionDetailed(sessionId);
-  return res.session;
+  return stores.sessions.find((s) => s.sessionId === sessionId) || null;
 }
 function validateSessionOwnershipAndActive(session, installerId) {
   if (!session) {
@@ -15816,73 +14747,6 @@ function validateSessionOwnershipAndActive(session, installerId) {
     };
   }
   return { valid: true, session };
-}
-async function checkInstallerSessionGpsAccess(user, session) {
-  if (!user || user.role !== "installer") {
-    return { allowed: true, hasTrackingSession: false, gpsVerified: true };
-  }
-  const sessionId = String(session?.sessionId || "").trim();
-  if (!sessionId) {
-    return { allowed: true, hasTrackingSession: false, gpsVerified: false };
-  }
-  const existing = await loadAuthoritativeInstallerSession(sessionId);
-  if (!existing) {
-    return { allowed: true, hasTrackingSession: false, gpsVerified: false };
-  }
-  if (existing.installerId !== user.id || existing.sessionStatus !== "active") {
-    return {
-      allowed: false,
-      hasTrackingSession: true,
-      gpsVerified: false,
-      locationStatus: existing.locationStatus
-    };
-  }
-  const blockedStatuses = /* @__PURE__ */ new Set([
-    "Permission Denied",
-    "GPS Disabled",
-    "Waiting for GPS"
-  ]);
-  const hasLocationTimestamp = Boolean(
-    existing.lastLocationAt && !Number.isNaN(new Date(existing.lastLocationAt).getTime())
-  );
-  const gpsVerified = Boolean(hasLocationTimestamp && !blockedStatuses.has(existing.locationStatus));
-  let latitude = null;
-  let longitude = null;
-  let accuracy = null;
-  if (gpsVerified) {
-    let currentLoc = null;
-    if (isSupabaseMode()) {
-      const client = getSupabaseBackendClient();
-      if (client) {
-        try {
-          const { data, error } = await client.from("installer_current_locations").select("*").eq("installer_id", user.id).maybeSingle();
-          if (!error && data) {
-            currentLoc = mapRowToCurrentLocation(data);
-          }
-        } catch {
-        }
-      }
-    }
-    if (!currentLoc) {
-      const stores = ensureLocalTrackingStores();
-      currentLoc = stores.currentLocations.find((c) => c.installerId === user.id) || null;
-    }
-    if (currentLoc && isValidLiveGpsCoordinate(currentLoc.latitude, currentLoc.longitude)) {
-      latitude = currentLoc.latitude;
-      longitude = currentLoc.longitude;
-      accuracy = currentLoc.accuracy ?? null;
-    }
-  }
-  return {
-    allowed: gpsVerified,
-    hasTrackingSession: true,
-    gpsVerified,
-    locationStatus: existing.locationStatus,
-    lastLocationAt: existing.lastLocationAt || null,
-    latitude,
-    longitude,
-    accuracy
-  };
 }
 async function recordInstallerLocationStatusUpdate(params) {
   if (!VALID_LOCATION_STATUSES.has(params.locationStatus)) {
@@ -16050,14 +14914,13 @@ async function recordInstallerHeartbeat(params) {
   return { success: true, view };
 }
 async function recordInstallerLocationUpdate(params) {
-  const { installer, point, suppressBroadcast, requireFreshVerification } = params;
+  const { installer, point, suppressBroadcast } = params;
   if (!isValidLiveGpsCoordinate(point.latitude, point.longitude)) {
     return {
       success: false,
       status: 400,
-      code: "GPS_COORDINATE_INVALID",
-      message: "Koordinat GPS tidak valid (di luar rentang atau Null Island 0,0 ditolak).",
-      failedOperation: "VALIDATE_GPS_COORDINATES"
+      code: "INVALID_GPS_COORDINATES",
+      message: "Koordinat GPS tidak valid (di luar rentang atau Null Island 0,0 ditolak)."
     };
   }
   const config = await getEffectiveGpsTrackingConfig();
@@ -16069,22 +14932,9 @@ async function recordInstallerLocationUpdate(params) {
       message: "Fitur Live GPS Tracking sedang dinonaktifkan oleh Superadmin."
     };
   }
-  const sessionLoad = await loadAuthoritativeInstallerSessionDetailed(point.sessionId);
-  if (sessionLoad.error && !isLocalJsonModeAllowed()) {
-    const failure = classifyTrackingDbFailure(
-      sessionLoad.error,
-      "MONITORING_SYNC_FAILED",
-      "LOOKUP_INSTALLER_SESSION"
-    );
-    return {
-      success: false,
-      status: failure.code === "RLS_PERMISSION_DENIED" ? 403 : 503,
-      ...failure
-    };
-  }
-  let existingSession = sessionLoad.session;
+  let existingSession = await loadAuthoritativeInstallerSession(point.sessionId);
   if (!existingSession && params.allowSessionAutoCreate) {
-    const createdRes = await createInstallerTrackingSessionDetailed({
+    existingSession = await createInstallerTrackingSession({
       installer: {
         id: installer.id,
         name: installer.name || installer.username || "Installer",
@@ -16096,17 +14946,6 @@ async function recordInstallerLocationUpdate(params) {
       },
       sessionId: point.sessionId
     });
-    if (!createdRes.success && !isLocalJsonModeAllowed()) {
-      return {
-        success: false,
-        status: createdRes.code === "RLS_PERMISSION_DENIED" ? 403 : 503,
-        code: createdRes.code || "TRACKING_SESSION_INIT_FAILED",
-        message: createdRes.message || "Gagal menginisialisasi sesi tracking Installer.",
-        failedOperation: createdRes.failedOperation,
-        pgError: createdRes.pgError
-      };
-    }
-    existingSession = createdRes.session;
   }
   const check = validateSessionOwnershipAndActive(existingSession, installer.id);
   if (check.valid === false) {
@@ -16118,25 +14957,6 @@ async function recordInstallerLocationUpdate(params) {
   const speed = typeof point.speed === "number" && Number.isFinite(point.speed) && point.speed >= 0 ? Number(point.speed.toFixed(2)) : null;
   const heading = typeof point.heading === "number" && Number.isFinite(point.heading) && point.heading >= 0 ? Number(point.heading.toFixed(1)) : null;
   const recordedDate = point.timestamp ? new Date(point.timestamp) : /* @__PURE__ */ new Date();
-  if (requireFreshVerification && point.timestamp) {
-    if (Number.isNaN(recordedDate.getTime())) {
-      return {
-        success: false,
-        status: 400,
-        code: "INVALID_GPS_TIMESTAMP",
-        message: "Timestamp koordinat GPS tidak valid."
-      };
-    }
-    const ageMs = Date.now() - recordedDate.getTime();
-    if (ageMs > 12e4) {
-      return {
-        success: false,
-        status: 400,
-        code: "STALE_GPS_COORDINATES",
-        message: "Koordinat GPS sudah usang. Ambil ulang koordinat perangkat yang baru."
-      };
-    }
-  }
   const recordedIso = Number.isNaN(recordedDate.getTime()) ? (/* @__PURE__ */ new Date()).toISOString() : recordedDate.toISOString();
   const nowIso = (/* @__PURE__ */ new Date()).toISOString();
   let prevCurrent = null;
@@ -16175,45 +14995,14 @@ async function recordInstallerLocationUpdate(params) {
         p_record_history: shouldInsertHistory
       });
       if (rpcErr) {
-        const rpcMsg = String(rpcErr.message || "");
-        if (rpcMsg.includes("INVALID_GPS_COORDINATES") && !isLocalJsonModeAllowed()) {
-          return {
-            success: false,
-            status: 400,
-            code: "GPS_COORDINATE_INVALID",
-            message: "Koordinat GPS ditolak oleh validasi database PostgreSQL.",
-            failedOperation: "RPC_UPSERT_INSTALLER_LIVE_LOCATION",
-            pgError: extractPgDiagnostic(rpcErr)
-          };
-        }
-        if (rpcMsg.includes("SESSION_OWNER_MISMATCH") && !isLocalJsonModeAllowed()) {
-          return {
-            success: false,
-            status: 403,
-            code: "SESSION_OWNER_MISMATCH",
-            message: "Sesi GPS bukan milik akun Installer yang sedang login.",
-            failedOperation: "RPC_UPSERT_INSTALLER_LIVE_LOCATION",
-            pgError: extractPgDiagnostic(rpcErr)
-          };
-        }
-        if (rpcMsg.includes("SESSION_INACTIVE_") && !isLocalJsonModeAllowed()) {
-          return {
-            success: false,
-            status: 409,
-            code: "SESSION_ENDED",
-            message: "Sesi GPS sudah tidak aktif di database PostgreSQL.",
-            failedOperation: "RPC_UPSERT_INSTALLER_LIVE_LOCATION",
-            pgError: extractPgDiagnostic(rpcErr)
-          };
-        }
-        const { error: sessFallbackErr } = await client.from("installer_sessions").update({
+        await client.from("installer_sessions").update({
           last_heartbeat_at: nowIso,
           last_location_at: recordedIso,
           online_status: "Online",
           location_status: "Location Fresh",
           updated_at: nowIso
         }).eq("session_id", point.sessionId).eq("installer_id", installer.id);
-        const { error: locFallbackErr } = await client.from("installer_current_locations").upsert(
+        await client.from("installer_current_locations").upsert(
           [
             {
               id: `icl_${installer.id}`,
@@ -16232,29 +15021,10 @@ async function recordInstallerLocationUpdate(params) {
           ],
           { onConflict: "installer_id" }
         );
-        if ((sessFallbackErr || locFallbackErr) && !isLocalJsonModeAllowed()) {
-          const primaryDbErr = locFallbackErr || sessFallbackErr || rpcErr;
-          const failure = classifyTrackingDbFailure(
-            primaryDbErr,
-            "MONITORING_SYNC_FAILED",
-            "UPSERT_INSTALLER_LIVE_LOCATION"
-          );
-          console.error("[InstallerGPS] Fallback DB persistence failed:", {
-            rpcError: rpcErr?.message,
-            sessionError: sessFallbackErr?.message,
-            locationError: locFallbackErr?.message,
-            pgCode: failure.pgError.code
-          });
-          return {
-            success: false,
-            status: failure.code === "RLS_PERMISSION_DENIED" ? 403 : 503,
-            ...failure
-          };
-        }
         if (shouldInsertHistory) {
-          const { error: histErr } = await client.from("installer_location_history").insert([
+          await client.from("installer_location_history").insert([
             {
-              id: `ilh_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`,
+              id: `ilh_${Date.now()}_${crypto7.randomBytes(4).toString("hex")}`,
               installer_id: installer.id,
               session_id: point.sessionId,
               latitude: lat,
@@ -16266,9 +15036,6 @@ async function recordInstallerLocationUpdate(params) {
               created_at: nowIso
             }
           ]);
-          if (histErr) {
-            console.warn("[InstallerGPS] Failed inserting location history:", histErr.message);
-          }
         }
       }
       const isServerless = Boolean(
@@ -16326,7 +15093,7 @@ async function recordInstallerLocationUpdate(params) {
   }
   if (shouldInsertHistory) {
     stores.history.unshift({
-      id: `ilh_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`,
+      id: `ilh_${Date.now()}_${crypto7.randomBytes(4).toString("hex")}`,
       installerId: installer.id,
       sessionId: point.sessionId,
       latitude: lat,
@@ -16344,16 +15111,7 @@ async function recordInstallerLocationUpdate(params) {
     saveDatabaseToDisk();
   }
   const view = await resolveTrackingViewForInstaller(installer.id, point.sessionId, installer);
-  if (!view || !view.hasValidCoordinates || !isValidLiveGpsCoordinate(view.latitude, view.longitude) || requireFreshVerification && view.locationStatus !== "Location Fresh") {
-    return {
-      success: false,
-      status: 500,
-      code: "MONITORING_SYNC_FAILED",
-      message: "Sinkronisasi lokasi ke Monitoring Maps gagal diverifikasi.",
-      failedOperation: "VERIFY_MONITORING_MAPS_VIEW"
-    };
-  }
-  if (!suppressBroadcast) {
+  if (view && !suppressBroadcast) {
     broadcastSupabaseChange("installer_tracking", "UPSERT", view);
   }
   return { success: true, deduplicated: false, view };
@@ -16610,1968 +15368,6 @@ async function getScopedInstallerLocationHistory(viewer, targetInstallerId, limi
     history = stores.history.filter((h) => h.installerId === targetInstallerId && new Date(h.recordedAt).getTime() >= cutoffMs).sort((a, b) => new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime()).slice(0, safeLimit);
   }
   return { success: true, history };
-}
-
-// server/staffAttendanceService.ts
-import path3 from "path";
-import fs3 from "fs";
-import crypto10 from "crypto";
-
-// server/supabaseStorage.ts
-import path2 from "path";
-import fs2 from "fs";
-import crypto9 from "crypto";
-var MORAJAWS_STORAGE_BUCKET = "morajaws-reports";
-var STORAGE_FOLDERS = {
-  WORK_ORDERS: "work-orders",
-  TECHNICAL_REPORTS: "technical-reports",
-  LIVE_CHAT: "live-chat",
-  USER_PROFILES: "user-profiles",
-  TEST_SANDBOX: "test-sandbox"
-};
-var STORAGE_VALIDATION_RULES = {
-  IMAGE_REPORT: {
-    allowedMimes: ["image/jpeg", "image/png", "image/webp"],
-    allowedExtensions: [".jpg", ".jpeg", ".png", ".webp"],
-    maxSizeBytes: 5 * 1024 * 1024
-    // 5 MB
-  },
-  CHAT_ATTACHMENT: {
-    allowedMimes: ["image/jpeg", "image/png", "image/webp", "image/gif"],
-    allowedExtensions: [".jpg", ".jpeg", ".png", ".webp", ".gif"],
-    maxSizeBytes: 5 * 1024 * 1024
-    // 5 MB
-  },
-  WO_DOCUMENT: {
-    allowedMimes: [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-      "application/pdf",
-      "text/plain",
-      "text/csv",
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    ],
-    allowedExtensions: [".jpg", ".jpeg", ".png", ".webp", ".pdf", ".txt", ".csv", ".xlsx"],
-    maxSizeBytes: 10 * 1024 * 1024
-    // 10 MB
-  },
-  USER_PROFILE: {
-    allowedMimes: ["image/jpeg", "image/png", "image/webp"],
-    allowedExtensions: [".jpg", ".jpeg", ".png", ".webp"],
-    maxSizeBytes: 2 * 1024 * 1024
-    // 2 MB
-  }
-};
-function classifyFileSource(rawInput) {
-  if (!rawInput || typeof rawInput !== "string") {
-    return {
-      sourceType: "unknown",
-      isBase64: false,
-      isLegacyExternal: false,
-      isSupabase: false,
-      previewUrl: ""
-    };
-  }
-  const trimmed = rawInput.trim();
-  if (trimmed.startsWith("data:")) {
-    const mimeMatch = trimmed.match(/^data:([a-zA-Z0-9/+-]+);base64,/);
-    const mimeType = mimeMatch ? mimeMatch[1] : void 0;
-    const base64Data = mimeMatch ? trimmed.slice(mimeMatch[0].length) : trimmed;
-    const estimatedSize = Math.round(base64Data.length * 3 / 4);
-    return {
-      sourceType: "base64",
-      isBase64: true,
-      isLegacyExternal: false,
-      isSupabase: false,
-      mimeType,
-      estimatedSize,
-      previewUrl: trimmed
-    };
-  }
-  if (trimmed.includes("firebasestorage.googleapis.com") || trimmed.includes(".firebasestorage.app") || trimmed.includes("storage.googleapis.com")) {
-    return {
-      sourceType: "legacy_external",
-      isBase64: false,
-      isLegacyExternal: true,
-      isSupabase: false,
-      previewUrl: trimmed
-    };
-  }
-  if (trimmed.includes(".supabase.co/storage/v1/object/") || trimmed.includes("/storage/v1/object/public/") || trimmed.includes("/storage/v1/object/sign/") || trimmed.startsWith(`/${MORAJAWS_STORAGE_BUCKET}/`) || trimmed.startsWith(`${MORAJAWS_STORAGE_BUCKET}/`)) {
-    return {
-      sourceType: "supabase_storage",
-      isBase64: false,
-      isLegacyExternal: false,
-      isSupabase: true,
-      identifiedPath: trimmed,
-      previewUrl: trimmed
-    };
-  }
-  if (trimmed.startsWith("/") || trimmed.startsWith("./")) {
-    return {
-      sourceType: "local_static",
-      isBase64: false,
-      isLegacyExternal: false,
-      isSupabase: false,
-      previewUrl: trimmed
-    };
-  }
-  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-    return {
-      sourceType: "external_http",
-      isBase64: false,
-      isLegacyExternal: false,
-      isSupabase: false,
-      previewUrl: trimmed
-    };
-  }
-  return {
-    sourceType: "unknown",
-    isBase64: false,
-    isLegacyExternal: false,
-    isSupabase: false,
-    previewUrl: trimmed
-  };
-}
-function sanitizeFileName(name) {
-  if (!name) return "unnamed_file";
-  const base = path2.basename(name).replace(/\0/g, "");
-  return base.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/_{2,}/g, "_").slice(0, 120);
-}
-function sanitizePathSegment(segment) {
-  if (!segment) return "general";
-  return segment.trim().split("/").map((p) => p.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64)).filter(Boolean).join("/");
-}
-function validateFileConstraints(buffer, declaredFileName, declaredMimeType, rule) {
-  const ext = path2.extname(declaredFileName).toLowerCase();
-  if (!rule.allowedExtensions.includes(ext)) {
-    return {
-      valid: false,
-      extension: ext,
-      error: `Ekstensi file "${ext}" tidak diizinkan. Ekstensi yang didukung: ${rule.allowedExtensions.join(", ")}`
-    };
-  }
-  const cleanMime = declaredMimeType.toLowerCase().trim();
-  const isMimeAllowed = rule.allowedMimes.some(
-    (m) => cleanMime === m || m.endsWith("/*") && cleanMime.startsWith(m.replace("/*", ""))
-  );
-  if (!isMimeAllowed) {
-    return {
-      valid: false,
-      extension: ext,
-      error: `Tipe MIME "${cleanMime}" tidak diizinkan. Tipe yang didukung: ${rule.allowedMimes.join(", ")}`
-    };
-  }
-  if (buffer.length > rule.maxSizeBytes) {
-    const maxMb = (rule.maxSizeBytes / (1024 * 1024)).toFixed(1);
-    const actualMb = (buffer.length / (1024 * 1024)).toFixed(2);
-    return {
-      valid: false,
-      extension: ext,
-      error: `Ukuran file (${actualMb} MB) melebihi batas maksimum ${maxMb} MB.`
-    };
-  }
-  if (buffer.length >= 4) {
-    const isJpeg = buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255;
-    const isPng = buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71;
-    const isGif = buffer[0] === 71 && buffer[1] === 73 && buffer[2] === 70;
-    const isPdf = buffer[0] === 37 && buffer[1] === 80 && buffer[2] === 68 && buffer[3] === 70;
-    const isRiffWebp = buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
-    if (cleanMime.startsWith("image/jpeg") && !isJpeg) {
-      return { valid: false, extension: ext, error: "Integritas file tidak valid: header file bukan format JPEG yang sah." };
-    }
-    if (cleanMime.startsWith("image/png") && !isPng) {
-      return { valid: false, extension: ext, error: "Integritas file tidak valid: header file bukan format PNG yang sah." };
-    }
-    if (cleanMime.startsWith("image/webp") && !isRiffWebp) {
-      return { valid: false, extension: ext, error: "Integritas file tidak valid: header file bukan format WebP yang sah." };
-    }
-    if (cleanMime === "application/pdf" && !isPdf) {
-      return { valid: false, extension: ext, error: "Integritas file tidak valid: header file bukan format PDF yang sah." };
-    }
-  }
-  return { valid: true, extension: ext };
-}
-function buildStorageObjectPath(folder, entityId, originalFileName, prefix = "") {
-  const safeFolder = sanitizePathSegment(folder);
-  const safeEntity = sanitizePathSegment(entityId);
-  const safeName = sanitizeFileName(originalFileName);
-  const timestamp = Date.now();
-  const randomSuffix = crypto9.randomBytes(4).toString("hex");
-  const uniqueFileId = `file_${timestamp}_${randomSuffix}`;
-  const prefixSegment = prefix ? `${sanitizePathSegment(prefix)}_` : "";
-  const finalFileName = `${prefixSegment}${uniqueFileId}_${safeName}`;
-  const fullPath = `${safeFolder}/${safeEntity}/${finalFileName}`;
-  return { fullPath, uniqueFileId };
-}
-async function uploadBufferToSupabaseStorage(params) {
-  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return {
-      success: false,
-      bucket,
-      storageType: "supabase_storage",
-      error: "Supabase client belum dikonfigurasi (SUPABASE_URL atau SUPABASE_SERVICE_ROLE_KEY belum aktif)."
-    };
-  }
-  try {
-    const { data, error } = await client.storage.from(bucket).upload(params.storagePath, params.fileBuffer, {
-      contentType: params.mimeType,
-      cacheControl: params.cacheControl || "3600",
-      upsert: params.upsert ?? false
-    });
-    if (error) {
-      console.warn("[Supabase Storage] Upload error:", error.message);
-      return {
-        success: false,
-        bucket,
-        storagePath: params.storagePath,
-        storageType: "supabase_storage",
-        error: error.message
-      };
-    }
-    let signedUrl;
-    const { data: signedData, error: signErr } = await client.storage.from(bucket).createSignedUrl(params.storagePath, 3600);
-    if (!signErr && signedData?.signedUrl) {
-      signedUrl = signedData.signedUrl;
-    }
-    return {
-      success: true,
-      bucket,
-      storagePath: data?.path || params.storagePath,
-      fileSize: params.fileBuffer.length,
-      mimeType: params.mimeType,
-      storageType: "supabase_storage",
-      signedUrl,
-      expiresIn: 3600
-    };
-  } catch (err) {
-    return {
-      success: false,
-      bucket,
-      storagePath: params.storagePath,
-      storageType: "supabase_storage",
-      error: err?.message || "Storage upload exception"
-    };
-  }
-}
-async function createSupabaseStorageSignedUrl(storagePath, expiresInSeconds = 3600, bucket = MORAJAWS_STORAGE_BUCKET) {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, error: "Supabase backend client belum aktif." };
-  }
-  try {
-    const { data, error } = await client.storage.from(bucket).createSignedUrl(storagePath, expiresInSeconds);
-    if (error) {
-      return { success: false, error: error.message };
-    }
-    return { success: true, signedUrl: data?.signedUrl, expiresIn: expiresInSeconds };
-  } catch (err) {
-    return { success: false, error: err?.message || "Signed URL error" };
-  }
-}
-async function refreshSupabaseStorageSignedUrl(storagePath, expiresInSeconds = 3600, bucket = MORAJAWS_STORAGE_BUCKET) {
-  const result = await createSupabaseStorageSignedUrl(storagePath, expiresInSeconds, bucket);
-  if (!result.success) {
-    return { success: false, error: result.error || "Gagal memperbarui Signed URL" };
-  }
-  return {
-    success: true,
-    signedUrl: result.signedUrl,
-    expiresIn: result.expiresIn || expiresInSeconds,
-    refreshedAt: (/* @__PURE__ */ new Date()).toISOString()
-  };
-}
-async function downloadBufferFromSupabaseStorage(params) {
-  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
-  const client = getSupabaseBackendClient();
-  if (client) {
-    try {
-      const { data, error } = await client.storage.from(bucket).download(params.storagePath);
-      if (!error && data) {
-        const arrayBuffer = await data.arrayBuffer();
-        const buffer = Buffer.from(arrayBuffer);
-        const mimeType = data.type || "application/octet-stream";
-        return {
-          success: true,
-          data: buffer,
-          mimeType,
-          sizeBytes: buffer.length
-        };
-      }
-    } catch {
-    }
-  }
-  try {
-    const cleanRel = params.storagePath.replace(/^\/+/, "").replace(/\.\./g, "");
-    const localBase = path2.resolve(process.cwd(), "data", "uploads");
-    const localFile = path2.resolve(localBase, cleanRel);
-    if (localFile.startsWith(localBase + path2.sep) && fs2.existsSync(localFile)) {
-      const buffer = fs2.readFileSync(localFile);
-      const ext = path2.extname(localFile).toLowerCase();
-      const mimeMap = {
-        ".jpg": "image/jpeg",
-        ".jpeg": "image/jpeg",
-        ".png": "image/png",
-        ".webp": "image/webp",
-        ".gif": "image/gif",
-        ".pdf": "application/pdf"
-      };
-      return {
-        success: true,
-        data: buffer,
-        mimeType: mimeMap[ext] || "application/octet-stream",
-        sizeBytes: buffer.length
-      };
-    }
-  } catch {
-  }
-  return {
-    success: false,
-    error: client ? "File tidak ditemukan di Supabase Storage maupun penyimpanan lokal." : "Supabase client belum dikonfigurasi dan file tidak ditemukan di penyimpanan lokal."
-  };
-}
-async function checkActualBucketAvailability(bucketName = MORAJAWS_STORAGE_BUCKET) {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return {
-      clientConfigured: false,
-      connected: false,
-      bucketExists: false,
-      privacy: "UNKNOWN",
-      availableBuckets: [],
-      bucketName,
-      status: "NOT_CONFIGURED",
-      message: "Supabase client belum dikonfigurasi pada environment variables (SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY belum aktif)."
-    };
-  }
-  try {
-    const { data: buckets, error } = await client.storage.listBuckets();
-    if (error) {
-      return {
-        clientConfigured: true,
-        connected: false,
-        bucketExists: false,
-        privacy: "UNKNOWN",
-        availableBuckets: [],
-        bucketName,
-        status: "ERROR",
-        message: `Koneksi API berhasil, tetapi pemanggilan listBuckets menghasilkan error: ${error.message}`
-      };
-    }
-    const availableBuckets = (buckets || []).map((b) => b.name);
-    const targetBucket = (buckets || []).find((b) => b.name === bucketName);
-    const bucketExists = Boolean(targetBucket);
-    const isPrivate = targetBucket ? !targetBucket.public : void 0;
-    const privacy = targetBucket ? targetBucket.public ? "PUBLIC" : "PRIVATE" : "UNKNOWN";
-    if (bucketExists) {
-      return {
-        clientConfigured: true,
-        connected: true,
-        bucketExists: true,
-        isPrivate,
-        privacy,
-        availableBuckets,
-        bucketName,
-        status: "READY",
-        message: `Bucket "${bucketName}" benar-benar tersedia dan terverifikasi di Supabase Storage (${privacy}).`
-      };
-    } else {
-      return {
-        clientConfigured: true,
-        connected: true,
-        bucketExists: false,
-        isPrivate: void 0,
-        privacy: "UNKNOWN",
-        availableBuckets,
-        bucketName,
-        status: "BUCKET_NOT_FOUND",
-        message: `Bucket "${bucketName}" BELUM DIBUAT di Supabase Storage. Administrator perlu membuat bucket "${bucketName}" (Private) di Supabase Dashboard.`
-      };
-    }
-  } catch (err) {
-    return {
-      clientConfigured: true,
-      connected: false,
-      bucketExists: false,
-      privacy: "UNKNOWN",
-      availableBuckets: [],
-      bucketName,
-      status: "ERROR",
-      message: `Pengecekan ketersediaan bucket mengalami error: ${err?.message || err}`
-    };
-  }
-}
-function evaluateFileAccessPermission(user, context, tickets = []) {
-  const role = user.role;
-  if (role === "super_admin") {
-    return {
-      allowed: true,
-      statusCode: 200,
-      role,
-      reason: `Diizinkan: Role ${role} memiliki hak akses inspeksi sistem dan operasional penuh.`
-    };
-  }
-  if (role === "dispatch") {
-    return {
-      allowed: true,
-      statusCode: 200,
-      role,
-      reason: `Diizinkan: Role ${role} memiliki wewenang operasional dispatch.`
-    };
-  }
-  if (context.category === "user-profiles") {
-    return {
-      allowed: true,
-      statusCode: 200,
-      role,
-      reason: "Diizinkan: Foto profil pengguna dapat diakses oleh seluruh staf terautentikasi."
-    };
-  }
-  const isOperational = context.category === "work-orders" || context.category === "wo_document" || context.category === "technical-reports" || context.category === "image_report" || context.category === "live-chat" || context.category === "chat_attachment" || Boolean(context.woNumber);
-  if (isOperational) {
-    let woNum = context.woNumber;
-    if (!woNum && context.storagePath) {
-      const match = context.storagePath.match(/(?:work-orders|wo_document|technical-reports|image_report|live-chat|chat_attachment)\/([a-zA-Z0-9_-]+)/);
-      if (match) {
-        woNum = match[1];
-      }
-    }
-    if (woNum) {
-      const ticket = tickets.find((t) => t.woNumber && t.woNumber === woNum || t.id && t.id === woNum);
-      if (!ticket) {
-        return {
-          allowed: false,
-          statusCode: 404,
-          role,
-          reason: `Ditolak: Work Order "${woNum}" tidak ditemukan dalam database.`
-        };
-      }
-      if (role === "leader") {
-        const leaderContr = (user.contractor || "").toLowerCase().trim();
-        const ticketContr = (ticket.contactorName || ticket.contractorName || "").toLowerCase().trim();
-        const leaderArea = (user.area || "").toLowerCase().trim();
-        const ticketArea = (ticket.area || "").toLowerCase().trim();
-        const matchContr = Boolean(leaderContr && (ticketContr.includes(leaderContr) || leaderContr.includes(ticketContr)));
-        const matchArea = !leaderArea || ticketArea.includes(leaderArea) || leaderArea.includes(ticketArea);
-        if (matchContr && matchArea) {
-          return {
-            allowed: true,
-            statusCode: 200,
-            role,
-            reason: `Diizinkan: Work Order ${woNum} berada di bawah supervisi kontraktor Leader (${user.contractor || "General"}).`
-          };
-        }
-        return {
-          allowed: false,
-          statusCode: 403,
-          role,
-          reason: `Ditolak: Work Order ${woNum} dikelola oleh kontraktor "${ticketContr}", di luar wewenang Leader "${user.contractor}".`
-        };
-      }
-      if (role === "installer") {
-        const myId = String(user.id || "").trim();
-        const assignedIds = [
-          ticket.installerId,
-          ticket.installerUid,
-          ticket.assignedToUid,
-          ticket.assignedToId
-        ].filter(Boolean).map((v) => String(v).trim());
-        const idMatch = Boolean(myId && assignedIds.includes(myId));
-        if (idMatch) {
-          return {
-            allowed: true,
-            statusCode: 200,
-            role,
-            reason: `Diizinkan: Work Order ${woNum} ditugaskan kepada teknisi (${user.name}).`
-          };
-        }
-        return {
-          allowed: false,
-          statusCode: 403,
-          role,
-          reason: `Ditolak: Teknisi (${user.name}) bukan personil yang ditugaskan untuk Work Order ${woNum}.`
-        };
-      }
-    }
-  }
-  if (context.category === "test-sandbox" || context.storagePath && context.storagePath.startsWith("test-sandbox/")) {
-    const pathOwnerMatch = context.storagePath?.match(/^test-sandbox\/([^/]+)/);
-    const targetUserId = context.ownerUserId || (pathOwnerMatch ? pathOwnerMatch[1] : void 0);
-    if (targetUserId && targetUserId === user.id) {
-      return {
-        allowed: true,
-        statusCode: 200,
-        role,
-        reason: `Diizinkan: Pengguna (${user.id}) mengakses folder sandbox miliknya sendiri.`
-      };
-    }
-    if (role === "leader") {
-      return {
-        allowed: true,
-        statusCode: 200,
-        role,
-        reason: "Diizinkan: Leader memiliki akses supervisi pengujian sandbox anggota tim."
-      };
-    }
-    return {
-      allowed: false,
-      statusCode: 403,
-      role,
-      reason: `Ditolak: Folder sandbox "${context.storagePath || targetUserId}" terisolasi dan bukan milik akun (${user.id}).`
-    };
-  }
-  return {
-    allowed: false,
-    statusCode: 403,
-    role,
-    reason: `Ditolak: Hak akses tidak memadai untuk role "${role}".`
-  };
-}
-async function checkSupabaseStorageReadiness() {
-  const client = getSupabaseBackendClient();
-  const folderTaxonomy = Object.values(STORAGE_FOLDERS);
-  if (!client) {
-    return {
-      configured: false,
-      bucketDesigned: MORAJAWS_STORAGE_BUCKET,
-      folderTaxonomy,
-      backendConnected: false,
-      message: "Supabase client standby (belum terhubung atau kredensial env belum terpasang)."
-    };
-  }
-  try {
-    const { data: buckets, error } = await client.storage.listBuckets();
-    if (error) {
-      return {
-        configured: true,
-        bucketDesigned: MORAJAWS_STORAGE_BUCKET,
-        folderTaxonomy,
-        backendConnected: false,
-        message: `Terhubung ke API namun query list buckets menghasilkan: ${error.message}`
-      };
-    }
-    const bucketNames = (buckets || []).map((b) => b.name);
-    const hasBucket = bucketNames.includes(MORAJAWS_STORAGE_BUCKET);
-    return {
-      configured: true,
-      bucketDesigned: MORAJAWS_STORAGE_BUCKET,
-      folderTaxonomy,
-      backendConnected: true,
-      message: hasBucket ? `Bucket "${MORAJAWS_STORAGE_BUCKET}" siap dan terdeteksi di Supabase Storage.` : `Supabase Storage terhubung. Bucket "${MORAJAWS_STORAGE_BUCKET}" dirancang untuk fase migrasi (belum di-provision).`
-    };
-  } catch (err) {
-    return {
-      configured: true,
-      bucketDesigned: MORAJAWS_STORAGE_BUCKET,
-      folderTaxonomy,
-      backendConnected: false,
-      message: `Pengecekan storage mengalami kesalahan: ${err?.message || err}`
-    };
-  }
-}
-function getStorageProvider() {
-  return {
-    STORAGE_PROVIDER: "supabase",
-    SUPABASE_STORAGE_ENABLED: process.env.SUPABASE_STORAGE_ENABLED !== "false",
-    SUPABASE_STORAGE_MODE: "production",
-    DEFAULT_PRODUCTION_PROVIDER: "supabase",
-    BUCKET: process.env.SUPABASE_STORAGE_BUCKET || MORAJAWS_STORAGE_BUCKET
-  };
-}
-var STORAGE_AUDIT_LOGS = [];
-function logStorageOperation(log) {
-  const sanitizedPath = (log.filePath || "").replace(/[?&]token=[^&]+/g, "");
-  const entry = {
-    ...log,
-    filePath: sanitizedPath,
-    errorMessage: log.errorMessage ? log.errorMessage.slice(0, 200) : void 0
-  };
-  STORAGE_AUDIT_LOGS.unshift(entry);
-  if (STORAGE_AUDIT_LOGS.length > 300) {
-    STORAGE_AUDIT_LOGS.pop();
-  }
-}
-function getStorageOperationLogs(limit = 50) {
-  return STORAGE_AUDIT_LOGS.slice(0, limit);
-}
-function validateFileBeforeUpload(buffer, fileName, declaredMime, category) {
-  const ruleKeyMap = {
-    image_report: "IMAGE_REPORT",
-    wo_document: "WO_DOCUMENT",
-    chat_attachment: "CHAT_ATTACHMENT",
-    user_profile: "USER_PROFILE"
-  };
-  const ruleKey = ruleKeyMap[category] || category.toUpperCase() || "IMAGE_REPORT";
-  const rule = STORAGE_VALIDATION_RULES[ruleKey] || STORAGE_VALIDATION_RULES.IMAGE_REPORT;
-  return validateFileConstraints(buffer, fileName, declaredMime, rule);
-}
-function checkFileAccess(user, context, tickets = []) {
-  const pathToCheck = context.storagePath || "";
-  if (pathToCheck.includes("..") || pathToCheck.includes("%2e%2e") || pathToCheck.includes("\\")) {
-    return {
-      allowed: false,
-      statusCode: 403,
-      role: user.role,
-      reason: "Ditolak: Percobaan manipulasi path traversal (../) terdeteksi."
-    };
-  }
-  return evaluateFileAccessPermission(user, context, tickets);
-}
-async function uploadFile(params) {
-  const { userId, fileCategory, fileName, fileBuffer, mimeType, relatedWoNumber } = params;
-  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
-  const validation = validateFileBeforeUpload(fileBuffer, fileName, mimeType, fileCategory);
-  if (!validation.valid) {
-    logStorageOperation({
-      operation: "upload",
-      status: "failed",
-      provider: "supabase",
-      userId,
-      userRole: params.userRole,
-      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      errorCode: "VALIDATION_FAILED",
-      errorMessage: validation.error
-    });
-    return { success: false, error: validation.error };
-  }
-  const cleanWo = relatedWoNumber ? sanitizePathSegment(relatedWoNumber) : "";
-  const pathFolder = fileCategory === "chat_attachment" && cleanWo ? `${STORAGE_FOLDERS.LIVE_CHAT}/${cleanWo}` : fileCategory === "wo_document" && cleanWo ? `${STORAGE_FOLDERS.WORK_ORDERS}/${cleanWo}` : fileCategory === "image_report" && cleanWo ? `${STORAGE_FOLDERS.TECHNICAL_REPORTS}/${cleanWo}` : `test-sandbox/${sanitizePathSegment(userId)}/${fileCategory}`;
-  const pathPrefix = fileCategory === "chat_attachment" && cleanWo ? "chat" : fileCategory === "wo_document" && cleanWo ? "doc" : fileCategory === "image_report" && cleanWo ? "img" : "data";
-  const fileTag = fileCategory === "chat_attachment" ? "cht" : fileCategory === "wo_document" ? "doc" : fileCategory === "image_report" ? "img" : "adp";
-  const { fullPath, uniqueFileId } = buildStorageObjectPath(
-    pathFolder,
-    pathPrefix,
-    fileName,
-    fileTag
-  );
-  const sha256 = crypto9.createHash("sha256").update(fileBuffer).digest("hex");
-  const downloadCategory = fileCategory === "chat_attachment" && cleanWo ? "live-chat" : fileCategory === "wo_document" && cleanWo ? "work-orders" : fileCategory === "image_report" && cleanWo ? "technical-reports" : "test-sandbox";
-  const downloadUrl = `/api/storage/adapter/download?storagePath=${encodeURIComponent(fullPath)}&category=${encodeURIComponent(downloadCategory)}${cleanWo ? `&woNumber=${encodeURIComponent(relatedWoNumber)}` : ""}`;
-  const isProdOrServerless = Boolean(
-    process.env.VERCEL || process.env.VERCEL_ENV || process.env.NODE_ENV === "production"
-  );
-  let storageProvider = "supabase";
-  const uploadResult = await uploadBufferToSupabaseStorage({
-    bucket,
-    storagePath: fullPath,
-    fileBuffer,
-    mimeType
-  });
-  if (!uploadResult.success) {
-    if (!isProdOrServerless && cleanWo && (fileCategory === "chat_attachment" || fileCategory === "wo_document" || fileCategory === "image_report")) {
-      try {
-        const localBase = path2.resolve(process.cwd(), "data", "uploads");
-        const targetFile = path2.resolve(localBase, fullPath);
-        if (!targetFile.startsWith(localBase + path2.sep)) {
-          return { success: false, error: "Path penyimpanan file tidak valid." };
-        }
-        fs2.mkdirSync(path2.dirname(targetFile), { recursive: true });
-        fs2.writeFileSync(targetFile, fileBuffer);
-        storageProvider = "local_disk";
-      } catch (diskErr) {
-        logStorageOperation({
-          operation: "upload",
-          status: "failed",
-          provider: "supabase",
-          fileId: uniqueFileId,
-          filePath: fullPath,
-          userId,
-          userRole: params.userRole,
-          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-          errorCode: "LOCAL_DISK_WRITE_ERROR",
-          errorMessage: diskErr?.message || uploadResult.error
-        });
-        return { success: false, error: diskErr?.message || uploadResult.error };
-      }
-    } else {
-      logStorageOperation({
-        operation: "upload",
-        status: "failed",
-        provider: "supabase",
-        fileId: uniqueFileId,
-        filePath: fullPath,
-        userId,
-        userRole: params.userRole,
-        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-        errorCode: "STORAGE_UPLOAD_ERROR",
-        errorMessage: uploadResult.error
-      });
-      return { success: false, error: uploadResult.error || "Gagal mengunggah file ke Supabase Storage." };
-    }
-  }
-  const metadata = {
-    fileId: uniqueFileId,
-    storageProvider,
-    bucketName: bucket,
-    filePath: fullPath,
-    originalFileName: sanitizeFileName(fileName),
-    mimeType,
-    fileSize: fileBuffer.length,
-    uploadedBy: userId,
-    uploadedByRole: params.userRole,
-    uploadedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    relatedWoNumber: relatedWoNumber ? String(relatedWoNumber).trim() : void 0,
-    fileCategory,
-    sha256
-  };
-  logStorageOperation({
-    operation: "upload",
-    status: "success",
-    provider: "supabase",
-    fileId: uniqueFileId,
-    filePath: fullPath,
-    userId,
-    userRole: params.userRole,
-    timestamp: (/* @__PURE__ */ new Date()).toISOString()
-  });
-  return {
-    success: true,
-    metadata,
-    signedUrl: uploadResult.signedUrl,
-    downloadUrl,
-    storageProvider,
-    expiresIn: uploadResult.expiresIn || 3600
-  };
-}
-async function uploadWoPhotoEvidence(params) {
-  const { userId, woNumber, slotKey, fileName, fileBuffer, mimeType } = params;
-  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
-  const validation = validateFileBeforeUpload(fileBuffer, fileName, mimeType, "image_report");
-  if (!validation.valid) {
-    return {
-      success: false,
-      storageProvider: "supabase",
-      error: validation.error
-    };
-  }
-  const safeWo = sanitizePathSegment(woNumber || "WO_GENERAL");
-  const safeSlot = sanitizePathSegment(slotKey || "general");
-  const { fullPath, uniqueFileId } = buildStorageObjectPath(
-    `${STORAGE_FOLDERS.TECHNICAL_REPORTS}/${safeWo}`,
-    safeSlot,
-    fileName,
-    "evd"
-  );
-  const sha256 = crypto9.createHash("sha256").update(fileBuffer).digest("hex");
-  const downloadUrl = `/api/storage/adapter/download?storagePath=${encodeURIComponent(fullPath)}&category=technical-reports&woNumber=${encodeURIComponent(woNumber)}`;
-  const isProdOrServerless = Boolean(
-    process.env.VERCEL || process.env.VERCEL_ENV || process.env.NODE_ENV === "production"
-  );
-  const client = getSupabaseBackendClient();
-  let supaUploadError;
-  if (client) {
-    const supaRes = await uploadBufferToSupabaseStorage({
-      bucket,
-      storagePath: fullPath,
-      fileBuffer,
-      mimeType,
-      upsert: false
-    });
-    if (supaRes.success) {
-      logStorageOperation({
-        operation: "upload",
-        status: "success",
-        provider: "supabase",
-        fileId: uniqueFileId,
-        filePath: fullPath,
-        userId,
-        userRole: params.userRole,
-        timestamp: (/* @__PURE__ */ new Date()).toISOString()
-      });
-      return {
-        success: true,
-        storageProvider: "supabase",
-        storagePath: fullPath,
-        fileId: uniqueFileId,
-        sha256,
-        downloadUrl,
-        signedUrl: supaRes.signedUrl
-      };
-    }
-    supaUploadError = supaRes.error;
-  }
-  if (isProdOrServerless) {
-    const errMsg = supaUploadError || "Supabase Storage tidak tersedia pada environment produksi.";
-    logStorageOperation({
-      operation: "upload",
-      status: "failed",
-      provider: "supabase",
-      fileId: uniqueFileId,
-      filePath: fullPath,
-      userId,
-      userRole: params.userRole,
-      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      errorCode: "STORAGE_UPLOAD_ERROR",
-      errorMessage: errMsg
-    });
-    return {
-      success: false,
-      storageProvider: "supabase",
-      error: errMsg
-    };
-  }
-  try {
-    const localBase = path2.resolve(process.cwd(), "data", "uploads");
-    const targetFile = path2.resolve(localBase, fullPath);
-    if (!targetFile.startsWith(localBase + path2.sep)) {
-      return { success: false, storageProvider: "local_disk", error: "Path penyimpanan tidak valid." };
-    }
-    fs2.mkdirSync(path2.dirname(targetFile), { recursive: true });
-    fs2.writeFileSync(targetFile, fileBuffer);
-    logStorageOperation({
-      operation: "upload",
-      status: "success",
-      provider: "supabase",
-      fileId: uniqueFileId,
-      filePath: fullPath,
-      userId,
-      userRole: params.userRole,
-      timestamp: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    return {
-      success: true,
-      storageProvider: "local_disk",
-      storagePath: fullPath,
-      fileId: uniqueFileId,
-      sha256,
-      downloadUrl
-    };
-  } catch (err) {
-    logStorageOperation({
-      operation: "upload",
-      status: "failed",
-      provider: "supabase",
-      fileId: uniqueFileId,
-      filePath: fullPath,
-      userId,
-      userRole: params.userRole,
-      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      errorCode: "LOCAL_DISK_WRITE_ERROR",
-      errorMessage: err?.message
-    });
-    return {
-      success: false,
-      storageProvider: "local_disk",
-      error: err?.message || "Gagal menyimpan foto bukti lapangan."
-    };
-  }
-}
-async function uploadKendalaEvidencePhoto(params) {
-  return uploadWoPhotoEvidence({
-    userId: params.userId,
-    userRole: params.userRole,
-    woNumber: params.woNumber,
-    slotKey: "kendala",
-    fileName: params.fileName,
-    fileBuffer: params.fileBuffer,
-    mimeType: params.mimeType,
-    bucket: params.bucket
-  });
-}
-async function deleteWoPhotoEvidenceObject(params) {
-  const cleanPath = String(params.storagePath || "").trim().replace(/^\/+/, "");
-  if (!cleanPath || cleanPath.includes("..") || cleanPath.includes("\\")) {
-    return { success: false, error: "Storage path tidak valid." };
-  }
-  if (!cleanPath.startsWith(`${STORAGE_FOLDERS.TECHNICAL_REPORTS}/`)) {
-    return { success: false, error: "Path bukan merupakan objek bukti foto teknis." };
-  }
-  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
-  const client = getSupabaseBackendClient();
-  let deletedAny = false;
-  if (client) {
-    try {
-      const { error } = await client.storage.from(bucket).remove([cleanPath]);
-      if (!error) deletedAny = true;
-    } catch {
-    }
-  }
-  try {
-    const localBase = path2.resolve(process.cwd(), "data", "uploads");
-    const targetFile = path2.resolve(localBase, cleanPath);
-    if (targetFile.startsWith(localBase + path2.sep) && fs2.existsSync(targetFile)) {
-      fs2.unlinkSync(targetFile);
-      deletedAny = true;
-    }
-  } catch {
-  }
-  logStorageOperation({
-    operation: "delete",
-    status: deletedAny ? "success" : "failed",
-    provider: "supabase",
-    filePath: cleanPath,
-    userId: params.userId,
-    userRole: params.userRole,
-    timestamp: (/* @__PURE__ */ new Date()).toISOString()
-  });
-  return { success: true };
-}
-async function downloadFile(params) {
-  const { storagePath, user, category, woNumber, tickets = [] } = params;
-  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
-  const access = checkFileAccess(
-    user,
-    {
-      category: category || "test-sandbox",
-      woNumber,
-      storagePath
-    },
-    tickets
-  );
-  if (!access.allowed) {
-    logStorageOperation({
-      operation: "download",
-      status: "failed",
-      provider: "supabase",
-      filePath: storagePath,
-      userId: user.id,
-      userRole: user.role,
-      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      errorCode: "PERMISSION_DENIED",
-      errorMessage: access.reason
-    });
-    return {
-      success: false,
-      statusCode: access.statusCode,
-      error: access.reason
-    };
-  }
-  const downloadResult = await downloadBufferFromSupabaseStorage({
-    bucket,
-    storagePath
-  });
-  if (!downloadResult.success || !downloadResult.data) {
-    logStorageOperation({
-      operation: "download",
-      status: "failed",
-      provider: "supabase",
-      filePath: storagePath,
-      userId: user.id,
-      userRole: user.role,
-      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      errorCode: "DOWNLOAD_NOT_FOUND",
-      errorMessage: downloadResult.error
-    });
-    return {
-      success: false,
-      statusCode: 404,
-      error: downloadResult.error || "File tidak ditemukan di storage."
-    };
-  }
-  const sha256 = crypto9.createHash("sha256").update(downloadResult.data).digest("hex");
-  logStorageOperation({
-    operation: "download",
-    status: "success",
-    provider: "supabase",
-    filePath: storagePath,
-    userId: user.id,
-    userRole: user.role,
-    timestamp: (/* @__PURE__ */ new Date()).toISOString()
-  });
-  return {
-    success: true,
-    statusCode: 200,
-    data: downloadResult.data,
-    mimeType: downloadResult.mimeType,
-    sizeBytes: downloadResult.sizeBytes,
-    sha256
-  };
-}
-async function getSignedFileUrl(params) {
-  const { storagePath, user, category, woNumber, tickets = [] } = params;
-  const expiresInSeconds = params.expiresInSeconds || 3600;
-  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
-  const access = checkFileAccess(
-    user,
-    {
-      category: category || "test-sandbox",
-      woNumber,
-      storagePath
-    },
-    tickets
-  );
-  if (!access.allowed) {
-    return {
-      success: false,
-      statusCode: access.statusCode,
-      isPermanentReference: false,
-      error: access.reason
-    };
-  }
-  const res = await createSupabaseStorageSignedUrl(storagePath, expiresInSeconds, bucket);
-  if (!res.success) {
-    return {
-      success: false,
-      statusCode: 500,
-      isPermanentReference: false,
-      error: res.error
-    };
-  }
-  logStorageOperation({
-    operation: "sign",
-    status: "success",
-    provider: "supabase",
-    filePath: storagePath,
-    userId: user.id,
-    userRole: user.role,
-    timestamp: (/* @__PURE__ */ new Date()).toISOString()
-  });
-  return {
-    success: true,
-    statusCode: 200,
-    signedUrl: res.signedUrl,
-    expiresIn: res.expiresIn || expiresInSeconds,
-    isPermanentReference: false
-  };
-}
-async function refreshSignedFileUrl(params) {
-  const signRes = await getSignedFileUrl(params);
-  if (!signRes.success) {
-    return {
-      success: false,
-      statusCode: signRes.statusCode,
-      isPermanentReference: false,
-      error: signRes.error
-    };
-  }
-  logStorageOperation({
-    operation: "refresh",
-    status: "success",
-    provider: "supabase",
-    filePath: params.storagePath,
-    userId: params.user.id,
-    userRole: params.user.role,
-    timestamp: (/* @__PURE__ */ new Date()).toISOString()
-  });
-  return {
-    success: true,
-    statusCode: 200,
-    signedUrl: signRes.signedUrl,
-    expiresIn: signRes.expiresIn,
-    refreshedAt: (/* @__PURE__ */ new Date()).toISOString(),
-    isPermanentReference: false
-  };
-}
-async function deleteFile(params) {
-  const { storagePath, user } = params;
-  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
-  if (!storagePath.startsWith("test-sandbox/")) {
-    return {
-      success: false,
-      statusCode: 403,
-      error: "Penghapusan dibatasi: File produksi tidak dapat dihapus melalui adapter ini."
-    };
-  }
-  const access = checkFileAccess(user, {
-    category: "test-sandbox",
-    storagePath
-  });
-  if (!access.allowed) {
-    logStorageOperation({
-      operation: "delete",
-      status: "failed",
-      provider: "supabase",
-      filePath: storagePath,
-      userId: user.id,
-      userRole: user.role,
-      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-      errorCode: "PERMISSION_DENIED",
-      errorMessage: access.reason
-    });
-    return {
-      success: false,
-      statusCode: access.statusCode,
-      error: access.reason
-    };
-  }
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return { success: false, statusCode: 503, error: "Supabase client belum aktif." };
-  }
-  try {
-    const { error } = await client.storage.from(bucket).remove([storagePath]);
-    if (error) {
-      logStorageOperation({
-        operation: "delete",
-        status: "failed",
-        provider: "supabase",
-        filePath: storagePath,
-        userId: user.id,
-        userRole: user.role,
-        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
-        errorCode: "STORAGE_DELETE_ERROR",
-        errorMessage: error.message
-      });
-      return { success: false, statusCode: 500, error: error.message };
-    }
-    logStorageOperation({
-      operation: "delete",
-      status: "success",
-      provider: "supabase",
-      filePath: storagePath,
-      userId: user.id,
-      userRole: user.role,
-      timestamp: (/* @__PURE__ */ new Date()).toISOString()
-    });
-    return { success: true, statusCode: 200 };
-  } catch (err) {
-    return { success: false, statusCode: 500, error: err?.message || "Delete operation exception" };
-  }
-}
-async function inspectStorageOrphans(trackedPaths = [], bucket = MORAJAWS_STORAGE_BUCKET) {
-  const client = getSupabaseBackendClient();
-  if (!client) {
-    return {
-      totalTrackedFiles: trackedPaths.length,
-      totalBucketFiles: 0,
-      orphanFiles: [],
-      missingFiles: [],
-      safeToDeleteCount: 0,
-      message: "Supabase client belum aktif untuk rekonsiliasi storage."
-    };
-  }
-  try {
-    const { data: list, error } = await client.storage.from(bucket).list("test-sandbox", {
-      limit: 100,
-      offset: 0
-    });
-    if (error || !list) {
-      return {
-        totalTrackedFiles: trackedPaths.length,
-        totalBucketFiles: 0,
-        orphanFiles: [],
-        missingFiles: [],
-        safeToDeleteCount: 0,
-        message: `Gagal membaca isi bucket: ${error?.message || "Unknown error"}`
-      };
-    }
-    const bucketFileNames = list.map((item) => `test-sandbox/${item.name}`);
-    const orphanFiles = bucketFileNames.filter((name) => !trackedPaths.includes(name));
-    const missingFiles = trackedPaths.filter((name) => !bucketFileNames.includes(name));
-    return {
-      totalTrackedFiles: trackedPaths.length,
-      totalBucketFiles: bucketFileNames.length,
-      orphanFiles,
-      missingFiles,
-      safeToDeleteCount: orphanFiles.length,
-      message: "Pemeriksaan rekonsiliasi selesai (penghapusan otomatis dinonaktifkan sesuai aturan)."
-    };
-  } catch (err) {
-    return {
-      totalTrackedFiles: trackedPaths.length,
-      totalBucketFiles: 0,
-      orphanFiles: [],
-      missingFiles: [],
-      safeToDeleteCount: 0,
-      message: `Eksepsi saat rekonsiliasi: ${err?.message || err}`
-    };
-  }
-}
-
-// server/staffAttendanceService.ts
-var ATTENDANCE_STORAGE_BUCKET = (process.env.SUPABASE_ATTENDANCE_BUCKET || "staff-attendance-selfies").trim() || "staff-attendance-selfies";
-var STAFF_PRESENCE_TIMEOUT_SECONDS = 150;
-var STAFF_PRESENCE_WRITE_THROTTLE_MS = 45e3;
-var ATTENDANCE_ELIGIBLE_ROLES = /* @__PURE__ */ new Set([
-  "super_admin",
-  "dispatch",
-  "leader",
-  "installer"
-]);
-var presenceWriteThrottleMap = /* @__PURE__ */ new Map();
-function isAttendanceEligibleRole(role) {
-  const norm2 = String(role || "").trim().toLowerCase();
-  return ATTENDANCE_ELIGIBLE_ROLES.has(norm2);
-}
-function getJakartaDateWib(now = /* @__PURE__ */ new Date()) {
-  const d = typeof now === "number" ? new Date(now) : now;
-  const safeDate = Number.isNaN(d.getTime()) ? /* @__PURE__ */ new Date() : d;
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).format(safeDate);
-}
-function isValidAttendanceDateString(val) {
-  if (!val || typeof val !== "string") return false;
-  const trimmed = val.trim();
-  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (year < 2020 || year > 2099 || month < 1 || month > 12 || day < 1 || day > 31) {
-    return false;
-  }
-  const dt = new Date(Date.UTC(year, month - 1, day));
-  return dt.getUTCFullYear() === year && dt.getUTCMonth() === month - 1 && dt.getUTCDate() === day;
-}
-function isValidAttendanceCoordinate(lat, lng) {
-  if (lat === null || lat === void 0 || lng === null || lng === void 0) return false;
-  if (typeof lat === "string" && lat.trim() === "") return false;
-  if (typeof lng === "string" && lng.trim() === "") return false;
-  const latNum = typeof lat === "number" ? lat : Number(lat);
-  const lngNum = typeof lng === "number" ? lng : Number(lng);
-  if (!Number.isFinite(latNum) || !Number.isFinite(lngNum)) return false;
-  if (latNum < -90 || latNum > 90 || lngNum < -180 || lngNum > 180) return false;
-  if (Math.abs(latNum) < 1e-6 && Math.abs(lngNum) < 1e-6) return false;
-  return true;
-}
-function normalizeGpsAccuracy(raw) {
-  if (raw === null || raw === void 0 || raw === "") return null;
-  const num = typeof raw === "number" ? raw : Number(raw);
-  if (!Number.isFinite(num) || num < 0 || num > 1e5) return null;
-  return Math.round(num * 10) / 10;
-}
-function parseAndValidateSelfiePayload(params) {
-  const raw = typeof params.fileData === "string" ? params.fileData.trim() : "";
-  if (!raw) {
-    return { valid: false, error: "Foto selfie absensi wajib disertakan." };
-  }
-  let resolvedMime = typeof params.mimeType === "string" ? params.mimeType.trim().toLowerCase() : "";
-  let base64Body = raw;
-  const dataUriMatch = raw.match(/^data:([a-zA-Z0-9.+/-]+);base64,(.+)$/s);
-  if (dataUriMatch) {
-    resolvedMime = dataUriMatch[1].toLowerCase().trim();
-    base64Body = dataUriMatch[2].trim();
-  }
-  if (!resolvedMime) {
-    resolvedMime = "image/jpeg";
-  }
-  const extByMime = {
-    "image/jpeg": ".jpg",
-    "image/jpg": ".jpg",
-    "image/png": ".png",
-    "image/webp": ".webp"
-  };
-  if (resolvedMime === "image/jpg") {
-    resolvedMime = "image/jpeg";
-  }
-  const expectedExt = extByMime[resolvedMime] || ".jpg";
-  const rawName = typeof params.fileName === "string" && params.fileName.trim() ? params.fileName.trim() : `attendance_selfie${expectedExt}`;
-  const providedExt = path3.extname(rawName).toLowerCase();
-  const safeExt = extByMime[resolvedMime] || ([".jpg", ".jpeg", ".png", ".webp"].includes(providedExt) ? providedExt : ".jpg");
-  const safeFileName = `selfie${safeExt}`;
-  let buffer;
-  try {
-    buffer = Buffer.from(base64Body, "base64");
-  } catch {
-    return { valid: false, error: "Format payload gambar selfie tidak valid (bukan Base64)." };
-  }
-  if (!buffer || buffer.length < 32) {
-    return { valid: false, error: "Payload foto selfie kosong atau korup." };
-  }
-  const check = validateFileConstraints(
-    buffer,
-    safeFileName,
-    resolvedMime,
-    STORAGE_VALIDATION_RULES.IMAGE_REPORT
-  );
-  if (!check.valid) {
-    return { valid: false, error: check.error || "Foto selfie tidak memenuhi syarat validasi keamanan." };
-  }
-  return {
-    valid: true,
-    buffer,
-    mimeType: resolvedMime,
-    extension: check.extension || safeExt,
-    fileName: safeFileName
-  };
-}
-function buildAttendanceSelfieStoragePath(userId, attendanceDateWIB, extension = ".jpg") {
-  const safeUser = String(userId || "unknown").trim().replace(/[^a-zA-Z0-9_.-]/g, "_").replace(/\.\.+/g, "_").slice(0, 64);
-  const safeDate = isValidAttendanceDateString(attendanceDateWIB) ? attendanceDateWIB.trim() : getJakartaDateWib();
-  const cleanExt = [".jpg", ".jpeg", ".png", ".webp"].includes(extension.toLowerCase()) ? extension.toLowerCase() : ".jpg";
-  const rand = crypto10.randomBytes(6).toString("hex");
-  return `${safeUser}/${safeDate}/selfie_${Date.now()}_${rand}${cleanExt}`;
-}
-function isSafeAttendanceSelfiePath(rawPath) {
-  if (!rawPath || typeof rawPath !== "string") {
-    return { valid: false, error: "Parameter path selfie wajib diisi." };
-  }
-  const trimmed = rawPath.trim().replace(/^\/+/, "");
-  if (!trimmed || trimmed.includes("..") || trimmed.toLowerCase().includes("%2e") || trimmed.includes("\\") || trimmed.includes("\0") || trimmed.includes("?") || trimmed.includes("#")) {
-    return { valid: false, error: "Path selfie tidak valid atau mengandung karakter terlarang." };
-  }
-  const parts = trimmed.split("/").filter(Boolean);
-  if (parts.length !== 3) {
-    return { valid: false, error: "Struktur path selfie tidak sesuai format absensi." };
-  }
-  const [ownerUserId, attendanceDate, fileName] = parts;
-  if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(ownerUserId)) {
-    return { valid: false, error: "Owner user ID pada path selfie tidak valid." };
-  }
-  if (!isValidAttendanceDateString(attendanceDate)) {
-    return { valid: false, error: "Tanggal pada path selfie tidak valid." };
-  }
-  if (!/^[a-zA-Z0-9_.-]+\.(jpg|jpeg|png|webp)$/i.test(fileName)) {
-    return { valid: false, error: "Nama file selfie tidak valid." };
-  }
-  return {
-    valid: true,
-    normalizedPath: `${ownerUserId}/${attendanceDate}/${fileName}`,
-    ownerUserId,
-    attendanceDate
-  };
-}
-function computeStaffOnlineStatus(presenceRow, nowMs = Date.now(), timeoutSeconds = STAFF_PRESENCE_TIMEOUT_SECONDS) {
-  if (!presenceRow || !presenceRow.lastActiveAt) {
-    return { isOnline: false, onlineStatus: "Offline", lastActiveAt: null };
-  }
-  const parsedMs = Date.parse(presenceRow.lastActiveAt);
-  if (!Number.isFinite(parsedMs)) {
-    return { isOnline: false, onlineStatus: "Offline", lastActiveAt: null };
-  }
-  if (presenceRow.isExplicitlyOffline) {
-    return { isOnline: false, onlineStatus: "Offline", lastActiveAt: presenceRow.lastActiveAt };
-  }
-  const ageMs = nowMs - parsedMs;
-  const isOnline = ageMs <= timeoutSeconds * 1e3 && ageMs >= -6e4;
-  return {
-    isOnline,
-    onlineStatus: isOnline ? "Online" : "Offline",
-    lastActiveAt: presenceRow.lastActiveAt
-  };
-}
-function mapSupabaseAttendanceRow(row) {
-  return {
-    id: String(row.id),
-    userId: String(row.user_id),
-    attendanceDate: String(row.attendance_date),
-    checkInAt: String(row.check_in_at),
-    latitude: Number(row.latitude),
-    longitude: Number(row.longitude),
-    gpsAccuracy: row.gps_accuracy !== null && row.gps_accuracy !== void 0 ? Number(row.gps_accuracy) : null,
-    selfiePath: String(row.selfie_path),
-    selfieMimeType: String(row.selfie_mime_type || "image/jpeg"),
-    selfieSizeBytes: Number(row.selfie_size_bytes || 0),
-    createdAt: row.created_at ? String(row.created_at) : void 0,
-    updatedAt: row.updated_at ? String(row.updated_at) : void 0
-  };
-}
-function mapSupabasePresenceRow(row) {
-  return {
-    userId: String(row.user_id),
-    lastActiveAt: String(row.last_active_at),
-    isExplicitlyOffline: Boolean(row.is_explicitly_offline),
-    lastSource: row.last_source ? String(row.last_source) : void 0,
-    updatedAt: row.updated_at ? String(row.updated_at) : void 0
-  };
-}
-function buildAttendanceSelfieViewUrl(selfiePath) {
-  if (!selfiePath) return null;
-  return `/api/attendance/selfie?path=${encodeURIComponent(selfiePath)}`;
-}
-function buildStaffMonitoringSnapshot(params) {
-  const nowMs = params.nowMs ?? Date.now();
-  const timeoutSeconds = params.timeoutSeconds ?? STAFF_PRESENCE_TIMEOUT_SECONDS;
-  const attendanceByUser = /* @__PURE__ */ new Map();
-  for (const row of params.attendanceRows || []) {
-    if (!row || !row.userId) continue;
-    if (row.attendanceDate !== params.dateWIB) continue;
-    attendanceByUser.set(String(row.userId), row);
-  }
-  const presenceByUser = /* @__PURE__ */ new Map();
-  for (const row of params.presenceRows || []) {
-    if (!row || !row.userId) continue;
-    presenceByUser.set(String(row.userId), row);
-  }
-  const eligibleUsers = (params.users || []).filter(
-    (u) => u && !u.isDeleted && u.active !== false && isAttendanceEligibleRole(u.role)
-  );
-  let checkedInCount = 0;
-  let onlineCount = 0;
-  const staff = eligibleUsers.map((u) => {
-    const uid = String(u.id);
-    const att = attendanceByUser.get(uid) || null;
-    const pres = presenceByUser.get(uid) || null;
-    const onlineEval = computeStaffOnlineStatus(pres, nowMs, timeoutSeconds);
-    const hasCheckedIn = Boolean(att);
-    if (hasCheckedIn) checkedInCount += 1;
-    if (onlineEval.isOnline) onlineCount += 1;
-    return {
-      userId: uid,
-      name: String(u.name || u.username || uid),
-      username: String(u.username || ""),
-      role: String(u.role || "installer"),
-      contractor: String(u.contractor || ""),
-      area: String(u.area || ""),
-      phone: String(u.phone || ""),
-      attendanceDate: params.dateWIB,
-      hasCheckedIn,
-      attendanceStatus: hasCheckedIn ? "Checked In" : "Not Checked In",
-      checkInAt: att?.checkInAt || null,
-      latitude: att ? att.latitude : null,
-      longitude: att ? att.longitude : null,
-      gpsAccuracy: att?.gpsAccuracy ?? null,
-      selfiePath: att?.selfiePath || null,
-      selfieViewUrl: buildAttendanceSelfieViewUrl(att?.selfiePath || null),
-      isOnline: onlineEval.isOnline,
-      onlineStatus: onlineEval.onlineStatus,
-      lastActiveAt: onlineEval.lastActiveAt,
-      isExplicitlyOffline: Boolean(pres?.isExplicitlyOffline),
-      presenceSource: pres?.lastSource || null
-    };
-  });
-  staff.sort((a, b) => {
-    if (a.hasCheckedIn !== b.hasCheckedIn) return a.hasCheckedIn ? -1 : 1;
-    if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
-    return a.name.localeCompare(b.name, "id-ID");
-  });
-  const totalStaff = staff.length;
-  return {
-    summary: {
-      totalStaff,
-      checkedIn: checkedInCount,
-      notCheckedIn: Math.max(0, totalStaff - checkedInCount),
-      online: onlineCount,
-      offline: Math.max(0, totalStaff - onlineCount)
-    },
-    staff
-  };
-}
-function getLocalUploadsAttendanceRoot() {
-  return path3.resolve(process.cwd(), "data", "uploads", ATTENDANCE_STORAGE_BUCKET);
-}
-async function removeOrphanSelfieFile(ctx, storagePath) {
-  if (!storagePath) return;
-  if (ctx.isSupabaseMode) {
-    const client = getSupabaseBackendClient();
-    if (client) {
-      try {
-        await client.storage.from(ATTENDANCE_STORAGE_BUCKET).remove([storagePath]);
-      } catch {
-      }
-    }
-    return;
-  }
-  if (ctx.isLocalJsonModeAllowed) {
-    try {
-      const root = getLocalUploadsAttendanceRoot();
-      const target = path3.resolve(root, storagePath);
-      if (target.startsWith(root + path3.sep) && fs3.existsSync(target)) {
-        fs3.unlinkSync(target);
-      }
-    } catch {
-    }
-  }
-}
-async function getStaffAttendanceForDate(params) {
-  const dateWIB = params.dateWIB && isValidAttendanceDateString(params.dateWIB) ? params.dateWIB : getJakartaDateWib();
-  if (params.ctx.isSupabaseMode) {
-    const client = getSupabaseBackendClient();
-    if (!client) {
-      return {
-        success: false,
-        attendance: null,
-        statusCode: 503,
-        code: "SUPABASE_NOT_CONFIGURED",
-        error: "Database Supabase belum terkonfigurasi untuk pengecekan absensi."
-      };
-    }
-    const { data, error } = await client.from("staff_attendance").select("*").eq("user_id", params.userId).eq("attendance_date", dateWIB).maybeSingle();
-    if (error) {
-      const code = error.code === "42P01" ? "SCHEMA_NOT_INITIALIZED" : "ATTENDANCE_QUERY_FAILED";
-      return {
-        success: false,
-        attendance: null,
-        statusCode: 503,
-        code,
-        error: error.message || "Gagal membaca status absensi dari database."
-      };
-    }
-    return {
-      success: true,
-      attendance: data ? mapSupabaseAttendanceRow(data) : null
-    };
-  }
-  if (!params.ctx.isLocalJsonModeAllowed) {
-    return {
-      success: false,
-      attendance: null,
-      statusCode: 503,
-      code: "DATABASE_UNAVAILABLE",
-      error: "Database produksi tidak tersedia."
-    };
-  }
-  const rows = params.ctx.localAttendanceRows || [];
-  const found = rows.find((r) => r.userId === params.userId && r.attendanceDate === dateWIB) || null;
-  return { success: true, attendance: found };
-}
-async function submitStaffAttendanceCheckIn(params) {
-  if (!params.user?.id || !isAttendanceEligibleRole(params.user.role)) {
-    return {
-      success: false,
-      statusCode: 403,
-      code: "ATTENDANCE_ROLE_FORBIDDEN",
-      error: "Role pengguna tidak termasuk dalam cakupan absensi staf."
-    };
-  }
-  const now = params.now || /* @__PURE__ */ new Date();
-  const todayWIB = getJakartaDateWib(now);
-  const checkInAtIso = now.toISOString();
-  if (!isValidAttendanceCoordinate(params.latitude, params.longitude)) {
-    return {
-      success: false,
-      statusCode: 400,
-      code: "INVALID_GPS_COORDINATES",
-      error: "Koordinat GPS valid (bukan 0,0) wajib terverifikasi sebelum absensi."
-    };
-  }
-  const latNum = Number(Number(params.latitude).toFixed(7));
-  const lngNum = Number(Number(params.longitude).toFixed(7));
-  const gpsAccuracy = normalizeGpsAccuracy(params.gpsAccuracy);
-  const existingCheck = await getStaffAttendanceForDate({
-    ctx: params.ctx,
-    userId: params.user.id,
-    dateWIB: todayWIB
-  });
-  if (!existingCheck.success) {
-    return {
-      success: false,
-      statusCode: existingCheck.statusCode || 503,
-      code: existingCheck.code || "ATTENDANCE_QUERY_FAILED",
-      error: existingCheck.error
-    };
-  }
-  if (existingCheck.attendance) {
-    return {
-      success: true,
-      alreadyCheckedIn: true,
-      attendance: existingCheck.attendance
-    };
-  }
-  const parsedSelfie = parseAndValidateSelfiePayload({
-    fileData: params.fileData,
-    mimeType: params.mimeType,
-    fileName: params.fileName
-  });
-  if (!parsedSelfie.valid) {
-    return {
-      success: false,
-      statusCode: 400,
-      code: "INVALID_SELFIE_IMAGE",
-      error: "error" in parsedSelfie ? parsedSelfie.error : "Foto selfie tidak valid."
-    };
-  }
-  const storagePath = buildAttendanceSelfieStoragePath(
-    params.user.id,
-    todayWIB,
-    parsedSelfie.extension
-  );
-  if (params.ctx.isSupabaseMode) {
-    const uploadRes = await uploadBufferToSupabaseStorage({
-      bucket: ATTENDANCE_STORAGE_BUCKET,
-      storagePath,
-      fileBuffer: parsedSelfie.buffer,
-      mimeType: parsedSelfie.mimeType,
-      upsert: false
-    });
-    if (!uploadRes.success) {
-      return {
-        success: false,
-        statusCode: 503,
-        code: "SELFIE_UPLOAD_FAILED",
-        error: uploadRes.error || `Gagal menyimpan foto selfie ke bucket privat ${ATTENDANCE_STORAGE_BUCKET}.`
-      };
-    }
-    const client = getSupabaseBackendClient();
-    if (!client) {
-      await removeOrphanSelfieFile(params.ctx, storagePath);
-      return {
-        success: false,
-        statusCode: 503,
-        code: "SUPABASE_NOT_CONFIGURED",
-        error: "Supabase client tidak tersedia."
-      };
-    }
-    const insertRow = {
-      id: `att_${crypto10.randomUUID()}`,
-      user_id: params.user.id,
-      attendance_date: todayWIB,
-      check_in_at: checkInAtIso,
-      latitude: latNum,
-      longitude: lngNum,
-      gps_accuracy: gpsAccuracy,
-      selfie_path: storagePath,
-      selfie_mime_type: parsedSelfie.mimeType,
-      selfie_size_bytes: parsedSelfie.buffer.length
-    };
-    const { data, error } = await client.from("staff_attendance").insert(insertRow).select("*").single();
-    if (error) {
-      await removeOrphanSelfieFile(params.ctx, storagePath);
-      const isUniqueConflict = error.code === "23505" || String(error.message || "").toLowerCase().includes("duplicate key");
-      if (isUniqueConflict) {
-        const refetched = await getStaffAttendanceForDate({
-          ctx: params.ctx,
-          userId: params.user.id,
-          dateWIB: todayWIB
-        });
-        if (refetched.success && refetched.attendance) {
-          return {
-            success: true,
-            alreadyCheckedIn: true,
-            attendance: refetched.attendance
-          };
-        }
-      }
-      return {
-        success: false,
-        statusCode: 503,
-        code: "ATTENDANCE_SAVE_FAILED",
-        error: error.message || "Gagal mencatat absensi staf ke PostgreSQL."
-      };
-    }
-    const saved = mapSupabaseAttendanceRow(data);
-    await recordStaffPresenceHeartbeat({
-      ctx: params.ctx,
-      userId: params.user.id,
-      status: "online",
-      source: "attendance",
-      forceWrite: true,
-      now
-    }).catch(() => {
-    });
-    return {
-      success: true,
-      alreadyCheckedIn: false,
-      attendance: saved
-    };
-  }
-  if (!params.ctx.isLocalJsonModeAllowed) {
-    return {
-      success: false,
-      statusCode: 503,
-      code: "DATABASE_UNAVAILABLE",
-      error: "Database produksi tidak tersedia."
-    };
-  }
-  const root = getLocalUploadsAttendanceRoot();
-  const targetFile = path3.resolve(root, storagePath);
-  if (!targetFile.startsWith(root + path3.sep)) {
-    return {
-      success: false,
-      statusCode: 400,
-      code: "INVALID_STORAGE_PATH",
-      error: "Path penyimpanan selfie tidak valid."
-    };
-  }
-  fs3.mkdirSync(path3.dirname(targetFile), { recursive: true });
-  fs3.writeFileSync(targetFile, parsedSelfie.buffer);
-  const localRecord = {
-    id: `att_${crypto10.randomUUID()}`,
-    userId: params.user.id,
-    attendanceDate: todayWIB,
-    checkInAt: checkInAtIso,
-    latitude: latNum,
-    longitude: lngNum,
-    gpsAccuracy,
-    selfiePath: storagePath,
-    selfieMimeType: parsedSelfie.mimeType,
-    selfieSizeBytes: parsedSelfie.buffer.length,
-    createdAt: checkInAtIso,
-    updatedAt: checkInAtIso
-  };
-  if (!params.ctx.localAttendanceRows) {
-    params.ctx.localAttendanceRows = [];
-  }
-  params.ctx.localAttendanceRows.push(localRecord);
-  params.ctx.saveLocalDb?.();
-  await recordStaffPresenceHeartbeat({
-    ctx: params.ctx,
-    userId: params.user.id,
-    status: "online",
-    source: "attendance",
-    forceWrite: true,
-    now
-  }).catch(() => {
-  });
-  return {
-    success: true,
-    alreadyCheckedIn: false,
-    attendance: localRecord
-  };
-}
-async function recordStaffPresenceHeartbeat(params) {
-  const now = params.now || /* @__PURE__ */ new Date();
-  const nowMs = now.getTime();
-  const nowIso = now.toISOString();
-  const isExplicitlyOffline = params.status === "offline";
-  const cached = presenceWriteThrottleMap.get(params.userId);
-  if (!params.forceWrite && !isExplicitlyOffline && cached && !cached.isExplicitlyOffline && nowMs - cached.lastDbWriteMs < STAFF_PRESENCE_WRITE_THROTTLE_MS) {
-    return {
-      success: true,
-      throttled: true,
-      lastActiveAt: cached.lastActiveAt,
-      isExplicitlyOffline: false
-    };
-  }
-  const cleanSource = String(params.source || "heartbeat").trim().slice(0, 32) || "heartbeat";
-  if (params.ctx.isSupabaseMode) {
-    const client = getSupabaseBackendClient();
-    if (!client) {
-      return {
-        success: false,
-        lastActiveAt: nowIso,
-        isExplicitlyOffline,
-        statusCode: 503,
-        error: "Supabase client belum terkonfigurasi."
-      };
-    }
-    const { error } = await client.from("staff_presence").upsert(
-      {
-        user_id: params.userId,
-        last_active_at: nowIso,
-        is_explicitly_offline: isExplicitlyOffline,
-        last_source: cleanSource,
-        updated_at: nowIso
-      },
-      { onConflict: "user_id" }
-    );
-    if (error) {
-      return {
-        success: false,
-        lastActiveAt: nowIso,
-        isExplicitlyOffline,
-        statusCode: 503,
-        error: error.message
-      };
-    }
-    presenceWriteThrottleMap.set(params.userId, {
-      lastDbWriteMs: nowMs,
-      lastActiveAt: nowIso,
-      isExplicitlyOffline
-    });
-    return {
-      success: true,
-      throttled: false,
-      lastActiveAt: nowIso,
-      isExplicitlyOffline
-    };
-  }
-  if (!params.ctx.isLocalJsonModeAllowed) {
-    return {
-      success: false,
-      lastActiveAt: nowIso,
-      isExplicitlyOffline,
-      statusCode: 503,
-      error: "Database produksi tidak tersedia."
-    };
-  }
-  if (!params.ctx.localPresenceRows) {
-    params.ctx.localPresenceRows = [];
-  }
-  const idx = params.ctx.localPresenceRows.findIndex((r) => r.userId === params.userId);
-  const nextRow = {
-    userId: params.userId,
-    lastActiveAt: nowIso,
-    isExplicitlyOffline,
-    lastSource: cleanSource,
-    updatedAt: nowIso
-  };
-  if (idx >= 0) {
-    params.ctx.localPresenceRows[idx] = nextRow;
-  } else {
-    params.ctx.localPresenceRows.push(nextRow);
-  }
-  params.ctx.saveLocalDb?.();
-  presenceWriteThrottleMap.set(params.userId, {
-    lastDbWriteMs: nowMs,
-    lastActiveAt: nowIso,
-    isExplicitlyOffline
-  });
-  return {
-    success: true,
-    throttled: false,
-    lastActiveAt: nowIso,
-    isExplicitlyOffline
-  };
-}
-async function getSuperadminStaffMonitoringData(params) {
-  const now = params.now || /* @__PURE__ */ new Date();
-  const todayWIB = getJakartaDateWib(now);
-  const requestedDate = params.dateWIB ? String(params.dateWIB).trim() : todayWIB;
-  if (!isValidAttendanceDateString(requestedDate)) {
-    return {
-      success: false,
-      dateWIB: todayWIB,
-      todayWIB,
-      heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-      statusCode: 400,
-      code: "INVALID_DATE_FORMAT",
-      error: "Format tanggal wajib YYYY-MM-DD (zona Asia/Jakarta)."
-    };
-  }
-  let usersList = [];
-  let attendanceRows = [];
-  let presenceRows = [];
-  if (params.ctx.isSupabaseMode) {
-    const client = getSupabaseBackendClient();
-    if (!client) {
-      return {
-        success: false,
-        dateWIB: requestedDate,
-        todayWIB,
-        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-        statusCode: 503,
-        code: "SUPABASE_NOT_CONFIGURED",
-        error: "Database Supabase belum terkonfigurasi."
-      };
-    }
-    const [usersRes, attRes, presRes] = await Promise.all([
-      getUsersFromSupabase(false),
-      client.from("staff_attendance").select("*").eq("attendance_date", requestedDate).order("check_in_at", { ascending: false }),
-      client.from("staff_presence").select("*")
-    ]);
-    if (!usersRes.success) {
-      const usersErrMsg = typeof usersRes.error === "string" ? usersRes.error : usersRes.error?.message || "Gagal memuat daftar staf dari Supabase.";
-      return {
-        success: false,
-        dateWIB: requestedDate,
-        todayWIB,
-        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-        statusCode: 503,
-        code: "USERS_QUERY_FAILED",
-        error: usersErrMsg
-      };
-    }
-    if (attRes.error) {
-      return {
-        success: false,
-        dateWIB: requestedDate,
-        todayWIB,
-        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-        statusCode: 503,
-        code: attRes.error.code === "42P01" ? "SCHEMA_NOT_INITIALIZED" : "ATTENDANCE_QUERY_FAILED",
-        error: attRes.error.message || "Gagal memuat data absensi staf."
-      };
-    }
-    if (presRes.error) {
-      return {
-        success: false,
-        dateWIB: requestedDate,
-        todayWIB,
-        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-        statusCode: 503,
-        code: presRes.error.code === "42P01" ? "SCHEMA_NOT_INITIALIZED" : "PRESENCE_QUERY_FAILED",
-        error: presRes.error.message || "Gagal memuat status kehadiran online staf."
-      };
-    }
-    usersList = usersRes.data || [];
-    attendanceRows = (attRes.data || []).map(mapSupabaseAttendanceRow);
-    presenceRows = (presRes.data || []).map(mapSupabasePresenceRow);
-  } else if (params.ctx.isLocalJsonModeAllowed) {
-    usersList = params.ctx.localUsers || [];
-    attendanceRows = (params.ctx.localAttendanceRows || []).filter(
-      (r) => r.attendanceDate === requestedDate
-    );
-    presenceRows = params.ctx.localPresenceRows || [];
-  } else {
-    return {
-      success: false,
-      dateWIB: requestedDate,
-      todayWIB,
-      heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-      statusCode: 503,
-      code: "DATABASE_UNAVAILABLE",
-      error: "Database produksi tidak tersedia."
-    };
-  }
-  const snapshot = buildStaffMonitoringSnapshot({
-    users: usersList,
-    attendanceRows,
-    presenceRows,
-    dateWIB: requestedDate,
-    nowMs: now.getTime(),
-    timeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
-  });
-  return {
-    success: true,
-    dateWIB: requestedDate,
-    todayWIB,
-    heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS,
-    summary: snapshot.summary,
-    staff: snapshot.staff
-  };
-}
-async function authorizeAndFetchAttendanceSelfie(params) {
-  const parsed = isSafeAttendanceSelfiePath(params.storagePath);
-  if (!parsed.valid) {
-    return {
-      success: false,
-      statusCode: 400,
-      error: "error" in parsed ? parsed.error : "Path selfie tidak valid."
-    };
-  }
-  const isSuperAdmin = params.requesterUser.role === "super_admin";
-  const isOwner = params.requesterUser.id === parsed.ownerUserId;
-  if (!isSuperAdmin && !isOwner) {
-    return {
-      success: false,
-      statusCode: 403,
-      error: "Akses Ditolak: Anda tidak memiliki izin melihat bukti selfie absensi staf lain."
-    };
-  }
-  const ext = path3.extname(parsed.normalizedPath).toLowerCase();
-  const mimeMap = {
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-    ".png": "image/png",
-    ".webp": "image/webp"
-  };
-  const inferredMime = mimeMap[ext] || "image/jpeg";
-  if (params.ctx.isSupabaseMode) {
-    const client = getSupabaseBackendClient();
-    if (!client) {
-      return {
-        success: false,
-        statusCode: 503,
-        error: "Supabase client belum aktif."
-      };
-    }
-    const { data, error } = await client.storage.from(ATTENDANCE_STORAGE_BUCKET).download(parsed.normalizedPath);
-    if (error || !data) {
-      return {
-        success: false,
-        statusCode: 404,
-        error: error?.message || "File foto selfie absensi tidak ditemukan di storage privat."
-      };
-    }
-    const arrayBuffer = await data.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    return {
-      success: true,
-      statusCode: 200,
-      data: buffer,
-      mimeType: data.type || inferredMime
-    };
-  }
-  if (!params.ctx.isLocalJsonModeAllowed) {
-    return {
-      success: false,
-      statusCode: 503,
-      error: "Storage produksi tidak tersedia."
-    };
-  }
-  const root = getLocalUploadsAttendanceRoot();
-  const targetFile = path3.resolve(root, parsed.normalizedPath);
-  if (!targetFile.startsWith(root + path3.sep) || !fs3.existsSync(targetFile)) {
-    return {
-      success: false,
-      statusCode: 404,
-      error: "File foto selfie absensi tidak ditemukan."
-    };
-  }
-  return {
-    success: true,
-    statusCode: 200,
-    data: fs3.readFileSync(targetFile),
-    mimeType: inferredMime
-  };
 }
 
 // server/sandbox/sandboxReplay.ts
@@ -19629,8 +16425,1162 @@ var SandboxChaosTestRunner = class {
 };
 var sandboxChaosTestRunner = new SandboxChaosTestRunner();
 
+// server/supabaseStorage.ts
+import path2 from "path";
+import fs2 from "fs";
+import crypto8 from "crypto";
+var MORAJAWS_STORAGE_BUCKET = "morajaws-reports";
+var STORAGE_FOLDERS = {
+  WORK_ORDERS: "work-orders",
+  TECHNICAL_REPORTS: "technical-reports",
+  LIVE_CHAT: "live-chat",
+  USER_PROFILES: "user-profiles",
+  TEST_SANDBOX: "test-sandbox"
+};
+var STORAGE_VALIDATION_RULES = {
+  IMAGE_REPORT: {
+    allowedMimes: ["image/jpeg", "image/png", "image/webp"],
+    allowedExtensions: [".jpg", ".jpeg", ".png", ".webp"],
+    maxSizeBytes: 5 * 1024 * 1024
+    // 5 MB
+  },
+  CHAT_ATTACHMENT: {
+    allowedMimes: ["image/jpeg", "image/png", "image/webp", "image/gif"],
+    allowedExtensions: [".jpg", ".jpeg", ".png", ".webp", ".gif"],
+    maxSizeBytes: 5 * 1024 * 1024
+    // 5 MB
+  },
+  WO_DOCUMENT: {
+    allowedMimes: [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "application/pdf",
+      "text/plain",
+      "text/csv",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    ],
+    allowedExtensions: [".jpg", ".jpeg", ".png", ".webp", ".pdf", ".txt", ".csv", ".xlsx"],
+    maxSizeBytes: 10 * 1024 * 1024
+    // 10 MB
+  },
+  USER_PROFILE: {
+    allowedMimes: ["image/jpeg", "image/png", "image/webp"],
+    allowedExtensions: [".jpg", ".jpeg", ".png", ".webp"],
+    maxSizeBytes: 2 * 1024 * 1024
+    // 2 MB
+  }
+};
+function classifyFileSource(rawInput) {
+  if (!rawInput || typeof rawInput !== "string") {
+    return {
+      sourceType: "unknown",
+      isBase64: false,
+      isLegacyExternal: false,
+      isSupabase: false,
+      previewUrl: ""
+    };
+  }
+  const trimmed = rawInput.trim();
+  if (trimmed.startsWith("data:")) {
+    const mimeMatch = trimmed.match(/^data:([a-zA-Z0-9/+-]+);base64,/);
+    const mimeType = mimeMatch ? mimeMatch[1] : void 0;
+    const base64Data = mimeMatch ? trimmed.slice(mimeMatch[0].length) : trimmed;
+    const estimatedSize = Math.round(base64Data.length * 3 / 4);
+    return {
+      sourceType: "base64",
+      isBase64: true,
+      isLegacyExternal: false,
+      isSupabase: false,
+      mimeType,
+      estimatedSize,
+      previewUrl: trimmed
+    };
+  }
+  if (trimmed.includes("firebasestorage.googleapis.com") || trimmed.includes(".firebasestorage.app") || trimmed.includes("storage.googleapis.com")) {
+    return {
+      sourceType: "legacy_external",
+      isBase64: false,
+      isLegacyExternal: true,
+      isSupabase: false,
+      previewUrl: trimmed
+    };
+  }
+  if (trimmed.includes(".supabase.co/storage/v1/object/") || trimmed.includes("/storage/v1/object/public/") || trimmed.includes("/storage/v1/object/sign/") || trimmed.startsWith(`/${MORAJAWS_STORAGE_BUCKET}/`) || trimmed.startsWith(`${MORAJAWS_STORAGE_BUCKET}/`)) {
+    return {
+      sourceType: "supabase_storage",
+      isBase64: false,
+      isLegacyExternal: false,
+      isSupabase: true,
+      identifiedPath: trimmed,
+      previewUrl: trimmed
+    };
+  }
+  if (trimmed.startsWith("/") || trimmed.startsWith("./")) {
+    return {
+      sourceType: "local_static",
+      isBase64: false,
+      isLegacyExternal: false,
+      isSupabase: false,
+      previewUrl: trimmed
+    };
+  }
+  if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+    return {
+      sourceType: "external_http",
+      isBase64: false,
+      isLegacyExternal: false,
+      isSupabase: false,
+      previewUrl: trimmed
+    };
+  }
+  return {
+    sourceType: "unknown",
+    isBase64: false,
+    isLegacyExternal: false,
+    isSupabase: false,
+    previewUrl: trimmed
+  };
+}
+function sanitizeFileName(name) {
+  if (!name) return "unnamed_file";
+  const base = path2.basename(name).replace(/\0/g, "");
+  return base.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/_{2,}/g, "_").slice(0, 120);
+}
+function sanitizePathSegment(segment) {
+  if (!segment) return "general";
+  return segment.trim().split("/").map((p) => p.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64)).filter(Boolean).join("/");
+}
+function validateFileConstraints(buffer, declaredFileName, declaredMimeType, rule) {
+  const ext = path2.extname(declaredFileName).toLowerCase();
+  if (!rule.allowedExtensions.includes(ext)) {
+    return {
+      valid: false,
+      extension: ext,
+      error: `Ekstensi file "${ext}" tidak diizinkan. Ekstensi yang didukung: ${rule.allowedExtensions.join(", ")}`
+    };
+  }
+  const cleanMime = declaredMimeType.toLowerCase().trim();
+  const isMimeAllowed = rule.allowedMimes.some(
+    (m) => cleanMime === m || m.endsWith("/*") && cleanMime.startsWith(m.replace("/*", ""))
+  );
+  if (!isMimeAllowed) {
+    return {
+      valid: false,
+      extension: ext,
+      error: `Tipe MIME "${cleanMime}" tidak diizinkan. Tipe yang didukung: ${rule.allowedMimes.join(", ")}`
+    };
+  }
+  if (buffer.length > rule.maxSizeBytes) {
+    const maxMb = (rule.maxSizeBytes / (1024 * 1024)).toFixed(1);
+    const actualMb = (buffer.length / (1024 * 1024)).toFixed(2);
+    return {
+      valid: false,
+      extension: ext,
+      error: `Ukuran file (${actualMb} MB) melebihi batas maksimum ${maxMb} MB.`
+    };
+  }
+  if (buffer.length >= 4) {
+    const isJpeg = buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255;
+    const isPng = buffer[0] === 137 && buffer[1] === 80 && buffer[2] === 78 && buffer[3] === 71;
+    const isGif = buffer[0] === 71 && buffer[1] === 73 && buffer[2] === 70;
+    const isPdf = buffer[0] === 37 && buffer[1] === 80 && buffer[2] === 68 && buffer[3] === 70;
+    const isRiffWebp = buffer.length >= 12 && buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP";
+    if (cleanMime.startsWith("image/jpeg") && !isJpeg) {
+      return { valid: false, extension: ext, error: "Integritas file tidak valid: header file bukan format JPEG yang sah." };
+    }
+    if (cleanMime.startsWith("image/png") && !isPng) {
+      return { valid: false, extension: ext, error: "Integritas file tidak valid: header file bukan format PNG yang sah." };
+    }
+    if (cleanMime.startsWith("image/webp") && !isRiffWebp) {
+      return { valid: false, extension: ext, error: "Integritas file tidak valid: header file bukan format WebP yang sah." };
+    }
+    if (cleanMime === "application/pdf" && !isPdf) {
+      return { valid: false, extension: ext, error: "Integritas file tidak valid: header file bukan format PDF yang sah." };
+    }
+  }
+  return { valid: true, extension: ext };
+}
+function buildStorageObjectPath(folder, entityId, originalFileName, prefix = "") {
+  const safeFolder = sanitizePathSegment(folder);
+  const safeEntity = sanitizePathSegment(entityId);
+  const safeName = sanitizeFileName(originalFileName);
+  const timestamp = Date.now();
+  const randomSuffix = crypto8.randomBytes(4).toString("hex");
+  const uniqueFileId = `file_${timestamp}_${randomSuffix}`;
+  const prefixSegment = prefix ? `${sanitizePathSegment(prefix)}_` : "";
+  const finalFileName = `${prefixSegment}${uniqueFileId}_${safeName}`;
+  const fullPath = `${safeFolder}/${safeEntity}/${finalFileName}`;
+  return { fullPath, uniqueFileId };
+}
+async function uploadBufferToSupabaseStorage(params) {
+  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return {
+      success: false,
+      bucket,
+      storageType: "supabase_storage",
+      error: "Supabase client belum dikonfigurasi (SUPABASE_URL atau SUPABASE_SERVICE_ROLE_KEY belum aktif)."
+    };
+  }
+  try {
+    const { data, error } = await client.storage.from(bucket).upload(params.storagePath, params.fileBuffer, {
+      contentType: params.mimeType,
+      cacheControl: params.cacheControl || "3600",
+      upsert: params.upsert ?? false
+    });
+    if (error) {
+      console.warn("[Supabase Storage] Upload error:", error.message);
+      return {
+        success: false,
+        bucket,
+        storagePath: params.storagePath,
+        storageType: "supabase_storage",
+        error: error.message
+      };
+    }
+    let signedUrl;
+    const { data: signedData, error: signErr } = await client.storage.from(bucket).createSignedUrl(params.storagePath, 3600);
+    if (!signErr && signedData?.signedUrl) {
+      signedUrl = signedData.signedUrl;
+    }
+    return {
+      success: true,
+      bucket,
+      storagePath: data?.path || params.storagePath,
+      fileSize: params.fileBuffer.length,
+      mimeType: params.mimeType,
+      storageType: "supabase_storage",
+      signedUrl,
+      expiresIn: 3600
+    };
+  } catch (err) {
+    return {
+      success: false,
+      bucket,
+      storagePath: params.storagePath,
+      storageType: "supabase_storage",
+      error: err?.message || "Storage upload exception"
+    };
+  }
+}
+async function createSupabaseStorageSignedUrl(storagePath, expiresInSeconds = 3600, bucket = MORAJAWS_STORAGE_BUCKET) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, error: "Supabase backend client belum aktif." };
+  }
+  try {
+    const { data, error } = await client.storage.from(bucket).createSignedUrl(storagePath, expiresInSeconds);
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return { success: true, signedUrl: data?.signedUrl, expiresIn: expiresInSeconds };
+  } catch (err) {
+    return { success: false, error: err?.message || "Signed URL error" };
+  }
+}
+async function refreshSupabaseStorageSignedUrl(storagePath, expiresInSeconds = 3600, bucket = MORAJAWS_STORAGE_BUCKET) {
+  const result = await createSupabaseStorageSignedUrl(storagePath, expiresInSeconds, bucket);
+  if (!result.success) {
+    return { success: false, error: result.error || "Gagal memperbarui Signed URL" };
+  }
+  return {
+    success: true,
+    signedUrl: result.signedUrl,
+    expiresIn: result.expiresIn || expiresInSeconds,
+    refreshedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+async function downloadBufferFromSupabaseStorage(params) {
+  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
+  const client = getSupabaseBackendClient();
+  if (client) {
+    try {
+      const { data, error } = await client.storage.from(bucket).download(params.storagePath);
+      if (!error && data) {
+        const arrayBuffer = await data.arrayBuffer();
+        const buffer = Buffer.from(arrayBuffer);
+        const mimeType = data.type || "application/octet-stream";
+        return {
+          success: true,
+          data: buffer,
+          mimeType,
+          sizeBytes: buffer.length
+        };
+      }
+    } catch {
+    }
+  }
+  try {
+    const cleanRel = params.storagePath.replace(/^\/+/, "").replace(/\.\./g, "");
+    const localBase = path2.resolve(process.cwd(), "data", "uploads");
+    const localFile = path2.resolve(localBase, cleanRel);
+    if (localFile.startsWith(localBase + path2.sep) && fs2.existsSync(localFile)) {
+      const buffer = fs2.readFileSync(localFile);
+      const ext = path2.extname(localFile).toLowerCase();
+      const mimeMap = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+        ".pdf": "application/pdf"
+      };
+      return {
+        success: true,
+        data: buffer,
+        mimeType: mimeMap[ext] || "application/octet-stream",
+        sizeBytes: buffer.length
+      };
+    }
+  } catch {
+  }
+  return {
+    success: false,
+    error: client ? "File tidak ditemukan di Supabase Storage maupun penyimpanan lokal." : "Supabase client belum dikonfigurasi dan file tidak ditemukan di penyimpanan lokal."
+  };
+}
+async function checkActualBucketAvailability(bucketName = MORAJAWS_STORAGE_BUCKET) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return {
+      clientConfigured: false,
+      connected: false,
+      bucketExists: false,
+      privacy: "UNKNOWN",
+      availableBuckets: [],
+      bucketName,
+      status: "NOT_CONFIGURED",
+      message: "Supabase client belum dikonfigurasi pada environment variables (SUPABASE_URL & SUPABASE_SERVICE_ROLE_KEY belum aktif)."
+    };
+  }
+  try {
+    const { data: buckets, error } = await client.storage.listBuckets();
+    if (error) {
+      return {
+        clientConfigured: true,
+        connected: false,
+        bucketExists: false,
+        privacy: "UNKNOWN",
+        availableBuckets: [],
+        bucketName,
+        status: "ERROR",
+        message: `Koneksi API berhasil, tetapi pemanggilan listBuckets menghasilkan error: ${error.message}`
+      };
+    }
+    const availableBuckets = (buckets || []).map((b) => b.name);
+    const targetBucket = (buckets || []).find((b) => b.name === bucketName);
+    const bucketExists = Boolean(targetBucket);
+    const isPrivate = targetBucket ? !targetBucket.public : void 0;
+    const privacy = targetBucket ? targetBucket.public ? "PUBLIC" : "PRIVATE" : "UNKNOWN";
+    if (bucketExists) {
+      return {
+        clientConfigured: true,
+        connected: true,
+        bucketExists: true,
+        isPrivate,
+        privacy,
+        availableBuckets,
+        bucketName,
+        status: "READY",
+        message: `Bucket "${bucketName}" benar-benar tersedia dan terverifikasi di Supabase Storage (${privacy}).`
+      };
+    } else {
+      return {
+        clientConfigured: true,
+        connected: true,
+        bucketExists: false,
+        isPrivate: void 0,
+        privacy: "UNKNOWN",
+        availableBuckets,
+        bucketName,
+        status: "BUCKET_NOT_FOUND",
+        message: `Bucket "${bucketName}" BELUM DIBUAT di Supabase Storage. Administrator perlu membuat bucket "${bucketName}" (Private) di Supabase Dashboard.`
+      };
+    }
+  } catch (err) {
+    return {
+      clientConfigured: true,
+      connected: false,
+      bucketExists: false,
+      privacy: "UNKNOWN",
+      availableBuckets: [],
+      bucketName,
+      status: "ERROR",
+      message: `Pengecekan ketersediaan bucket mengalami error: ${err?.message || err}`
+    };
+  }
+}
+function evaluateFileAccessPermission(user, context, tickets = []) {
+  const role = user.role;
+  if (role === "super_admin") {
+    return {
+      allowed: true,
+      statusCode: 200,
+      role,
+      reason: `Diizinkan: Role ${role} memiliki hak akses inspeksi sistem dan operasional penuh.`
+    };
+  }
+  if (role === "dispatch") {
+    return {
+      allowed: true,
+      statusCode: 200,
+      role,
+      reason: `Diizinkan: Role ${role} memiliki wewenang operasional dispatch.`
+    };
+  }
+  if (context.category === "user-profiles") {
+    return {
+      allowed: true,
+      statusCode: 200,
+      role,
+      reason: "Diizinkan: Foto profil pengguna dapat diakses oleh seluruh staf terautentikasi."
+    };
+  }
+  const isOperational = context.category === "work-orders" || context.category === "wo_document" || context.category === "technical-reports" || context.category === "image_report" || context.category === "live-chat" || context.category === "chat_attachment" || Boolean(context.woNumber);
+  if (isOperational) {
+    let woNum = context.woNumber;
+    if (!woNum && context.storagePath) {
+      const match = context.storagePath.match(/(?:work-orders|wo_document|technical-reports|image_report|live-chat|chat_attachment)\/([a-zA-Z0-9_-]+)/);
+      if (match) {
+        woNum = match[1];
+      }
+    }
+    if (woNum) {
+      const ticket = tickets.find((t) => t.woNumber && t.woNumber === woNum || t.id && t.id === woNum);
+      if (!ticket) {
+        return {
+          allowed: false,
+          statusCode: 404,
+          role,
+          reason: `Ditolak: Work Order "${woNum}" tidak ditemukan dalam database.`
+        };
+      }
+      if (role === "leader") {
+        const leaderContr = (user.contractor || "").toLowerCase().trim();
+        const ticketContr = (ticket.contactorName || ticket.contractorName || "").toLowerCase().trim();
+        const leaderArea = (user.area || "").toLowerCase().trim();
+        const ticketArea = (ticket.area || "").toLowerCase().trim();
+        const matchContr = Boolean(leaderContr && (ticketContr.includes(leaderContr) || leaderContr.includes(ticketContr)));
+        const matchArea = !leaderArea || ticketArea.includes(leaderArea) || leaderArea.includes(ticketArea);
+        if (matchContr && matchArea) {
+          return {
+            allowed: true,
+            statusCode: 200,
+            role,
+            reason: `Diizinkan: Work Order ${woNum} berada di bawah supervisi kontraktor Leader (${user.contractor || "General"}).`
+          };
+        }
+        return {
+          allowed: false,
+          statusCode: 403,
+          role,
+          reason: `Ditolak: Work Order ${woNum} dikelola oleh kontraktor "${ticketContr}", di luar wewenang Leader "${user.contractor}".`
+        };
+      }
+      if (role === "installer") {
+        const myId = String(user.id || "").trim();
+        const assignedIds = [
+          ticket.installerId,
+          ticket.installerUid,
+          ticket.assignedToUid,
+          ticket.assignedToId
+        ].filter(Boolean).map((v) => String(v).trim());
+        const idMatch = Boolean(myId && assignedIds.includes(myId));
+        if (idMatch) {
+          return {
+            allowed: true,
+            statusCode: 200,
+            role,
+            reason: `Diizinkan: Work Order ${woNum} ditugaskan kepada teknisi (${user.name}).`
+          };
+        }
+        return {
+          allowed: false,
+          statusCode: 403,
+          role,
+          reason: `Ditolak: Teknisi (${user.name}) bukan personil yang ditugaskan untuk Work Order ${woNum}.`
+        };
+      }
+    }
+  }
+  if (context.category === "test-sandbox" || context.storagePath && context.storagePath.startsWith("test-sandbox/")) {
+    const pathOwnerMatch = context.storagePath?.match(/^test-sandbox\/([^/]+)/);
+    const targetUserId = context.ownerUserId || (pathOwnerMatch ? pathOwnerMatch[1] : void 0);
+    if (targetUserId && targetUserId === user.id) {
+      return {
+        allowed: true,
+        statusCode: 200,
+        role,
+        reason: `Diizinkan: Pengguna (${user.id}) mengakses folder sandbox miliknya sendiri.`
+      };
+    }
+    if (role === "leader") {
+      return {
+        allowed: true,
+        statusCode: 200,
+        role,
+        reason: "Diizinkan: Leader memiliki akses supervisi pengujian sandbox anggota tim."
+      };
+    }
+    return {
+      allowed: false,
+      statusCode: 403,
+      role,
+      reason: `Ditolak: Folder sandbox "${context.storagePath || targetUserId}" terisolasi dan bukan milik akun (${user.id}).`
+    };
+  }
+  return {
+    allowed: false,
+    statusCode: 403,
+    role,
+    reason: `Ditolak: Hak akses tidak memadai untuk role "${role}".`
+  };
+}
+async function checkSupabaseStorageReadiness() {
+  const client = getSupabaseBackendClient();
+  const folderTaxonomy = Object.values(STORAGE_FOLDERS);
+  if (!client) {
+    return {
+      configured: false,
+      bucketDesigned: MORAJAWS_STORAGE_BUCKET,
+      folderTaxonomy,
+      backendConnected: false,
+      message: "Supabase client standby (belum terhubung atau kredensial env belum terpasang)."
+    };
+  }
+  try {
+    const { data: buckets, error } = await client.storage.listBuckets();
+    if (error) {
+      return {
+        configured: true,
+        bucketDesigned: MORAJAWS_STORAGE_BUCKET,
+        folderTaxonomy,
+        backendConnected: false,
+        message: `Terhubung ke API namun query list buckets menghasilkan: ${error.message}`
+      };
+    }
+    const bucketNames = (buckets || []).map((b) => b.name);
+    const hasBucket = bucketNames.includes(MORAJAWS_STORAGE_BUCKET);
+    return {
+      configured: true,
+      bucketDesigned: MORAJAWS_STORAGE_BUCKET,
+      folderTaxonomy,
+      backendConnected: true,
+      message: hasBucket ? `Bucket "${MORAJAWS_STORAGE_BUCKET}" siap dan terdeteksi di Supabase Storage.` : `Supabase Storage terhubung. Bucket "${MORAJAWS_STORAGE_BUCKET}" dirancang untuk fase migrasi (belum di-provision).`
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      bucketDesigned: MORAJAWS_STORAGE_BUCKET,
+      folderTaxonomy,
+      backendConnected: false,
+      message: `Pengecekan storage mengalami kesalahan: ${err?.message || err}`
+    };
+  }
+}
+function getStorageProvider() {
+  return {
+    STORAGE_PROVIDER: "supabase",
+    SUPABASE_STORAGE_ENABLED: process.env.SUPABASE_STORAGE_ENABLED !== "false",
+    SUPABASE_STORAGE_MODE: "production",
+    DEFAULT_PRODUCTION_PROVIDER: "supabase",
+    BUCKET: process.env.SUPABASE_STORAGE_BUCKET || MORAJAWS_STORAGE_BUCKET
+  };
+}
+var STORAGE_AUDIT_LOGS = [];
+function logStorageOperation(log) {
+  const sanitizedPath = (log.filePath || "").replace(/[?&]token=[^&]+/g, "");
+  const entry = {
+    ...log,
+    filePath: sanitizedPath,
+    errorMessage: log.errorMessage ? log.errorMessage.slice(0, 200) : void 0
+  };
+  STORAGE_AUDIT_LOGS.unshift(entry);
+  if (STORAGE_AUDIT_LOGS.length > 300) {
+    STORAGE_AUDIT_LOGS.pop();
+  }
+}
+function getStorageOperationLogs(limit = 50) {
+  return STORAGE_AUDIT_LOGS.slice(0, limit);
+}
+function validateFileBeforeUpload(buffer, fileName, declaredMime, category) {
+  const ruleKeyMap = {
+    image_report: "IMAGE_REPORT",
+    wo_document: "WO_DOCUMENT",
+    chat_attachment: "CHAT_ATTACHMENT",
+    user_profile: "USER_PROFILE"
+  };
+  const ruleKey = ruleKeyMap[category] || category.toUpperCase() || "IMAGE_REPORT";
+  const rule = STORAGE_VALIDATION_RULES[ruleKey] || STORAGE_VALIDATION_RULES.IMAGE_REPORT;
+  return validateFileConstraints(buffer, fileName, declaredMime, rule);
+}
+function checkFileAccess(user, context, tickets = []) {
+  const pathToCheck = context.storagePath || "";
+  if (pathToCheck.includes("..") || pathToCheck.includes("%2e%2e") || pathToCheck.includes("\\")) {
+    return {
+      allowed: false,
+      statusCode: 403,
+      role: user.role,
+      reason: "Ditolak: Percobaan manipulasi path traversal (../) terdeteksi."
+    };
+  }
+  return evaluateFileAccessPermission(user, context, tickets);
+}
+async function uploadFile(params) {
+  const { userId, fileCategory, fileName, fileBuffer, mimeType, relatedWoNumber } = params;
+  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
+  const validation = validateFileBeforeUpload(fileBuffer, fileName, mimeType, fileCategory);
+  if (!validation.valid) {
+    logStorageOperation({
+      operation: "upload",
+      status: "failed",
+      provider: "supabase",
+      userId,
+      userRole: params.userRole,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      errorCode: "VALIDATION_FAILED",
+      errorMessage: validation.error
+    });
+    return { success: false, error: validation.error };
+  }
+  const cleanWo = relatedWoNumber ? sanitizePathSegment(relatedWoNumber) : "";
+  const pathFolder = fileCategory === "chat_attachment" && cleanWo ? `${STORAGE_FOLDERS.LIVE_CHAT}/${cleanWo}` : fileCategory === "wo_document" && cleanWo ? `${STORAGE_FOLDERS.WORK_ORDERS}/${cleanWo}` : fileCategory === "image_report" && cleanWo ? `${STORAGE_FOLDERS.TECHNICAL_REPORTS}/${cleanWo}` : `test-sandbox/${sanitizePathSegment(userId)}/${fileCategory}`;
+  const pathPrefix = fileCategory === "chat_attachment" && cleanWo ? "chat" : fileCategory === "wo_document" && cleanWo ? "doc" : fileCategory === "image_report" && cleanWo ? "img" : "data";
+  const fileTag = fileCategory === "chat_attachment" ? "cht" : fileCategory === "wo_document" ? "doc" : fileCategory === "image_report" ? "img" : "adp";
+  const { fullPath, uniqueFileId } = buildStorageObjectPath(
+    pathFolder,
+    pathPrefix,
+    fileName,
+    fileTag
+  );
+  const sha256 = crypto8.createHash("sha256").update(fileBuffer).digest("hex");
+  const downloadCategory = fileCategory === "chat_attachment" && cleanWo ? "live-chat" : fileCategory === "wo_document" && cleanWo ? "work-orders" : fileCategory === "image_report" && cleanWo ? "technical-reports" : "test-sandbox";
+  const downloadUrl = `/api/storage/adapter/download?storagePath=${encodeURIComponent(fullPath)}&category=${encodeURIComponent(downloadCategory)}${cleanWo ? `&woNumber=${encodeURIComponent(relatedWoNumber)}` : ""}`;
+  const isProdOrServerless = Boolean(
+    process.env.VERCEL || process.env.VERCEL_ENV || process.env.NODE_ENV === "production"
+  );
+  let storageProvider = "supabase";
+  const uploadResult = await uploadBufferToSupabaseStorage({
+    bucket,
+    storagePath: fullPath,
+    fileBuffer,
+    mimeType
+  });
+  if (!uploadResult.success) {
+    if (!isProdOrServerless && cleanWo && (fileCategory === "chat_attachment" || fileCategory === "wo_document" || fileCategory === "image_report")) {
+      try {
+        const localBase = path2.resolve(process.cwd(), "data", "uploads");
+        const targetFile = path2.resolve(localBase, fullPath);
+        if (!targetFile.startsWith(localBase + path2.sep)) {
+          return { success: false, error: "Path penyimpanan file tidak valid." };
+        }
+        fs2.mkdirSync(path2.dirname(targetFile), { recursive: true });
+        fs2.writeFileSync(targetFile, fileBuffer);
+        storageProvider = "local_disk";
+      } catch (diskErr) {
+        logStorageOperation({
+          operation: "upload",
+          status: "failed",
+          provider: "supabase",
+          fileId: uniqueFileId,
+          filePath: fullPath,
+          userId,
+          userRole: params.userRole,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+          errorCode: "LOCAL_DISK_WRITE_ERROR",
+          errorMessage: diskErr?.message || uploadResult.error
+        });
+        return { success: false, error: diskErr?.message || uploadResult.error };
+      }
+    } else {
+      logStorageOperation({
+        operation: "upload",
+        status: "failed",
+        provider: "supabase",
+        fileId: uniqueFileId,
+        filePath: fullPath,
+        userId,
+        userRole: params.userRole,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        errorCode: "STORAGE_UPLOAD_ERROR",
+        errorMessage: uploadResult.error
+      });
+      return { success: false, error: uploadResult.error || "Gagal mengunggah file ke Supabase Storage." };
+    }
+  }
+  const metadata = {
+    fileId: uniqueFileId,
+    storageProvider,
+    bucketName: bucket,
+    filePath: fullPath,
+    originalFileName: sanitizeFileName(fileName),
+    mimeType,
+    fileSize: fileBuffer.length,
+    uploadedBy: userId,
+    uploadedByRole: params.userRole,
+    uploadedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    relatedWoNumber: relatedWoNumber ? String(relatedWoNumber).trim() : void 0,
+    fileCategory,
+    sha256
+  };
+  logStorageOperation({
+    operation: "upload",
+    status: "success",
+    provider: "supabase",
+    fileId: uniqueFileId,
+    filePath: fullPath,
+    userId,
+    userRole: params.userRole,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  return {
+    success: true,
+    metadata,
+    signedUrl: uploadResult.signedUrl,
+    downloadUrl,
+    storageProvider,
+    expiresIn: uploadResult.expiresIn || 3600
+  };
+}
+async function uploadWoPhotoEvidence(params) {
+  const { userId, woNumber, slotKey, fileName, fileBuffer, mimeType } = params;
+  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
+  const validation = validateFileBeforeUpload(fileBuffer, fileName, mimeType, "image_report");
+  if (!validation.valid) {
+    return {
+      success: false,
+      storageProvider: "supabase",
+      error: validation.error
+    };
+  }
+  const safeWo = sanitizePathSegment(woNumber || "WO_GENERAL");
+  const safeSlot = sanitizePathSegment(slotKey || "general");
+  const { fullPath, uniqueFileId } = buildStorageObjectPath(
+    `${STORAGE_FOLDERS.TECHNICAL_REPORTS}/${safeWo}`,
+    safeSlot,
+    fileName,
+    "evd"
+  );
+  const sha256 = crypto8.createHash("sha256").update(fileBuffer).digest("hex");
+  const downloadUrl = `/api/storage/adapter/download?storagePath=${encodeURIComponent(fullPath)}&category=technical-reports&woNumber=${encodeURIComponent(woNumber)}`;
+  const isProdOrServerless = Boolean(
+    process.env.VERCEL || process.env.VERCEL_ENV || process.env.NODE_ENV === "production"
+  );
+  const client = getSupabaseBackendClient();
+  let supaUploadError;
+  if (client) {
+    const supaRes = await uploadBufferToSupabaseStorage({
+      bucket,
+      storagePath: fullPath,
+      fileBuffer,
+      mimeType,
+      upsert: false
+    });
+    if (supaRes.success) {
+      logStorageOperation({
+        operation: "upload",
+        status: "success",
+        provider: "supabase",
+        fileId: uniqueFileId,
+        filePath: fullPath,
+        userId,
+        userRole: params.userRole,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString()
+      });
+      return {
+        success: true,
+        storageProvider: "supabase",
+        storagePath: fullPath,
+        fileId: uniqueFileId,
+        sha256,
+        downloadUrl,
+        signedUrl: supaRes.signedUrl
+      };
+    }
+    supaUploadError = supaRes.error;
+  }
+  if (isProdOrServerless) {
+    const errMsg = supaUploadError || "Supabase Storage tidak tersedia pada environment produksi.";
+    logStorageOperation({
+      operation: "upload",
+      status: "failed",
+      provider: "supabase",
+      fileId: uniqueFileId,
+      filePath: fullPath,
+      userId,
+      userRole: params.userRole,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      errorCode: "STORAGE_UPLOAD_ERROR",
+      errorMessage: errMsg
+    });
+    return {
+      success: false,
+      storageProvider: "supabase",
+      error: errMsg
+    };
+  }
+  try {
+    const localBase = path2.resolve(process.cwd(), "data", "uploads");
+    const targetFile = path2.resolve(localBase, fullPath);
+    if (!targetFile.startsWith(localBase + path2.sep)) {
+      return { success: false, storageProvider: "local_disk", error: "Path penyimpanan tidak valid." };
+    }
+    fs2.mkdirSync(path2.dirname(targetFile), { recursive: true });
+    fs2.writeFileSync(targetFile, fileBuffer);
+    logStorageOperation({
+      operation: "upload",
+      status: "success",
+      provider: "supabase",
+      fileId: uniqueFileId,
+      filePath: fullPath,
+      userId,
+      userRole: params.userRole,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    return {
+      success: true,
+      storageProvider: "local_disk",
+      storagePath: fullPath,
+      fileId: uniqueFileId,
+      sha256,
+      downloadUrl
+    };
+  } catch (err) {
+    logStorageOperation({
+      operation: "upload",
+      status: "failed",
+      provider: "supabase",
+      fileId: uniqueFileId,
+      filePath: fullPath,
+      userId,
+      userRole: params.userRole,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      errorCode: "LOCAL_DISK_WRITE_ERROR",
+      errorMessage: err?.message
+    });
+    return {
+      success: false,
+      storageProvider: "local_disk",
+      error: err?.message || "Gagal menyimpan foto bukti lapangan."
+    };
+  }
+}
+async function uploadKendalaEvidencePhoto(params) {
+  return uploadWoPhotoEvidence({
+    userId: params.userId,
+    userRole: params.userRole,
+    woNumber: params.woNumber,
+    slotKey: "kendala",
+    fileName: params.fileName,
+    fileBuffer: params.fileBuffer,
+    mimeType: params.mimeType,
+    bucket: params.bucket
+  });
+}
+async function deleteWoPhotoEvidenceObject(params) {
+  const cleanPath = String(params.storagePath || "").trim().replace(/^\/+/, "");
+  if (!cleanPath || cleanPath.includes("..") || cleanPath.includes("\\")) {
+    return { success: false, error: "Storage path tidak valid." };
+  }
+  if (!cleanPath.startsWith(`${STORAGE_FOLDERS.TECHNICAL_REPORTS}/`)) {
+    return { success: false, error: "Path bukan merupakan objek bukti foto teknis." };
+  }
+  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
+  const client = getSupabaseBackendClient();
+  let deletedAny = false;
+  if (client) {
+    try {
+      const { error } = await client.storage.from(bucket).remove([cleanPath]);
+      if (!error) deletedAny = true;
+    } catch {
+    }
+  }
+  try {
+    const localBase = path2.resolve(process.cwd(), "data", "uploads");
+    const targetFile = path2.resolve(localBase, cleanPath);
+    if (targetFile.startsWith(localBase + path2.sep) && fs2.existsSync(targetFile)) {
+      fs2.unlinkSync(targetFile);
+      deletedAny = true;
+    }
+  } catch {
+  }
+  logStorageOperation({
+    operation: "delete",
+    status: deletedAny ? "success" : "failed",
+    provider: "supabase",
+    filePath: cleanPath,
+    userId: params.userId,
+    userRole: params.userRole,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  return { success: true };
+}
+async function downloadFile(params) {
+  const { storagePath, user, category, woNumber, tickets = [] } = params;
+  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
+  const access = checkFileAccess(
+    user,
+    {
+      category: category || "test-sandbox",
+      woNumber,
+      storagePath
+    },
+    tickets
+  );
+  if (!access.allowed) {
+    logStorageOperation({
+      operation: "download",
+      status: "failed",
+      provider: "supabase",
+      filePath: storagePath,
+      userId: user.id,
+      userRole: user.role,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      errorCode: "PERMISSION_DENIED",
+      errorMessage: access.reason
+    });
+    return {
+      success: false,
+      statusCode: access.statusCode,
+      error: access.reason
+    };
+  }
+  const downloadResult = await downloadBufferFromSupabaseStorage({
+    bucket,
+    storagePath
+  });
+  if (!downloadResult.success || !downloadResult.data) {
+    logStorageOperation({
+      operation: "download",
+      status: "failed",
+      provider: "supabase",
+      filePath: storagePath,
+      userId: user.id,
+      userRole: user.role,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      errorCode: "DOWNLOAD_NOT_FOUND",
+      errorMessage: downloadResult.error
+    });
+    return {
+      success: false,
+      statusCode: 404,
+      error: downloadResult.error || "File tidak ditemukan di storage."
+    };
+  }
+  const sha256 = crypto8.createHash("sha256").update(downloadResult.data).digest("hex");
+  logStorageOperation({
+    operation: "download",
+    status: "success",
+    provider: "supabase",
+    filePath: storagePath,
+    userId: user.id,
+    userRole: user.role,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  return {
+    success: true,
+    statusCode: 200,
+    data: downloadResult.data,
+    mimeType: downloadResult.mimeType,
+    sizeBytes: downloadResult.sizeBytes,
+    sha256
+  };
+}
+async function getSignedFileUrl(params) {
+  const { storagePath, user, category, woNumber, tickets = [] } = params;
+  const expiresInSeconds = params.expiresInSeconds || 3600;
+  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
+  const access = checkFileAccess(
+    user,
+    {
+      category: category || "test-sandbox",
+      woNumber,
+      storagePath
+    },
+    tickets
+  );
+  if (!access.allowed) {
+    return {
+      success: false,
+      statusCode: access.statusCode,
+      isPermanentReference: false,
+      error: access.reason
+    };
+  }
+  const res = await createSupabaseStorageSignedUrl(storagePath, expiresInSeconds, bucket);
+  if (!res.success) {
+    return {
+      success: false,
+      statusCode: 500,
+      isPermanentReference: false,
+      error: res.error
+    };
+  }
+  logStorageOperation({
+    operation: "sign",
+    status: "success",
+    provider: "supabase",
+    filePath: storagePath,
+    userId: user.id,
+    userRole: user.role,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  return {
+    success: true,
+    statusCode: 200,
+    signedUrl: res.signedUrl,
+    expiresIn: res.expiresIn || expiresInSeconds,
+    isPermanentReference: false
+  };
+}
+async function refreshSignedFileUrl(params) {
+  const signRes = await getSignedFileUrl(params);
+  if (!signRes.success) {
+    return {
+      success: false,
+      statusCode: signRes.statusCode,
+      isPermanentReference: false,
+      error: signRes.error
+    };
+  }
+  logStorageOperation({
+    operation: "refresh",
+    status: "success",
+    provider: "supabase",
+    filePath: params.storagePath,
+    userId: params.user.id,
+    userRole: params.user.role,
+    timestamp: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  return {
+    success: true,
+    statusCode: 200,
+    signedUrl: signRes.signedUrl,
+    expiresIn: signRes.expiresIn,
+    refreshedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    isPermanentReference: false
+  };
+}
+async function deleteFile(params) {
+  const { storagePath, user } = params;
+  const bucket = params.bucket || MORAJAWS_STORAGE_BUCKET;
+  if (!storagePath.startsWith("test-sandbox/")) {
+    return {
+      success: false,
+      statusCode: 403,
+      error: "Penghapusan dibatasi: File produksi tidak dapat dihapus melalui adapter ini."
+    };
+  }
+  const access = checkFileAccess(user, {
+    category: "test-sandbox",
+    storagePath
+  });
+  if (!access.allowed) {
+    logStorageOperation({
+      operation: "delete",
+      status: "failed",
+      provider: "supabase",
+      filePath: storagePath,
+      userId: user.id,
+      userRole: user.role,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      errorCode: "PERMISSION_DENIED",
+      errorMessage: access.reason
+    });
+    return {
+      success: false,
+      statusCode: access.statusCode,
+      error: access.reason
+    };
+  }
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return { success: false, statusCode: 503, error: "Supabase client belum aktif." };
+  }
+  try {
+    const { error } = await client.storage.from(bucket).remove([storagePath]);
+    if (error) {
+      logStorageOperation({
+        operation: "delete",
+        status: "failed",
+        provider: "supabase",
+        filePath: storagePath,
+        userId: user.id,
+        userRole: user.role,
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        errorCode: "STORAGE_DELETE_ERROR",
+        errorMessage: error.message
+      });
+      return { success: false, statusCode: 500, error: error.message };
+    }
+    logStorageOperation({
+      operation: "delete",
+      status: "success",
+      provider: "supabase",
+      filePath: storagePath,
+      userId: user.id,
+      userRole: user.role,
+      timestamp: (/* @__PURE__ */ new Date()).toISOString()
+    });
+    return { success: true, statusCode: 200 };
+  } catch (err) {
+    return { success: false, statusCode: 500, error: err?.message || "Delete operation exception" };
+  }
+}
+async function inspectStorageOrphans(trackedPaths = [], bucket = MORAJAWS_STORAGE_BUCKET) {
+  const client = getSupabaseBackendClient();
+  if (!client) {
+    return {
+      totalTrackedFiles: trackedPaths.length,
+      totalBucketFiles: 0,
+      orphanFiles: [],
+      missingFiles: [],
+      safeToDeleteCount: 0,
+      message: "Supabase client belum aktif untuk rekonsiliasi storage."
+    };
+  }
+  try {
+    const { data: list, error } = await client.storage.from(bucket).list("test-sandbox", {
+      limit: 100,
+      offset: 0
+    });
+    if (error || !list) {
+      return {
+        totalTrackedFiles: trackedPaths.length,
+        totalBucketFiles: 0,
+        orphanFiles: [],
+        missingFiles: [],
+        safeToDeleteCount: 0,
+        message: `Gagal membaca isi bucket: ${error?.message || "Unknown error"}`
+      };
+    }
+    const bucketFileNames = list.map((item) => `test-sandbox/${item.name}`);
+    const orphanFiles = bucketFileNames.filter((name) => !trackedPaths.includes(name));
+    const missingFiles = trackedPaths.filter((name) => !bucketFileNames.includes(name));
+    return {
+      totalTrackedFiles: trackedPaths.length,
+      totalBucketFiles: bucketFileNames.length,
+      orphanFiles,
+      missingFiles,
+      safeToDeleteCount: orphanFiles.length,
+      message: "Pemeriksaan rekonsiliasi selesai (penghapusan otomatis dinonaktifkan sesuai aturan)."
+    };
+  } catch (err) {
+    return {
+      totalTrackedFiles: trackedPaths.length,
+      totalBucketFiles: 0,
+      orphanFiles: [],
+      missingFiles: [],
+      safeToDeleteCount: 0,
+      message: `Eksepsi saat rekonsiliasi: ${err?.message || err}`
+    };
+  }
+}
+
 // server/emailNotificationService.ts
-import crypto11 from "node:crypto";
+import crypto9 from "node:crypto";
 import nodemailer from "nodemailer";
 
 // server/emailTemplateRenderer.ts
@@ -20783,7 +18733,7 @@ async function renderDemoPreviewForTemplate(templateKey, draftOverride) {
 }
 function getOrCreateSmtpTransporter() {
   const smtp = resolveSmtpRuntimeConfig();
-  const passDigest = crypto11.createHash("sha256").update(smtp.pass).digest("hex").slice(0, 16);
+  const passDigest = crypto9.createHash("sha256").update(smtp.pass).digest("hex").slice(0, 16);
   const key = `${smtp.host}:${smtp.port}:${smtp.secure}:${smtp.user}:${passDigest}:${process.env.SMTP_TEST_ALLOW_SELF_SIGNED || "0"}`;
   if (cachedSmtpTransporter && cachedSmtpTransporterKey === key) {
     return cachedSmtpTransporter;
@@ -21621,14 +19571,14 @@ function verifyResendWebhookSignature(params) {
   }
   if (secretBytes.length === 0) return false;
   const signedContent = `${svixId}.${svixTimestamp}.${rawBody}`;
-  const expectedSig = crypto11.createHmac("sha256", secretBytes).update(signedContent, "utf8").digest("base64");
+  const expectedSig = crypto9.createHmac("sha256", secretBytes).update(signedContent, "utf8").digest("base64");
   const expectedBuf = Buffer.from(expectedSig, "utf8");
   const candidates = svixSignature.split(" ").map((part) => part.trim()).filter(Boolean);
   for (const part of candidates) {
     const [, sigVal] = part.includes(",") ? part.split(",", 2) : ["v1", part];
     if (!sigVal) continue;
     const candidateBuf = Buffer.from(sigVal.trim(), "utf8");
-    if (candidateBuf.length === expectedBuf.length && crypto11.timingSafeEqual(candidateBuf, expectedBuf)) {
+    if (candidateBuf.length === expectedBuf.length && crypto9.timingSafeEqual(candidateBuf, expectedBuf)) {
       return true;
     }
   }
@@ -22461,7 +20411,7 @@ function startEmailNotificationScheduler() {
 }
 
 // server/importJobService.ts
-import crypto12 from "crypto";
+import crypto10 from "crypto";
 var DEFAULT_IMPORT_BATCH_SIZE = 500;
 var MIN_IMPORT_BATCH_SIZE = 25;
 var MAX_IMPORT_BATCH_SIZE = 500;
@@ -22575,7 +20525,7 @@ function clampBatchSize(size) {
   return Math.max(MIN_IMPORT_BATCH_SIZE, Math.min(MAX_IMPORT_BATCH_SIZE, Math.floor(n)));
 }
 function makeId(prefix) {
-  return `${prefix}_${Date.now()}_${crypto12.randomBytes(4).toString("hex")}`;
+  return `${prefix}_${Date.now()}_${crypto10.randomBytes(4).toString("hex")}`;
 }
 function computeProgressPercent(job) {
   if (job.totalRows <= 0) {
@@ -24045,7 +21995,7 @@ var EnterpriseImportEngine = class {
 };
 
 // server/centralizedDeletionService.ts
-import crypto13 from "crypto";
+import crypto11 from "crypto";
 var ALL_DELETION_CATEGORIES = [
   "work_orders",
   "assignment_history",
@@ -24148,10 +22098,10 @@ function isCategoryAllowedForRole(role, category, subEntity) {
   return false;
 }
 function makeTxId(prefix) {
-  return `${prefix}_${Date.now()}_${crypto13.randomBytes(6).toString("hex")}`;
+  return `${prefix}_${Date.now()}_${crypto11.randomBytes(6).toString("hex")}`;
 }
 function makeLogId() {
-  return `dellog_${Date.now()}_${crypto13.randomBytes(6).toString("hex")}`;
+  return `dellog_${Date.now()}_${crypto11.randomBytes(6).toString("hex")}`;
 }
 function ensureLocalCollections(db2) {
   if (!Array.isArray(db2.tickets)) db2.tickets = [];
@@ -27045,11 +24995,11 @@ function makeOperationId(clientProvided) {
   if (/^[A-Za-z0-9_-]{8,80}$/.test(clean)) {
     return clean;
   }
-  return `op_pd_${Date.now()}_${crypto13.randomBytes(6).toString("hex")}`;
+  return `op_pd_${Date.now()}_${crypto11.randomBytes(6).toString("hex")}`;
 }
 function buildOperationFingerprint(actorId, targets, reason, confirmText) {
   const canonicalTargets = targets.map((t) => `${t.category}:${t.subEntity || "main"}:${t.recordId}`).sort().join("|");
-  return crypto13.createHash("sha256").update(`${actorId}::${canonicalTargets}::${reason}::${confirmText.trim().toUpperCase()}`).digest("hex").slice(0, 32);
+  return crypto11.createHash("sha256").update(`${actorId}::${canonicalTargets}::${reason}::${confirmText.trim().toUpperCase()}`).digest("hex").slice(0, 32);
 }
 function acquireOperationStepMutex(operationId, actorId) {
   const cur = OPERATION_STEP_MUTEX.get(operationId);
@@ -27998,7 +25948,7 @@ async function executeSingleRestore(bridge, actor, target, cleanReason, txId) {
 }
 
 // server/softDeleteJobService.ts
-import crypto14 from "crypto";
+import crypto12 from "crypto";
 var DEFAULT_SOFT_DELETE_CHUNK_SIZE = 80;
 var SOFT_DELETE_OP_PREFIX = "soft_delete_op:";
 var SOFT_DELETE_OP_MUTEX = /* @__PURE__ */ new Map();
@@ -28009,11 +25959,11 @@ function makeSoftDeleteOperationId(clientProvided) {
   if (/^[A-Za-z0-9_-]{8,80}$/.test(clean)) {
     return clean;
   }
-  return `op_sd_${Date.now()}_${crypto14.randomBytes(6).toString("hex")}`;
+  return `op_sd_${Date.now()}_${crypto12.randomBytes(6).toString("hex")}`;
 }
 function buildSoftDeleteFingerprint(actorId, mode, targetIds, reason, importDate) {
   const canonicalIds = Array.from(new Set(targetIds.map((id) => String(id).trim()).filter(Boolean))).sort().join("|");
-  return crypto14.createHash("sha256").update(`${actorId}::${mode}::${importDate || ""}::${canonicalIds}::${reason.trim()}`).digest("hex").slice(0, 32);
+  return crypto12.createHash("sha256").update(`${actorId}::${mode}::${importDate || ""}::${canonicalIds}::${reason.trim()}`).digest("hex").slice(0, 32);
 }
 function ensureLocalSoftDeleteCollection(db2) {
   if (!db2 || typeof db2 !== "object") return;
@@ -28629,7 +26579,7 @@ async function stepSoftDeleteOperation(bridge, actor, operationId, requestedChun
 
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path4.dirname(__filename);
+var __dirname = path3.dirname(__filename);
 function hashPasswordLegacy(password, salt = "morajaws_secure_salt_2026") {
   let h = 2166136261;
   const str = `${salt}:${password}`;
@@ -28670,25 +26620,6 @@ function isLeaderAllowedToManageInstaller(leader, installer) {
     return false;
   }
   return true;
-}
-function findDuplicateUserRecord(usersList, opts) {
-  const normName = opts.cleanName ? opts.cleanName.trim().replace(/\s+/g, " ").toLowerCase() : "";
-  const normUser = opts.cleanUsername ? opts.cleanUsername.trim().toLowerCase() : "";
-  const normEmail = opts.cleanEmail ? opts.cleanEmail.trim().toLowerCase() : "";
-  for (const u of usersList || []) {
-    if (!u || u.isDeleted) continue;
-    if (opts.excludeId && u.id === opts.excludeId) continue;
-    if (normUser && String(u.username || "").trim().toLowerCase() === normUser) {
-      return { conflictField: "username", user: u };
-    }
-    if (normName && String(u.name || "").trim().replace(/\s+/g, " ").toLowerCase() === normName) {
-      return { conflictField: "name", user: u };
-    }
-    if (normEmail && String(u.email || "").trim().toLowerCase() === normEmail) {
-      return { conflictField: "email", user: u };
-    }
-  }
-  return null;
 }
 function isLeapYear2(year) {
   return year % 4 === 0 && year % 100 !== 0 || year % 400 === 0;
@@ -29219,8 +27150,8 @@ async function offloadDataUriToStorageIfNeeded(params) {
   }
   return { url: uploadRes.downloadUrl };
 }
-var DATA_DIR = path4.join(__dirname, "data");
-var DB_FILE = path4.join(DATA_DIR, "morajaws_database.json");
+var DATA_DIR = path3.join(__dirname, "data");
+var DB_FILE = path3.join(DATA_DIR, "morajaws_database.json");
 var INITIAL_SEED_USERS = [
   {
     id: "u-ray",
@@ -29690,18 +27621,16 @@ var db = {
   technicalReports: [],
   importHistory: [],
   importJobs: [],
-  importStagingRows: [],
-  staffAttendance: [],
-  staffPresence: []
+  importStagingRows: []
 };
 function loadDatabaseFromDisk() {
   if (!isLocalJsonModeAllowed()) return;
   try {
-    if (!fs4.existsSync(DATA_DIR)) {
-      fs4.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs3.existsSync(DATA_DIR)) {
+      fs3.mkdirSync(DATA_DIR, { recursive: true });
     }
-    if (fs4.existsSync(DB_FILE)) {
-      const raw = fs4.readFileSync(DB_FILE, "utf-8");
+    if (fs3.existsSync(DB_FILE)) {
+      const raw = fs3.readFileSync(DB_FILE, "utf-8");
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
         Object.assign(db, parsed, {
@@ -29751,13 +27680,13 @@ function saveDatabaseToDisk() {
     return;
   }
   try {
-    if (!fs4.existsSync(DATA_DIR)) {
-      fs4.mkdirSync(DATA_DIR, { recursive: true });
+    if (!fs3.existsSync(DATA_DIR)) {
+      fs3.mkdirSync(DATA_DIR, { recursive: true });
     }
     db.sessions = SERVER_SESSIONS;
     const tempFile = DB_FILE + ".tmp";
-    fs4.writeFileSync(tempFile, JSON.stringify(db, null, 2), "utf-8");
-    fs4.renameSync(tempFile, DB_FILE);
+    fs3.writeFileSync(tempFile, JSON.stringify(db, null, 2), "utf-8");
+    fs3.renameSync(tempFile, DB_FILE);
   } catch (err) {
     console.error("[Database] Error saving database to disk:", err);
   }
@@ -30328,28 +28257,6 @@ function validateCsrfProtection(req) {
   }
   return { valid: true };
 }
-var AUTH_DB_UNAVAILABLE_CODES = /* @__PURE__ */ new Set([
-  "DATABASE_UNAVAILABLE",
-  "SUPABASE_NOT_CONFIGURED",
-  "INVALID_SUPABASE_CONFIG",
-  "DATABASE_STARTING_UP",
-  "DATABASE_TIMEOUT",
-  "DATABASE_UNREACHABLE",
-  "SCHEMA_NOT_INITIALIZED",
-  "DATABASE_AUTH_ERROR",
-  "DATABASE_PERMISSION_ERROR",
-  "DATABASE_QUERY_ERROR",
-  "SESSION_PERSIST_FAILED",
-  "TRACKING_SESSION_INIT_FAILED",
-  "TRACKING_SESSION_INSERT_FAILED",
-  "RLS_PERMISSION_DENIED",
-  "MONITORING_SYNC_FAILED"
-]);
-function isAuthDbUnavailableErrorCode(code, diagnosticCode) {
-  const c = String(code || "").trim().toUpperCase();
-  const d = String(diagnosticCode || "").trim().toUpperCase();
-  return AUTH_DB_UNAVAILABLE_CODES.has(c) || AUTH_DB_UNAVAILABLE_CODES.has(d);
-}
 async function resolveUserFromHeader(req, res, next) {
   const authProvider = req.headers["x-auth-provider"];
   if (authProvider === "firebase" || authProvider === "google") {
@@ -30359,7 +28266,7 @@ async function resolveUserFromHeader(req, res, next) {
     });
   }
   const cleanPath = (req.originalUrl || req.path || "").split("?")[0];
-  const isRefreshOrLoginRoute = cleanPath === "/api/health" || cleanPath === "/api/supabase/status" || cleanPath === "/api/auth/login" || cleanPath === "/api/auth/supabase-login" || cleanPath === "/api/auth/refresh" || cleanPath === "/api/auth/supabase-refresh" || cleanPath === "/api/auth/reset-password-token" || cleanPath === "/api/auth/resolve-identity";
+  const isRefreshOrLoginRoute = cleanPath === "/api/health" || cleanPath === "/api/auth/login" || cleanPath === "/api/auth/supabase-login" || cleanPath === "/api/auth/refresh" || cleanPath === "/api/auth/supabase-refresh" || cleanPath === "/api/auth/reset-password-token" || cleanPath === "/api/auth/resolve-identity";
   if (isRefreshOrLoginRoute) {
     return next();
   }
@@ -30404,13 +28311,11 @@ async function resolveUserFromHeader(req, res, next) {
           expiresAt: customRes.data.session.expiresAt,
           status: "active"
         };
-      } else if (isAuthDbUnavailableErrorCode(customRes.error?.code, customRes.error?.diagnosticCode) || customRes.error?.httpStatus === 503) {
+      } else if (customRes.error?.code === "DATABASE_UNAVAILABLE") {
         return res.status(503).json({
           success: false,
-          error: customRes.error?.message || "Database authoritative Supabase tidak tersedia.",
-          code: customRes.error?.code || "DATABASE_UNAVAILABLE",
-          diagnosticCode: customRes.error?.diagnosticCode,
-          requestId: customRes.error?.correlationId
+          error: customRes.error.message || "Database authoritative Supabase tidak tersedia.",
+          code: "DATABASE_UNAVAILABLE"
         });
       } else if (customRes.error?.code === "SESSION_REVOKED") {
         if (isLogoutRoute) {
@@ -30438,9 +28343,6 @@ async function resolveUserFromHeader(req, res, next) {
         });
       }
     } catch (customErr) {
-      if (!isLocalJsonModeAllowed()) {
-        console.error("[AuthMiddleware] Unexpected verifyAccessToken failure:", customErr?.message || customErr);
-      }
     }
     if (!found && token.startsWith("eyJ")) {
       try {
@@ -30546,20 +28448,6 @@ function requireAuth(req, res, next) {
   }
   next();
 }
-async function requireInstallerVerifiedGps(req, res) {
-  if (!req.user || req.user.role !== "installer") return true;
-  const gpsAccess = await checkInstallerSessionGpsAccess(req.user, req.session);
-  if (!gpsAccess.allowed) {
-    res.status(403).json({
-      success: false,
-      error: "Verifikasi GPS perangkat dan sinkronisasi Monitoring Maps wajib berhasil sebelum mengakses Portal Installer.",
-      code: "INSTALLER_GPS_VERIFICATION_REQUIRED",
-      locationStatus: gpsAccess.locationStatus || "Waiting for GPS"
-    });
-    return false;
-  }
-  return true;
-}
 function requireSuperAdmin(req, res, next) {
   if (!req.user) {
     return res.status(401).json({ success: false, error: "Tidak terautentikasi", code: "UNAUTHENTICATED" });
@@ -30606,6 +28494,7 @@ var DEFAULT_ROLE_PERMISSIONS = {
     "login",
     "manage_users",
     "create_user",
+    "create_installer",
     "update_user",
     "toggle_user_status",
     "delete_user",
@@ -30696,7 +28585,6 @@ function normalizeRolePermissionsMatrix(raw) {
     }
   }
   CORE_SUPER_ADMIN_PERMISSIONS.forEach((p) => mergedSuperAdmin.add(p));
-  mergedSuperAdmin.delete("create_installer");
   base.super_admin = Array.from(mergedSuperAdmin);
   return base;
 }
@@ -30715,27 +28603,21 @@ function sanitizeNavigationConfigRolesPayload(navDoc) {
     return id === "management_data_portal" || id === "schedule" || id === "schedule_calendar" || label === "schedule" || label === "jadwal & kalender";
   };
   const nextDoc = { ...navDoc };
-  const nextStandalone = [];
-  const seenStandalone = /* @__PURE__ */ new Set();
   if (Array.isArray(nextDoc.standaloneMenus)) {
-    for (const m of nextDoc.standaloneMenus) {
-      if (isRemovedNavItem(m)) continue;
+    const seen = /* @__PURE__ */ new Set();
+    nextDoc.standaloneMenus = nextDoc.standaloneMenus.filter((m) => {
+      if (isRemovedNavItem(m)) return false;
       const key = String(m.id).trim().toLowerCase();
-      if (seenStandalone.has(key)) continue;
-      seenStandalone.add(key);
-      nextStandalone.push({ ...m, roles: cleanRoles(m.roles) });
-    }
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).map((m) => ({ ...m, roles: cleanRoles(m.roles) }));
   }
-  let legacyVerificationSub = null;
   if (Array.isArray(nextDoc.submenuItems)) {
     const seenSub = /* @__PURE__ */ new Set();
     nextDoc.submenuItems = nextDoc.submenuItems.filter((s) => {
       if (isRemovedNavItem(s)) return false;
       const key = String(s.id).trim().toLowerCase();
-      if (key === "verification_desk") {
-        if (!legacyVerificationSub) legacyVerificationSub = s;
-        return false;
-      }
       if (seenSub.has(key)) return false;
       seenSub.add(key);
       return true;
@@ -30746,56 +28628,15 @@ function sanitizeNavigationConfigRolesPayload(navDoc) {
         if (!rawCat || rawCat === "reports_analytics" || rawCat === "menu_tambahan" || rawCat === "cat_tambahan" || rawCat === "laporan") {
           cleaned.categoryId = "work_order_ops";
           if (cleaned.order === void 0 || cleaned.order === null || Number(cleaned.order) === 1) {
-            cleaned.order = 3;
+            cleaned.order = 4;
           }
         }
         if (!Array.isArray(cleaned.roles) || cleaned.roles.length === 0) {
           cleaned.roles = ["super_admin", "dispatch"];
         }
       }
-      if (String(cleaned.id || "").trim() === "installer_mgmt") {
-        const rawCat = String(cleaned.categoryId || "").trim().toLowerCase();
-        if (!rawCat || rawCat === "installer" || rawCat === "cat_installer" || rawCat === "contractor_area" || rawCat === "cat_contractor_area" || rawCat === "wo contractor") {
-          cleaned.categoryId = "contractor_field_ops";
-        }
-        if (cleaned.name !== void 0) cleaned.name = "Management Installer";
-        else cleaned.label = "Management Installer";
-        cleaned.icon = cleaned.icon || "UserPlus";
-        cleaned.roles = ["super_admin", "leader"];
-      }
       return cleaned;
     });
-    if (!seenSub.has("installer_mgmt")) {
-      const usesNameProp = nextDoc.submenuItems.some((s) => typeof s?.name === "string" && !s?.label);
-      nextDoc.submenuItems.push({
-        id: "installer_mgmt",
-        ...usesNameProp ? { name: "Management Installer" } : { label: "Management Installer" },
-        icon: "UserPlus",
-        categoryId: "contractor_field_ops",
-        order: 5,
-        visible: true,
-        roles: ["super_admin", "leader"]
-      });
-    }
-  }
-  if (Array.isArray(nextDoc.standaloneMenus) && !seenStandalone.has("verification_desk")) {
-    const maxOrder = nextStandalone.reduce((max, m) => Math.max(max, Number(m?.order || 0)), 0);
-    const usesNameProp = nextStandalone.some((m) => typeof m?.name === "string" && !m?.label);
-    const labelVal = String(
-      legacyVerificationSub?.label || legacyVerificationSub?.name || "Antrean Verifikasi"
-    ).trim();
-    const cleanedRoles = legacyVerificationSub?.roles ? cleanRoles(legacyVerificationSub.roles) : ["super_admin", "dispatch"];
-    nextStandalone.push({
-      id: "verification_desk",
-      ...usesNameProp ? { name: labelVal } : { label: labelVal },
-      icon: legacyVerificationSub?.icon || "Inbox",
-      order: Math.max(5, maxOrder + 1),
-      visible: legacyVerificationSub?.visible !== void 0 ? Boolean(legacyVerificationSub.visible) : legacyVerificationSub?.active !== void 0 ? Boolean(legacyVerificationSub.active) : true,
-      roles: cleanedRoles.length > 0 ? cleanedRoles : ["super_admin", "dispatch"]
-    });
-  }
-  if (Array.isArray(nextDoc.standaloneMenus)) {
-    nextDoc.standaloneMenus = nextStandalone;
   }
   return nextDoc;
 }
@@ -31669,7 +29510,6 @@ async function createExpressApp(options) {
   app.use(resolveUserFromHeader);
   const MUST_CHANGE_PASSWORD_EXEMPT_PATHS = /* @__PURE__ */ new Set([
     "/api/health",
-    "/api/supabase/status",
     "/api/bootstrap",
     "/api/auth/session",
     "/api/auth/me",
@@ -31827,23 +29667,6 @@ async function createExpressApp(options) {
       serverTime: (/* @__PURE__ */ new Date()).toISOString()
     });
   });
-  app.get("/api/supabase/status", async (_req, res) => {
-    const health = await checkSupabaseConnection();
-    const mappedStatus = health.status === "connected" ? "CONNECTED" : health.status === "disconnected" ? "DISCONNECTED" : "ERROR";
-    res.json({
-      status: mappedStatus,
-      rawStatus: health.status,
-      diagnosticCode: health.diagnosticCode,
-      backendAlive: true,
-      databaseConnected: health.status === "connected",
-      urlConfigured: health.urlConfigured,
-      serviceRoleConfigured: health.serviceRoleConfigured,
-      anonKeyConfigured: health.anonKeyConfigured,
-      latencyMs: health.latencyMs,
-      message: health.message,
-      checkedAt: (/* @__PURE__ */ new Date()).toISOString()
-    });
-  });
   app.get("/api/auth/session", (req, res) => {
     if (!req.user) {
       return res.json({
@@ -31872,9 +29695,6 @@ async function createExpressApp(options) {
     const isCriticalMode = modeParam === "critical";
     const isSecondaryMode = modeParam === "secondary";
     const passwordChangeRequired = Boolean(user?.mustChangePassword);
-    const installerGpsAccess = user?.role === "installer" && !passwordChangeRequired ? await checkInstallerSessionGpsAccess(user, req.session) : { allowed: true, hasTrackingSession: false, gpsVerified: true };
-    const gpsVerificationRequired = Boolean(user?.role === "installer" && !passwordChangeRequired && !installerGpsAccess.allowed);
-    const allowOperationalData = Boolean(user && !passwordChangeRequired && !gpsVerificationRequired);
     const buildSafeBootstrapUser = (u) => u ? {
       id: u.id,
       name: u.name,
@@ -31901,10 +29721,10 @@ async function createExpressApp(options) {
       if (user?.role === "installer" && !assertInstallerNoCrossDateQuery(req, res, todayWIB2)) {
         return;
       }
-      const scopedTickets2 = allowOperationalData ? scopeTicketsForUser((db.tickets || []).filter((t) => t && !t.isDeleted), user, todayWIB2).map((t) => attachClassificationMetadata(t, todayWIB2)) : [];
+      const scopedTickets2 = user && !passwordChangeRequired ? scopeTicketsForUser((db.tickets || []).filter((t) => t && !t.isDeleted), user, todayWIB2).map((t) => attachClassificationMetadata(t, todayWIB2)) : [];
       const scopedTicketIds = new Set(scopedTickets2.map((t) => String(t.id || "")));
       const scopedWoNumbers = new Set(scopedTickets2.map((t) => String(t.woNumber || "").trim().toUpperCase()));
-      const scopedMessages2 = allowOperationalData && !isCriticalMode ? (db.ticketMessages || []).filter(
+      const scopedMessages2 = user && !passwordChangeRequired && !isCriticalMode ? (db.ticketMessages || []).filter(
         (m) => scopedTicketIds.has(String(m.ticketId || "")) || scopedWoNumbers.has(String(m.woNumber || "").trim().toUpperCase())
       ) : [];
       const unreadSummary2 = isCriticalMode ? { totalUnreadMessages: 0, unreadTicketsCount: 0, unreadByTicket: {} } : computeLiveChatUnreadSummary(scopedTickets2, scopedMessages2, user?.id);
@@ -31913,8 +29733,6 @@ async function createExpressApp(options) {
           success: true,
           isAuthenticated: Boolean(user),
           passwordChangeRequired,
-          gpsVerificationRequired,
-          gpsLocationStatus: installerGpsAccess.locationStatus || null,
           isCriticalMode: false,
           isSecondaryMode: true,
           currentUser: buildSafeBootstrapUser(user),
@@ -31937,8 +29755,6 @@ async function createExpressApp(options) {
         success: true,
         isAuthenticated: Boolean(user),
         passwordChangeRequired,
-        gpsVerificationRequired,
-        gpsLocationStatus: installerGpsAccess.locationStatus || null,
         isCriticalMode,
         currentUser: buildSafeBootstrapUser(user),
         tickets: finalTickets2,
@@ -31968,7 +29784,7 @@ async function createExpressApp(options) {
     let templatesList = [];
     try {
       const [sbResult, sbContr, sbAreas, sbTemplates] = await Promise.all([
-        allowOperationalData ? getWorkOrdersFromSupabase({ lightweight: isCriticalMode }) : Promise.resolve({ success: true, data: [] }),
+        user && !passwordChangeRequired ? getWorkOrdersFromSupabase({ lightweight: isCriticalMode }) : Promise.resolve({ success: true, data: [] }),
         isSecondaryMode ? Promise.resolve({ success: true, data: [] }) : getContractorsFromSupabase(),
         isSecondaryMode ? Promise.resolve({ success: true, data: [] }) : getCoverageAreasFromSupabase(),
         isCriticalMode ? Promise.resolve({ success: true, data: [] }) : getWaTemplatesFromSupabase()
@@ -32029,9 +29845,9 @@ async function createExpressApp(options) {
     if (user?.role === "installer" && !assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
       return;
     }
-    const scopedTickets = allowOperationalData ? scopeTicketsForUser(baseTickets, user, todayWIB).map((t) => attachClassificationMetadata(t, todayWIB)) : [];
+    const scopedTickets = user && !passwordChangeRequired ? scopeTicketsForUser(baseTickets, user, todayWIB).map((t) => attachClassificationMetadata(t, todayWIB)) : [];
     let scopedMessages = [];
-    if (allowOperationalData && !isCriticalMode && scopedTickets.length > 0) {
+    if (user && !passwordChangeRequired && !isCriticalMode && scopedTickets.length > 0) {
       const msgRes = await getTicketMessagesForTicketsFromSupabase(scopedTickets.map((t) => t.id));
       if (msgRes.success && Array.isArray(msgRes.data)) {
         scopedMessages = msgRes.data;
@@ -32047,8 +29863,6 @@ async function createExpressApp(options) {
         success: true,
         isAuthenticated: Boolean(user),
         passwordChangeRequired,
-        gpsVerificationRequired,
-        gpsLocationStatus: installerGpsAccess.locationStatus || null,
         isCriticalMode: false,
         isSecondaryMode: true,
         currentUser: buildSafeBootstrapUser(user),
@@ -32087,8 +29901,6 @@ async function createExpressApp(options) {
       success: true,
       isAuthenticated: Boolean(user),
       passwordChangeRequired,
-      gpsVerificationRequired,
-      gpsLocationStatus: installerGpsAccess.locationStatus || null,
       isCriticalMode,
       currentUser: buildSafeBootstrapUser(user),
       tickets: finalTickets,
@@ -32113,17 +29925,7 @@ async function createExpressApp(options) {
     });
   });
   app.post("/api/auth/resolve-identity", async (req, res) => {
-    const clientIp = (req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
-    const rateRes = checkPasswordEndpointRateLimit(`resolve_identity:${clientIp}`, 60, 60 * 1e3);
-    if (!rateRes.allowed) {
-      return res.status(429).json({
-        success: false,
-        found: false,
-        error: `Terlalu banyak permintaan pemeriksaan identitas. Coba kembali dalam ${rateRes.retryAfterSeconds} detik.`,
-        code: "RATE_LIMITED"
-      });
-    }
-    const { identifier } = req.body || {};
+    const { identifier } = req.body;
     if (!identifier) {
       return res.status(400).json({
         success: false,
@@ -32248,222 +30050,67 @@ async function createExpressApp(options) {
     res.json({ success: true });
   });
   const handleLogin = async (req, res) => {
-    const requestId = `auth_login_${crypto15.randomBytes(6).toString("hex")}`;
-    try {
-      const { identifier, username, email, password } = req.body || {};
-      const targetIdent = identifier || username || email;
-      if (!targetIdent || !password) {
-        return res.status(400).json({
-          success: false,
-          error: "Nama pengguna atau email dan kata sandi wajib diisi.",
-          code: "INVALID_INPUT",
-          requestId
-        });
-      }
-      const clientIp = (req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
-      const userAgent = req.headers["user-agent"] || "Web Browser";
-      const loginRes = await loginWithCustomAuth({
-        identifier: String(targetIdent),
-        password: String(password),
-        ipAddress: clientIp,
-        userAgent
-      });
-      if (!loginRes.success || !loginRes.data) {
-        const errCode = loginRes.error?.code || "AUTH_FAILED";
-        const diagCode = loginRes.error?.diagnosticCode;
-        const correlationId = loginRes.error?.correlationId || requestId;
-        const isDbOutage = loginRes.error?.httpStatus === 503 || isAuthDbUnavailableErrorCode(errCode, diagCode);
-        const status = isDbOutage ? 503 : errCode === "ACCOUNT_LOCKED" ? 429 : errCode === "ACCOUNT_DISABLED" || errCode === "ACCOUNT_DELETED" ? 403 : 401;
-        return res.status(status).json({
-          success: false,
-          error: loginRes.error?.message || "Autentikasi gagal.",
-          code: errCode,
-          ...diagCode ? { diagnosticCode: diagCode } : {},
-          requestId: correlationId,
-          ...isDbOutage ? {
-            diagnostic: {
-              correlationId,
-              service: "supabase_postgresql",
-              failedOperation: loginRes.error?.details?.failedOperation || "STAFF_AUTHENTICATION",
-              category: loginRes.error?.details?.category,
-              originalCode: loginRes.error?.details?.originalCode,
-              reasonCode: loginRes.error?.details?.reasonCode,
-              timestamp: loginRes.error?.details?.timestamp || (/* @__PURE__ */ new Date()).toISOString()
-            }
-          } : {}
-        });
-      }
-      const { user, tokens, sessionId } = loginRes.data;
-      let trackingSession = null;
-      let trackingLocation = null;
-      let trackingSyncError = null;
-      if (user.role === "installer") {
-        const priorCookieToken = req.cookies?.mora_access_token;
-        let priorSessionIdToReuse = null;
-        if (priorCookieToken && typeof priorCookieToken === "string") {
-          try {
-            const priorAuth = await verifyAccessToken(priorCookieToken);
-            if (priorAuth.success && priorAuth.data?.user?.id === user.id) {
-              priorSessionIdToReuse = priorAuth.data.session.id;
-            }
-          } catch {
-          }
-        }
-        if (priorSessionIdToReuse) {
-          trackingSession = await rebindVerifiedTrackingSessionId({
-            installerId: user.id,
-            previousSessionId: priorSessionIdToReuse,
-            newSessionId: sessionId
-          });
-        }
-        let createSessionError = null;
-        if (!trackingSession) {
-          const createRes = await createInstallerTrackingSessionDetailed({
-            installer: {
-              id: user.id,
-              name: user.name,
-              username: user.username,
-              phone: user.phone,
-              contractor: user.contractor,
-              contractorId: user.contractorId,
-              area: user.area
-            },
-            sessionId,
-            deviceId: req.body?.deviceId ? String(req.body.deviceId) : void 0,
-            userAgent
-          });
-          if (createRes.success && createRes.session) {
-            trackingSession = createRes.session;
-          } else {
-            createSessionError = {
-              code: createRes.code,
-              message: createRes.message,
-              failedOperation: createRes.failedOperation,
-              pgError: createRes.pgError
-            };
-          }
-        }
-        if (!trackingSession && !isLocalJsonModeAllowed()) {
-          const errCode = createSessionError?.code || "TRACKING_SESSION_INIT_FAILED";
-          const status = errCode === "RLS_PERMISSION_DENIED" ? 403 : 503;
-          return res.status(status).json({
-            success: false,
-            error: createSessionError?.message || "Gagal menginisialisasi sesi GPS Installer pada database authoritative PostgreSQL.",
-            code: errCode,
-            diagnosticCode: errCode,
-            requestId,
-            diagnostic: {
-              correlationId: requestId,
-              service: "supabase_postgresql",
-              failedOperation: createSessionError?.failedOperation || "CREATE_INSTALLER_TRACKING_SESSION",
-              originalCode: createSessionError?.pgError?.code ?? null,
-              pgMessage: createSessionError?.pgError?.message ?? null,
-              details: createSessionError?.pgError?.details ?? null,
-              hint: createSessionError?.pgError?.hint ?? null,
-              timestamp: (/* @__PURE__ */ new Date()).toISOString()
-            }
-          });
-        }
-        const rawGps = req.body?.gpsLocation;
-        if (trackingSession && rawGps && typeof rawGps === "object" && Number.isFinite(Number(rawGps.latitude)) && Number.isFinite(Number(rawGps.longitude))) {
-          const locRes = await recordInstallerLocationUpdate({
-            installer: user,
-            requireFreshVerification: true,
-            point: {
-              sessionId: trackingSession.sessionId || sessionId,
-              latitude: Number(rawGps.latitude),
-              longitude: Number(rawGps.longitude),
-              accuracy: rawGps.accuracy !== void 0 && rawGps.accuracy !== null ? Number(rawGps.accuracy) : null,
-              speed: rawGps.speed !== void 0 && rawGps.speed !== null ? Number(rawGps.speed) : null,
-              heading: rawGps.heading !== void 0 && rawGps.heading !== null ? Number(rawGps.heading) : null,
-              timestamp: rawGps.timestamp
-            }
-          });
-          if (locRes.success && locRes.view) {
-            trackingLocation = locRes.view;
-          } else if (!locRes.success) {
-            trackingSyncError = {
-              code: locRes.code || "MONITORING_SYNC_FAILED",
-              message: locRes.message || "Gagal menyinkronkan koordinat GPS ke Monitoring Maps.",
-              diagnostic: {
-                correlationId: requestId,
-                service: "supabase_postgresql",
-                failedOperation: locRes.failedOperation || "UPSERT_INSTALLER_LIVE_LOCATION",
-                originalCode: locRes.pgError?.code ?? null,
-                pgMessage: locRes.pgError?.message ?? null,
-                details: locRes.pgError?.details ?? null,
-                hint: locRes.pgError?.hint ?? null,
-                timestamp: (/* @__PURE__ */ new Date()).toISOString()
-              }
-            };
-          }
-        } else if (!trackingLocation && trackingSession?.locationStatus === "Location Fresh") {
-          const existingGps = await checkInstallerSessionGpsAccess(user, {
-            sessionId: trackingSession.sessionId || sessionId
-          });
-          if (existingGps.gpsVerified && typeof existingGps.latitude === "number" && typeof existingGps.longitude === "number") {
-            trackingLocation = {
-              latitude: existingGps.latitude,
-              longitude: existingGps.longitude,
-              accuracy: existingGps.accuracy ?? null,
-              locationStatus: "Location Fresh",
-              lastLocationAt: existingGps.lastLocationAt || trackingSession.lastLocationAt || (/* @__PURE__ */ new Date()).toISOString()
-            };
-          }
-        }
-      }
-      if (!user.mustChangePassword) {
-        void recordStaffPresenceHeartbeat({
-          ctx: {
-            isSupabaseMode: isSupabaseMode(),
-            isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
-            localAttendanceRows: db.staffAttendance ||= [],
-            localPresenceRows: db.staffPresence ||= [],
-            localUsers: db.users,
-            saveLocalDb: saveDatabaseToDisk
-          },
-          userId: user.id,
-          status: "online",
-          source: "login",
-          forceWrite: true
-        }).catch(() => {
-        });
-      }
-      res.cookie("mora_access_token", tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1e3, "/"));
-      res.cookie("mora_refresh_token", tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1e3, "/api/auth"));
-      const cookieOnly = isCookieOnlyAuthMode();
-      return res.json({
-        success: true,
-        authSystem: "Custom Authentication",
-        cookieAuth: true,
-        ...cookieOnly ? {} : { tokens, token: tokens.accessToken },
-        sessionId,
-        trackingSession,
-        ...trackingLocation ? { trackingLocation } : {},
-        ...trackingSyncError ? { trackingSyncError } : {},
-        user,
-        sessionVersion: user.sessionVersion || 1,
-        requestId
-      });
-    } catch (unexpectedErr) {
-      console.error("[Auth][handleLogin] Unhandled error:", {
-        requestId,
-        message: unexpectedErr?.message || String(unexpectedErr),
-        code: unexpectedErr?.code
-      });
-      return res.status(503).json({
+    const { identifier, username, email, password } = req.body || {};
+    const targetIdent = identifier || username || email;
+    if (!targetIdent || !password) {
+      return res.status(400).json({
         success: false,
-        error: "Layanan autentikasi tidak dapat menjangkau database PostgreSQL saat ini.",
-        code: "DATABASE_UNAVAILABLE",
-        diagnosticCode: "AUTH_HANDLER_FAILURE",
-        requestId
+        error: "Nama pengguna atau email dan kata sandi wajib diisi.",
+        code: "INVALID_INPUT"
       });
     }
+    const clientIp = (req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
+    const userAgent = req.headers["user-agent"] || "Web Browser";
+    const loginRes = await loginWithCustomAuth({
+      identifier: String(targetIdent),
+      password: String(password),
+      ipAddress: clientIp,
+      userAgent
+    });
+    if (!loginRes.success || !loginRes.data) {
+      const errCode = loginRes.error?.code || "AUTH_FAILED";
+      const status = errCode === "ACCOUNT_LOCKED" ? 429 : errCode === "ACCOUNT_DISABLED" || errCode === "ACCOUNT_DELETED" ? 403 : errCode === "DATABASE_UNAVAILABLE" ? 503 : 401;
+      return res.status(status).json({
+        success: false,
+        error: loginRes.error?.message || "Autentikasi gagal.",
+        code: errCode
+      });
+    }
+    const { user, tokens, sessionId } = loginRes.data;
+    let trackingSession = null;
+    if (user.role === "installer") {
+      trackingSession = await createInstallerTrackingSession({
+        installer: {
+          id: user.id,
+          name: user.name,
+          username: user.username,
+          phone: user.phone,
+          contractor: user.contractor,
+          contractorId: user.contractorId,
+          area: user.area
+        },
+        sessionId,
+        deviceId: req.body?.deviceId ? String(req.body.deviceId) : void 0,
+        userAgent
+      });
+    }
+    res.cookie("mora_access_token", tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1e3, "/"));
+    res.cookie("mora_refresh_token", tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1e3, "/api/auth"));
+    const cookieOnly = isCookieOnlyAuthMode();
+    return res.json({
+      success: true,
+      authSystem: "Custom Authentication",
+      cookieAuth: true,
+      ...cookieOnly ? {} : { tokens, token: tokens.accessToken },
+      sessionId,
+      trackingSession,
+      user,
+      sessionVersion: user.sessionVersion || 1
+    });
   };
   app.post("/api/auth/login", handleLogin);
   app.post("/api/auth/supabase-login", handleLogin);
   const handleRefresh = async (req, res) => {
-    const requestId = `auth_refresh_${crypto15.randomBytes(6).toString("hex")}`;
     const tokenFromCookie = req.cookies?.mora_refresh_token;
     const tokenFromBody = req.body?.refreshToken;
     const refreshToken = tokenFromCookie || tokenFromBody;
@@ -32480,61 +30127,30 @@ async function createExpressApp(options) {
       return res.status(400).json({
         success: false,
         error: "Refresh token wajib disertakan via cookie atau body.",
-        code: "INVALID_INPUT",
-        requestId
+        code: "INVALID_INPUT"
       });
     }
     const clientIp = (req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
     const userAgent = req.headers["user-agent"] || "Web Browser";
-    try {
-      const refreshRes = await rotateRefreshToken(refreshToken, clientIp, userAgent);
-      if (!refreshRes.success || !refreshRes.data) {
-        const errCode = refreshRes.error?.code || "REFRESH_FAILED";
-        const diagCode = refreshRes.error?.diagnosticCode;
-        const correlationId = refreshRes.error?.correlationId || requestId;
-        const isDbOutage = refreshRes.error?.httpStatus === 503 || isAuthDbUnavailableErrorCode(errCode, diagCode);
-        if (isDbOutage) {
-          return res.status(503).json({
-            success: false,
-            error: refreshRes.error?.message || "Database PostgreSQL tidak dapat diakses saat memperbarui sesi.",
-            code: errCode,
-            ...diagCode ? { diagnosticCode: diagCode } : {},
-            requestId: correlationId
-          });
-        }
-        clearStaleAuthCookies();
-        const status = errCode === "ACCOUNT_DISABLED" || errCode === "ACCOUNT_DELETED" ? 403 : 401;
-        return res.status(status).json({
-          success: false,
-          error: refreshRes.error?.message || "Gagal memperbarui sesi token.",
-          code: errCode,
-          requestId: correlationId
-        });
-      }
-      const { tokens, user } = refreshRes.data;
-      res.cookie("mora_access_token", tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1e3, "/"));
-      res.cookie("mora_refresh_token", tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1e3, "/api/auth"));
-      const cookieOnly = isCookieOnlyAuthMode();
-      return res.json({
-        success: true,
-        cookieAuth: true,
-        ...cookieOnly ? {} : { tokens, token: tokens.accessToken },
-        user,
-        requestId
-      });
-    } catch (unexpectedErr) {
-      console.error("[Auth][handleRefresh] Unhandled error:", {
-        requestId,
-        message: unexpectedErr?.message || String(unexpectedErr)
-      });
-      return res.status(503).json({
+    const refreshRes = await rotateRefreshToken(refreshToken, clientIp, userAgent);
+    if (!refreshRes.success || !refreshRes.data) {
+      clearStaleAuthCookies();
+      return res.status(401).json({
         success: false,
-        error: "Database PostgreSQL sedang tidak dapat diakses saat memperbarui sesi.",
-        code: "DATABASE_UNAVAILABLE",
-        diagnosticCode: "REFRESH_HANDLER_FAILURE",
-        requestId
+        error: refreshRes.error?.message || "Gagal memperbarui sesi token.",
+        code: refreshRes.error?.code || "REFRESH_FAILED"
       });
     }
+    const { tokens, user } = refreshRes.data;
+    res.cookie("mora_access_token", tokens.accessToken, getAuthCookieOptions(req, 8 * 3600 * 1e3, "/"));
+    res.cookie("mora_refresh_token", tokens.refreshToken, getAuthCookieOptions(req, 7 * 24 * 3600 * 1e3, "/api/auth"));
+    const cookieOnly = isCookieOnlyAuthMode();
+    return res.json({
+      success: true,
+      cookieAuth: true,
+      ...cookieOnly ? {} : { tokens, token: tokens.accessToken },
+      user
+    });
   };
   app.post("/api/auth/refresh", handleRefresh);
   app.post("/api/auth/supabase-refresh", handleRefresh);
@@ -32549,23 +30165,6 @@ async function createExpressApp(options) {
         installerId: req.user?.role === "installer" ? req.user.id : void 0,
         sessionId: req.session?.sessionId,
         reason: "ended"
-      });
-    }
-    if (req.user?.id) {
-      await recordStaffPresenceHeartbeat({
-        ctx: {
-          isSupabaseMode: isSupabaseMode(),
-          isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
-          localAttendanceRows: db.staffAttendance ||= [],
-          localPresenceRows: db.staffPresence ||= [],
-          localUsers: db.users,
-          saveLocalDb: saveDatabaseToDisk
-        },
-        userId: req.user.id,
-        status: "offline",
-        source: "logout",
-        forceWrite: true
-      }).catch(() => {
       });
     }
     if (req.user) {
@@ -32886,33 +30485,18 @@ async function createExpressApp(options) {
         code: "INVALID_INPUT"
       });
     }
-    if (String(role).trim().toLowerCase() === "installer") {
-      await logServerAuditAsync(
-        "ACCESS_DENIED_INSTALLER_CREATION",
-        "rbac",
-        "installer",
-        `Ditolak: Superadmin ${req.user.name} mencoba mendaftarkan akun Installer (${username}) melalui Management User.`,
-        req.user,
-        { level: "critical" }
-      );
-      return res.status(403).json({
-        success: false,
-        error: "Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer melalui Management User. Pendaftaran Installer dilakukan oleh Leader melalui Management Installer.",
-        code: "INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN"
-      });
-    }
-    const VALID_STAFF_ROLES = ["super_admin", "dispatch", "leader"];
-    if (!VALID_STAFF_ROLES.includes(role)) {
+    const VALID_ROLES = ["super_admin", "dispatch", "leader", "installer"];
+    if (!VALID_ROLES.includes(role)) {
       return res.status(400).json({
         success: false,
-        error: `Role tidak valid untuk pendaftaran Staff/User. Pilihan role: ${VALID_STAFF_ROLES.join(", ")}`,
+        error: `Role tidak valid. Pilihan role: ${VALID_ROLES.join(", ")}`,
         code: "INVALID_ROLE"
       });
     }
-    if (role === "leader" && !String(contractor || "").trim()) {
+    if ((role === "leader" || role === "installer") && !contractor) {
       return res.status(400).json({
         success: false,
-        error: "Role Leader wajib terafiliasi dengan Contractor.",
+        error: "Role Leader dan Installer wajib terafiliasi dengan Contractor.",
         code: "CONTRACTOR_REQUIRED"
       });
     }
@@ -32930,33 +30514,32 @@ async function createExpressApp(options) {
     const client = getSupabaseBackendClient();
     if (client) {
       try {
-        const listRes = await getUsersFromSupabase(true);
-        if (listRes.success && Array.isArray(listRes.data)) {
-          const dup = findDuplicateUserRecord(listRes.data, { cleanName, cleanUsername, cleanEmail });
-          if (dup) {
-            return res.status(409).json({
-              success: false,
-              error: "Nama, username, atau email sudah terdaftar dalam sistem.",
-              code: "USER_ALREADY_EXISTS"
-            });
-          }
+        const { data: existingUser } = await client.from("users").select("id, username, email").or(`username.ilike.${cleanUsername},email.ilike.${cleanEmail}`).limit(1).maybeSingle();
+        if (existingUser) {
+          return res.status(409).json({
+            success: false,
+            error: "Nama pengguna atau email sudah terdaftar dalam sistem.",
+            code: "USER_ALREADY_EXISTS"
+          });
         }
       } catch {
       }
     }
     if (isLocalJsonModeAllowed()) {
-      const dup = findDuplicateUserRecord(db.users, { cleanName, cleanUsername, cleanEmail });
-      if (dup) {
+      const exists = db.users.some(
+        (u) => !u.isDeleted && (u.username.toLowerCase() === cleanUsername || u.email.toLowerCase() === cleanEmail)
+      );
+      if (exists) {
         return res.status(409).json({
           success: false,
-          error: "Nama, username, atau email sudah terdaftar dalam sistem.",
+          error: "Nama pengguna atau email sudah terdaftar dalam sistem.",
           code: "USER_ALREADY_EXISTS"
         });
       }
     }
     const passwordHash = await hashPasswordWithBcrypt(password);
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-    const userId = "u-" + Date.now() + "-" + crypto15.randomBytes(3).toString("hex");
+    const userId = "u-" + Date.now() + "-" + crypto13.randomBytes(3).toString("hex");
     const newUser = {
       id: userId,
       name: cleanName,
@@ -33000,7 +30583,7 @@ async function createExpressApp(options) {
       "ADMIN_CREATE_USER",
       "users",
       newUser.id,
-      `Superadmin ${req.user.name} mendaftarkan akun staf baru: ${newUser.name} (@${newUser.username}) dengan role ${newUser.role}.`,
+      `Superadmin ${req.user.name} mendaftarkan akun baru: ${newUser.name} (@${newUser.username}) dengan role ${newUser.role}.`,
       req.user,
       { targetUserId: newUser.id, level: "critical" }
     );
@@ -33061,99 +30644,16 @@ async function createExpressApp(options) {
         code: "INVALID_ROLE"
       });
     }
-    if (role === "installer" && existingUser.role !== "installer") {
-      await logServerAuditAsync(
-        "ACCESS_DENIED_INSTALLER_ROLE_CONVERSION",
-        "rbac",
-        id,
-        `Ditolak: Superadmin ${req.user.name} mencoba mengubah role akun non-installer (${existingUser.username}) menjadi Installer.`,
-        req.user,
-        { targetUserId: id, level: "critical" }
-      );
-      return res.status(403).json({
-        success: false,
-        error: "Akses Ditolak: Akun baru atau perubahan role menjadi Installer hanya dapat didaftarkan oleh Leader melalui Management Installer.",
-        code: "INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN"
-      });
-    }
-    const effectiveRole = role || existingUser.role;
-    const nextContractor = contractor !== void 0 ? contractor ? String(contractor).trim() : "" : existingUser.contractor || "";
-    const nextContractorId = contractorId !== void 0 ? contractorId ? String(contractorId).trim() : "" : existingUser.contractorId || "";
-    const nextArea = area !== void 0 ? area ? String(area).trim() : "" : existingUser.area || "";
-    if ((effectiveRole === "leader" || effectiveRole === "installer") && !nextContractor) {
-      return res.status(400).json({
-        success: false,
-        error: "Kontraktor / Vendor wajib diisi untuk akun Leader atau Installer.",
-        code: "CONTRACTOR_REQUIRED"
-      });
-    }
-    if (effectiveRole === "installer" && (contractor !== void 0 || contractorId !== void 0 || area !== void 0)) {
-      let knownContractors = Array.isArray(db.contractors) ? db.contractors : [];
-      if (knownContractors.length === 0 && client) {
-        const cRes = await getContractorsFromSupabase().catch(() => ({ success: false, data: [] }));
-        if (cRes.success && Array.isArray(cRes.data)) knownContractors = cRes.data;
-      }
-      if (knownContractors.length > 0) {
-        const matchedCtr = knownContractors.find(
-          (c) => doesContractorScopeMatch({
-            userContractorId: c.id,
-            userContractorName: c.name,
-            targetContractorId: nextContractorId,
-            targetContractorName: nextContractor
-          })
-        );
-        if (!matchedCtr) {
-          return res.status(400).json({
-            success: false,
-            error: "Kontraktor yang dipilih tidak terdaftar dalam master sistem.",
-            code: "INVALID_CONTRACTOR"
-          });
-        }
-        if (nextArea && Array.isArray(matchedCtr.coverageAreas) && matchedCtr.coverageAreas.length > 0) {
-          const areaAllowed = isAreaMatch(nextArea, existingUser.area || "") || matchedCtr.coverageAreas.some((ca) => isAreaMatch(nextArea, ca));
-          if (!areaAllowed) {
-            return res.status(403).json({
-              success: false,
-              error: `Area "${nextArea}" berada di luar cakupan operasional kontraktor ${matchedCtr.name}.`,
-              code: "FORBIDDEN_AREA_SCOPE"
-            });
-          }
-        }
-      }
-    }
-    const cleanName = name ? String(name).trim().replace(/\s+/g, " ") : void 0;
-    const cleanUsername = username ? String(username).trim().toLowerCase().replace(/\s+/g, "") : void 0;
-    const cleanEmail = email ? String(email).trim().toLowerCase() : void 0;
-    if (cleanName || cleanUsername || cleanEmail) {
-      let allKnownUsers = isLocalJsonModeAllowed() ? db.users : [];
-      if (client) {
-        const listRes = await getUsersFromSupabase(true);
-        if (listRes.success && Array.isArray(listRes.data)) allKnownUsers = listRes.data;
-      }
-      const dup = findDuplicateUserRecord(allKnownUsers, {
-        excludeId: id,
-        cleanName,
-        cleanUsername,
-        cleanEmail
-      });
-      if (dup) {
-        return res.status(409).json({
-          success: false,
-          error: "Nama, username, atau email sudah digunakan oleh akun lain.",
-          code: "USER_ALREADY_EXISTS"
-        });
-      }
-    }
     const updates = {};
-    if (cleanName) updates.name = cleanName;
-    if (cleanUsername) updates.username = cleanUsername;
-    if (cleanEmail) updates.email = cleanEmail;
+    if (name) updates.name = String(name).trim();
+    if (username) updates.username = String(username).trim().toLowerCase().replace(/\s+/g, "");
+    if (email) updates.email = String(email).trim().toLowerCase();
     if (altEmail !== void 0) updates.altEmail = altEmail ? String(altEmail).trim() : void 0;
     if (phone !== void 0) updates.phone = phone ? String(phone).trim() : void 0;
     if (role) updates.role = role;
-    if (contractor !== void 0) updates.contractor = contractor ? String(contractor).trim() : void 0;
-    if (contractorId !== void 0) updates.contractorId = contractorId ? String(contractorId).trim() : void 0;
-    if (area !== void 0) updates.area = area ? String(area).trim() : void 0;
+    if (contractor !== void 0) updates.contractor = contractor || void 0;
+    if (contractorId !== void 0) updates.contractorId = contractorId || void 0;
+    if (area !== void 0) updates.area = area || void 0;
     if (role && role !== existingUser.role) {
       updates.sessionVersion = (existingUser.sessionVersion || 1) + 1;
       await revokeAllUserSessions(id, req.user.id);
@@ -33280,7 +30780,6 @@ async function createExpressApp(options) {
     });
   });
   app.get("/api/tickets", requireAuth, async (req, res) => {
-    if (!await requireInstallerVerifiedGps(req, res)) return;
     const user = req.user;
     const todayWIB = getJakartaDateStringServer2(getNow());
     if (!assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
@@ -33333,7 +30832,6 @@ async function createExpressApp(options) {
     });
   });
   app.get("/api/tickets/search", requireAuth, async (req, res) => {
-    if (!await requireInstallerVerifiedGps(req, res)) return;
     const user = req.user;
     if (user.role !== "super_admin" && user.role !== "dispatch") {
       await logServerAuditAsync("Access Denied (Cross-Date Search Restricted)", "rbac", req.originalUrl, `User ${user.name} (${user.role}) ditolak melakukan pencarian lintas tanggal`, user, { level: "critical" });
@@ -34529,7 +32027,7 @@ async function createExpressApp(options) {
               reservedUpper
             );
             reservedUpper.add(normalizeWoKeyForReschedule(candidateWoNumber));
-            const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto15.randomBytes(4).toString("hex")}`;
+            const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto13.randomBytes(4).toString("hex")}`;
             const candidateNewTicket = buildRescheduledReplacementTicket({
               existing,
               newWoId: candidateId,
@@ -34599,7 +32097,7 @@ async function createExpressApp(options) {
             db.tickets,
             reservedUpper
           );
-          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto15.randomBytes(4).toString("hex")}`;
+          const candidateId = `wo_rs_${Date.now().toString(36)}_${crypto13.randomBytes(4).toString("hex")}`;
           const candidateNewTicket = buildRescheduledReplacementTicket({
             existing,
             newWoId: candidateId,
@@ -35550,7 +33048,6 @@ async function createExpressApp(options) {
         error: "Akses Ditolak: Hanya akun Installer yang berhak melakukan Check-In pekerjaan lapangan."
       });
     }
-    if (!await requireInstallerVerifiedGps(req, res)) return;
     let ticket = null;
     if (isSupabaseMode()) {
       const supaGet = await getWorkOrderByIdFromSupabase(cleanId);
@@ -35747,7 +33244,6 @@ async function createExpressApp(options) {
     });
   });
   app.post("/api/tickets/:id/photo-evidence", requireAuth, async (req, res) => {
-    if (!await requireInstallerVerifiedGps(req, res)) return;
     const cleanId = (req.params.id || "").trim();
     const {
       slotKey,
@@ -36286,7 +33782,6 @@ async function createExpressApp(options) {
     });
   });
   app.post("/api/tickets/:id/progress-report", requireAuth, async (req, res) => {
-    if (!await requireInstallerVerifiedGps(req, res)) return;
     const { id } = req.params;
     const {
       entry,
@@ -37207,8 +34702,7 @@ async function createExpressApp(options) {
       message: `Laporan teknis WO ${ticket.woNumber} berhasil diverifikasi.`
     };
   };
-  const approveInFlightTicketIds = /* @__PURE__ */ new Set();
-  const executeSingleApproveWorkOrder = async (rawTicketId, user, remarksInput, options2) => {
+  const executeSingleApproveWorkOrder = async (rawTicketId, user, remarks, options2) => {
     const cleanId = String(rawTicketId || "").trim();
     if (!cleanId) {
       return { ok: false, status: 400, code: "INVALID_INPUT", error: "ID Work Order tidak valid." };
@@ -37221,328 +34715,257 @@ async function createExpressApp(options) {
         error: "Tiga WO produksi yang telah di-soft-delete dilindungi secara mutlak dan dilarang diubah."
       };
     }
-    if (approveInFlightTicketIds.has(cleanId)) {
+    const ticket = await resolveWorkOrderByIdOrWo(cleanId);
+    if (!ticket) {
+      return { ok: false, status: 404, code: "NOT_FOUND", error: `Work Order ${cleanId} tidak ditemukan.` };
+    }
+    if (PROTECTED_PRODUCTION_WO_IDS2.has(ticket.id) || PROTECTED_PRODUCTION_WO_IDS2.has(ticket.woNumber)) {
+      return {
+        ok: false,
+        status: 403,
+        code: "PROTECTED_RECORD",
+        error: "Record WO produksi yang telah di-soft-delete dilindungi secara mutlak."
+      };
+    }
+    if (ticket.isDeleted) {
       return {
         ok: false,
         status: 409,
-        code: "APPROVAL_IN_PROGRESS",
-        error: "Proses approval untuk Work Order ini sedang berlangsung. Mohon tunggu hingga selesai."
+        code: "WO_SOFT_DELETED",
+        error: `WO ${ticket.woNumber} berstatus soft-deleted dan tidak dapat disetujui.`
       };
     }
-    approveInFlightTicketIds.add(cleanId);
-    let resolvedTicketId = "";
-    try {
-      const ticket = await resolveWorkOrderByIdOrWo(cleanId);
-      if (!ticket) {
-        return { ok: false, status: 404, code: "NOT_FOUND", error: `Work Order ${cleanId} tidak ditemukan.` };
-      }
-      resolvedTicketId = ticket.id;
-      if (resolvedTicketId !== cleanId) {
-        if (approveInFlightTicketIds.has(resolvedTicketId)) {
-          return {
-            ok: false,
-            status: 409,
-            code: "APPROVAL_IN_PROGRESS",
-            error: `Proses approval untuk WO ${ticket.woNumber} sedang berlangsung. Mohon tunggu hingga selesai.`
-          };
-        }
-        approveInFlightTicketIds.add(resolvedTicketId);
-      }
-      if (PROTECTED_PRODUCTION_WO_IDS2.has(ticket.id) || PROTECTED_PRODUCTION_WO_IDS2.has(ticket.woNumber)) {
-        return {
-          ok: false,
-          status: 403,
-          code: "PROTECTED_RECORD",
-          error: "Record WO produksi yang telah di-soft-delete dilindungi secara mutlak."
-        };
-      }
-      if (ticket.isDeleted) {
-        return {
-          ok: false,
-          status: 409,
-          code: "WO_SOFT_DELETED",
-          error: `WO ${ticket.woNumber} berstatus soft-deleted dan tidak dapat disetujui.`
-        };
-      }
-      const currentApproval = getTicketCanonicalApprovalStatus(ticket);
-      if (currentApproval === "APPROVED") {
-        return {
-          ok: false,
-          status: 409,
-          code: "ALREADY_APPROVED",
-          error: `WO ${ticket.woNumber} sudah selesai diverifikasi (${ticket.dispatchApprovalStatus || "APPROVED"}) dengan hasil Ticket Closed. Approval ganda dicegah.`
-        };
-      }
-      if (currentApproval !== "BUTUH APPROVAL") {
-        return {
-          ok: false,
-          status: 400,
-          code: "APPROVAL_STATE_INVALID",
-          error: `Validasi Gagal: Dispatch Approval untuk WO ${ticket.woNumber} hanya dapat diproses ketika laporan berstatus BUTUH APPROVAL / WAITING APPROVAL.`
-        };
-      }
-      const hasReport = Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0 || Boolean(ticket.technicalReport);
-      if (!hasReport) {
-        return {
-          ok: false,
-          status: 400,
-          code: "REPORT_NOT_FOUND",
-          error: `Laporan pengerjaan teknisi belum tersedia pada WO ${ticket.woNumber}.`
-        };
-      }
-      const persistedResolution = resolvePersistedWoRemarks(ticket, ticket.id);
-      let remarks = "";
-      let resolvedRemarksSource = "MANUAL_MODAL_INPUT";
-      let resolvedReferencedHistoryId;
-      let reusedExistingRemarks = false;
-      if (remarksInput === null) {
-        if (!persistedResolution.found) {
-          return {
-            ok: false,
-            status: 400,
-            code: "MANDATORY_REMARKS_REQUIRED",
-            error: `Remarks verifikasi wajib diisi (min. 3 karakter) untuk menyetujui WO ${ticket.woNumber}.`
-          };
-        }
-        remarks = persistedResolution.remarks;
-        resolvedRemarksSource = persistedResolution.source || "dispatch_verification_remarks";
-        resolvedReferencedHistoryId = persistedResolution.historyId;
-        reusedExistingRemarks = true;
-      } else {
-        const remarksValidation = validateMandatoryRemarks(remarksInput);
-        if (!remarksValidation.valid) {
-          return {
-            ok: false,
-            status: 400,
-            code: "MANDATORY_REMARKS_REQUIRED",
-            error: remarksValidation.error
-          };
-        }
-        remarks = remarksValidation.trimmed;
-        if (persistedResolution.found && persistedResolution.remarks === remarks) {
-          resolvedRemarksSource = persistedResolution.source || "dispatch_verification_remarks";
-          resolvedReferencedHistoryId = persistedResolution.historyId;
-          reusedExistingRemarks = true;
-        }
-      }
-      const now = (/* @__PURE__ */ new Date()).toISOString();
-      const existingReports = Array.isArray(ticket.progressReports) ? [...ticket.progressReports] : [];
-      const latestReport = existingReports[0] || {};
-      const preservedReportStatus = normalizeCanonicalReportStatus(
-        ticket.reportStatusLabel || latestReport.reportStatusLabel || latestReport.reportStatus || ticket.statusWOInstaller
-      );
-      const displayReportStatus = preservedReportStatus !== "NONE" ? preservedReportStatus : String(ticket.reportStatusLabel || latestReport.reportStatus || "COMPLETE").toUpperCase();
-      const rawWoAgentStatus = options2?.rawWoAgentStatus;
-      let resolvedWoAgentStatus = normalizeDispatchWoAgentStatus(rawWoAgentStatus);
-      if (rawWoAgentStatus !== void 0 && String(rawWoAgentStatus).trim() !== "" && !resolvedWoAgentStatus) {
-        return {
-          ok: false,
-          status: 400,
-          code: "INVALID_WO_AGENT_STATUS",
-          error: "Status WO Agent untuk Dispatch Approval wajib dipilih dari: Done, Pending, Reschedule, atau Cancel."
-        };
-      }
-      if (!resolvedWoAgentStatus) {
-        if (preservedReportStatus === "PENDING") resolvedWoAgentStatus = "Pending";
-        else if (preservedReportStatus === "RESCHEDULE") resolvedWoAgentStatus = "Reschedule";
-        else if (preservedReportStatus === "CANCEL") resolvedWoAgentStatus = "Cancel";
-        else resolvedWoAgentStatus = "Done";
-      }
-      const dispatchApprovalLabel = getDispatchApprovalOutcomeLabel(resolvedWoAgentStatus);
-      const previousStatus = currentApproval;
-      const newStatus = "APPROVED";
-      const updatedReports = existingReports.map(
-        (p, idx) => idx === 0 ? {
-          ...p,
-          approvalStatus: "APPROVED",
-          dispatchApprovalStatus: dispatchApprovalLabel,
-          ticketResult: "Closed",
-          finalWoStatus: resolvedWoAgentStatus,
-          approvedAt: now,
-          approvedBy: user.name,
-          approvedById: user.id,
-          approvalNotes: remarks,
-          actionType: "APPROVED",
-          previousStatus,
-          newStatus,
-          actorUserId: user.id,
-          actorUsername: user.username,
-          actorRole: user.role
-        } : p
-      );
-      const prevApprovalHistory = Array.isArray(ticket.approvalHistory) ? [...ticket.approvalHistory] : [];
-      const historyEntryId = `hist_app_${ticket.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const approvalHistoryEntry = {
-        id: historyEntryId,
-        timestamp: now,
-        approvedBy: user.name,
-        approvedById: user.id,
+    const currentApproval = getTicketCanonicalApprovalStatus(ticket);
+    if (currentApproval === "APPROVED") {
+      return {
+        ok: false,
+        status: 409,
+        code: "ALREADY_APPROVED",
+        error: `WO ${ticket.woNumber} sudah selesai diverifikasi (${ticket.dispatchApprovalStatus || "APPROVED"}) dengan hasil Ticket Closed. Approval ganda dicegah.`
+      };
+    }
+    if (currentApproval !== "BUTUH APPROVAL") {
+      return {
+        ok: false,
+        status: 400,
+        code: "APPROVAL_STATE_INVALID",
+        error: `Validasi Gagal: Dispatch Approval untuk WO ${ticket.woNumber} hanya dapat diproses ketika laporan berstatus BUTUH APPROVAL / WAITING APPROVAL.`
+      };
+    }
+    const hasReport = Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0 || Boolean(ticket.technicalReport);
+    if (!hasReport) {
+      return {
+        ok: false,
+        status: 400,
+        code: "REPORT_NOT_FOUND",
+        error: `Laporan pengerjaan teknisi belum tersedia pada WO ${ticket.woNumber}.`
+      };
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const existingReports = Array.isArray(ticket.progressReports) ? [...ticket.progressReports] : [];
+    const latestReport = existingReports[0] || {};
+    const preservedReportStatus = normalizeCanonicalReportStatus(
+      ticket.reportStatusLabel || latestReport.reportStatusLabel || latestReport.reportStatus || ticket.statusWOInstaller
+    );
+    const displayReportStatus = preservedReportStatus !== "NONE" ? preservedReportStatus : String(ticket.reportStatusLabel || latestReport.reportStatus || "COMPLETE").toUpperCase();
+    const rawWoAgentStatus = options2?.rawWoAgentStatus;
+    let resolvedWoAgentStatus = normalizeDispatchWoAgentStatus(rawWoAgentStatus);
+    if (rawWoAgentStatus !== void 0 && String(rawWoAgentStatus).trim() !== "" && !resolvedWoAgentStatus) {
+      return {
+        ok: false,
+        status: 400,
+        code: "INVALID_WO_AGENT_STATUS",
+        error: "Status WO Agent untuk Dispatch Approval wajib dipilih dari: Done, Pending, Reschedule, atau Cancel."
+      };
+    }
+    if (!resolvedWoAgentStatus) {
+      if (preservedReportStatus === "PENDING") resolvedWoAgentStatus = "Pending";
+      else if (preservedReportStatus === "RESCHEDULE") resolvedWoAgentStatus = "Reschedule";
+      else if (preservedReportStatus === "CANCEL") resolvedWoAgentStatus = "Cancel";
+      else resolvedWoAgentStatus = "Done";
+    }
+    const dispatchApprovalLabel = getDispatchApprovalOutcomeLabel(resolvedWoAgentStatus);
+    const previousStatus = currentApproval;
+    const newStatus = "APPROVED";
+    const updatedReports = existingReports.map(
+      (p, idx) => idx === 0 ? {
+        ...p,
         approvalStatus: "APPROVED",
         dispatchApprovalStatus: dispatchApprovalLabel,
-        woAgentStatus: resolvedWoAgentStatus,
         ticketResult: "Closed",
+        finalWoStatus: resolvedWoAgentStatus,
+        approvedAt: now,
+        approvedBy: user.name,
+        approvedById: user.id,
         approvalNotes: remarks,
-        remarksSource: resolvedRemarksSource,
-        reusedExistingRemarks,
-        ...resolvedReferencedHistoryId ? { referencedHistoryId: resolvedReferencedHistoryId } : {},
-        reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
-        reportVersionNumber: existingReports.length || 1,
         actionType: "APPROVED",
         previousStatus,
         newStatus,
         actorUserId: user.id,
         actorUsername: user.username,
         actorRole: user.role
-      };
-      const effectiveRemarksAgent = options2?.remarksAgentInput !== void 0 ? options2.remarksAgentInput : ticket.remarksAgent;
-      const approvalUpdates = {
-        approvalStatus: "APPROVED",
-        dispatchApprovalStatus: dispatchApprovalLabel,
-        ticketResult: "Closed",
-        approvalNotes: remarks,
-        approvedAt: now,
-        approvedBy: user.name,
-        approvedById: user.id,
-        approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
-        ...effectiveRemarksAgent !== void 0 ? { remarksAgent: effectiveRemarksAgent } : {},
-        progressReports: updatedReports,
-        reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
-        statusWOAgent: resolvedWoAgentStatus,
-        closedAt: now,
-        closedBy: user.name,
-        closedById: user.id,
-        closeNotes: remarks,
-        technicalReport: ticket.technicalReport ? {
-          ...ticket.technicalReport,
-          verifiedByDispatch: true,
-          verifiedAt: ticket.technicalReport.verifiedAt || now,
-          verifiedBy: ticket.technicalReport.verifiedBy || user.name,
-          verifiedById: ticket.technicalReport.verifiedById || user.id,
-          verificationNotes: ticket.technicalReport.verificationNotes || remarks
-        } : void 0,
-        updatedAt: now,
-        updatedBy: user.name
-      };
-      let updatedTicket = { ...ticket, ...approvalUpdates };
-      if (isSupabaseMode()) {
-        const supaRes = await updateWorkOrderInSupabase(ticket.id, approvalUpdates);
-        if (!supaRes.success && !isLocalJsonModeAllowed()) {
-          return {
-            ok: false,
-            status: 503,
-            code: "DATABASE_UNAVAILABLE",
-            error: supaRes.error?.message || "Gagal menyimpan approval ke Supabase."
-          };
-        }
-        if (supaRes.success && supaRes.data) updatedTicket = supaRes.data;
-        const histRes = await appendProgressReportHistoryToSupabase({
-          id: historyEntryId,
-          ticketId: ticket.id,
-          woNumber: ticket.woNumber,
-          eventType: "DISPATCH_APPROVED",
-          versionNumber: existingReports.length || 1,
-          contractorId: ticket.contractorId,
-          contractorName: ticket.contactorName || ticket.contractorName,
-          area: ticket.area,
-          leaderName: ticket.leaderName,
-          installerId: ticket.installerId,
-          installerName: ticket.installerName || latestReport.installerName || "-",
-          reportStatus: preservedReportStatus !== "NONE" ? preservedReportStatus : "COMPLETE",
-          reasonReport: ticket.reasonReportLabel || latestReport.reasonReport,
-          rootcause: ticket.rootcauseLabel || latestReport.rootCause,
-          remarks: latestReport.remarksReport || ticket.remarksWOInstaller || "-",
-          reportSubmittedAt: latestReport.timestamp || ticket.updatedAt || now,
-          reportSubmittedBy: latestReport.submittedBy || ticket.installerName || "-",
-          reportSubmittedById: latestReport.submittedById,
-          approvalStatus: "APPROVED",
-          approvalDecisionAt: now,
-          dispatchApproverId: user.id,
-          dispatchApproverName: user.name,
-          approvalNotes: remarks,
-          finalWoStatus: resolvedWoAgentStatus,
-          isCheckOutTriggered: Boolean(ticket.checkOutAt),
-          payload: {
-            preservedReportStatus: displayReportStatus,
-            dispatchApprovalStatus: dispatchApprovalLabel,
-            ticketResult: "Closed",
-            actionType: "APPROVED",
-            previousStatus,
-            newStatus,
-            remarks,
-            remarksSource: resolvedRemarksSource,
-            reusedExistingRemarks,
-            ...resolvedReferencedHistoryId ? { referencedHistoryId: resolvedReferencedHistoryId } : {},
-            actorUserId: user.id,
-            actorUsername: user.username,
-            actorName: user.name,
-            actorRole: user.role,
-            timestamp: now
-          }
-        });
-        if (!histRes.persisted && !histRes.skippedSchemaPending) {
-          await updateWorkOrderInSupabase(ticket.id, {
-            approvalStatus: ticket.approvalStatus ?? "BUTUH APPROVAL",
-            dispatchApprovalStatus: ticket.dispatchApprovalStatus ?? null,
-            ticketResult: ticket.ticketResult ?? null,
-            approvalNotes: ticket.approvalNotes ?? null,
-            approvedAt: ticket.approvedAt ?? null,
-            approvedBy: ticket.approvedBy ?? null,
-            approvedById: ticket.approvedById ?? null,
-            approvalHistory: prevApprovalHistory,
-            remarksAgent: ticket.remarksAgent ?? null,
-            progressReports: existingReports,
-            statusWOAgent: ticket.statusWOAgent ?? "In Progress",
-            closedAt: ticket.closedAt ?? null,
-            closedBy: ticket.closedBy ?? null,
-            closedById: ticket.closedById ?? null,
-            closeNotes: ticket.closeNotes ?? null,
-            technicalReport: ticket.technicalReport ?? null,
-            updatedAt: ticket.updatedAt,
-            updatedBy: ticket.updatedBy ?? null
-          });
-          return {
-            ok: false,
-            status: 500,
-            code: "HISTORY_PERSISTENCE_FAILED",
-            error: `Gagal menyimpan histori approval WO ${ticket.woNumber}. Perubahan status dibatalkan agar data tetap konsisten.`
-          };
-        }
+      } : p
+    );
+    const prevApprovalHistory = Array.isArray(ticket.approvalHistory) ? [...ticket.approvalHistory] : [];
+    const historyEntryId = `hist_app_${ticket.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const approvalHistoryEntry = {
+      id: historyEntryId,
+      timestamp: now,
+      approvedBy: user.name,
+      approvedById: user.id,
+      approvalStatus: "APPROVED",
+      dispatchApprovalStatus: dispatchApprovalLabel,
+      woAgentStatus: resolvedWoAgentStatus,
+      ticketResult: "Closed",
+      approvalNotes: remarks,
+      reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
+      reportVersionNumber: existingReports.length || 1,
+      actionType: "APPROVED",
+      previousStatus,
+      newStatus,
+      actorUserId: user.id,
+      actorUsername: user.username,
+      actorRole: user.role
+    };
+    const approvalUpdates = {
+      approvalStatus: "APPROVED",
+      dispatchApprovalStatus: dispatchApprovalLabel,
+      ticketResult: "Closed",
+      approvalNotes: remarks,
+      approvedAt: now,
+      approvedBy: user.name,
+      approvedById: user.id,
+      approvalHistory: [approvalHistoryEntry, ...prevApprovalHistory],
+      ...options2?.remarksAgentInput !== void 0 ? { remarksAgent: options2.remarksAgentInput } : {},
+      progressReports: updatedReports,
+      reportStatusLabel: ticket.reportStatusLabel || displayReportStatus,
+      statusWOAgent: resolvedWoAgentStatus,
+      closedAt: now,
+      closedBy: user.name,
+      closedById: user.id,
+      closeNotes: remarks,
+      technicalReport: ticket.technicalReport ? {
+        ...ticket.technicalReport,
+        verifiedByDispatch: true,
+        verifiedAt: ticket.technicalReport.verifiedAt || now,
+        verifiedBy: ticket.technicalReport.verifiedBy || user.name,
+        verifiedById: ticket.technicalReport.verifiedById || user.id,
+        verificationNotes: ticket.technicalReport.verificationNotes || remarks
+      } : void 0,
+      updatedAt: now,
+      updatedBy: user.name
+    };
+    let updatedTicket = { ...ticket, ...approvalUpdates };
+    if (isSupabaseMode()) {
+      const supaRes = await updateWorkOrderInSupabase(ticket.id, approvalUpdates);
+      if (!supaRes.success && !isLocalJsonModeAllowed()) {
+        return {
+          ok: false,
+          status: 503,
+          code: "DATABASE_UNAVAILABLE",
+          error: supaRes.error?.message || "Gagal menyimpan approval ke Supabase."
+        };
       }
-      syncLocalTicketSnapshot(updatedTicket);
-      broadcastSupabaseChange("work_orders", "UPDATE", updatedTicket, { previousRecord: ticket });
-      broadcastSupabaseChange(
-        "progress_reports",
-        "UPDATE",
-        {
-          ticketId: ticket.id,
-          woNumber: ticket.woNumber,
-          approvalStatus: "APPROVED",
+      if (supaRes.success && supaRes.data) updatedTicket = supaRes.data;
+      const histRes = await appendProgressReportHistoryToSupabase({
+        id: historyEntryId,
+        ticketId: ticket.id,
+        woNumber: ticket.woNumber,
+        eventType: "DISPATCH_APPROVED",
+        versionNumber: existingReports.length || 1,
+        contractorId: ticket.contractorId,
+        contractorName: ticket.contactorName || ticket.contractorName,
+        area: ticket.area,
+        leaderName: ticket.leaderName,
+        installerId: ticket.installerId,
+        installerName: ticket.installerName || latestReport.installerName || "-",
+        reportStatus: preservedReportStatus !== "NONE" ? preservedReportStatus : "COMPLETE",
+        reasonReport: ticket.reasonReportLabel || latestReport.reasonReport,
+        rootcause: ticket.rootcauseLabel || latestReport.rootCause,
+        remarks: latestReport.remarksReport || ticket.remarksWOInstaller || "-",
+        reportSubmittedAt: latestReport.timestamp || ticket.updatedAt || now,
+        reportSubmittedBy: latestReport.submittedBy || ticket.installerName || "-",
+        reportSubmittedById: latestReport.submittedById,
+        approvalStatus: "APPROVED",
+        approvalDecisionAt: now,
+        dispatchApproverId: user.id,
+        dispatchApproverName: user.name,
+        approvalNotes: remarks,
+        finalWoStatus: resolvedWoAgentStatus,
+        isCheckOutTriggered: Boolean(ticket.checkOutAt),
+        payload: {
+          preservedReportStatus: displayReportStatus,
           dispatchApprovalStatus: dispatchApprovalLabel,
-          statusWOAgent: resolvedWoAgentStatus,
-          ticketResult: "Closed"
-        },
-        { scopeTicket: updatedTicket }
-      );
-      await logServerAuditAsync(
-        "Dispatch Approval & Ticket Closed",
-        "work_order",
-        ticket.woNumber,
-        `User ${user.name} (${user.username} / ${user.role}) menyetujui WO ${ticket.woNumber}: ${dispatchApprovalLabel} (WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed). Remarks [${resolvedRemarksSource}]: "${remarks}"`,
-        user,
-        { level: "critical" }
-      );
-      return {
-        ok: true,
-        ticket: updatedTicket,
-        historyEntryId,
-        message: `${dispatchApprovalLabel} tersimpan untuk WO ${ticket.woNumber}. Status WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed.`
-      };
-    } finally {
-      approveInFlightTicketIds.delete(cleanId);
-      if (resolvedTicketId && resolvedTicketId !== cleanId) {
-        approveInFlightTicketIds.delete(resolvedTicketId);
+          ticketResult: "Closed",
+          actionType: "APPROVED",
+          previousStatus,
+          newStatus,
+          remarks,
+          actorUserId: user.id,
+          actorUsername: user.username,
+          actorName: user.name,
+          actorRole: user.role,
+          timestamp: now
+        }
+      });
+      if (!histRes.persisted && !histRes.skippedSchemaPending) {
+        await updateWorkOrderInSupabase(ticket.id, {
+          approvalStatus: ticket.approvalStatus ?? "BUTUH APPROVAL",
+          dispatchApprovalStatus: ticket.dispatchApprovalStatus ?? null,
+          ticketResult: ticket.ticketResult ?? null,
+          approvalNotes: ticket.approvalNotes ?? null,
+          approvedAt: ticket.approvedAt ?? null,
+          approvedBy: ticket.approvedBy ?? null,
+          approvedById: ticket.approvedById ?? null,
+          approvalHistory: prevApprovalHistory,
+          remarksAgent: ticket.remarksAgent ?? null,
+          progressReports: existingReports,
+          statusWOAgent: ticket.statusWOAgent ?? "In Progress",
+          closedAt: ticket.closedAt ?? null,
+          closedBy: ticket.closedBy ?? null,
+          closedById: ticket.closedById ?? null,
+          closeNotes: ticket.closeNotes ?? null,
+          technicalReport: ticket.technicalReport ?? null,
+          updatedAt: ticket.updatedAt,
+          updatedBy: ticket.updatedBy ?? null
+        });
+        return {
+          ok: false,
+          status: 500,
+          code: "HISTORY_PERSISTENCE_FAILED",
+          error: `Gagal menyimpan histori approval WO ${ticket.woNumber}. Perubahan status dibatalkan agar data tetap konsisten.`
+        };
       }
     }
+    syncLocalTicketSnapshot(updatedTicket);
+    broadcastSupabaseChange("work_orders", "UPDATE", updatedTicket, { previousRecord: ticket });
+    broadcastSupabaseChange(
+      "progress_reports",
+      "UPDATE",
+      {
+        ticketId: ticket.id,
+        woNumber: ticket.woNumber,
+        approvalStatus: "APPROVED",
+        dispatchApprovalStatus: dispatchApprovalLabel,
+        statusWOAgent: resolvedWoAgentStatus,
+        ticketResult: "Closed"
+      },
+      { scopeTicket: updatedTicket }
+    );
+    await logServerAuditAsync(
+      "Dispatch Approval & Ticket Closed",
+      "work_order",
+      ticket.woNumber,
+      `User ${user.name} (${user.username} / ${user.role}) menyetujui WO ${ticket.woNumber}: ${dispatchApprovalLabel} (WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed). Remarks: "${remarks}"`,
+      user,
+      { level: "critical" }
+    );
+    return {
+      ok: true,
+      ticket: updatedTicket,
+      historyEntryId,
+      message: `${dispatchApprovalLabel} tersimpan untuk WO ${ticket.woNumber}. Status WO Agent: ${resolvedWoAgentStatus}, Ticket Result: Closed.`
+    };
   };
   const executeSingleRevisionWorkOrder = async (rawTicketId, user, remarks) => {
     const cleanId = String(rawTicketId || "").trim();
@@ -37857,7 +35280,7 @@ async function createExpressApp(options) {
       });
     }
     const rawWoAgentStatus = req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
-    const remarksAgentInput = typeof req.body?.remarksAgent === "string" && req.body.remarksAgent.trim() !== "" ? req.body.remarksAgent.trim() : void 0;
+    const remarksAgentInput = typeof req.body?.remarksAgent === "string" ? req.body.remarksAgent.trim() : remarksCheck.trimmed;
     const updatedTickets = [];
     const results = [];
     const errors = [];
@@ -37904,26 +35327,19 @@ async function createExpressApp(options) {
         error: "Akses Ditolak: Hanya role Dispatch atau Super Admin yang berwenang menyetujui laporan teknisi."
       });
     }
-    let remarksToUse = null;
-    if (hasExplicitRemarksInBody(req.body)) {
-      const remarksCheck = extractMandatoryRemarksFromBody(req.body);
-      if (!remarksCheck.valid) {
-        return res.status(400).json({
-          success: false,
-          code: "MANDATORY_REMARKS_REQUIRED",
-          error: remarksCheck.error
-        });
-      }
-      remarksToUse = remarksCheck.trimmed;
+    const remarksCheck = extractMandatoryRemarksFromBody(req.body);
+    if (!remarksCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        code: "MANDATORY_REMARKS_REQUIRED",
+        error: remarksCheck.error
+      });
     }
-    const remarksAgentInput = typeof req.body?.remarksAgent === "string" && req.body.remarksAgent.trim() !== "" ? req.body.remarksAgent.trim() : void 0;
+    const remarksAgentInput = typeof req.body?.remarksAgent === "string" ? req.body.remarksAgent.trim() : remarksCheck.trimmed;
     const rawWoAgentStatus = req.body?.woAgentStatus ?? req.body?.statusWOAgent ?? req.body?.wo_agent_status;
-    const result = await executeSingleApproveWorkOrder(req.params.id, user, remarksToUse, {
+    const result = await executeSingleApproveWorkOrder(req.params.id, user, remarksCheck.trimmed, {
       rawWoAgentStatus,
-      remarksAgentInput,
-      remarksSource: typeof req.body?.remarksSource === "string" ? req.body.remarksSource : void 0,
-      referencedHistoryId: typeof req.body?.referencedHistoryId === "string" ? req.body.referencedHistoryId : void 0,
-      reusedExistingRemarks: req.body?.reusedExistingRemarks === true
+      remarksAgentInput
     });
     if (result.ok === false) {
       return res.status(result.status).json({
@@ -39750,21 +37166,7 @@ async function createExpressApp(options) {
     }
     return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
   });
-  app.get("/api/users", requireAuth, async (req, res) => {
-    const actor = req.user;
-    const applyUserListRbacScope = (list) => {
-      if (actor.role === "leader") {
-        return list.filter((u) => {
-          if (u.id === actor.id) return true;
-          if (String(u.role || "").trim().toLowerCase() !== "installer") return false;
-          return isLeaderAllowedToManageInstaller(actor, u);
-        });
-      }
-      if (actor.role === "installer") {
-        return list.filter((u) => u.id === actor.id);
-      }
-      return list;
-    };
+  app.get("/api/users", requireAuth, async (_req, res) => {
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({ success: false, error: "Supabase belum dikonfigurasi pada mode produksi.", code: "SUPABASE_NOT_CONFIGURED" });
     }
@@ -39772,8 +37174,7 @@ async function createExpressApp(options) {
       try {
         const result = await getUsersFromSupabase(false);
         if (result.success && result.data) {
-          const scoped = applyUserListRbacScope(result.data.filter((u) => !u.isDeleted));
-          const safe = scoped.map((u) => sanitizeServerUserForClient(u));
+          const safe = result.data.filter((u) => !u.isDeleted).map((u) => sanitizeServerUserForClient(u));
           return res.json({ success: true, users: safe });
         } else if (!isLocalJsonModeAllowed()) {
           const status = result.error?.isUnavailable ? 503 : 500;
@@ -39786,14 +37187,13 @@ async function createExpressApp(options) {
       }
     }
     if (isLocalJsonModeAllowed()) {
-      const scoped = applyUserListRbacScope(db.users.filter((u) => !u.isDeleted));
-      const activeUsers = scoped.map((u) => sanitizeServerUserForClient(u));
+      const activeUsers = db.users.filter((u) => !u.isDeleted).map((u) => sanitizeServerUserForClient(u));
       return res.json({ success: true, users: activeUsers });
     }
     return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
   });
   app.post("/api/users", requireAuth, async (req, res) => {
-    const { name, username, email, phone, role, contractor, contractorId, area } = req.body || {};
+    const { name, username, email, phone, role, contractor, contractorId, area } = req.body;
     if (!name || !username || !role) {
       return res.status(400).json({ error: "Nama, username, dan role akun wajib diisi." });
     }
@@ -39807,104 +37207,11 @@ async function createExpressApp(options) {
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({ success: false, error: "Supabase belum dikonfigurasi pada mode produksi.", code: "SUPABASE_NOT_CONFIGURED" });
     }
-    if (req.user.role === "super_admin") {
-      if (role === "installer") {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_INSTALLER_CREATION",
-          "rbac",
-          "installer",
-          `Ditolak: Super Admin ${req.user.name} mencoba mendaftarkan Installer (@${username}) via /api/users.`,
-          req.user,
-          { level: "critical" }
-        );
-        return res.status(403).json({
-          success: false,
-          error: "Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer. Pendaftaran Installer merupakan kewenangan Leader melalui Management Installer.",
-          code: "INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN"
-        });
+    if (req.user.role !== "super_admin") {
+      if (req.user.role === "leader" && role === "installer") {
+      } else {
+        return res.status(403).json({ error: "Akses Ditolak: Anda tidak memiliki wewenang untuk membuat akun ini." });
       }
-    } else if (req.user.role === "leader") {
-      if (role !== "installer") {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_STAFF_CREATION",
-          "rbac",
-          String(role),
-          `Ditolak: Leader ${req.user.name} mencoba membuat akun non-Installer (${role}).`,
-          req.user,
-          { level: "critical" }
-        );
-        return res.status(403).json({
-          success: false,
-          error: "Akses Ditolak: Leader hanya berwenang mendaftarkan akun dengan role Installer.",
-          code: "LEADER_ONLY_INSTALLER_CREATION"
-        });
-      }
-    } else {
-      await logServerAuditAsync(
-        "ACCESS_DENIED_ACCOUNT_CREATION",
-        "rbac",
-        req.originalUrl,
-        `Ditolak: ${req.user.name} (${req.user.role}) mencoba membuat akun ${username}.`,
-        req.user,
-        { level: "critical" }
-      );
-      return res.status(403).json({ error: "Akses Ditolak: Anda tidak memiliki wewenang untuk membuat akun ini." });
-    }
-    let assignedContractor = contractor ? String(contractor).trim() : void 0;
-    let assignedContractorId = contractorId ? String(contractorId).trim() : void 0;
-    let assignedArea = area ? String(area).trim() : void 0;
-    if (req.user.role === "leader") {
-      const leaderContractor = String(req.user.contractor || "").trim();
-      const leaderContractorId = String(resolveUserContractorId(req.user) || req.user.contractorId || "").trim();
-      const leaderArea = String(req.user.area || "").trim();
-      if (!leaderContractor && !leaderContractorId) {
-        return res.status(403).json({
-          success: false,
-          error: "Akses Ditolak: Akun Leader Anda belum terikat dengan kontraktor operasional.",
-          code: "LEADER_SCOPE_MISSING"
-        });
-      }
-      if (contractor && String(contractor).trim() || contractorId && String(contractorId).trim()) {
-        const matchesLeaderCtr = doesContractorScopeMatch({
-          userContractorId: leaderContractorId,
-          userContractorName: leaderContractor,
-          targetContractorId: contractorId,
-          targetContractorName: contractor
-        });
-        if (!matchesLeaderCtr) {
-          await logServerAuditAsync(
-            "ACCESS_DENIED_CROSS_CONTRACTOR_INSTALLER",
-            "rbac",
-            String(contractor || contractorId),
-            `Ditolak: Leader ${req.user.name} mencoba mendaftarkan Installer di luar kontraktor (${contractor || contractorId}).`,
-            req.user,
-            { level: "critical" }
-          );
-          return res.status(403).json({
-            success: false,
-            error: "Akses Ditolak: Leader hanya dapat mendaftarkan Installer untuk kontraktor yang menjadi kewenangannya.",
-            code: "FORBIDDEN_SCOPE"
-          });
-        }
-      }
-      if (leaderArea && area && String(area).trim() && !isAreaMatch(String(area).trim(), leaderArea)) {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_CROSS_AREA_INSTALLER",
-          "rbac",
-          String(area),
-          `Ditolak: Leader ${req.user.name} mencoba mendaftarkan Installer di luar area (${area}).`,
-          req.user,
-          { level: "critical" }
-        );
-        return res.status(403).json({
-          success: false,
-          error: `Akses Ditolak: Area "${area}" berada di luar cakupan area Leader (${leaderArea}).`,
-          code: "FORBIDDEN_SCOPE"
-        });
-      }
-      assignedContractor = leaderContractor || leaderContractorId;
-      assignedContractorId = leaderContractorId || void 0;
-      assignedArea = leaderArea || (area ? String(area).trim() : void 0);
     }
     const cleanName = String(name).trim().replace(/\s+/g, " ");
     const cleanUsername = String(username).trim().toLowerCase().replace(/\s+/g, "");
@@ -39937,6 +37244,9 @@ async function createExpressApp(options) {
       resetTokenExpiresAt = tokenPair.expiresAt;
       resetTokenIssuedAt = tokenPair.issuedAt;
     }
+    const assignedContractor = req.user.role === "leader" ? req.user.contractor || contractor : contractor;
+    const assignedArea = req.user.role === "leader" ? req.user.area || area : area;
+    const assignedContractorId = req.user.role === "leader" ? req.user.contractorId || contractorId : contractorId;
     const newUser = {
       id: "u-" + Date.now(),
       name: cleanName,
@@ -39947,7 +37257,7 @@ async function createExpressApp(options) {
       contractor: assignedContractor,
       contractorId: assignedContractorId,
       area: assignedArea,
-      active: req.body?.active !== void 0 ? Boolean(req.body.active) : true,
+      active: true,
       passwordHash: initialHash,
       mustChangePassword: true,
       sessionVersion: 1,
@@ -39957,10 +37267,15 @@ async function createExpressApp(options) {
     if (isSupabaseMode()) {
       const supaUsersRes = await getUsersFromSupabase(true);
       if (supaUsersRes.success && supaUsersRes.data) {
-        const dup = findDuplicateUserRecord(supaUsersRes.data, { cleanName, cleanUsername, cleanEmail });
-        if (dup) {
+        const nameExists = supaUsersRes.data.some(
+          (u) => !u.isDeleted && u.name.trim().replace(/\s+/g, " ").toLowerCase() === cleanName.toLowerCase()
+        );
+        const usernameExists = supaUsersRes.data.some(
+          (u) => !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername
+        );
+        if (nameExists || usernameExists) {
           return res.status(409).json({
-            error: "AKUN SUDAH TERDAFTAR \u2013 Nama, username, atau email sudah digunakan.",
+            error: "AKUN SUDAH TERDAFTAR \u2013 Nama atau username sudah digunakan.",
             code: "ACCOUNT_ALREADY_EXISTS"
           });
         }
@@ -39985,10 +37300,15 @@ async function createExpressApp(options) {
       }
     }
     if (isLocalJsonModeAllowed()) {
-      const dup = findDuplicateUserRecord(db.users, { cleanName, cleanUsername, cleanEmail });
-      if (dup) {
+      const nameExists = db.users.some(
+        (u) => !u.isDeleted && u.name.trim().replace(/\s+/g, " ").toLowerCase() === cleanName.toLowerCase()
+      );
+      const usernameExists = db.users.some(
+        (u) => !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername
+      );
+      if (nameExists || usernameExists) {
         return res.status(409).json({
-          error: "AKUN SUDAH TERDAFTAR \u2013 Nama, username, atau email sudah digunakan.",
+          error: "AKUN SUDAH TERDAFTAR \u2013 Nama atau username sudah digunakan.",
           code: "ACCOUNT_ALREADY_EXISTS"
         });
       }
@@ -40006,7 +37326,7 @@ async function createExpressApp(options) {
   });
   app.put("/api/users/:id", requireAuth, async (req, res) => {
     const { id } = req.params;
-    const { name, username, email, phone, role, contractor, contractorId, area, active } = req.body || {};
+    const { name, username, email, phone, role, contractor, area, active } = req.body;
     if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
       return res.status(503).json({ success: false, error: "Supabase belum dikonfigurasi pada mode produksi.", code: "SUPABASE_NOT_CONFIGURED" });
     }
@@ -40027,16 +37347,8 @@ async function createExpressApp(options) {
       return res.status(404).json({ error: "Pengguna tidak ditemukan." });
     }
     const isSuperAdmin = req.user.role === "super_admin";
-    const isLeaderManagingOwnInstaller = req.user.role === "leader" && String(user.role || "").trim().toLowerCase() === "installer" && isLeaderAllowedToManageInstaller(req.user, user);
+    const isLeaderManagingOwnInstaller = req.user.role === "leader" && user.role === "installer" && user.contractor === req.user.contractor;
     if (!isSuperAdmin && !isLeaderManagingOwnInstaller) {
-      await logServerAuditAsync(
-        "ACCESS_DENIED_USER_UPDATE",
-        "rbac",
-        id,
-        `Ditolak: ${req.user.name} (${req.user.role}) mencoba mengubah akun ${user.username}.`,
-        req.user,
-        { targetUserId: id, level: "critical" }
-      );
       return res.status(403).json({ error: "Akses Ditolak: Anda tidak memiliki izin untuk mengedit akun ini." });
     }
     if (role !== void 0 && role !== "" && !VALID_SYSTEM_ROLES.includes(role)) {
@@ -40046,56 +37358,62 @@ async function createExpressApp(options) {
         code: "INVALID_ROLE"
       });
     }
-    if (!isSuperAdmin) {
-      if (role !== void 0 && role !== "" && role !== "installer") {
-        return res.status(403).json({ success: false, error: "Akses Ditolak: Leader tidak dapat mengubah role Installer.", code: "FORBIDDEN_ROLE" });
-      }
-      if ((contractor !== void 0 || contractorId !== void 0) && !doesContractorScopeMatch({
-        userContractorId: req.user.contractorId,
-        userContractorName: req.user.contractor,
-        targetContractorId: contractorId,
-        targetContractorName: contractor
-      })) {
-        return res.status(403).json({ success: false, error: "Akses Ditolak: Leader tidak dapat memindahkan Installer ke kontraktor lain.", code: "FORBIDDEN_SCOPE" });
-      }
-      if (area !== void 0 && req.user.area && String(area).trim() && !isAreaMatch(String(area).trim(), req.user.area)) {
-        return res.status(403).json({ success: false, error: `Akses Ditolak: Area "${area}" di luar cakupan area Leader (${req.user.area}).`, code: "FORBIDDEN_SCOPE" });
-      }
-    } else if (role === "installer" && user.role !== "installer") {
-      return res.status(403).json({
-        success: false,
-        error: "Akses Ditolak: Perubahan role menjadi Installer hanya dapat didaftarkan oleh Leader melalui Management Installer.",
-        code: "INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN"
-      });
-    }
     const updates = {};
-    const cleanName = name ? String(name).trim().replace(/\s+/g, " ") : void 0;
-    const cleanUsername = username ? String(username).trim().toLowerCase().replace(/\s+/g, "") : void 0;
-    const cleanEmail = email !== void 0 && email !== "" ? String(email).trim().toLowerCase() : void 0;
-    if (cleanName || cleanUsername || cleanEmail) {
-      let existingUsers = isLocalJsonModeAllowed() ? db.users : [];
+    if (name) {
+      const cleanName = String(name).trim().replace(/\s+/g, " ");
       if (isSupabaseMode()) {
         const allUsers = await getUsersFromSupabase(true);
-        if (allUsers.success && allUsers.data) existingUsers = allUsers.data;
+        if (allUsers.success && allUsers.data) {
+          const nameExists = allUsers.data.some(
+            (u) => u.id !== id && !u.isDeleted && u.name.trim().replace(/\s+/g, " ").toLowerCase() === cleanName.toLowerCase()
+          );
+          if (nameExists) {
+            return res.status(409).json({
+              error: "AKUN SUDAH TERDAFTAR \u2013 Nama atau username sudah digunakan.",
+              code: "ACCOUNT_ALREADY_EXISTS"
+            });
+          }
+        }
+      } else if (isLocalJsonModeAllowed()) {
+        const nameExists = db.users.some(
+          (u) => u.id !== id && !u.isDeleted && u.name.trim().replace(/\s+/g, " ").toLowerCase() === cleanName.toLowerCase()
+        );
+        if (nameExists) {
+          return res.status(409).json({
+            error: "AKUN SUDAH TERDAFTAR \u2013 Nama atau username sudah digunakan.",
+            code: "ACCOUNT_ALREADY_EXISTS"
+          });
+        }
       }
-      const dup = findDuplicateUserRecord(existingUsers, {
-        excludeId: id,
-        cleanName,
-        cleanUsername,
-        cleanEmail
-      });
-      if (dup) {
-        return res.status(409).json({
-          error: "AKUN SUDAH TERDAFTAR \u2013 Nama, username, atau email sudah digunakan.",
-          code: "ACCOUNT_ALREADY_EXISTS"
-        });
-      }
-    }
-    if (cleanName) {
       user.name = cleanName;
       updates.name = cleanName;
     }
-    if (cleanUsername) {
+    if (username) {
+      const cleanUsername = String(username).trim().toLowerCase().replace(/\s+/g, "");
+      if (isSupabaseMode()) {
+        const allUsers = await getUsersFromSupabase(true);
+        if (allUsers.success && allUsers.data) {
+          const usernameExists = allUsers.data.some(
+            (u) => u.id !== id && !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername
+          );
+          if (usernameExists) {
+            return res.status(409).json({
+              error: "AKUN SUDAH TERDAFTAR \u2013 Nama atau username sudah digunakan.",
+              code: "ACCOUNT_ALREADY_EXISTS"
+            });
+          }
+        }
+      } else if (isLocalJsonModeAllowed()) {
+        const usernameExists = db.users.some(
+          (u) => u.id !== id && !u.isDeleted && u.username.trim().toLowerCase() === cleanUsername
+        );
+        if (usernameExists) {
+          return res.status(409).json({
+            error: "AKUN SUDAH TERDAFTAR \u2013 Nama atau username sudah digunakan.",
+            code: "ACCOUNT_ALREADY_EXISTS"
+          });
+        }
+      }
       user.username = cleanUsername;
       updates.username = cleanUsername;
     }
@@ -40104,20 +37422,16 @@ async function createExpressApp(options) {
       updates.phone = phone?.trim();
     }
     if (email !== void 0) {
-      user.email = cleanEmail || "";
-      updates.email = cleanEmail || "";
+      user.email = email?.trim();
+      updates.email = email?.trim();
     }
     if (area !== void 0) {
       user.area = area?.trim();
       updates.area = area?.trim();
     }
     if (isSuperAdmin && contractor !== void 0) {
-      const nextCtr = String(contractor || "").trim();
-      if ((user.role === "installer" || user.role === "leader") && !nextCtr) {
-        return res.status(400).json({ success: false, error: "Kontraktor wajib diisi untuk akun Leader atau Installer.", code: "CONTRACTOR_REQUIRED" });
-      }
-      user.contractor = nextCtr || void 0;
-      updates.contractor = nextCtr || void 0;
+      user.contractor = contractor?.trim();
+      updates.contractor = contractor?.trim();
     }
     if (isSuperAdmin && role && role !== user.role) {
       if (user.role === "super_admin") {
@@ -40587,27 +37901,27 @@ async function createExpressApp(options) {
   });
   app.get("/api/admin/backup/download", requireBackupDownloadPermission, async (req, res) => {
     const BACKUP_FILE_NAME = "morajaws_production_firestore_backup.json";
-    const primaryPath = path4.resolve(__dirname, "data", BACKUP_FILE_NAME);
-    const fallbackPath = path4.resolve(__dirname, BACKUP_FILE_NAME);
-    const BACKUP_FILE_PATH = fs4.existsSync(primaryPath) ? primaryPath : fallbackPath;
+    const primaryPath = path3.resolve(__dirname, "data", BACKUP_FILE_NAME);
+    const fallbackPath = path3.resolve(__dirname, BACKUP_FILE_NAME);
+    const BACKUP_FILE_PATH = fs3.existsSync(primaryPath) ? primaryPath : fallbackPath;
     const EXPECTED_BACKUP_SIZE = 1055520;
     const EXPECTED_BACKUP_SHA256 = "c4b0b42c78f634735f1eb361947e641d096e13b9d071d8654fa13bfb5b1ab876";
     try {
-      if (!fs4.existsSync(BACKUP_FILE_PATH)) {
+      if (!fs3.existsSync(BACKUP_FILE_PATH)) {
         return res.status(404).json({
           error: "File backup produksi tidak ditemukan pada server.",
           code: "BACKUP_FILE_NOT_FOUND"
         });
       }
-      const stat = fs4.statSync(BACKUP_FILE_PATH);
+      const stat = fs3.statSync(BACKUP_FILE_PATH);
       if (stat.size !== EXPECTED_BACKUP_SIZE) {
         return res.status(409).json({
           error: `Integritas ukuran file gagal: ${stat.size} bytes (target: ${EXPECTED_BACKUP_SIZE} bytes).`,
           code: "INTEGRITY_SIZE_MISMATCH"
         });
       }
-      const hash = crypto15.createHash("sha256");
-      const fileBuffer = fs4.readFileSync(BACKUP_FILE_PATH);
+      const hash = crypto13.createHash("sha256");
+      const fileBuffer = fs3.readFileSync(BACKUP_FILE_PATH);
       hash.update(fileBuffer);
       const actualHash = hash.digest("hex");
       if (actualHash !== EXPECTED_BACKUP_SHA256) {
@@ -40627,7 +37941,7 @@ async function createExpressApp(options) {
         `User ${req.user.name} (${req.user.role}) mengunduh file backup produksi (${EXPECTED_BACKUP_SIZE} bytes)`,
         req.user
       );
-      const stream = fs4.createReadStream(BACKUP_FILE_PATH);
+      const stream = fs3.createReadStream(BACKUP_FILE_PATH);
       stream.on("error", (streamErr) => {
         console.error("[Backup Download] Stream error:", streamErr);
         if (!res.headersSent) {
@@ -40881,8 +38195,6 @@ async function createExpressApp(options) {
     const hasSheets = Boolean(cfg.spreadsheetId);
     res.json({
       success: true,
-      enabled: Boolean(cfg.enabled),
-      connected: cfg.status === "Connected" || hasSheets && cfg.status !== "Disconnected",
       status: cfg.status || (hasSheets ? "Connected" : "Disconnected"),
       configured: hasSheets,
       projectId: cfg.projectId || process.env.GOOGLE_CLOUD_PROJECT_ID || "clever-gearing-s5wls",
@@ -40896,14 +38208,6 @@ async function createExpressApp(options) {
       lastSyncStatus: cfg.lastSyncStatus,
       lastSyncMessage: cfg.lastSyncMessage || "",
       lastErrorMessage: cfg.lastErrorMessage || "",
-      lastError: cfg.lastErrorMessage || "",
-      config: {
-        spreadsheetId: cfg.spreadsheetId || null,
-        spreadsheetTitle: cfg.spreadsheetTitle || null,
-        spreadsheetUrl: cfg.spreadsheetUrl || null,
-        sheetName: cfg.sheetName || "Work_Orders",
-        destSheetName: cfg.destSheetName || "Work_Orders"
-      },
       recordsCount,
       isSyncing: isSyncInProgress,
       currentJobId: currentSyncJobId
@@ -40917,10 +38221,8 @@ async function createExpressApp(options) {
     const token = accessToken || req.headers["x-google-access-token"] || process.env.GOOGLE_OAUTH_ACCESS_TOKEN;
     if (!targetId) {
       return res.status(400).json({
-        success: false,
         connected: false,
         status: "Disconnected",
-        message: "Spreadsheet ID atau URL spreadsheet wajib diisi.",
         error: "Spreadsheet ID atau URL spreadsheet wajib diisi."
       });
     }
@@ -40952,11 +38254,9 @@ async function createExpressApp(options) {
         }, req.user);
         await logServerAuditAsync("Google Sheets Test Failed", "integration", targetId, `Koneksi Google Sheets gagal (${metaRes.status}): ${friendlyError}`, req.user);
         return res.status(400).json({
-          success: false,
           connected: false,
           status: "Disconnected",
           latencyMs,
-          message: friendlyError,
           error: friendlyError,
           rawStatus: metaRes.status
         });
@@ -40988,14 +38288,12 @@ async function createExpressApp(options) {
       }, req.user);
       await logServerAuditAsync("Google Sheets Test Succeeded", "integration", targetId, `Koneksi ke Google Sheets "${sheetTitle}" [${targetSheet}] berhasil (${latencyMs}ms)`, req.user);
       return res.json({
-        success: true,
         connected: true,
         status: "Connected",
         latencyMs,
         spreadsheetId: targetId,
         spreadsheetTitle: sheetTitle,
         sheetName: targetSheet,
-        sheets: availableTabs,
         availableTabs,
         headers: detectedHeaders,
         message: `Koneksi ke spreadsheet "${sheetTitle}" berhasil diverifikasi (${latencyMs}ms). Ditemukan ${availableTabs.length} tab.`
@@ -41009,11 +38307,9 @@ async function createExpressApp(options) {
         lastErrorMessage: msg
       }, req.user);
       return res.status(500).json({
-        success: false,
         connected: false,
         status: "Disconnected",
         latencyMs,
-        message: msg,
         error: msg
       });
     }
@@ -41824,7 +39120,7 @@ async function createExpressApp(options) {
     }
     res.setHeader("Content-Type", downloadResult.mimeType || "application/octet-stream");
     res.setHeader("Content-Length", downloadResult.sizeBytes || downloadResult.data.length);
-    const safeFileName = path4.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "file";
+    const safeFileName = path3.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "file";
     res.setHeader("Content-Disposition", `inline; filename="${safeFileName}"`);
     res.send(downloadResult.data);
   });
@@ -42314,7 +39610,7 @@ async function createExpressApp(options) {
     }
     res.setHeader("Content-Type", result.mimeType || "application/octet-stream");
     res.setHeader("Content-Length", result.sizeBytes || result.data.length);
-    const safeFileName = path4.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "file";
+    const safeFileName = path3.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "file";
     res.setHeader("Content-Disposition", `inline; filename="${safeFileName}"`);
     res.send(result.data);
   });
@@ -43836,14 +41132,6 @@ async function createExpressApp(options) {
       const user = req.user;
       const body = req.body || {};
       if (user.role !== "super_admin" && user.role !== "leader") {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_USER_CREATION",
-          "rbac",
-          req.originalUrl,
-          `Ditolak: ${user.name} (${user.role}) mencoba membuat user via /api/supabase/users.`,
-          user,
-          { level: "critical" }
-        );
         return res.status(403).json({
           success: false,
           error: { code: "FORBIDDEN_ROLE", message: "Akses Ditolak: Hanya Super Admin dan Leader yang dapat membuat akun pengguna." }
@@ -43855,123 +41143,13 @@ async function createExpressApp(options) {
           error: { code: "INVALID_INPUT", message: "Nama, username, dan role wajib diisi." }
         });
       }
-      if (user.role === "super_admin") {
-        const reqRole = String(body.role || "").trim();
-        if (reqRole === "installer") {
-          await logServerAuditAsync(
-            "ACCESS_DENIED_INSTALLER_CREATION",
-            "rbac",
-            "installer",
-            `Ditolak: Super Admin ${user.name} mencoba mendaftarkan Installer (@${body.username}) via /api/supabase/users.`,
-            user,
-            { level: "critical" }
-          );
-          return res.status(403).json({
-            success: false,
-            error: {
-              code: "INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN",
-              message: "Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer. Pendaftaran Installer dilakukan oleh Leader melalui Management Installer."
-            }
-          });
-        }
-        if (!["super_admin", "dispatch", "leader"].includes(reqRole)) {
-          return res.status(400).json({
-            success: false,
-            error: { code: "INVALID_ROLE", message: "Role tidak valid untuk pendaftaran akun non-Installer." }
-          });
-        }
-      }
-      if (user.role === "leader" && body.role && String(body.role).trim() !== "installer") {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_STAFF_CREATION",
-          "rbac",
-          String(body.role),
-          `Ditolak: Leader ${user.name} mencoba membuat akun non-Installer (${body.role}) via /api/supabase/users.`,
-          user,
-          { level: "critical" }
-        );
-        return res.status(403).json({
-          success: false,
-          error: { code: "LEADER_ONLY_INSTALLER_CREATION", message: "Akses Ditolak: Leader hanya dapat mendaftarkan akun dengan role Installer." }
-        });
-      }
-      const assignedRole = user.role === "leader" ? "installer" : String(body.role).trim();
-      let assignedContractor = body.contractor ? String(body.contractor).trim() : "";
-      let assignedContractorId = body.contractorId ? String(body.contractorId).trim() : "";
-      let assignedArea = body.area ? String(body.area).trim() : "";
-      if (user.role === "leader") {
-        const leaderContractor = String(user.contractor || "").trim();
-        const leaderContractorId = String(resolveUserContractorId(user) || user.contractorId || "").trim();
-        const leaderArea = String(user.area || "").trim();
-        if (!leaderContractor && !leaderContractorId) {
-          return res.status(403).json({
-            success: false,
-            error: { code: "LEADER_SCOPE_MISSING", message: "Akses Ditolak: Akun Leader belum terikat dengan kontraktor operasional." }
-          });
-        }
-        if (body.contractor && String(body.contractor).trim() || body.contractorId && String(body.contractorId).trim()) {
-          const matchesCtr = doesContractorScopeMatch({
-            userContractorId: leaderContractorId,
-            userContractorName: leaderContractor,
-            targetContractorId: body.contractorId,
-            targetContractorName: body.contractor
-          });
-          if (!matchesCtr) {
-            await logServerAuditAsync(
-              "ACCESS_DENIED_CROSS_CONTRACTOR_INSTALLER",
-              "rbac",
-              String(body.contractor || body.contractorId),
-              `Ditolak: Leader ${user.name} mencoba mendaftarkan Installer di luar kontraktor (${body.contractor || body.contractorId}).`,
-              user,
-              { level: "critical" }
-            );
-            return res.status(403).json({
-              success: false,
-              error: { code: "FORBIDDEN_SCOPE", message: "Akses Ditolak: Leader hanya dapat mendaftarkan Installer untuk kontraktor yang menjadi kewenangannya." }
-            });
-          }
-        }
-        if (leaderArea && body.area && String(body.area).trim() && !isAreaMatch(String(body.area).trim(), leaderArea)) {
-          await logServerAuditAsync(
-            "ACCESS_DENIED_CROSS_AREA_INSTALLER",
-            "rbac",
-            String(body.area),
-            `Ditolak: Leader ${user.name} mencoba mendaftarkan Installer di luar area (${body.area}).`,
-            user,
-            { level: "critical" }
-          );
-          return res.status(403).json({
-            success: false,
-            error: { code: "FORBIDDEN_SCOPE", message: `Akses Ditolak: Area "${body.area}" di luar cakupan area Leader (${leaderArea}).` }
-          });
-        }
-        assignedContractor = leaderContractor || leaderContractorId;
-        assignedContractorId = leaderContractorId;
-        assignedArea = leaderArea || (body.area ? String(body.area).trim() : "");
-      }
-      const cleanName = String(body.name).trim().replace(/\s+/g, " ");
-      const cleanUsername = String(body.username).trim().toLowerCase().replace(/\s+/g, "");
+      const assignedRole = user.role === "leader" ? "installer" : body.role || "installer";
+      const assignedContractor = user.role === "leader" ? user.contractor || "" : body.contractor || "";
+      const assignedContractorId = user.role === "leader" ? resolveUserContractorId(user) || user.contractorId || "" : body.contractorId || body.contractor || "";
+      const assignedArea = user.role === "leader" ? user.area || body.area || "" : body.area || "";
+      const cleanName = String(body.name).trim();
+      const cleanUsername = String(body.username).trim().toLowerCase();
       const cleanEmail = body.email ? String(body.email).trim().toLowerCase() : `${cleanUsername}@morajaws.local`;
-      if (isSupabaseMode()) {
-        const listRes = await getUsersFromSupabase(true);
-        if (listRes.success && Array.isArray(listRes.data)) {
-          const dup = findDuplicateUserRecord(listRes.data, { cleanName, cleanUsername, cleanEmail });
-          if (dup) {
-            return res.status(409).json({
-              success: false,
-              error: { code: "ACCOUNT_ALREADY_EXISTS", message: "AKUN SUDAH TERDAFTAR \u2013 Nama, username, atau email sudah digunakan." }
-            });
-          }
-        }
-      } else if (isLocalJsonModeAllowed()) {
-        const dup = findDuplicateUserRecord(db.users, { cleanName, cleanUsername, cleanEmail });
-        if (dup) {
-          return res.status(409).json({
-            success: false,
-            error: { code: "ACCOUNT_ALREADY_EXISTS", message: "AKUN SUDAH TERDAFTAR \u2013 Nama, username, atau email sudah digunakan." }
-          });
-        }
-      }
       let initialPasswordHash = "";
       let oneTimeResetToken;
       let resetTokenHash = null;
@@ -44003,11 +41181,11 @@ async function createExpressApp(options) {
         name: cleanName,
         username: cleanUsername,
         email: cleanEmail,
-        phone: body.phone ? String(body.phone).trim() : "",
+        phone: body.phone || "",
         role: assignedRole,
-        contractor: assignedContractor || void 0,
-        contractorId: assignedContractorId || void 0,
-        area: assignedArea || void 0,
+        contractor: assignedContractor,
+        contractorId: assignedContractorId,
+        area: assignedArea,
         active: body.active !== false,
         passwordHash: initialPasswordHash,
         mustChangePassword: body.mustChangePassword !== void 0 ? Boolean(body.mustChangePassword) : true,
@@ -44062,54 +41240,21 @@ async function createExpressApp(options) {
       }
       const resultUser = await getUserByIdFromSupabase(id);
       const existingUser = resultUser.success && resultUser.data ? resultUser.data : db.users.find((u) => u.id === id);
-      if (!existingUser || existingUser.isDeleted) {
+      if (!existingUser) {
         return res.status(404).json({
           success: false,
           error: { code: "NOT_FOUND", message: "Pengguna tidak ditemukan." }
         });
       }
       if (user.role === "leader") {
-        if (String(existingUser.role || "").trim().toLowerCase() !== "installer" || !isLeaderAllowedToManageInstaller(user, existingUser)) {
-          await logServerAuditAsync(
-            "ACCESS_DENIED_CROSS_SCOPE_UPDATE",
-            "rbac",
-            id,
-            `Ditolak: Leader ${user.name} mencoba mengubah akun ${existingUser.username} (${existingUser.role}) di luar kewenangan.`,
-            user,
-            { targetUserId: id, level: "critical" }
-          );
+        if (!isLeaderAllowedToManageInstaller(user, existingUser)) {
           return res.status(403).json({
             success: false,
-            error: { code: "FORBIDDEN_SCOPE", message: "Akses Ditolak: Leader hanya dapat mengelola Installer dalam kontraktor dan area yang sama." }
-          });
-        }
-        if (rawBody.role !== void 0 && String(rawBody.role).trim() !== "installer") {
-          return res.status(403).json({
-            success: false,
-            error: { code: "FORBIDDEN_ROLE", message: "Akses Ditolak: Leader tidak diizinkan mengubah role Installer." }
-          });
-        }
-        if (rawBody.contractor !== void 0 && String(rawBody.contractor).trim() !== "" || rawBody.contractorId !== void 0 && String(rawBody.contractorId).trim() !== "") {
-          if (!doesContractorScopeMatch({
-            userContractorId: user.contractorId,
-            userContractorName: user.contractor,
-            targetContractorId: rawBody.contractorId,
-            targetContractorName: rawBody.contractor
-          })) {
-            return res.status(403).json({
-              success: false,
-              error: { code: "FORBIDDEN_SCOPE", message: "Akses Ditolak: Leader tidak dapat memindahkan Installer ke kontraktor lain." }
-            });
-          }
-        }
-        if (rawBody.area !== void 0 && user.area && String(rawBody.area).trim() && !isAreaMatch(String(rawBody.area).trim(), user.area)) {
-          return res.status(403).json({
-            success: false,
-            error: { code: "FORBIDDEN_SCOPE", message: `Akses Ditolak: Area "${rawBody.area}" berada di luar cakupan area Leader (${user.area}).` }
+            error: { code: "FORBIDDEN_SCOPE", message: "Akses Ditolak: Leader hanya dapat mengelola installer dari kontraktor yang sama." }
           });
         }
       }
-      const LEADER_USER_ALLOWED_FIELDS = /* @__PURE__ */ new Set(["name", "username", "phone", "email", "altEmail", "area", "clusterName", "active"]);
+      const LEADER_USER_ALLOWED_FIELDS = /* @__PURE__ */ new Set(["name", "phone", "email", "altEmail", "area", "clusterName", "active"]);
       const ADMIN_USER_ALLOWED_FIELDS = /* @__PURE__ */ new Set([
         "name",
         "username",
@@ -44134,49 +41279,11 @@ async function createExpressApp(options) {
         if (!allowedSet.has(k)) continue;
         updates[k] = v;
       }
-      if (updates.name !== void 0) updates.name = String(updates.name).trim().replace(/\s+/g, " ");
-      if (updates.username !== void 0) updates.username = String(updates.username).trim().toLowerCase().replace(/\s+/g, "");
-      if (updates.email !== void 0) updates.email = updates.email ? String(updates.email).trim().toLowerCase() : "";
       if (updates.role !== void 0) {
         if (!VALID_SYSTEM_ROLES.includes(updates.role)) {
           return res.status(400).json({
             success: false,
             error: { code: "INVALID_ROLE", message: `Role tidak valid. Pilihan role: ${VALID_SYSTEM_ROLES.join(", ")}` }
-          });
-        }
-        if (updates.role === "installer" && existingUser.role !== "installer") {
-          return res.status(403).json({
-            success: false,
-            error: { code: "INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN", message: "Akses Ditolak: Role Installer hanya dapat didaftarkan oleh Leader melalui Management Installer." }
-          });
-        }
-      }
-      if (user.role === "super_admin") {
-        const effRole = updates.role || existingUser.role;
-        const effContractor = updates.contractor !== void 0 ? String(updates.contractor || "").trim() : String(existingUser.contractor || "").trim();
-        if ((effRole === "leader" || effRole === "installer") && !effContractor) {
-          return res.status(400).json({
-            success: false,
-            error: { code: "CONTRACTOR_REQUIRED", message: "Kontraktor wajib diisi untuk akun Leader atau Installer." }
-          });
-        }
-      }
-      if (updates.name || updates.username || updates.email) {
-        let allKnownUsers = isLocalJsonModeAllowed() ? db.users : [];
-        if (isSupabaseMode()) {
-          const allRes = await getUsersFromSupabase(true);
-          if (allRes.success && allRes.data) allKnownUsers = allRes.data;
-        }
-        const dup = findDuplicateUserRecord(allKnownUsers, {
-          excludeId: id,
-          cleanName: updates.name,
-          cleanUsername: updates.username,
-          cleanEmail: updates.email || void 0
-        });
-        if (dup) {
-          return res.status(409).json({
-            success: false,
-            error: { code: "ACCOUNT_ALREADY_EXISTS", message: "AKUN SUDAH TERDAFTAR \u2013 Nama, username, atau email sudah digunakan." }
           });
         }
       }
@@ -44402,500 +41509,6 @@ async function createExpressApp(options) {
       });
     }
   });
-  app.get("/api/installers", requireAuth, async (req, res) => {
-    try {
-      const actor = req.user;
-      if (actor.role !== "super_admin" && actor.role !== "leader") {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_INSTALLER_LIST",
-          "rbac",
-          req.originalUrl,
-          `Ditolak: ${actor.name} (${actor.role}) mencoba mengakses daftar Management Installer.`,
-          actor,
-          { level: "critical" }
-        );
-        return res.status(403).json({
-          success: false,
-          error: "Akses Ditolak: Hanya Super Admin dan Leader yang dapat mengakses Management Installer.",
-          code: "FORBIDDEN_ROLE"
-        });
-      }
-      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
-        return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
-      }
-      let usersList = [];
-      if (isSupabaseMode()) {
-        const listRes = await getUsersFromSupabase(false);
-        if (!listRes.success && !isLocalJsonModeAllowed()) {
-          return res.status(listRes.error?.isUnavailable ? 503 : 500).json({
-            success: false,
-            error: listRes.error?.message || "Gagal memuat data Installer dari Supabase.",
-            code: "DATABASE_UNAVAILABLE"
-          });
-        }
-        usersList = listRes.success && Array.isArray(listRes.data) ? listRes.data : [];
-      } else if (isLocalJsonModeAllowed()) {
-        usersList = db.users;
-      }
-      const installers = usersList.filter((u) => !u.isDeleted && String(u.role || "").trim().toLowerCase() === "installer").filter((u) => actor.role === "super_admin" || isLeaderAllowedToManageInstaller(actor, u)).map((u) => {
-        const safe = sanitizeServerUserForClient(u);
-        return {
-          ...safe,
-          accountStatus: u.active ? u.accountStatus || u.account_status || "active" : "inactive"
-        };
-      });
-      return res.json({
-        success: true,
-        installers,
-        total: installers.length
-      });
-    } catch (err) {
-      return res.status(500).json({
-        success: false,
-        error: err?.message || "Gagal memuat daftar Installer.",
-        code: "INTERNAL_ERROR"
-      });
-    }
-  });
-  app.post("/api/installers", requireAuth, async (req, res) => {
-    try {
-      const actor = req.user;
-      if (actor.role !== "leader") {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_INSTALLER_CREATION",
-          "rbac",
-          "installer",
-          `Ditolak: ${actor.name} (${actor.role}) mencoba mendaftarkan akun Installer melalui /api/installers.`,
-          actor,
-          { level: "critical" }
-        );
-        return res.status(403).json({
-          success: false,
-          error: actor.role === "super_admin" ? "Akses Ditolak: Super Admin tidak dapat mendaftarkan akun Installer baru. Registrasi Installer hanya dapat dilakukan oleh Leader." : "Akses Ditolak: Hanya Leader yang berwenang mendaftarkan akun Installer baru.",
-          code: actor.role === "super_admin" ? "INSTALLER_REGISTRATION_FORBIDDEN_FOR_SUPERADMIN" : "FORBIDDEN_ROLE"
-        });
-      }
-      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
-        return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
-      }
-      const body = req.body || {};
-      if (body.role !== void 0 && body.role !== "" && String(body.role).trim() !== "installer") {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_NON_INSTALLER_CREATION",
-          "rbac",
-          String(body.role),
-          `Ditolak: Leader ${actor.name} mencoba membuat role ${body.role} melalui /api/installers.`,
-          actor,
-          { level: "critical" }
-        );
-        return res.status(403).json({
-          success: false,
-          error: "Akses Ditolak: Management Installer hanya dapat mendaftarkan akun dengan role Installer.",
-          code: "LEADER_ONLY_INSTALLER_CREATION"
-        });
-      }
-      const cleanName = String(body.name || "").trim().replace(/\s+/g, " ");
-      const cleanUsername = String(body.username || "").trim().toLowerCase().replace(/\s+/g, "");
-      const cleanPhone = String(body.phone || "").trim();
-      const cleanEmail = body.email ? String(body.email).trim().toLowerCase() : `${cleanUsername}@installer.morajaws.net`;
-      if (!cleanName || !cleanUsername || !cleanPhone) {
-        return res.status(400).json({
-          success: false,
-          error: "Nama lengkap, username login, dan nomor telepon wajib diisi.",
-          code: "INVALID_INPUT"
-        });
-      }
-      const leaderContractor = String(actor.contractor || "").trim();
-      const leaderContractorId = String(resolveUserContractorId(actor) || actor.contractorId || "").trim();
-      const leaderArea = String(actor.area || "").trim();
-      if (!leaderContractor && !leaderContractorId) {
-        return res.status(403).json({
-          success: false,
-          error: "Akses Ditolak: Akun Leader Anda belum memiliki assignment kontraktor yang valid.",
-          code: "LEADER_SCOPE_MISSING"
-        });
-      }
-      if (body.contractor && String(body.contractor).trim() || body.contractorId && String(body.contractorId).trim()) {
-        const matchesCtr = doesContractorScopeMatch({
-          userContractorId: leaderContractorId,
-          userContractorName: leaderContractor,
-          targetContractorId: body.contractorId,
-          targetContractorName: body.contractor
-        });
-        if (!matchesCtr) {
-          await logServerAuditAsync(
-            "ACCESS_DENIED_CROSS_CONTRACTOR_INSTALLER",
-            "rbac",
-            String(body.contractor || body.contractorId),
-            `Ditolak: Leader ${actor.name} mencoba mendaftarkan Installer di luar kontraktor (${body.contractor || body.contractorId}).`,
-            actor,
-            { level: "critical" }
-          );
-          return res.status(403).json({
-            success: false,
-            error: "Akses Ditolak: Leader tidak dapat mendaftarkan Installer di luar kontraktor yang menjadi kewenangannya.",
-            code: "FORBIDDEN_SCOPE"
-          });
-        }
-      }
-      if (leaderArea && body.area && String(body.area).trim() && !isAreaMatch(String(body.area).trim(), leaderArea)) {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_CROSS_AREA_INSTALLER",
-          "rbac",
-          String(body.area),
-          `Ditolak: Leader ${actor.name} mencoba mendaftarkan Installer di luar area operasional (${body.area}).`,
-          actor,
-          { level: "critical" }
-        );
-        return res.status(403).json({
-          success: false,
-          error: `Akses Ditolak: Area "${body.area}" berada di luar cakupan area Leader (${leaderArea}).`,
-          code: "FORBIDDEN_SCOPE"
-        });
-      }
-      const assignedContractor = leaderContractor || leaderContractorId;
-      const assignedContractorId = leaderContractorId || void 0;
-      const assignedArea = leaderArea || String(body.area || "").trim();
-      if (!assignedArea) {
-        return res.status(400).json({
-          success: false,
-          error: "Area operasional wajib ditentukan sesuai cakupan Leader.",
-          code: "AREA_REQUIRED"
-        });
-      }
-      let allKnownUsers = isLocalJsonModeAllowed() ? db.users : [];
-      if (isSupabaseMode()) {
-        const listRes = await getUsersFromSupabase(true);
-        if (!listRes.success && !isLocalJsonModeAllowed()) {
-          return res.status(listRes.error?.isUnavailable ? 503 : 500).json({
-            success: false,
-            error: listRes.error?.message || "Database Supabase tidak tersedia.",
-            code: "DATABASE_UNAVAILABLE"
-          });
-        }
-        if (listRes.success && Array.isArray(listRes.data)) allKnownUsers = listRes.data;
-      }
-      const dup = findDuplicateUserRecord(allKnownUsers, { cleanName, cleanUsername, cleanEmail });
-      if (dup) {
-        return res.status(409).json({
-          success: false,
-          error: "AKUN SUDAH TERDAFTAR \u2013 Nama, username, atau email sudah digunakan.",
-          code: "ACCOUNT_ALREADY_EXISTS"
-        });
-      }
-      const providedPassword = typeof body.password === "string" && body.password.length > 0 ? body.password : "";
-      let passwordHash = "";
-      let oneTimeResetToken;
-      let resetTokenHash = null;
-      let resetTokenExpiresAt = null;
-      let resetTokenIssuedAt = null;
-      if (providedPassword) {
-        const strength = validatePasswordStrength(providedPassword, {
-          username: cleanUsername,
-          email: cleanEmail,
-          name: cleanName
-        });
-        if (!strength.valid) {
-          return res.status(400).json({
-            success: false,
-            error: strength.error || "Kata sandi awal tidak memenuhi kebijakan keamanan.",
-            code: "WEAK_PASSWORD"
-          });
-        }
-        passwordHash = await hashPasswordWithBcrypt(providedPassword);
-      } else {
-        passwordHash = await generateUniqueCryptographicPlaceholderHash();
-        const tokenPair = generateSingleUseResetTokenPair(24);
-        oneTimeResetToken = tokenPair.rawToken;
-        resetTokenHash = tokenPair.tokenHash;
-        resetTokenExpiresAt = tokenPair.expiresAt;
-        resetTokenIssuedAt = tokenPair.issuedAt;
-      }
-      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
-      const newInstaller = {
-        id: `usr_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`,
-        name: cleanName,
-        username: cleanUsername,
-        email: cleanEmail,
-        phone: cleanPhone,
-        role: "installer",
-        contractor: assignedContractor,
-        contractorId: assignedContractorId,
-        area: assignedArea,
-        active: body.active !== false,
-        passwordHash,
-        mustChangePassword: true,
-        sessionVersion: 1,
-        ...resetTokenHash ? { resetTokenHash, resetTokenExpiresAt, resetTokenIssuedAt, resetTokenUsedAt: null } : {},
-        createdAt: nowIso
-      };
-      if (isSupabaseMode()) {
-        const insRes = await insertUserToSupabase(newInstaller);
-        if (!insRes.success) {
-          return res.status(insRes.error?.isUnavailable ? 503 : 500).json({
-            success: false,
-            error: insRes.error?.message || "Gagal menyimpan akun Installer ke Supabase PostgreSQL.",
-            code: "DB_INSERT_ERROR"
-          });
-        }
-      }
-      if (isLocalJsonModeAllowed()) {
-        db.users.push(newInstaller);
-        saveDatabaseToDisk();
-      }
-      await logServerAuditAsync(
-        "INSTALLER_REGISTERED_BY_LEADER",
-        "users",
-        newInstaller.id,
-        `Leader ${actor.name} mendaftarkan akun Installer baru: ${newInstaller.name} (@${newInstaller.username}) untuk ${assignedContractor} (${assignedArea}).`,
-        actor,
-        { targetUserId: newInstaller.id }
-      );
-      const safeInstaller = sanitizeServerUserForClient(newInstaller);
-      return res.status(201).json({
-        success: true,
-        message: `Akun Installer ${newInstaller.name} berhasil didaftarkan.`,
-        installer: safeInstaller,
-        ...oneTimeResetToken ? {
-          oneTimeToken: oneTimeResetToken,
-          oneTimeResetToken,
-          expiresAt: resetTokenExpiresAt,
-          resetTokenExpiresAt
-        } : {}
-      });
-    } catch (err) {
-      return res.status(500).json({
-        success: false,
-        error: err?.message || "Gagal mendaftarkan akun Installer.",
-        code: "INTERNAL_ERROR"
-      });
-    }
-  });
-  const handleUpdateInstallerRoute = async (req, res) => {
-    try {
-      const { id } = req.params;
-      const actor = req.user;
-      if (actor.role !== "leader" && actor.role !== "super_admin") {
-        await logServerAuditAsync(
-          "ACCESS_DENIED_INSTALLER_UPDATE",
-          "rbac",
-          id,
-          `Ditolak: ${actor.name} (${actor.role}) mencoba memperbarui Installer ${id}.`,
-          actor,
-          { targetUserId: id, level: "critical" }
-        );
-        return res.status(403).json({
-          success: false,
-          error: "Akses Ditolak: Anda tidak memiliki izin untuk memperbarui akun Installer.",
-          code: "FORBIDDEN_ROLE"
-        });
-      }
-      if (!isSupabaseMode() && !isLocalJsonModeAllowed()) {
-        return res.status(503).json({ success: false, error: "Database authoritative Supabase tidak tersedia.", code: "DATABASE_UNAVAILABLE" });
-      }
-      let existingInstaller = null;
-      if (isSupabaseMode()) {
-        const resUser = await getUserByIdFromSupabase(id);
-        if (resUser.success && resUser.data) existingInstaller = resUser.data;
-      }
-      if (!existingInstaller && isLocalJsonModeAllowed()) {
-        existingInstaller = db.users.find((u) => u.id === id) || null;
-      }
-      if (!existingInstaller || existingInstaller.isDeleted) {
-        return res.status(404).json({ success: false, error: "Akun Installer tidak ditemukan.", code: "NOT_FOUND" });
-      }
-      if (String(existingInstaller.role || "").trim().toLowerCase() !== "installer") {
-        return res.status(400).json({
-          success: false,
-          error: "Target akun bukan role Installer. Gunakan Management User untuk mengelola akun non-Installer.",
-          code: "TARGET_NOT_INSTALLER"
-        });
-      }
-      const body = req.body || {};
-      if (actor.role === "leader") {
-        if (!isLeaderAllowedToManageInstaller(actor, existingInstaller)) {
-          await logServerAuditAsync(
-            "ACCESS_DENIED_CROSS_SCOPE_INSTALLER_UPDATE",
-            "rbac",
-            id,
-            `Ditolak: Leader ${actor.name} mencoba mengedit Installer ${existingInstaller.username} di luar cakupan kontraktor/area.`,
-            actor,
-            { targetUserId: id, level: "critical" }
-          );
-          return res.status(403).json({
-            success: false,
-            error: "Akses Ditolak: Leader hanya dapat mengedit Installer dalam cakupan kontraktor dan area miliknya.",
-            code: "FORBIDDEN_SCOPE"
-          });
-        }
-        if (body.role !== void 0 && String(body.role).trim() !== "" && String(body.role).trim() !== "installer") {
-          return res.status(403).json({
-            success: false,
-            error: "Akses Ditolak: Leader tidak dapat mengubah role akun Installer.",
-            code: "FORBIDDEN_ROLE"
-          });
-        }
-        if (body.contractor !== void 0 && String(body.contractor).trim() !== "" || body.contractorId !== void 0 && String(body.contractorId).trim() !== "") {
-          if (!doesContractorScopeMatch({
-            userContractorId: actor.contractorId,
-            userContractorName: actor.contractor,
-            targetContractorId: body.contractorId,
-            targetContractorName: body.contractor
-          })) {
-            return res.status(403).json({
-              success: false,
-              error: "Akses Ditolak: Leader tidak dapat memindahkan Installer ke kontraktor lain.",
-              code: "FORBIDDEN_SCOPE"
-            });
-          }
-        }
-        if (body.area !== void 0 && actor.area && String(body.area).trim() && !isAreaMatch(String(body.area).trim(), actor.area)) {
-          return res.status(403).json({
-            success: false,
-            error: `Akses Ditolak: Area "${body.area}" berada di luar cakupan area Leader (${actor.area}).`,
-            code: "FORBIDDEN_SCOPE"
-          });
-        }
-      }
-      const nextContractor = actor.role === "super_admin" && body.contractor !== void 0 ? String(body.contractor || "").trim() : existingInstaller.contractor || "";
-      const nextContractorId = actor.role === "super_admin" && body.contractorId !== void 0 ? String(body.contractorId || "").trim() : existingInstaller.contractorId || "";
-      const nextArea = body.area !== void 0 ? String(body.area || "").trim() : existingInstaller.area || "";
-      if (!nextContractor) {
-        return res.status(400).json({
-          success: false,
-          error: "Kontraktor wajib dipertahankan untuk akun Installer.",
-          code: "CONTRACTOR_REQUIRED"
-        });
-      }
-      if (actor.role === "super_admin" && (body.contractor !== void 0 || body.contractorId !== void 0 || body.area !== void 0)) {
-        let knownContractors = Array.isArray(db.contractors) ? db.contractors : [];
-        if (knownContractors.length === 0 && isSupabaseMode()) {
-          const cRes = await getContractorsFromSupabase().catch(() => ({ success: false, data: [] }));
-          if (cRes.success && Array.isArray(cRes.data)) knownContractors = cRes.data;
-        }
-        if (knownContractors.length > 0) {
-          const matchedCtr = knownContractors.find(
-            (c) => doesContractorScopeMatch({
-              userContractorId: c.id,
-              userContractorName: c.name,
-              targetContractorId: nextContractorId,
-              targetContractorName: nextContractor
-            })
-          );
-          if (!matchedCtr) {
-            return res.status(400).json({
-              success: false,
-              error: "Kontraktor yang dipilih tidak terdaftar dalam sistem.",
-              code: "INVALID_CONTRACTOR"
-            });
-          }
-          if (nextArea && Array.isArray(matchedCtr.coverageAreas) && matchedCtr.coverageAreas.length > 0) {
-            const areaAllowed = isAreaMatch(nextArea, existingInstaller.area || "") || matchedCtr.coverageAreas.some((ca) => isAreaMatch(nextArea, ca));
-            if (!areaAllowed) {
-              return res.status(403).json({
-                success: false,
-                error: `Area "${nextArea}" berada di luar cakupan operasional kontraktor ${matchedCtr.name}.`,
-                code: "FORBIDDEN_AREA_SCOPE"
-              });
-            }
-          }
-        }
-      }
-      const cleanName = body.name !== void 0 ? String(body.name).trim().replace(/\s+/g, " ") : void 0;
-      const cleanUsername = body.username !== void 0 ? String(body.username).trim().toLowerCase().replace(/\s+/g, "") : void 0;
-      const cleanEmail = body.email !== void 0 && body.email !== "" ? String(body.email).trim().toLowerCase() : void 0;
-      if (cleanName === "" || cleanUsername === "") {
-        return res.status(400).json({ success: false, error: "Nama lengkap dan username tidak boleh kosong.", code: "INVALID_INPUT" });
-      }
-      if (cleanName || cleanUsername || cleanEmail) {
-        let allKnownUsers = isLocalJsonModeAllowed() ? db.users : [];
-        if (isSupabaseMode()) {
-          const listRes = await getUsersFromSupabase(true);
-          if (listRes.success && Array.isArray(listRes.data)) allKnownUsers = listRes.data;
-        }
-        const dup = findDuplicateUserRecord(allKnownUsers, {
-          excludeId: id,
-          cleanName,
-          cleanUsername,
-          cleanEmail
-        });
-        if (dup) {
-          return res.status(409).json({
-            success: false,
-            error: "AKUN SUDAH TERDAFTAR \u2013 Nama, username, atau email sudah digunakan.",
-            code: "ACCOUNT_ALREADY_EXISTS"
-          });
-        }
-      }
-      const updates = {};
-      if (cleanName) updates.name = cleanName;
-      if (cleanUsername) updates.username = cleanUsername;
-      if (body.email !== void 0) updates.email = cleanEmail || "";
-      if (body.phone !== void 0) updates.phone = body.phone ? String(body.phone).trim() : "";
-      if (body.area !== void 0) updates.area = nextArea;
-      if (actor.role === "super_admin") {
-        if (body.contractor !== void 0) updates.contractor = nextContractor;
-        if (body.contractorId !== void 0) updates.contractorId = nextContractorId || void 0;
-      }
-      if (typeof body.active === "boolean") {
-        updates.active = body.active;
-      }
-      const isSensitiveMod = updates.active !== void 0 && updates.active !== existingInstaller.active || updates.contractor !== void 0 && updates.contractor !== existingInstaller.contractor || updates.area !== void 0 && updates.area !== existingInstaller.area || updates.username !== void 0 && updates.username !== existingInstaller.username;
-      if (isSensitiveMod) {
-        updates.sessionVersion = (existingInstaller.sessionVersion || 1) + 1;
-        SERVER_SESSIONS.forEach((s) => {
-          if (s.userId === id) s.status = "revoked";
-        });
-        await revokeAllUserSessions(id, `Installer update by ${actor.name}`, { skipVersionIncrement: true }).catch(() => {
-        });
-        if (updates.active === false) {
-          await endInstallerTrackingSession({ installerId: id, reason: "ended" }).catch(() => {
-          });
-        }
-      }
-      let savedUser = { ...existingInstaller, ...updates };
-      if (isSupabaseMode()) {
-        const updRes = await updateUserInSupabase(id, updates);
-        if (!updRes.success && !isLocalJsonModeAllowed()) {
-          return res.status(updRes.error?.isUnavailable ? 503 : 500).json({
-            success: false,
-            error: updRes.error?.message || "Gagal memperbarui data Installer di Supabase.",
-            code: "DB_UPDATE_ERROR"
-          });
-        }
-        if (updRes.success && updRes.data) savedUser = updRes.data;
-      }
-      if (isLocalJsonModeAllowed()) {
-        const localU = db.users.find((u) => u.id === id);
-        if (localU) {
-          Object.assign(localU, updates);
-          savedUser = localU;
-        }
-        saveDatabaseToDisk();
-      }
-      await logServerAuditAsync(
-        "INSTALLER_UPDATED",
-        "users",
-        id,
-        `${actor.role === "super_admin" ? "Superadmin" : "Leader"} ${actor.name} memperbarui data Installer ${savedUser.name} (@${savedUser.username}).`,
-        actor,
-        { targetUserId: id }
-      );
-      return res.json({
-        success: true,
-        message: `Data Installer ${savedUser.name} berhasil diperbarui.`,
-        installer: sanitizeServerUserForClient(savedUser)
-      });
-    } catch (err) {
-      return res.status(500).json({
-        success: false,
-        error: err?.message || "Gagal memperbarui akun Installer.",
-        code: "INTERNAL_ERROR"
-      });
-    }
-  };
-  app.put("/api/installers/:id", requireAuth, handleUpdateInstallerRoute);
-  app.patch("/api/installers/:id", requireAuth, handleUpdateInstallerRoute);
   app.get("/api/supabase/contractors", requireAuth, async (_req, res) => {
     try {
       if (!isSupabaseMode()) {
@@ -45812,7 +42425,7 @@ data: ${JSON.stringify({
           status: "POLLING_MODE",
           transport: "delta_polling",
           sseSupported: false,
-          recommendedPollMs: 1e4,
+          recommendedPollMs: 15e3,
           userId: user.id,
           role: user.role,
           timestamp: connectedAtIso
@@ -45991,7 +42604,7 @@ data: ${JSON.stringify(safePayload)}
       runtimeMode: serverless ? "serverless" : "persistent",
       sseSupported: !serverless,
       recommendedTransport: serverless ? "delta_polling" : "sse",
-      recommendedPollMs: 1e4,
+      recommendedPollMs: serverless ? 15e3 : 3e4,
       sseActiveConnections: serverless ? 0 : ACTIVE_SSE_CONNECTION_IDS.size,
       visibleOnlineUsers: visibleOnlineCount,
       lastEventSequence: sseSequenceCounter,
@@ -46389,7 +43002,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
   });
   app.get("/api/work-orders/progressive", requireAuth, async (req, res) => {
     try {
-      if (!await requireInstallerVerifiedGps(req, res)) return;
       if (!isLocalJsonModeAllowed() && !isSupabaseMode()) {
         return res.status(503).json({ success: false, error: "Supabase belum dikonfigurasi pada mode produksi.", code: "SUPABASE_NOT_CONFIGURED" });
       }
@@ -46561,7 +43173,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
   });
   app.get("/api/work-orders", requireAuth, async (req, res) => {
     try {
-      if (!await requireInstallerVerifiedGps(req, res)) return;
       const todayWIB = getJakartaDateStringServer2(getNow());
       if (!assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
         return;
@@ -46591,7 +43202,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
   });
   app.get(["/api/work-orders/:id", "/api/tickets/:id"], requireAuth, async (req, res) => {
-    if (!await requireInstallerVerifiedGps(req, res)) return;
     const { id } = req.params;
     const todayWIB = getJakartaDateStringServer2(getNow());
     if (!assertInstallerNoCrossDateQuery(req, res, todayWIB)) {
@@ -47030,7 +43640,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         });
       }
       const requestedSessionId = String(req.body?.sessionId || req.body?.session_id || "").trim();
-      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto15.randomBytes(12).toString("hex")}`;
+      const resolvedSessionId = String(req.session?.sessionId || requestedSessionId || "").trim() || `sess_${crypto13.randomBytes(12).toString("hex")}`;
       const ensured = await ensureInstallerTrackingSession({
         installer: {
           id: user.id,
@@ -47046,22 +43656,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         userAgent: req.headers["user-agent"] || "Web Browser"
       });
       if (!ensured.success || !ensured.session) {
-        const errCode = ensured.code || "TRACKING_SESSION_INIT_FAILED";
-        const status = errCode === "RLS_PERMISSION_DENIED" ? 403 : 503;
-        return res.status(status).json({
+        return res.status(500).json({
           success: false,
-          error: ensured.message || "Gagal menginisialisasi sesi Live GPS Installer.",
-          code: errCode,
-          diagnosticCode: errCode,
-          diagnostic: {
-            service: "supabase_postgresql",
-            failedOperation: ensured.failedOperation || "ENSURE_TRACKING_SESSION",
-            originalCode: ensured.pgError?.code ?? null,
-            pgMessage: ensured.pgError?.message ?? null,
-            details: ensured.pgError?.details ?? null,
-            hint: ensured.pgError?.hint ?? null,
-            timestamp: (/* @__PURE__ */ new Date()).toISOString()
-          }
+          error: "Gagal menginisialisasi sesi Live GPS Installer.",
+          code: "ENSURE_TRACKING_SESSION_FAILED"
         });
       }
       return res.json({
@@ -47073,29 +43671,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.status(500).json({
         success: false,
         error: err?.message || "Terjadi kesalahan saat memastikan sesi tracking Installer."
-      });
-    }
-  });
-  app.get("/api/installer-tracking/session/status", requireAuth, async (req, res) => {
-    try {
-      const user = req.user;
-      if (user.role !== "installer") {
-        return res.status(403).json({
-          success: false,
-          error: "Akses Ditolak: Status sesi GPS hanya untuk akun role Installer.",
-          code: "INSTALLER_ROLE_REQUIRED"
-        });
-      }
-      const gpsAccess = await checkInstallerSessionGpsAccess(user, req.session);
-      return res.json({
-        success: true,
-        sessionId: req.session?.sessionId || null,
-        ...gpsAccess
-      });
-    } catch (err) {
-      return res.status(500).json({
-        success: false,
-        error: err?.message || "Gagal memeriksa status sesi GPS Installer."
       });
     }
   });
@@ -47121,7 +43696,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       const result = await recordInstallerLocationUpdate({
         installer: user,
         allowSessionAutoCreate: Boolean(req.session?.sessionId && req.session.sessionId === resolvedSessionId),
-        requireFreshVerification: true,
         point: {
           sessionId: resolvedSessionId,
           latitude: Number(latitude),
@@ -47136,19 +43710,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         return res.status(result.status || 400).json({
           success: false,
           error: result.message || "Gagal mencatat lokasi GPS Installer.",
-          code: result.code || "MONITORING_SYNC_FAILED",
-          diagnosticCode: result.code || "MONITORING_SYNC_FAILED",
-          ...result.pgError || result.failedOperation ? {
-            diagnostic: {
-              service: "supabase_postgresql",
-              failedOperation: result.failedOperation || "UPSERT_INSTALLER_LIVE_LOCATION",
-              originalCode: result.pgError?.code ?? null,
-              pgMessage: result.pgError?.message ?? null,
-              details: result.pgError?.details ?? null,
-              hint: result.pgError?.hint ?? null,
-              timestamp: (/* @__PURE__ */ new Date()).toISOString()
-            }
-          } : {}
+          code: result.code || "LOCATION_UPDATE_FAILED"
         });
       }
       return res.json({
@@ -47269,51 +43831,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.json({ success: true, location: result.view });
     } catch (err) {
       return res.status(500).json({ success: false, error: err?.message || "Gagal memperbarui status GPS Installer." });
-    }
-  });
-  app.get("/api/geo/reverse", requireAuth, async (req, res) => {
-    try {
-      const user = req.user;
-      if (!["super_admin", "dispatch", "leader", "installer"].includes(user.role)) {
-        return res.status(403).json({
-          success: false,
-          error: "Akses Ditolak: Role Anda tidak memiliki izin akses layanan reverse geocoding.",
-          code: "GEO_REVERSE_FORBIDDEN"
-        });
-      }
-      const rateRes = checkPasswordEndpointRateLimit(`geo_reverse:${user.id}`, 30, 60 * 1e3);
-      if (!rateRes.allowed) {
-        return res.status(429).json({
-          success: false,
-          error: `Terlalu banyak permintaan reverse geocode. Coba kembali dalam ${rateRes.retryAfterSeconds} detik.`,
-          code: "RATE_LIMITED",
-          retryAfterSeconds: rateRes.retryAfterSeconds
-        });
-      }
-      const validation = validateReverseGeocodeCoordinates(req.query.lat, req.query.lng);
-      if (validation.valid === false || "error" in validation) {
-        return res.status(400).json({
-          success: false,
-          error: "error" in validation ? validation.error : "Parameter koordinat tidak valid.",
-          code: "INVALID_COORDINATES"
-        });
-      }
-      const result = await reverseGeocodeCoordinates(validation.latitude, validation.longitude);
-      return res.json({
-        success: true,
-        kecamatan: result.kecamatan,
-        daerah: result.daerah,
-        cached: result.cached,
-        provider: result.provider
-      });
-    } catch {
-      return res.json({
-        success: true,
-        kecamatan: null,
-        daerah: null,
-        cached: false,
-        provider: String(process.env.GEOCODER_PROVIDER || "nominatim")
-      });
     }
   });
   app.get("/api/installer-tracking/live", requireAuth, async (req, res) => {
@@ -47619,7 +44136,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         return res.status(400).json({ success: false, error: "Pesan atau catatan tindakan wajib diisi." });
       }
       const record = {
-        id: `sla_act_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`,
+        id: `sla_act_${Date.now()}_${crypto13.randomBytes(3).toString("hex")}`,
         actionType,
         ticketId: ticketId ? String(ticketId) : void 0,
         woNumber: woNumber ? String(woNumber) : void 0,
@@ -47652,7 +44169,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (postToLiveChat && ticketId) {
         const msgCategory = actionType === "ESCALATE_DISPATCH" || actionType === "BYPASS_PERMIT" ? "ISSUE" : "GENERAL";
         const chatText = `[SLA Governance: ${actionType}] ${record.message}`;
-        const msgId = `msg_${Date.now()}_${crypto15.randomBytes(3).toString("hex")}`;
+        const msgId = `msg_${Date.now()}_${crypto13.randomBytes(3).toString("hex")}`;
         const nowIso = record.createdAt;
         let savedSlaMsg = {
           id: msgId,
@@ -48183,7 +44700,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
     const startMs = Date.now();
     const startedAt = (/* @__PURE__ */ new Date()).toISOString();
-    const jobId = "sync_" + Date.now() + "_" + crypto15.randomBytes(4).toString("hex");
+    const jobId = "sync_" + Date.now() + "_" + crypto13.randomBytes(4).toString("hex");
     try {
       const cfg = await loadSheetsConfigPersistent();
       let resultMessage = "";
@@ -48278,7 +44795,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     }
   });
   app.get("/api/tickets/:id/messages", requireAuth, async (req, res) => {
-    if (!await requireInstallerVerifiedGps(req, res)) return;
     const { id } = req.params;
     const rawLimit = req.query.limit ? Number(req.query.limit) : void 0;
     const rawBefore = req.query.before ? String(req.query.before).trim() : void 0;
@@ -48366,7 +44882,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
     res.json({ success: true, messages: msgs, hasMore, nextCursor, hasProgressTrigger: false });
   });
   app.post("/api/tickets/:id/messages", requireAuth, async (req, res) => {
-    if (!await requireInstallerVerifiedGps(req, res)) return;
     const { id } = req.params;
     const { text, attachments, category, clientMessageId } = req.body || {};
     const user = req.user;
@@ -48922,7 +45437,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         since: sinceIso,
         realtimeTransport: serverless ? "delta_polling" : "sse",
         sseSupported: !serverless,
-        recommendedPollMs: 1e4,
         tickets: scopedUpdated,
         ticketMessages: deltaMessages,
         deletedIds,
@@ -49106,11 +45620,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
         const status = result.code === "USER_NOT_FOUND" ? 404 : 400;
         return res.status(status).json(result);
       }
-      return res.json({
-        ...result,
-        oneTimeToken: result.resetToken,
-        oneTimeResetToken: result.resetToken
-      });
+      return res.json(result);
     } catch (err) {
       return res.status(500).json({
         success: false,
@@ -49309,7 +45819,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (cronSecret && bearerToken) {
         const expectedBuf = Buffer.from(cronSecret, "utf8");
         const actualBuf = Buffer.from(bearerToken, "utf8");
-        if (expectedBuf.length === actualBuf.length && crypto15.timingSafeEqual(expectedBuf, actualBuf)) {
+        if (expectedBuf.length === actualBuf.length && crypto13.timingSafeEqual(expectedBuf, actualBuf)) {
           authorizedViaSecret = true;
         }
       }
@@ -49378,10 +45888,10 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return res.status(400).json({ received: false });
     }
   });
-  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto15.randomUUID());
+  const getDeletionRequestId = (req) => String(req.deletionRequestId || crypto13.randomUUID());
   app.use("/api/deletion", (req, res, next) => {
     const incoming = String(req.headers["x-request-id"] || "").trim();
-    const requestId = incoming || crypto15.randomUUID();
+    const requestId = incoming || crypto13.randomUUID();
     req.deletionRequestId = requestId;
     res.setHeader("X-Request-Id", requestId);
     res.setHeader("Cache-Control", "no-store");
@@ -49989,215 +46499,6 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       return sendDeletionError(req, res, err, "HISTORY_LOAD_FAILED", "Gagal memuat riwayat penghapusan.");
     }
   });
-  const getAttendanceCtx = () => ({
-    isSupabaseMode: isSupabaseMode(),
-    isLocalJsonModeAllowed: isLocalJsonModeAllowed(),
-    localAttendanceRows: db.staffAttendance ||= [],
-    localPresenceRows: db.staffPresence ||= [],
-    localUsers: db.users,
-    saveLocalDb: saveDatabaseToDisk
-  });
-  app.get("/api/attendance/today", requireAuth, async (req, res) => {
-    const user = req.user;
-    const todayWIB = getJakartaDateWib(getNow());
-    const eligible = isAttendanceEligibleRole(user.role);
-    if (!eligible) {
-      return res.json({
-        success: true,
-        attendanceDateWIB: todayWIB,
-        requireAttendance: false,
-        hasCheckedInToday: true,
-        attendance: null
-      });
-    }
-    try {
-      const result = await getStaffAttendanceForDate({
-        ctx: getAttendanceCtx(),
-        userId: user.id,
-        dateWIB: todayWIB
-      });
-      if (!result.success) {
-        return res.status(result.statusCode || 503).json({
-          success: false,
-          code: result.code || "ATTENDANCE_CHECK_FAILED",
-          error: result.error || "Gagal memeriksa status absensi harian."
-        });
-      }
-      const att = result.attendance;
-      return res.json({
-        success: true,
-        attendanceDateWIB: todayWIB,
-        requireAttendance: !att,
-        hasCheckedInToday: Boolean(att),
-        attendance: att ? {
-          ...att,
-          selfieViewUrl: `/api/attendance/selfie?path=${encodeURIComponent(att.selfiePath)}`
-        } : null
-      });
-    } catch (err) {
-      return res.status(503).json({
-        success: false,
-        code: "ATTENDANCE_CHECK_FAILED",
-        error: err?.message || "Gagal memeriksa status absensi harian."
-      });
-    }
-  });
-  app.post("/api/attendance/check-in", requireAuth, async (req, res) => {
-    const user = req.user;
-    const { latitude, longitude, gpsAccuracy, accuracy, fileData, selfieDataUrl, mimeType, fileName } = req.body || {};
-    try {
-      const result = await submitStaffAttendanceCheckIn({
-        ctx: getAttendanceCtx(),
-        user: {
-          id: user.id,
-          role: user.role,
-          name: user.name,
-          username: user.username
-        },
-        latitude,
-        longitude,
-        gpsAccuracy: gpsAccuracy !== void 0 ? gpsAccuracy : accuracy,
-        fileData: fileData ?? selfieDataUrl,
-        mimeType,
-        fileName,
-        now: getNow()
-      });
-      if (!result.success || !result.attendance) {
-        return res.status(result.statusCode || 400).json({
-          success: false,
-          code: result.code || "ATTENDANCE_CHECKIN_FAILED",
-          error: result.error || "Gagal mencatat absensi harian."
-        });
-      }
-      if (!result.alreadyCheckedIn) {
-        await logServerAuditAsync(
-          "STAFF_ATTENDANCE_CHECK_IN",
-          "attendance",
-          result.attendance.id,
-          `Staf ${user.name} (${user.role}) mencatat absensi harian ${result.attendance.attendanceDate} WIB.`,
-          user,
-          { level: "informational" }
-        ).catch(() => {
-        });
-      }
-      return res.status(result.alreadyCheckedIn ? 200 : 201).json({
-        success: true,
-        alreadyCheckedIn: Boolean(result.alreadyCheckedIn),
-        attendanceDateWIB: result.attendance.attendanceDate,
-        bucket: ATTENDANCE_STORAGE_BUCKET,
-        attendance: {
-          ...result.attendance,
-          selfieViewUrl: `/api/attendance/selfie?path=${encodeURIComponent(result.attendance.selfiePath)}`
-        }
-      });
-    } catch (err) {
-      return res.status(503).json({
-        success: false,
-        code: "ATTENDANCE_CHECKIN_ERROR",
-        error: err?.message || "Terjadi kesalahan saat menyimpan absensi staf."
-      });
-    }
-  });
-  app.get("/api/attendance/selfie", requireAuth, async (req, res) => {
-    const user = req.user;
-    const storagePath = String(req.query.path || req.query.storagePath || "").trim();
-    if (!storagePath) {
-      return res.status(400).json({
-        success: false,
-        code: "MISSING_SELFIE_PATH",
-        error: "Parameter path selfie wajib disertakan."
-      });
-    }
-    try {
-      const result = await authorizeAndFetchAttendanceSelfie({
-        ctx: getAttendanceCtx(),
-        requesterUser: { id: user.id, role: user.role },
-        storagePath
-      });
-      if (!result.success || !result.data) {
-        return res.status(result.statusCode || 403).json({
-          success: false,
-          code: result.statusCode === 403 ? "FORBIDDEN_SELFIE_ACCESS" : "SELFIE_NOT_FOUND",
-          error: result.error || "Foto selfie absensi tidak dapat diakses."
-        });
-      }
-      res.setHeader("Content-Type", result.mimeType || "image/jpeg");
-      res.setHeader("Content-Length", result.data.length);
-      res.setHeader("Cache-Control", "private, max-age=300");
-      res.setHeader("X-Content-Type-Options", "nosniff");
-      const safeName = path4.basename(storagePath).replace(/["\r\n\\;]/g, "_") || "attendance_selfie.jpg";
-      res.setHeader("Content-Disposition", `inline; filename="${safeName}"`);
-      return res.send(result.data);
-    } catch (err) {
-      return res.status(503).json({
-        success: false,
-        code: "SELFIE_FETCH_FAILED",
-        error: err?.message || "Gagal mengambil foto selfie absensi."
-      });
-    }
-  });
-  app.post("/api/presence/heartbeat", requireAuth, async (req, res) => {
-    const user = req.user;
-    const rawStatus = String(req.body?.status || "online").trim().toLowerCase();
-    const status = rawStatus === "offline" ? "offline" : "online";
-    const source = typeof req.body?.source === "string" ? req.body.source : "heartbeat";
-    try {
-      const result = await recordStaffPresenceHeartbeat({
-        ctx: getAttendanceCtx(),
-        userId: user.id,
-        status,
-        source,
-        forceWrite: status === "offline",
-        now: getNow()
-      });
-      if (!result.success) {
-        return res.status(result.statusCode || 503).json({
-          success: false,
-          code: "PRESENCE_UPDATE_FAILED",
-          error: result.error || "Gagal memperbarui status kehadiran."
-        });
-      }
-      return res.json({
-        success: true,
-        userId: user.id,
-        status: result.isExplicitlyOffline ? "Offline" : "Online",
-        isExplicitlyOffline: result.isExplicitlyOffline,
-        lastActiveAt: result.lastActiveAt,
-        throttled: Boolean(result.throttled),
-        heartbeatTimeoutSeconds: STAFF_PRESENCE_TIMEOUT_SECONDS
-      });
-    } catch (err) {
-      return res.status(503).json({
-        success: false,
-        code: "PRESENCE_UPDATE_FAILED",
-        error: err?.message || "Gagal memperbarui status kehadiran."
-      });
-    }
-  });
-  app.get("/api/admin/staff-attendance", requireAuth, requireSuperAdmin, async (req, res) => {
-    const dateParam = typeof req.query.date === "string" ? req.query.date.trim() : "";
-    try {
-      const result = await getSuperadminStaffMonitoringData({
-        ctx: getAttendanceCtx(),
-        dateWIB: dateParam || void 0,
-        now: getNow()
-      });
-      if (!result.success) {
-        return res.status(result.statusCode || 400).json({
-          success: false,
-          code: result.code || "ADMIN_ATTENDANCE_LOAD_FAILED",
-          error: result.error || "Gagal memuat monitoring absensi staf."
-        });
-      }
-      return res.json(result);
-    } catch (err) {
-      return res.status(503).json({
-        success: false,
-        code: "ADMIN_ATTENDANCE_LOAD_FAILED",
-        error: err?.message || "Gagal memuat monitoring absensi staf."
-      });
-    }
-  });
   app.all("/morajaws_production_firestore_backup.json", (_req, res) => {
     return res.status(404).json({ error: "File tidak ditemukan", code: "NOT_FOUND" });
   });
@@ -50224,9 +46525,9 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       });
     });
   } else if (process.env.NODE_ENV === "production") {
-    const distDir = path4.join(__dirname, "dist");
-    const distAssetsDir = path4.join(distDir, "assets");
-    const indexHtmlPath = path4.join(distDir, "index.html");
+    const distDir = path3.join(__dirname, "dist");
+    const distAssetsDir = path3.join(distDir, "assets");
+    const indexHtmlPath = path3.join(distDir, "index.html");
     app.use("/assets", express.static(distAssetsDir, {
       immutable: true,
       maxAge: "1y"
@@ -50240,7 +46541,7 @@ data: ${JSON.stringify(evalRes.sanitizedPayload)}
       if (req.path === "/api" || req.path.startsWith("/api/") || req.path.startsWith("/assets/")) {
         return res.status(404).json({ success: false, error: "Not found", code: "NOT_FOUND" });
       }
-      if (!fs4.existsSync(indexHtmlPath)) {
+      if (!fs3.existsSync(indexHtmlPath)) {
         console.error("[Production Static] Missing dist/index.html at:", indexHtmlPath);
         return res.status(503).type("html").send(
           '<!doctype html><html><body style="font-family:sans-serif;padding:32px;background:#0f0a22;color:#f8fafc"><h2>MoraJaws Production Build Belum Siap</h2><p>File <code>dist/index.html</code> tidak ditemukan. Jalankan <code>npm run build</code> sebelum menjalankan server produksi.</p></body></html>'
@@ -50425,7 +46726,7 @@ async function startServer() {
     });
   });
 }
-var isDirectRun = process.argv[1] && (process.argv[1].endsWith("server.ts") || process.argv[1].endsWith("server.js") || path4.resolve(process.argv[1]) === path4.resolve(fileURLToPath(import.meta.url)));
+var isDirectRun = process.argv[1] && (process.argv[1].endsWith("server.ts") || process.argv[1].endsWith("server.js") || path3.resolve(process.argv[1]) === path3.resolve(fileURLToPath(import.meta.url)));
 if (isDirectRun) {
   startServer().catch((err) => {
     console.error("Failed to start server:", err);

@@ -243,7 +243,7 @@ test('buildFloatingSidebarWorkspace maps legacy 3-category and 8-standalone navi
 
   assert.deepEqual(
     result.mainMenus.map(m => m.id),
-    ['dashboard', 'tickets', 'contact_centre', 'overdue_wo', 'verification_desk']
+    ['dashboard', 'tickets', 'contact_centre', 'overdue_wo']
   );
 
   assert.deepEqual(
@@ -258,7 +258,7 @@ test('buildFloatingSidebarWorkspace maps legacy 3-category and 8-standalone navi
   );
 
   const byId = Object.fromEntries(result.workspaceCategories.map(c => [c.id, c.submenus.map(s => s.id)]));
-  assert.deepEqual(byId.work_order_ops, ['report_data_wo', 'import']);
+  assert.deepEqual(byId.work_order_ops, ['report_data_wo', 'verification_desk', 'import']);
   assert.deepEqual(byId.contractor_field_ops, ['leader_portal', 'installer_mgmt', 'wo_assignment', 'monitoring_maps']);
   assert.deepEqual(byId.database_integrity, ['database_sync']);
   assert.deepEqual(byId.system_admin, ['users', 'setup']);
@@ -270,8 +270,7 @@ test('buildFloatingSidebarWorkspace preserves canonical 5-category schema direct
     { id: 'dashboard', label: 'Dashboard Monitoring', order: 1, visible: true },
     { id: 'tickets', label: 'Ticket MyRepublic', order: 2, visible: true },
     { id: 'contact_centre', label: 'Contact Centre', order: 3, visible: true },
-    { id: 'overdue_wo', label: 'Overdue WO', order: 4, visible: true },
-    { id: 'verification_desk', label: 'Antrean Verifikasi', order: 5, visible: true }
+    { id: 'overdue_wo', label: 'Overdue WO', order: 4, visible: true }
   ];
   const categories = [
     {
@@ -280,7 +279,7 @@ test('buildFloatingSidebarWorkspace preserves canonical 5-category schema direct
       order: 1,
       isActive: true,
       mode: 'accordion' as const,
-      submenus: [{ id: 'import', label: 'Import Data WO', order: 1, visible: true }]
+      submenus: [{ id: 'verification_desk', label: 'Antrean Verifikasi', order: 1, visible: true }]
     },
     {
       id: 'reports_analytics',
@@ -303,7 +302,7 @@ test('buildFloatingSidebarWorkspace preserves canonical 5-category schema direct
   const result = buildFloatingSidebarWorkspace(main, categories);
   assert.deepEqual(
     result.mainMenus.map(m => m.id),
-    ['dashboard', 'tickets', 'contact_centre', 'overdue_wo', 'verification_desk']
+    ['dashboard', 'tickets', 'contact_centre', 'overdue_wo']
   );
   assert.deepEqual(
     result.workspaceCategories.map(c => c.id),

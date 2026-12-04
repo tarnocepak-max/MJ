@@ -106,12 +106,9 @@ import { LeaderReassignView } from './LeaderReassignView';
 import { LeaderTwoStepReassignModal } from './LeaderTwoStepReassignModal';
 import { StitchLeaderCommandHub } from './StitchLeaderCommandHub';
 import {
-  countLeaderUnsignWorkOrders,
   isContractorScopeMatchClient,
   isTicketAssignedName,
-  isTicketCancelledOrExcludedForAssign,
   isTicketInLeaderScope,
-  isTicketUnassignedForInitialAssign,
   validateBulkAssignSelection
 } from '../../services/assignmentClientHelpers';
 import {
@@ -186,6 +183,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     areasList,
     kpiSummary,
     isKpiLoading,
+    globalSyncStatus,
     databaseStatus,
     syncStatus,
     isDataLoading,
@@ -698,18 +696,18 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     progressPercent: number;
     color: string;
   } => {
-    // 1. Problem / Cancelled (checked before unassigned so cancelled WOs are never miscounted as Unsign)
+    // 1. Unassigned
+    if (!isTicketAssigned(t)) {
+      return { category: 'unassigned', label: 'Belum Di-assign', progressPercent: 0, color: 'text-slate-500' };
+    }
+
+    // 2. Problem / Cancelled
     if (
       t.statusWOInstaller === 'Failed / Cancelled' ||
       t.statusWOAgent === 'Cancelled' ||
       t.statusWhatsApp === 'cancelled'
     ) {
       return { category: 'problem', label: 'Bermasalah / Batal', progressPercent: 10, color: 'text-rose-600' };
-    }
-
-    // 2. Unassigned
-    if (!isTicketAssigned(t)) {
-      return { category: 'unassigned', label: 'Belum Di-assign', progressPercent: 0, color: 'text-slate-500' };
     }
 
     // 3. Completed
@@ -775,11 +773,12 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     let problem = 0;
 
     const todayContractorTickets = contractorTickets.filter(t => getTicketAppointmentDate(t) === todayWIB);
-    unassigned = countLeaderUnsignWorkOrders(contractorTickets, currentUser, todayWIB);
 
     todayContractorTickets.forEach(t => {
       const { category } = classifyTicketOperational(t);
-      if (category !== 'unassigned') {
+      if (category === 'unassigned') {
+        unassigned++;
+      } else {
         assigned++;
         if (category === 'waiting') waiting++;
         else if (category === 'in_progress') inProgress++;
@@ -817,7 +816,7 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
       activeInstallers,
       idleInstallers
     };
-  }, [contractorTickets, currentUser, myInstallers, todayWIB]);
+  }, [contractorTickets, myInstallers, todayWIB]);
 
   // INSTALLER PROGRESS MONITORING ROWS (Section 4 & 5 - strictly counts appointment date today)
   const installerProgressRows = useMemo(() => {
@@ -1020,12 +1019,10 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
         }
         if (!matchesKpiFilter(t, activeKpiDrilldown.filterKey)) return false;
       } else if (activeTab === 'wo_assignment') {
-        // Default Assign WO view strictly displays eligible unassigned WOs
-        if (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned) {
-          return false;
-        }
+        // Default Assign WO view strictly displays unassigned WOs (!isTicketAssigned(t))
+        if (isTicketAssigned(t)) return false;
       } else {
-        if (statusFilter === 'unassigned' && (isTicketCancelledOrExcludedForAssign(t) || !isTicketUnassignedForInitialAssign(t).unassigned)) return false;
+        if (statusFilter === 'unassigned' && isTicketAssigned(t)) return false;
         if (statusFilter === 'assigned' && !isTicketAssigned(t)) return false;
         if (statusFilter === 'waiting' && category !== 'waiting') return false;
         if (statusFilter === 'in_progress' && category !== 'in_progress') return false;
@@ -2546,6 +2543,11 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
     );
   }, [todayContractorTickets]);
 
+  const realtimeBadgeLabel =
+    globalSyncStatus.state === 'connected'
+      ? `${globalSyncStatus.label}${quotaApiLatencyMs ? ` (${quotaApiLatencyMs}ms)` : ''}`
+      : globalSyncStatus.label;
+
   const isStandaloneFocusedTab =
     activeTab === 'dashboard' ||
     activeTab === 'installer_mgmt' ||
@@ -2565,6 +2567,27 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#dab9ff]">
                   ANTREAN LAPANGAN
+                </span>
+                <span
+                  title={globalSyncStatus.detailLabel}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    globalSyncStatus.state === 'connected'
+                      ? 'bg-[#dcfce7] dark:bg-emerald-950/60 text-[#15803d] dark:text-emerald-300'
+                      : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                      ? 'bg-[#fef3c7] dark:bg-amber-950/60 text-[#b45309] dark:text-amber-300'
+                      : 'bg-[#fee2e2] dark:bg-rose-950/60 text-[#b91c1c] dark:text-rose-300'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      globalSyncStatus.state === 'connected'
+                        ? 'bg-[#16A36A] animate-pulse'
+                        : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                        ? 'bg-[#d97706] animate-pulse'
+                        : 'bg-[#dc2626]'
+                    }`}
+                  />
+                  <span>{realtimeBadgeLabel}</span>
                 </span>
               </div>
 
@@ -3213,8 +3236,8 @@ export const LeaderPortal: React.FC<LeaderPortalProps> = ({
             );
           }}
           onSelectTicket={onSelectTicket}
-          onRegisterInstaller={async payload => {
-            const res = await registerInstallerAccount(payload);
+          onRegisterInstaller={payload => {
+            const res = registerInstallerAccount(payload);
             return { success: res.success, error: res.error };
           }}
         />

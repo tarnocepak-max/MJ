@@ -21,22 +21,16 @@ function distSecurityPlugin(): Plugin {
             const fullPath = path.join(dir, entry.name);
             if (entry.isDirectory()) {
               scanAndPurge(fullPath);
-            } else {
-              const lower = entry.name.toLowerCase();
-              const isCompiledCodeAsset =
-                lower.endsWith('.js') || lower.endsWith('.mjs') || lower.endsWith('.css');
-              if (
-                lower.endsWith('.map') ||
-                lower.endsWith('.zip') ||
-                lower.endsWith('.bak') ||
-                lower.endsWith('.sql') ||
-                lower.endsWith('.backup') ||
-                lower.includes('database.json') ||
-                (!isCompiledCodeAsset && lower.includes('backup'))
-              ) {
-                fs.unlinkSync(fullPath);
-                console.warn(`[Security Plugin] Purged sensitive/map file from dist: ${entry.name}`);
-              }
+            } else if (
+              entry.name.endsWith('.map') ||
+              entry.name.endsWith('.zip') ||
+              entry.name.endsWith('.bak') ||
+              entry.name.endsWith('.sql') ||
+              entry.name.includes('backup') ||
+              entry.name.includes('database.json')
+            ) {
+              fs.unlinkSync(fullPath);
+              console.warn(`[Security Plugin] Purged sensitive/map file from dist: ${entry.name}`);
             }
           }
         };
@@ -57,32 +51,6 @@ export default defineConfig(() => {
     },
     build: {
       sourcemap: false,
-      rollupOptions: {
-        output: {
-          manualChunks(id) {
-            if (!id.includes('node_modules')) return undefined;
-            if (id.includes('/react-dom/') || id.includes('/react/') || id.includes('/scheduler/')) {
-              return 'vendor-react';
-            }
-            if (id.includes('/xlsx/')) {
-              return 'vendor-xlsx';
-            }
-            if (id.includes('/@zxing/')) {
-              return 'vendor-zxing';
-            }
-            if (id.includes('/leaflet/')) {
-              return 'vendor-leaflet';
-            }
-            if (id.includes('/motion/') || id.includes('/framer-motion/')) {
-              return 'vendor-motion';
-            }
-            if (id.includes('/lucide-react/')) {
-              return 'vendor-icons';
-            }
-            return undefined;
-          }
-        }
-      }
     },
     server: {
       host: '0.0.0.0',

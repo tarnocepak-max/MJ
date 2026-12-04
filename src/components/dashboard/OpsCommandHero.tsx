@@ -15,7 +15,6 @@ import {
   Zap
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { useAnimation } from '../../context/AnimationContext';
 import { Ticket, WOKpiFilterKey, WOKpiSummary } from '../../types/index.ts';
 import { computeClientKpiSummary } from '../../services/woLifecycleService';
 import { formatAppointmentDateDisplay, getTicketAppointmentDate } from '../../services/appointmentDateParser';
@@ -57,6 +56,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     isDataLoading,
     overdueSummary,
     todayWIB,
+    globalSyncStatus,
     refreshDatabaseData,
     refreshKpiSummary,
     hasPermission,
@@ -68,7 +68,6 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
   } = useApp();
 
   const showLoadingPlaceholder = !kpiSummary && (isKpiLoading || (isDataLoading && scopedTickets.length === 0));
-  const { triggerRefresh } = useAnimation();
 
   const [isSyncingNow, setIsSyncingNow] = useState(false);
 
@@ -143,14 +142,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
     if (isSyncingNow) return;
     setIsSyncingNow(true);
     try {
-      await triggerRefresh(
-        async () => {
-          await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
-        },
-        'Refreshing Command Hub...',
-        'Menyelaraskan metrik KPI dan antrean operasional',
-        { mode: 'banner' }
-      );
+      await Promise.all([refreshDatabaseData(), refreshKpiSummary()]);
     } finally {
       setIsSyncingNow(false);
     }
@@ -384,6 +376,7 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
         role={currentUser.role}
         headline={commandHubConfig.headline}
         metadataItems={commandHubConfig.metadataItems}
+        syncStatus={globalSyncStatus}
         isSyncing={isSyncingNow}
         onSyncClick={handleCloudSyncClick}
         primaryAction={commandHubConfig.primaryAction}
@@ -637,12 +630,25 @@ export const OpsCommandHero: React.FC<OpsCommandHeroProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-teal-300">
-                    FIELD EXECUTION
+                    FIELD EXECUTION &amp; SYNC
                   </span>
                   <h2 className="font-display text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white font-mono tabular-nums mt-0.5">
                     <AnimatedCount value={counts.checkedInProgress} suffix=" On-Site" isLoading={showLoadingPlaceholder} />
                   </h2>
                 </div>
+                <span
+                  title={globalSyncStatus.detailLabel}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono text-[10px] font-bold ${
+                    globalSyncStatus.state === 'connected'
+                      ? 'bg-[var(--theme-secondary-soft)] dark:bg-[#2e1459] text-[#2E7D8B] dark:text-[#dab9ff]'
+                      : globalSyncStatus.state === 'polling' || globalSyncStatus.state === 'syncing' || globalSyncStatus.state === 'reconnecting'
+                      ? 'bg-[#FFF2D9] dark:bg-amber-950/60 text-[#9D661F] dark:text-amber-300'
+                      : 'bg-[#FCE9EB] dark:bg-rose-950/60 text-[#9B2C37] dark:text-rose-300'
+                  }`}
+                >
+                  <Database className="w-3 h-3" />
+                  <span>{globalSyncStatus.label.toUpperCase()}</span>
+                </span>
               </div>
 
               <button
