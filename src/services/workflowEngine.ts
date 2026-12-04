@@ -9,6 +9,16 @@ export interface WorkflowExecutionResult {
   activityCreated?: TicketActivity;
 }
 
+function resolveTemplateBody(tpl: any): string {
+  if (!tpl || typeof tpl !== 'object') return '';
+  if (typeof tpl.messageBody === 'string' && tpl.messageBody.length > 0) return tpl.messageBody;
+  if (typeof tpl.body === 'string' && tpl.body.length > 0) return tpl.body;
+  if (tpl.payload && typeof tpl.payload === 'object' && typeof tpl.payload.messageBody === 'string') {
+    return tpl.payload.messageBody;
+  }
+  return typeof tpl.messageBody === 'string' ? tpl.messageBody : (typeof tpl.body === 'string' ? tpl.body : '');
+}
+
 export function executeWorkflowsOnTicket(
   ticket: Ticket,
   trigger: WorkflowRule['trigger'],
@@ -17,16 +27,19 @@ export function executeWorkflowsOnTicket(
   performedBy: string,
   userRole: any
 ): { ticket: Ticket; logs: TicketActivity[]; executedRules: string[] } {
-  let updated = { ...ticket };
+  const updated = { ...ticket };
   const logs: TicketActivity[] = [];
   const executedRules: string[] = [];
 
-  const activeRules = rules.filter(r => r.enabled && r.trigger === trigger);
+  const safeRules = Array.isArray(rules) ? rules : [];
+  const safeTemplates = Array.isArray(templates) ? templates : [];
+  const activeRules = safeRules.filter(r => r && r.enabled && r.trigger === trigger);
 
   for (const rule of activeRules) {
     // Check conditions
     let matches = true;
-    for (const cond of rule.conditions) {
+    const conditions = Array.isArray(rule.conditions) ? rule.conditions : [];
+    for (const cond of conditions) {
       const fieldVal = (updated as any)[cond.field || ''];
       if (cond.operator === 'is_not_empty') {
         if (!fieldVal || String(fieldVal).trim() === '') matches = false;
@@ -35,18 +48,23 @@ export function executeWorkflowsOnTicket(
       } else if (cond.operator === 'not_equals') {
         if (String(fieldVal) === String(cond.value)) matches = false;
       } else if (cond.operator === 'contains') {
-        if (!String(fieldVal).includes(String(cond.value))) matches = false;
+        if (!String(fieldVal ?? '').includes(String(cond.value ?? ''))) matches = false;
       }
     }
 
     if (!matches) continue;
 
     // Execute actions
-    for (const action of rule.actions) {
+    const actions = Array.isArray(rule.actions) ? rule.actions : [];
+    for (const action of actions) {
       if (action.type === 'prepare_whatsapp') {
-        const tpl = templates.find(t => t.id === action.templateId) || templates.find(t => t.isDefault) || templates[0];
-        if (tpl && updated.customerPhone) {
-          const { renderedText } = renderWhatsAppMessage(tpl.messageBody, updated);
+        const tpl =
+          safeTemplates.find(t => t && t.id === action.templateId) ||
+          safeTemplates.find(t => t && t.isDefault) ||
+          safeTemplates[0];
+        const tplBody = resolveTemplateBody(tpl);
+        if (tpl && tplBody && typeof updated.customerPhone === 'string' && updated.customerPhone.trim()) {
+          const { renderedText } = renderWhatsAppMessage(tplBody, updated);
           const { url } = buildWhatsAppClickToChatUrl(updated.customerPhone, renderedText);
           updated.waMessagePreview = renderedText;
           updated.waGeneratedUrl = url;
@@ -70,7 +88,7 @@ export function executeWorkflowsOnTicket(
       }
     }
 
-    rule.executionCount++;
+    rule.executionCount = (Number(rule.executionCount) || 0) + 1;
     rule.lastExecutedAt = new Date().toISOString();
     executedRules.push(rule.name);
   }

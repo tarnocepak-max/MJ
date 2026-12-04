@@ -9,6 +9,7 @@ import {
   ProgressReportHistoryItem
 } from '../types';
 import { getTicketAppointmentDate, getJakartaDateString } from './appointmentDateParser';
+import { isWoCompletedOrClosed } from './woClassificationService';
 
 export type CanonicalReportStatus = 'PENDING' | 'COMPLETE' | 'RESCHEDULE' | 'CANCEL' | 'NONE';
 export type CanonicalApprovalStatus = 'NONE' | 'BUTUH APPROVAL' | 'APPROVED' | 'REVISION';
@@ -211,6 +212,188 @@ export function getTicketCanonicalApprovalStatus(ticket: Ticket): CanonicalAppro
   return 'NONE';
 }
 
+export type TechnicianReportStatusKey =
+  | 'REPORT_SUBMITTED'
+  | 'REPORT_PENDING'
+  | 'REPORT_RESCHEDULE'
+  | 'REPORT_UNSUCCESS'
+  | 'REPORT_REVISION'
+  | 'NOT_SUBMITTED';
+
+export interface TechnicianReportStatusResolution {
+  key: TechnicianReportStatusKey;
+  label: string;
+  tone: 'emerald_neon' | 'amber_neon' | 'blue_neon' | 'crimson_neon' | 'violet_glass' | 'slate_neutral';
+  hasReport: boolean;
+  rawStatus?: string;
+  submittedAt?: string;
+  detail: string;
+}
+
+/**
+ * Resolves the Technician Report Status badge strictly from authoritative technician
+ * report fields persisted in Supabase (progressReports, technicalReport,
+ * reportStatusLabel, kendalaReports, and technician statusWOInstaller fallback
+ * when a report exists). Never reads or overrides with Dispatch approvalStatus,
+ * dispatchApprovalStatus, or statusWOAgent.
+ */
+export function resolveTechnicianReportStatus(
+  ticket: Ticket | null | undefined
+): TechnicianReportStatusResolution {
+  if (!ticket) {
+    return {
+      key: 'NOT_SUBMITTED',
+      label: 'Belum Ada Report',
+      tone: 'slate_neutral',
+      hasReport: false,
+      detail: 'Data Work Order belum tersedia.'
+    };
+  }
+
+  const latestReport =
+    Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0
+      ? ticket.progressReports[0]
+      : null;
+  const tr = ticket.technicalReport;
+  const hasActualTechReport = Boolean(
+    tr &&
+      (String(tr.submittedAt || '').trim() ||
+        String(tr.mainCategory || '').trim() ||
+        String(tr.workResult || '').trim())
+  );
+  const rawReportLabel = String(
+    latestReport?.reportStatusLabel ||
+      latestReport?.reportStatus ||
+      ticket.reportStatusLabel ||
+      tr?.mainCategory ||
+      tr?.workResult ||
+      ''
+  ).trim();
+  const hasSubmittedReport = Boolean(
+    latestReport ||
+      hasActualTechReport ||
+      rawReportLabel
+  );
+  const submittedAt = latestReport?.timestamp || tr?.submittedAt || undefined;
+  const kendalaCount = Array.isArray(ticket.kendalaReports) ? ticket.kendalaReports.length : 0;
+
+  if (!hasSubmittedReport) {
+    if (kendalaCount > 0) {
+      return {
+        key: 'REPORT_PENDING',
+        label: 'PENDING',
+        tone: 'amber_neon',
+        hasReport: true,
+        rawStatus: 'KENDALA',
+        detail: `Terdapat ${kendalaCount} laporan kendala lapangan dari teknisi.`
+      };
+    }
+    return {
+      key: 'NOT_SUBMITTED',
+      label: 'Belum Ada Report',
+      tone: 'slate_neutral',
+      hasReport: false,
+      detail: 'Teknisi belum mengirim laporan pekerjaan ke database.'
+    };
+  }
+
+  const technicianCandidates = [
+    latestReport?.reportStatusLabel,
+    latestReport?.reportStatus,
+    ticket.reportStatusLabel,
+    tr?.mainCategory,
+    tr?.workResult,
+    ticket.statusWOInstaller
+  ];
+
+  let canonicalTechnicianStatus: CanonicalReportStatus = 'NONE';
+  let matchedRaw = rawReportLabel;
+  for (const candidate of technicianCandidates) {
+    const trimmed = String(candidate || '').trim();
+    if (!trimmed) continue;
+    const upperCandidate = trimmed.toUpperCase();
+    if (upperCandidate.includes('UNSUCCESS')) {
+      canonicalTechnicianStatus = 'CANCEL';
+      matchedRaw = trimmed;
+      break;
+    }
+    const normalized = normalizeCanonicalReportStatus(trimmed);
+    if (normalized !== 'NONE') {
+      canonicalTechnicianStatus = normalized;
+      if (!matchedRaw) matchedRaw = trimmed;
+      break;
+    }
+  }
+
+  if (canonicalTechnicianStatus === 'CANCEL') {
+    return {
+      key: 'REPORT_UNSUCCESS',
+      label: 'CANCEL',
+      tone: 'crimson_neon',
+      hasReport: true,
+      rawStatus: matchedRaw || 'CANCEL',
+      submittedAt,
+      detail: `Laporan teknisi berstatus ${matchedRaw || 'CANCEL'}.`
+    };
+  }
+
+  if (canonicalTechnicianStatus === 'PENDING') {
+    return {
+      key: 'REPORT_PENDING',
+      label: 'PENDING',
+      tone: 'amber_neon',
+      hasReport: true,
+      rawStatus: matchedRaw || 'PENDING',
+      submittedAt,
+      detail: `Laporan teknisi berstatus ${matchedRaw || 'PENDING'}.`
+    };
+  }
+
+  if (canonicalTechnicianStatus === 'RESCHEDULE') {
+    return {
+      key: 'REPORT_RESCHEDULE',
+      label: 'RESCHEDULE',
+      tone: 'blue_neon',
+      hasReport: true,
+      rawStatus: matchedRaw || 'RESCHEDULE',
+      submittedAt,
+      detail: `Laporan teknisi berstatus ${matchedRaw || 'RESCHEDULE'}.`
+    };
+  }
+
+  if (canonicalTechnicianStatus === 'COMPLETE') {
+    return {
+      key: 'REPORT_SUBMITTED',
+      label: 'DONE',
+      tone: 'emerald_neon',
+      hasReport: true,
+      rawStatus: matchedRaw || 'COMPLETE',
+      submittedAt,
+      detail: `Laporan teknisi berstatus ${matchedRaw || 'DONE'}.`
+    };
+  }
+
+  if (kendalaCount > 0) {
+    return {
+      key: 'REPORT_PENDING',
+      label: 'PENDING',
+      tone: 'amber_neon',
+      hasReport: true,
+      rawStatus: matchedRaw || 'KENDALA',
+      submittedAt,
+      detail: `Terdapat ${kendalaCount} laporan kendala lapangan dari teknisi.`
+    };
+  }
+
+  return {
+    key: 'NOT_SUBMITTED',
+    label: 'Belum Ada Report',
+    tone: 'slate_neutral',
+    hasReport: false,
+    detail: 'Status laporan teknisi belum tersedia.'
+  };
+}
+
 export function getTicketDispatchWoAgentOutcome(ticket: Ticket): DispatchApprovalWoAgentStatus | null {
   if (!ticket) return null;
   if (getTicketCanonicalApprovalStatus(ticket) !== 'APPROVED') return null;
@@ -306,6 +489,79 @@ export function computeFieldDispatchCounts(tickets: Ticket[]): FieldDispatchKpiC
   return result;
 }
 
+export interface HotDeskReportStatusCounts {
+  done: number;
+  pending: number;
+  reschedule: number;
+  cancel: number;
+  total: number;
+}
+
+/**
+ * Classifies a single Work Order into at most one canonical report/outcome bucket
+ * (Done | Pending | Reschedule | Cancel | null) so there is never double counting:
+ * 1. Authoritative Dispatch-approved WO Agent outcome (`APPROVED`) or explicit final
+ *    `statusWOAgent` (`Done`, `Pending`, `Reschedule`, `Cancel`) takes precedence.
+ * 2. Otherwise falls back to the technician's submitted report status (`COMPLETE` -> `Done`,
+ *    `PENDING` -> `Pending`, `RESCHEDULE` -> `Reschedule`, `CANCEL` -> `Cancel`).
+ */
+export function resolveHotDeskWoReportCategory(
+  ticket: Ticket | null | undefined
+): DispatchApprovalWoAgentStatus | null {
+  if (!ticket || ticket.isDeleted || ticket.isArchived) return null;
+
+  const approvedOutcome = getTicketDispatchWoAgentOutcome(ticket);
+  if (approvedOutcome) return approvedOutcome;
+
+  const canonicalReport = getTicketCanonicalReportStatus(ticket);
+  switch (canonicalReport) {
+    case 'COMPLETE':
+      return 'Done';
+    case 'PENDING':
+      return 'Pending';
+    case 'RESCHEDULE':
+      return 'Reschedule';
+    case 'CANCEL':
+      return 'Cancel';
+    default:
+      break;
+  }
+
+  if (
+    ticket.statusWhatsApp === 'reschedule_requested' ||
+    String(ticket.approvalStatus || '').trim().toUpperCase() === 'APPROVED'
+  ) {
+    return normalizeDispatchWoAgentStatus(ticket.statusWOAgent);
+  }
+
+  return null;
+}
+
+export function computeHotDeskReportStatusCounts(
+  tickets: Ticket[]
+): HotDeskReportStatusCounts {
+  const deduped = dedupeTicketsByCanonicalId(tickets || []);
+  const counts: HotDeskReportStatusCounts = {
+    done: 0,
+    pending: 0,
+    reschedule: 0,
+    cancel: 0,
+    total: 0
+  };
+
+  for (const t of deduped) {
+    const category = resolveHotDeskWoReportCategory(t);
+    if (!category) continue;
+    counts.total++;
+    if (category === 'Done') counts.done++;
+    else if (category === 'Pending') counts.pending++;
+    else if (category === 'Reschedule') counts.reschedule++;
+    else if (category === 'Cancel') counts.cancel++;
+  }
+
+  return counts;
+}
+
 export function matchesKpiFilter(ticket: Ticket, filterKey: WOKpiFilterKey): boolean {
   const assigned = isTicketAssigned(ticket);
   const checkedIn = isTicketCheckedIn(ticket);
@@ -356,6 +612,19 @@ export function matchesKpiFilter(ticket: Ticket, filterKey: WOKpiFilterKey): boo
       return approvedOutcome === 'Cancel';
     case 'revision_rejected':
       return approvalStatus === 'REVISION';
+    case 'revision_unassigned':
+      return !assigned || approvalStatus === 'REVISION';
+    case 'kendala_revisi':
+      return (
+        !closed &&
+        approvalStatus !== 'APPROVED' &&
+        approvalStatus !== 'BUTUH APPROVAL' &&
+        (approvalStatus === 'REVISION' ||
+          ticket.statusWOInstaller === 'Pending Technical' ||
+          ticket.statusWOInstaller === 'Failed / Cancelled' ||
+          reportStatus === 'PENDING' ||
+          reportStatus === 'CANCEL')
+      );
     case 'closed':
       return closed;
     case 'unmapped_distribution':
@@ -619,10 +888,15 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
     if (!t || t.isDeleted) return;
     const reports = Array.isArray(t.progressReports) ? t.progressReports : [];
     const totalVersions = reports.length;
+    const approvalHistList = Array.isArray(t.approvalHistory) ? t.approvalHistory : [];
+    const verificationHistList = Array.isArray(t.verificationHistory) ? t.verificationHistory : [];
 
     reports.forEach((rep: any, idx: number) => {
       if (!rep) return;
-      const versionNumber = totalVersions - idx;
+      const versionNumber =
+        typeof rep.versionNumber === 'number' && Number.isFinite(rep.versionNumber) && rep.versionNumber > 0
+          ? rep.versionNumber
+          : totalVersions - idx;
       const isLatest = idx === 0;
       const repApproval =
         isLatest && t.approvalStatus === 'APPROVED'
@@ -637,6 +911,24 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
         normalizeDispatchWoAgentStatus(rep.finalWoStatus) ||
         normalizeDispatchWoAgentStatus(rep.dispatchApprovalStatus) ||
         (repApproval === 'APPROVED' ? approvedOutcome || 'Done' : null);
+
+      const matchingApprovalHist =
+        repApproval === 'APPROVED'
+          ? approvalHistList.find(
+              (ah: any) =>
+                ah &&
+                (ah.timestamp === rep.approvedAt ||
+                  (isLatest && ah.timestamp === t.approvedAt) ||
+                  ah.reportVersionNumber === versionNumber)
+            ) || (isLatest ? approvalHistList[0] : undefined)
+          : undefined;
+
+      const actionType =
+        repApproval === 'APPROVED'
+          ? 'APPROVED'
+          : repApproval === 'REJECTED' || repApproval === 'REVISI'
+          ? 'REVISION_REQUESTED'
+          : 'REPORT_SUBMITTED';
 
       items.push({
         id: rep.id || `${t.id}_v${versionNumber}`,
@@ -677,6 +969,10 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
               ? t.rejectedBy
               : undefined
             : undefined),
+        dispatchApproverId:
+          rep.approvedById ||
+          rep.rejectedById ||
+          (isLatest ? (repApproval === 'APPROVED' ? t.approvedById : t.rejectedById) : undefined),
         approvalTimestamp:
           rep.approvedAt ||
           rep.rejectedAt ||
@@ -687,14 +983,162 @@ export function extractProgressReportHistoryClient(tickets: Ticket[]): ProgressR
               ? t.rejectedAt
               : undefined
             : undefined),
-        approvalNotes: rep.approvalNotes || (isLatest ? t.approvalNotes : undefined),
-        revisionReason: rep.revisionReason || rep.rejectionReason || (isLatest ? t.rejectionReason : undefined),
+        approvalNotes:
+          rep.approvalNotes ||
+          (isLatest && repApproval === 'APPROVED' ? t.approvalNotes : undefined),
+        revisionReason:
+          rep.revisionReason ||
+          rep.rejectionReason ||
+          (isLatest && (repApproval === 'REJECTED' || repApproval === 'REVISI')
+            ? t.rejectionReason
+            : undefined),
         finalWoStatus:
           repApproval === 'APPROVED'
             ? repOutcome || 'Done'
-            : normalizeDispatchWoAgentStatus(rep.finalWoStatus) || t.statusWOAgent || 'In Progress'
+            : normalizeDispatchWoAgentStatus(rep.finalWoStatus) || t.statusWOAgent || 'In Progress',
+        actionType,
+        previousStatus:
+          rep.previousStatus ||
+          matchingApprovalHist?.previousStatus ||
+          (actionType === 'APPROVED' || actionType === 'REVISION_REQUESTED' ? 'BUTUH APPROVAL' : undefined),
+        newStatus:
+          rep.newStatus ||
+          matchingApprovalHist?.newStatus ||
+          (actionType === 'APPROVED' ? 'APPROVED' : actionType === 'REVISION_REQUESTED' ? 'REJECTED' : undefined),
+        actorUserId:
+          rep.actorUserId ||
+          matchingApprovalHist?.actorUserId ||
+          rep.approvedById ||
+          rep.rejectedById ||
+          undefined,
+        actorUsername: rep.actorUsername || matchingApprovalHist?.actorUsername || undefined,
+        actorRole:
+          rep.actorRole ||
+          matchingApprovalHist?.actorRole ||
+          (actionType !== 'REPORT_SUBMITTED' ? 'dispatch' : rep.userRole || 'installer')
       });
     });
+
+    verificationHistList.forEach((vh: any, idx: number) => {
+      if (!vh || vh.actionType !== 'VERIFIED') return;
+      const verTimestamp = vh.timestamp || t.technicalReport?.verifiedAt || t.updatedAt || t.createdAt;
+      const canonicalReport = normalizeCanonicalReportStatus(t.reportStatusLabel || t.statusWOInstaller);
+      items.push({
+        id: vh.id || `ver_${t.id}_${idx}`,
+        ticketId: t.id,
+        woNumber: vh.woNumber || t.woNumber || t.workOrderNumber || '',
+        appointmentDate: getTicketAppointmentDate(t),
+        slotTime: t.slotTime || '',
+        customerName: t.customerName || '',
+        installerName: t.technicalReport?.submittedBy || t.installerName || '-',
+        installerId: t.installerId || undefined,
+        vendorName: t.contactorName || t.contractorName || '-',
+        area: t.area || '-',
+        leaderName: t.leaderName || '-',
+        versionNumber: totalVersions > 0 ? totalVersions : 1,
+        reportStatus: canonicalReport !== 'NONE' ? canonicalReport : 'COMPLETE',
+        reasonReport: t.reasonReportLabel || t.technicalReport?.workResult || 'Verifikasi Laporan Teknis',
+        rootCause: t.rootcauseLabel || t.technicalReport?.rootCause || '',
+        remarks: vh.remarks || t.verificationNotes || t.technicalReport?.verificationNotes || '-',
+        submittedAt: verTimestamp,
+        submittedBy: vh.actorName || vh.actorUsername || 'Dispatch',
+        approvalStatus: 'VERIFIED',
+        dispatchApprovalStatus: 'VERIFIED',
+        dispatchApprover: vh.actorName || vh.actorUsername || t.technicalReport?.verifiedBy,
+        dispatchApproverId: vh.actorUserId || t.technicalReport?.verifiedById,
+        approvalTimestamp: verTimestamp,
+        approvalNotes: vh.remarks,
+        verificationNotes: vh.remarks,
+        finalWoStatus: t.statusWOAgent || 'In Progress',
+        actionType: 'VERIFIED',
+        previousStatus: vh.previousStatus || 'BELUM VERIFIKASI',
+        newStatus: vh.newStatus || 'TERVERIFIKASI',
+        actorUserId: vh.actorUserId,
+        actorUsername: vh.actorUsername,
+        actorRole: vh.actorRole || 'dispatch'
+      });
+    });
+
+    if (
+      t.technicalReport?.verifiedByDispatch &&
+      !verificationHistList.some((vh: any) => vh && vh.actionType === 'VERIFIED')
+    ) {
+      const verTs = t.technicalReport.verifiedAt || t.updatedAt || t.createdAt;
+      const verRemarks = t.technicalReport.verificationNotes || t.verificationNotes || '';
+      items.push({
+        id: `ver_legacy_${t.id}`,
+        ticketId: t.id,
+        woNumber: t.woNumber || t.workOrderNumber || '',
+        appointmentDate: getTicketAppointmentDate(t),
+        slotTime: t.slotTime || '',
+        customerName: t.customerName || '',
+        installerName: t.technicalReport.submittedBy || t.installerName || '-',
+        installerId: t.installerId || undefined,
+        vendorName: t.contactorName || t.contractorName || '-',
+        area: t.area || '-',
+        leaderName: t.leaderName || '-',
+        versionNumber: totalVersions > 0 ? totalVersions : 1,
+        reportStatus: normalizeCanonicalReportStatus(t.reportStatusLabel) !== 'NONE' ? normalizeCanonicalReportStatus(t.reportStatusLabel) : 'COMPLETE',
+        reasonReport: t.technicalReport.workResult || 'Verifikasi Laporan Teknis',
+        rootCause: t.technicalReport.rootCause || '',
+        remarks: verRemarks || t.technicalReport.technicalDescription || '-',
+        submittedAt: verTs,
+        submittedBy: t.technicalReport.verifiedBy || 'Dispatch',
+        approvalStatus: 'VERIFIED',
+        dispatchApprovalStatus: 'VERIFIED',
+        dispatchApprover: t.technicalReport.verifiedBy,
+        dispatchApproverId: t.technicalReport.verifiedById,
+        approvalTimestamp: verTs,
+        approvalNotes: verRemarks || undefined,
+        verificationNotes: verRemarks || undefined,
+        finalWoStatus: t.statusWOAgent || 'In Progress',
+        actionType: 'VERIFIED',
+        previousStatus: 'BELUM VERIFIKASI',
+        newStatus: 'TERVERIFIKASI',
+        actorUserId: t.technicalReport.verifiedById,
+        actorRole: 'dispatch'
+      });
+    }
+
+    if (reports.length === 0 && approvalHistList.length > 0) {
+      approvalHistList.forEach((ah: any, idx: number) => {
+        if (!ah) return;
+        items.push({
+          id: ah.id || `app_legacy_${t.id}_${idx}`,
+          ticketId: t.id,
+          woNumber: t.woNumber || t.workOrderNumber || '',
+          appointmentDate: getTicketAppointmentDate(t),
+          slotTime: t.slotTime || '',
+          customerName: t.customerName || '',
+          installerName: t.technicalReport?.submittedBy || t.installerName || '-',
+          installerId: t.installerId || undefined,
+          vendorName: t.contactorName || t.contractorName || '-',
+          area: t.area || '-',
+          leaderName: t.leaderName || '-',
+          versionNumber: ah.reportVersionNumber || 1,
+          reportStatus: ah.reportStatusLabel || 'COMPLETE',
+          reasonReport: t.reasonReportLabel || t.technicalReport?.workResult || '',
+          rootCause: t.rootcauseLabel || '',
+          remarks: ah.approvalNotes || t.remarksWOInstaller || '-',
+          submittedAt: ah.timestamp || t.approvedAt || t.updatedAt,
+          submittedBy: ah.approvedBy || t.approvedBy || '-',
+          approvalStatus: 'APPROVED',
+          dispatchApprovalStatus: ah.dispatchApprovalStatus || t.dispatchApprovalStatus,
+          ticketResult: ah.ticketResult || 'Closed',
+          dispatchApprover: ah.approvedBy,
+          dispatchApproverId: ah.actorUserId || ah.approvedById,
+          approvalTimestamp: ah.timestamp,
+          approvalNotes: ah.approvalNotes,
+          finalWoStatus: ah.woAgentStatus || t.statusWOAgent || 'Done',
+          actionType: ah.actionType || 'APPROVED',
+          previousStatus: ah.previousStatus || 'BUTUH APPROVAL',
+          newStatus: ah.newStatus || 'APPROVED',
+          actorUserId: ah.actorUserId || ah.approvedById,
+          actorUsername: ah.actorUsername,
+          actorRole: ah.actorRole || 'dispatch'
+        });
+      });
+    }
   });
 
   return items.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
@@ -717,6 +1161,8 @@ export const KPI_FILTER_LABELS: Record<WOKpiFilterKey, string> = {
   approved_reschedule: 'Approved - Reschedule',
   approved_cancel: 'Approved - Cancel',
   revision_rejected: 'Perlu Revisi',
+  revision_unassigned: 'Revisi / Unassigned',
+  kendala_revisi: 'Kendala / Revisi',
   closed: 'Ticket Closed (Verified)',
   unmapped_distribution: 'Belum Terdistribusi',
   field_checkin: 'Check-in (Foto Rumah Valid)',
@@ -726,3 +1172,174 @@ export const KPI_FILTER_LABELS: Record<WOKpiFilterKey, string> = {
   field_pending: 'Pending',
   field_cancel: 'Cancel'
 };
+
+/**
+ * Operational Exception:
+ * Returns true if the Work Order has an active Check-In session that has NOT Checked Out yet
+ * and has NOT been completed/closed. Ensures an in-progress WO stays accessible across 00:00 WIB.
+ */
+export function isInstallerActiveCheckedInUnfinished(ticket: Ticket | null | undefined): boolean {
+  if (!ticket || ticket.isDeleted || ticket.isArchived) return false;
+  if (ticket.checkOutAt && String(ticket.checkOutAt).trim() !== '') return false;
+  if (isWoCompletedOrClosed(ticket)) return false;
+
+  const hasCheckInAt = Boolean(ticket.checkInAt && String(ticket.checkInAt).trim() !== '');
+  const workSessionStatus = String(ticket.workSessionStatus || '').trim().toLowerCase();
+  const hasOpenSession =
+    Array.isArray(ticket.workSessions) &&
+    ticket.workSessions.some(
+      s =>
+        s &&
+        String(s.status || '').trim().toLowerCase() === 'sedang dikerjakan' &&
+        (!s.checkOutAt || String(s.checkOutAt).trim() === '')
+    );
+
+  return hasCheckInAt || workSessionStatus === 'sedang dikerjakan' || hasOpenSession;
+}
+
+/**
+ * Strict Installer Today-Only Visibility Gate (Asia/Jakarta WIB):
+ * - Visible if Appointment Date === todayWIB (Asia/Jakarta), OR
+ * - Operational Exception: already Checked-In and NOT yet Checked-Out / completed.
+ */
+export function isTicketVisibleToInstallerToday(
+  ticket: Ticket | null | undefined,
+  todayWIB: string = getJakartaDateString(0)
+): boolean {
+  if (!ticket || ticket.isDeleted || ticket.isArchived) return false;
+  const appDate = getTicketAppointmentDate(ticket);
+  if (appDate && appDate === todayWIB) return true;
+  return isInstallerActiveCheckedInUnfinished(ticket);
+}
+
+export type InstallerWoBucket = 'tugas_baru' | 'dalam_proses' | 'selesai';
+
+export type StatusFilterCategory =
+  | InstallerWoBucket
+  | 'all'
+  | 'pending'
+  | 'butuh_approval'
+  | 'revision'
+  | 'done'
+  | 'reschedule'
+  | 'cancel';
+
+export const classifyInstallerStatus = (ticket: Ticket): 'done' | 'pending' | 'reschedule' | 'cancel' => {
+  const isCancel =
+    ticket.statusWOInstaller === 'Failed / Cancelled' ||
+    ticket.statusWOAgent === 'Cancelled' ||
+    ticket.statusWhatsApp === 'cancelled' ||
+    (ticket as any).statusWOInstaller === 'Cancel' ||
+    (ticket as any).statusWOAgent === 'Cancel';
+
+  if (isCancel) return 'cancel';
+
+  const remarksInst = String(ticket.remarksWOInstaller ?? '').toLowerCase();
+  const remarksAg = String(ticket.remarksAgent ?? '').toLowerCase();
+  const appType = String(ticket.appointmentType ?? '').toLowerCase();
+  const ticketCat = String(ticket.ticketCategory ?? '').toLowerCase();
+  const isReschedule =
+    ticket.statusWhatsApp === 'reschedule_requested' ||
+    (ticket.statusWOInstaller === 'Pending Technical' &&
+      (remarksInst.includes('reschedule') || remarksAg.includes('reschedule'))) ||
+    remarksAg.includes('reschedule') ||
+    remarksInst.includes('reschedule') ||
+    appType.includes('reschedule') ||
+    ticketCat.includes('reschedule') ||
+    (ticket as any).statusWOInstaller === 'Reschedule';
+
+  if (isReschedule) return 'reschedule';
+
+  const isDone =
+    ticket.statusWOInstaller === 'Completed' ||
+    ticket.statusWOInstaller === 'Installed' ||
+    ticket.statusWOAgent === 'Resolved' ||
+    ticket.statusWOAgent === 'Closed' ||
+    ticket.approvalStatus === 'APPROVED';
+
+  if (isDone) return 'done';
+
+  return 'pending';
+};
+
+export type WoHeaderTab = 'all' | 'requested' | 'progress' | 'approved';
+
+/**
+ * Splits Installer WOs strictly into 3 operational buckets:
+ * 1. tugas_baru   (Requested / Newly assigned / Belum Check-In)
+ * 2. dalam_proses (Sudah Check-In / In Progress / Belum Check-Out / Revisi)
+ * 3. selesai      (Report selesai & Check-Out valid / Closed / Approved)
+ */
+export const classifyInstallerWoBucket = (ticket: Ticket): InstallerWoBucket => {
+  const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
+  const canonicalReport = getTicketCanonicalReportStatus(ticket);
+  const closed = isTicketClosed(ticket);
+
+  const isCompletedStatus =
+    closed ||
+    canonicalApproval === 'APPROVED' ||
+    (canonicalApproval !== 'REVISION' &&
+      (Boolean(ticket.checkOutAt) ||
+        (Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0) ||
+        ['Completed', 'Installed', 'Failed / Cancelled', 'Cancel', 'Cancelled'].includes(
+          String(ticket.statusWOInstaller || '')
+        ) ||
+        ['Resolved', 'Closed', 'Cancelled', 'Cancel'].includes(String(ticket.statusWOAgent || '')) ||
+        canonicalReport === 'COMPLETE' ||
+        canonicalReport === 'CANCEL'));
+
+  if (isCompletedStatus) {
+    return 'selesai';
+  }
+
+  const isCheckedInOrActive =
+    canonicalApproval === 'REVISION' ||
+    Boolean(ticket.checkInAt) ||
+    Boolean(ticket.workStartedAt) ||
+    isTicketCheckedIn(ticket) ||
+    ['On Site', 'En Route', 'In Progress', 'Progress', 'Pending Technical'].includes(
+      String(ticket.statusWOInstaller || '')
+    ) ||
+    ticket.workSessionStatus === 'Sedang Dikerjakan';
+
+  if (isCheckedInOrActive) {
+    return 'dalam_proses';
+  }
+
+  return 'tugas_baru';
+};
+
+/**
+ * Classifies an Installer WO into one of 3 operational header tabs
+ * (`requested` | `progress` | `approved`), where `all = requested + progress + approved`:
+ * - requested: ditugaskan ke installer, belum check-in & belum ada report/approval
+ * - progress: sudah check-in / aktif dikerjakan, report dikirim menunggu approval Dispatch (BUTUH APPROVAL), atau revisi Dispatch (REVISION)
+ * - approved: sudah disetujui Dispatch (APPROVED / closed) -> Done / Pending / Reschedule / Cancel
+ */
+export const classifyInstallerWoTab = (ticket: Ticket): Exclude<WoHeaderTab, 'all'> => {
+  const canonicalApproval = getTicketCanonicalApprovalStatus(ticket);
+  if (canonicalApproval === 'APPROVED' || isTicketClosed(ticket)) {
+    return 'approved';
+  }
+
+  const canonicalReport = getTicketCanonicalReportStatus(ticket);
+  const hasReports = Array.isArray(ticket.progressReports) && ticket.progressReports.length > 0;
+  const legacyBucket = classifyInstallerWoBucket(ticket);
+
+  if (
+    canonicalApproval === 'BUTUH APPROVAL' ||
+    canonicalApproval === 'REVISION' ||
+    isTicketCheckedIn(ticket) ||
+    Boolean(ticket.checkInAt && String(ticket.checkInAt).trim()) ||
+    Boolean(ticket.checkOutAt && String(ticket.checkOutAt).trim()) ||
+    Boolean(ticket.workStartedAt && String(ticket.workStartedAt).trim()) ||
+    canonicalReport !== 'NONE' ||
+    hasReports ||
+    legacyBucket !== 'tugas_baru'
+  ) {
+    return 'progress';
+  }
+
+  return 'requested';
+};
+

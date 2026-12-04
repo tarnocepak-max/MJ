@@ -4,6 +4,8 @@ import { Ticket } from '../../types/index.ts';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { DropdownActionItem } from '../common/ActionDropdownMenu';
+import { TableSelectionToolbar } from '../common/TableSelectionToolbar';
+import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
 import {
   Database,
   FileSpreadsheet,
@@ -26,17 +28,118 @@ import {
   BarChart3,
   Building2,
   RefreshCw,
-  Trash2
+  ArrowUpRight
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { parseAppointmentDate, formatAppointmentDateDisplay, getOperationalTodayDate, matchesScheduleDateFilter, ScheduleDateFilterMode } from '../../services/appointmentDateParser';
 import { StatusAgentBadge, StatusInstallerBadge } from '../common/Badge';
-import { ManagementDataDeleteModal } from './ManagementDataDeleteModal';
+import { navigateToDataDeletion } from '../../services/deletionManagementService';
 import { downloadProductionBackup } from '../../services/backupDownloadService';
 
 interface ManagementDataPortalProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onOpenWhatsApp?: (ticket: Ticket) => void;
+}
+
+export type ManagementQualityFilterKey =
+  | 'ALL'
+  | 'VALID'
+  | 'PROBLEMATIC'
+  | 'DUPLICATE'
+  | 'MISSING_DATE'
+  | 'AWAITING_VALIDATION';
+
+export const MANAGEMENT_QUALITY_LABELS: Record<ManagementQualityFilterKey, string> = {
+  ALL: 'Total WO (Semua Record Aktif)',
+  VALID: 'Data Valid',
+  PROBLEMATIC: 'Data Bermasalah',
+  DUPLICATE: 'Duplikat WO',
+  MISSING_DATE: 'Tanpa Jadwal (Appointment Kosong)',
+  AWAITING_VALIDATION: 'Menunggu Validasi / Penugasan'
+};
+
+export interface TicketQualityEvaluation {
+  isValid: boolean;
+  isProblematic: boolean;
+  isDuplicate: boolean;
+  isMissingDate: boolean;
+  isAwaitingValidation: boolean;
+}
+
+export function evaluateManagementWoQuality(tickets: Ticket[]) {
+  const activeTickets = (tickets || []).filter(t => !t.isDeleted && !t.isArchived);
+  let validCount = 0;
+  let problematicCount = 0;
+  let duplicateCount = 0;
+  let missingAppointmentDateCount = 0;
+  let awaitingValidationCount = 0;
+
+  const seenWo = new Set<string>();
+  const flagsById = new Map<string, TicketQualityEvaluation>();
+
+  activeTickets.forEach(t => {
+    let isProblematic = false;
+    let isDuplicate = false;
+    let isMissingDate = false;
+
+    const wo = (t.woNumber || '').trim().toUpperCase();
+    if (wo && seenWo.has(wo)) {
+      duplicateCount++;
+      isDuplicate = true;
+      isProblematic = true;
+    } else if (wo) {
+      seenWo.add(wo);
+    }
+
+    const cid = (t.idCustomer || t.customerId || '').trim();
+    const isValidCid = /^[0-9]{7}$/.test(cid);
+    if (!isValidCid) {
+      isProblematic = true;
+    }
+
+    const appDateRes = parseAppointmentDate(t.appointmentDate);
+    if (appDateRes.isEmpty || !appDateRes.date) {
+      missingAppointmentDateCount++;
+      isMissingDate = true;
+    } else if (!appDateRes.isValid) {
+      isProblematic = true;
+    }
+
+    if (!t.contactorName && !t.contractorName) {
+      isProblematic = true;
+    }
+
+    if (isProblematic) {
+      problematicCount++;
+    } else {
+      validCount++;
+    }
+
+    const isAwaitingValidation = t.statusWOAgent === 'Pending' || t.statusWOInstaller === 'Unassigned';
+    if (isAwaitingValidation) {
+      awaitingValidationCount++;
+    }
+
+    flagsById.set(t.id, {
+      isValid: !isProblematic,
+      isProblematic,
+      isDuplicate,
+      isMissingDate,
+      isAwaitingValidation
+    });
+  });
+
+  return {
+    metrics: {
+      total: activeTickets.length,
+      validCount,
+      problematicCount,
+      duplicateCount,
+      missingAppointmentDateCount,
+      awaitingValidationCount
+    },
+    flagsById
+  };
 }
 
 export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
@@ -56,26 +159,30 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
   const { toast } = useToast();
 
   const [activeTab, setActiveTab] = useState<'dashboard' | 'wo_data' | 'import_validation' | 'quality_monitoring'>('dashboard');
+  const [qualityFilter, setQualityFilter] = useState<ManagementQualityFilterKey>('ALL');
+  const [isQualityKpiBannerActive, setIsQualityKpiBannerActive] = useState(false);
 
-  // Search & Filter state for WO Data tab (Defaults to active today WIB)
+  // Search & Filter state for WO Data tab
   const [searchWo, setSearchWo] = useState('');
   const [searchCustomerId, setSearchCustomerId] = useState('');
   const [searchCustomerName, setSearchCustomerName] = useState('');
   const [selectedContractor, setSelectedContractor] = useState('ALL');
   const [selectedArea, setSelectedArea] = useState('ALL');
-  const [dateFilterMode, setDateFilterMode] = useState<ScheduleDateFilterMode>('today');
+  const [exactAppointmentDate, setExactAppointmentDate] = useState('');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
+  const [sortState, setSortState] = useState<SortState>({ column: null, direction: null });
+  const [canonicalSearch, setCanonicalSearch] = useState('');
+  const [canonicalCategoryFilter, setCanonicalCategoryFilter] = useState('ALL');
+  const [canonicalSortState, setCanonicalSortState] = useState<SortState>({ column: null, direction: null });
   const [woPage, setWoPage] = useState(1);
   const [woPageSize, setWoPageSize] = useState(20);
 
   // Selected ticket for quality review
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
 
-  // WO Selection for Deletion (Requirement 5: Management Data Exclusive)
+  // WO Selection for centralized Data Deletion redirect
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [ticketToDelete, setTicketToDelete] = useState<Ticket | null>(null);
-  const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
   const [isDownloadingBackup, setIsDownloadingBackup] = useState(false);
 
   const handleDownloadBackup = async () => {
@@ -97,75 +204,23 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
   // Operational Date from reactive Asia/Jakarta todayWIB (auto-resets at 00:00 WIB)
   const operationalDate = todayWIB || getOperationalTodayDate();
 
-  // Metrics computation for Dashboard Data
-  const metrics = useMemo(() => {
-    const activeTickets = tickets.filter(t => !t.isDeleted);
-    let total = activeTickets.length;
-    let validCount = 0;
-    let problematicCount = 0;
-    let duplicateCount = 0;
-    let missingAppointmentDateCount = 0;
-    let awaitingValidationCount = 0;
-
-    const seenWo = new Set<string>();
-
-    activeTickets.forEach(t => {
-      let isProblematic = false;
-
-      // 1. Check WO uniqueness
-      const wo = (t.woNumber || '').trim().toUpperCase();
-      if (seenWo.has(wo)) {
-        duplicateCount++;
-        isProblematic = true;
-      } else {
-        seenWo.add(wo);
-      }
-
-      // 2. Check Customer ID 7 digit
-      const cid = (t.idCustomer || t.customerId || '').trim();
-      const isValidCid = /^[0-9]{7}$/.test(cid);
-      if (!isValidCid) {
-        isProblematic = true;
-      }
-
-      // 3. Check Appointment Date
-      const appDateRes = parseAppointmentDate(t.appointmentDate);
-      if (appDateRes.isEmpty || !appDateRes.date) {
-        missingAppointmentDateCount++;
-      } else if (!appDateRes.isValid) {
-        isProblematic = true;
-      }
-
-      // 4. Contractor mapping
-      if (!t.contactorName && !t.contractorName) {
-        isProblematic = true;
-      }
-
-      if (isProblematic) {
-        problematicCount++;
-      } else {
-        validCount++;
-      }
-
-      if (t.statusWOAgent === 'Pending' || t.statusWOInstaller === 'Unassigned') {
-        awaitingValidationCount++;
-      }
-    });
-
-    return {
-      total,
-      validCount,
-      problematicCount,
-      duplicateCount,
-      missingAppointmentDateCount,
-      awaitingValidationCount
-    };
-  }, [tickets]);
+  // Metrics & row-level quality flags computation for Dashboard Data + Data WO filter parity
+  const { metrics, flagsById } = useMemo(() => evaluateManagementWoQuality(tickets), [tickets]);
 
   // Filtered tickets in Data WO tab
   const filteredTickets = useMemo(() => {
     return tickets.filter(t => {
       if (t.isArchived || t.isDeleted) return false;
+
+      if (qualityFilter !== 'ALL') {
+        const qFlags = flagsById.get(t.id);
+        if (!qFlags) return false;
+        if (qualityFilter === 'VALID' && !qFlags.isValid) return false;
+        if (qualityFilter === 'PROBLEMATIC' && !qFlags.isProblematic) return false;
+        if (qualityFilter === 'DUPLICATE' && !qFlags.isDuplicate) return false;
+        if (qualityFilter === 'MISSING_DATE' && !qFlags.isMissingDate) return false;
+        if (qualityFilter === 'AWAITING_VALIDATION' && !qFlags.isAwaitingValidation) return false;
+      }
 
       if (searchWo && !String(t.woNumber ?? '').toLowerCase().includes(searchWo.toLowerCase().trim())) {
         return false;
@@ -181,48 +236,133 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
       }
 
       if (selectedContractor !== 'ALL') {
-        const contr = String(t.contactorName || t.contractorName || '').toLowerCase();
-        if (!contr.includes(selectedContractor.toLowerCase())) return false;
+        const contr = String(t.contactorName || t.contractorName || '').trim().toLowerCase();
+        if (contr !== selectedContractor.toLowerCase()) return false;
       }
 
       if (selectedArea !== 'ALL' && t.area !== selectedArea) {
         return false;
       }
 
-      // Schedule appointment date filter
-      if (dateFilterMode !== 'all') {
-        const matches = matchesScheduleDateFilter(
-          t.appointmentDate,
-          dateFilterMode,
-          operationalDate,
-          { start: customStartDate, end: customEndDate }
-        );
-        if (!matches) return false;
+      if (exactAppointmentDate || customStartDate || customEndDate) {
+        const parsed = parseAppointmentDate(t.appointmentDate);
+        const ticketDate = parsed.date || '';
+        if (!ticketDate) return false;
+        if (exactAppointmentDate && ticketDate !== exactAppointmentDate) return false;
+        if (customStartDate && ticketDate < customStartDate) return false;
+        if (customEndDate && ticketDate > customEndDate) return false;
       }
 
       return true;
     });
-  }, [tickets, searchWo, searchCustomerId, searchCustomerName, selectedContractor, selectedArea, dateFilterMode, operationalDate, customStartDate, customEndDate]);
+  }, [tickets, qualityFilter, flagsById, searchWo, searchCustomerId, searchCustomerName, selectedContractor, selectedArea, exactAppointmentDate, customStartDate, customEndDate]);
 
-  // Unique areas
+  const sortedTickets = useMemo(() => {
+    return sortDataArray(filteredTickets, sortState, (t: Ticket, col: string) => {
+      if (col === 'woNumber') return t.woNumber;
+      if (col === 'customerId') return t.idCustomer || t.customerId || null;
+      if (col === 'customerName') return t.customerName || null;
+      if (col === 'appointmentDate') {
+        const parsed = parseAppointmentDate(t.appointmentDate);
+        return parsed.date || t.appointmentDate || null;
+      }
+      if (col === 'slotTime') return t.slotTime || null;
+      if (col === 'contractor') return t.contactorName || t.contractorName || null;
+      if (col === 'area') return t.area || null;
+      if (col === 'statusAgent') return t.statusWOAgent || null;
+      if (col === 'statusInstaller') return t.statusWOInstaller || null;
+      return (t as any)[col];
+    });
+  }, [filteredTickets, sortState]);
+
+  const handleSortWo = (colKey: string) => {
+    setSortState(prev => {
+      const nextDir = getNextSortDirection(prev.column, prev.direction, colKey);
+      return { column: nextDir ? colKey : null, direction: nextDir };
+    });
+    setWoPage(1);
+  };
+
+  const woActiveFilterCount =
+    (qualityFilter !== 'ALL' ? 1 : 0) +
+    (searchWo.trim() ? 1 : 0) +
+    (searchCustomerId.trim() ? 1 : 0) +
+    (searchCustomerName.trim() ? 1 : 0) +
+    (selectedContractor !== 'ALL' ? 1 : 0) +
+    (selectedArea !== 'ALL' ? 1 : 0) +
+    (exactAppointmentDate || customStartDate || customEndDate ? 1 : 0);
+
+  const resetWoFilters = () => {
+    setQualityFilter('ALL');
+    setIsQualityKpiBannerActive(false);
+    setSearchWo('');
+    setSearchCustomerId('');
+    setSearchCustomerName('');
+    setSelectedContractor('ALL');
+    setSelectedArea('ALL');
+    setExactAppointmentDate('');
+    setCustomStartDate('');
+    setCustomEndDate('');
+    setWoPage(1);
+  };
+
+  const handleQualityKpiDrillDown = (key: ManagementQualityFilterKey) => {
+    setSearchWo('');
+    setSearchCustomerId('');
+    setSearchCustomerName('');
+    setSelectedContractor('ALL');
+    setSelectedArea('ALL');
+    setExactAppointmentDate('');
+    setCustomStartDate('');
+    setCustomEndDate('');
+    setQualityFilter(key);
+    setIsQualityKpiBannerActive(true);
+    setWoPage(1);
+    setActiveTab('wo_data');
+  };
+
+  // Unique areas & contractors from live data
   const areas = useMemo(() => {
     const set = new Set<string>();
-    tickets.forEach(t => { if (t.area) set.add(t.area); });
-    return Array.from(set);
+    tickets.forEach(t => { if (t.area?.trim()) set.add(t.area.trim()); });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [tickets]);
+
+  const contractorOptions = useMemo(() => {
+    const set = new Set<string>();
+    contractors.forEach(c => { if (c.name?.trim()) set.add(c.name.trim()); });
+    tickets.forEach(t => {
+      const name = (t.contactorName || t.contractorName || '').trim();
+      if (name) set.add(name);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b)).map(name => ({ value: name, label: name }));
+  }, [contractors, tickets]);
 
   useEffect(() => {
     setWoPage(1);
-  }, [searchWo, searchCustomerId, searchCustomerName, selectedContractor, selectedArea, dateFilterMode, customStartDate, customEndDate]);
+  }, [searchWo, searchCustomerId, searchCustomerName, selectedContractor, selectedArea, exactAppointmentDate, customStartDate, customEndDate]);
 
-  const effectiveWoPageSize = woPageSize === -1 ? Math.max(1, filteredTickets.length) : woPageSize;
-  const totalWoPages = Math.max(1, Math.ceil(filteredTickets.length / effectiveWoPageSize));
+  const effectiveWoPageSize = woPageSize === -1 ? Math.max(1, sortedTickets.length) : woPageSize;
+  const totalWoPages = Math.max(1, Math.ceil(sortedTickets.length / effectiveWoPageSize));
   const safeWoPage = Math.min(woPage, totalWoPages);
   const paginatedWoTickets = useMemo(() => {
-    if (woPageSize === -1) return filteredTickets;
+    if (woPageSize === -1) return sortedTickets;
     const start = (safeWoPage - 1) * woPageSize;
-    return filteredTickets.slice(start, start + woPageSize);
-  }, [filteredTickets, safeWoPage, woPageSize]);
+    return sortedTickets.slice(start, start + woPageSize);
+  }, [sortedTickets, safeWoPage, woPageSize]);
+
+  const filteredCanonicalFields = useMemo(() => {
+    const q = canonicalSearch.trim().toLowerCase();
+    const list = canonicalFields.filter(f => {
+      if (canonicalCategoryFilter !== 'ALL' && f.category !== canonicalCategoryFilter) return false;
+      if (q) {
+        const hay = `${f.canonicalField} ${f.displayLabel} ${f.aliases.join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    return sortDataArray(list, canonicalSortState, (f, col) => (f as any)[col] ?? null);
+  }, [canonicalFields, canonicalSearch, canonicalCategoryFilter, canonicalSortState]);
 
   return (
     <div className="space-y-4 sm:space-y-6">
@@ -318,43 +458,91 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
       {/* 1. TAB: DASHBOARD DATA */}
       {activeTab === 'dashboard' && (
         <div className="space-y-4 sm:space-y-6">
-          {/* Metrics Grid */}
+          {/* Metrics Grid (Interactive KPI → Direct to Data WO Table) */}
           <div className={`grid gap-3 sm:gap-3.5 ${isCompactUI ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'}`}>
-            <div className="p-3.5 sm:p-4 bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
-              <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase">Total WO</div>
+            <button
+              type="button"
+              onClick={() => handleQualityKpiDrillDown('ALL')}
+              className="p-3.5 sm:p-4 bg-white dark:bg-[#0F172A] hover:border-[#2563EB]/60 dark:hover:border-[#38BDF8]/60 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              title="Lihat seluruh WO pada Data WO"
+            >
+              <div className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase flex items-center justify-between gap-1">
+                <span>Total WO</span>
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-[#0F172A] dark:text-white mt-1">{metrics.total}</div>
               <div className="text-[10px] text-slate-400 mt-0.5">Seluruh master record</div>
-            </div>
+            </button>
 
-            <div className="p-3.5 sm:p-4 bg-emerald-50/70 dark:bg-emerald-950/30 rounded-2xl border border-emerald-200 dark:border-emerald-800/70 shadow-xs">
-              <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase">Data Valid</div>
+            <button
+              type="button"
+              onClick={() => handleQualityKpiDrillDown('VALID')}
+              className="p-3.5 sm:p-4 bg-emerald-50/70 dark:bg-emerald-950/30 hover:border-emerald-400 dark:hover:border-emerald-600 rounded-2xl border border-emerald-200 dark:border-emerald-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              title="Filter Data WO dengan status Valid"
+            >
+              <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase flex items-center justify-between gap-1">
+                <span>Data Valid</span>
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 dark:text-emerald-300 mt-1">{metrics.validCount}</div>
               <div className="text-[10px] text-emerald-600/80 dark:text-emerald-400/80 mt-0.5">Sesuai aturan data</div>
-            </div>
+            </button>
 
-            <div className="p-3.5 sm:p-4 bg-amber-50/70 dark:bg-amber-950/30 rounded-2xl border border-amber-200 dark:border-amber-800/70 shadow-xs">
-              <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 uppercase">Bermasalah</div>
+            <button
+              type="button"
+              onClick={() => handleQualityKpiDrillDown('PROBLEMATIC')}
+              className="p-3.5 sm:p-4 bg-amber-50/70 dark:bg-amber-950/30 hover:border-amber-400 dark:hover:border-amber-600 rounded-2xl border border-amber-200 dark:border-amber-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              title="Filter Data WO yang Bermasalah"
+            >
+              <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 uppercase flex items-center justify-between gap-1">
+                <span>Bermasalah</span>
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-300 mt-1">{metrics.problematicCount}</div>
               <div className="text-[10px] text-amber-600/80 dark:text-amber-400/80 mt-0.5">Perlu koreksi staf</div>
-            </div>
+            </button>
 
-            <div className="p-3.5 sm:p-4 bg-rose-50/70 dark:bg-rose-950/30 rounded-2xl border border-rose-200 dark:border-rose-800/70 shadow-xs">
-              <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300 uppercase">Duplikat WO</div>
+            <button
+              type="button"
+              onClick={() => handleQualityKpiDrillDown('DUPLICATE')}
+              className="p-3.5 sm:p-4 bg-rose-50/70 dark:bg-rose-950/30 hover:border-rose-400 dark:hover:border-rose-600 rounded-2xl border border-rose-200 dark:border-rose-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              title="Filter Data WO Duplikat"
+            >
+              <div className="text-[11px] font-bold text-rose-700 dark:text-rose-300 uppercase flex items-center justify-between gap-1">
+                <span>Duplikat WO</span>
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-rose-700 dark:text-rose-300 mt-1">{metrics.duplicateCount}</div>
               <div className="text-[10px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">Nomor WO ganda</div>
-            </div>
+            </button>
 
-            <div className="p-3.5 sm:p-4 bg-sky-50/70 dark:bg-sky-950/30 rounded-2xl border border-sky-200 dark:border-sky-800/70 shadow-xs">
-              <div className="text-[11px] font-bold text-sky-700 dark:text-sky-300 uppercase">Tanpa Jadwal</div>
+            <button
+              type="button"
+              onClick={() => handleQualityKpiDrillDown('MISSING_DATE')}
+              className="p-3.5 sm:p-4 bg-sky-50/70 dark:bg-sky-950/30 hover:border-sky-400 dark:hover:border-sky-600 rounded-2xl border border-sky-200 dark:border-sky-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              title="Filter Data WO Tanpa Jadwal"
+            >
+              <div className="text-[11px] font-bold text-sky-700 dark:text-sky-300 uppercase flex items-center justify-between gap-1">
+                <span>Tanpa Jadwal</span>
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-sky-700 dark:text-sky-300 mt-1">{metrics.missingAppointmentDateCount}</div>
               <div className="text-[10px] text-sky-600/80 dark:text-sky-400/80 mt-0.5">Appointment kosong</div>
-            </div>
+            </button>
 
-            <div className="p-3.5 sm:p-4 bg-blue-50/70 dark:bg-blue-950/30 rounded-2xl border border-blue-200 dark:border-blue-800/70 shadow-xs">
-              <div className="text-[11px] font-bold text-[#2563EB] dark:text-[#38BDF8] uppercase">Menunggu Validasi</div>
+            <button
+              type="button"
+              onClick={() => handleQualityKpiDrillDown('AWAITING_VALIDATION')}
+              className="p-3.5 sm:p-4 bg-blue-50/70 dark:bg-blue-950/30 hover:border-blue-400 dark:hover:border-sky-600 rounded-2xl border border-blue-200 dark:border-blue-800/70 shadow-xs text-left transition-all cursor-pointer active:scale-[0.985]"
+              title="Filter Data WO Menunggu Validasi"
+            >
+              <div className="text-[11px] font-bold text-[#2563EB] dark:text-[#38BDF8] uppercase flex items-center justify-between gap-1">
+                <span className="truncate">Menunggu Validasi</span>
+                <ArrowUpRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+              </div>
               <div className="text-2xl font-extrabold font-mono tabular-nums text-[#2563EB] dark:text-[#38BDF8] mt-1">{metrics.awaitingValidationCount}</div>
               <div className="text-[10px] text-blue-600/80 dark:text-sky-400/80 mt-0.5">Pending penugasan</div>
-            </div>
+            </button>
           </div>
 
           {/* Quick Quality Summary & Instructions */}
@@ -393,117 +581,62 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
       {/* 2. TAB: DATA WO */}
       {activeTab === 'wo_data' && (
         <div className="bg-white dark:bg-[#0F172A] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-6 shadow-xs space-y-4">
-          {/* Search Filters Row */}
-          <div className={`grid gap-2.5 sm:gap-3 text-xs ${isCompactUI ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-5'}`}>
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Cari WO Number..."
-                value={searchWo}
-                onChange={e => setSearchWo(e.target.value)}
-                className="w-full min-h-[44px] sm:min-h-[38px] pl-8 pr-3 py-2 bg-slate-50 dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-              />
-            </div>
-
-            <div className="relative">
-              <input
-                type="text"
-                placeholder="Cari Customer ID (7 digit)..."
-                value={searchCustomerId}
-                onChange={e => setSearchCustomerId(e.target.value)}
-                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-slate-50 dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-              />
-            </div>
-
-            <div className="relative">
-              <input
-                type="text"
-                placeholder="Cari Nama Pelanggan..."
-                value={searchCustomerName}
-                onChange={e => setSearchCustomerName(e.target.value)}
-                className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-slate-50 dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-              />
-            </div>
-
-            <select
-              value={selectedContractor}
-              onChange={e => setSelectedContractor(e.target.value)}
-              className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-slate-50 dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-            >
-              <option value="ALL">Semua Mitra Kontraktor</option>
-              {contractors.map((c, cIdx) => (
-                <option key={`mgmt-contractor-${c.id || c.name}-${cIdx}`} value={c.name}>{c.name}</option>
-              ))}
-            </select>
-
-            <select
-              value={dateFilterMode}
-              onChange={e => setDateFilterMode(e.target.value as ScheduleDateFilterMode)}
-              className="w-full min-h-[44px] sm:min-h-[38px] px-3 py-2 bg-slate-50 dark:bg-[#1E293B] border border-slate-200 dark:border-slate-700 rounded-xl font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
-            >
-              <option value="all">Semua Tanggal Appointment</option>
-              <option value="today">Hari Ini ({operationalDate})</option>
-              <option value="previous">Sebelumnya (Lewat)</option>
-              <option value="upcoming">Mendatang</option>
-              <option value="custom">Rentang Tanggal Khusus</option>
-            </select>
-          </div>
-
-          {/* Custom Date Range if mode is custom */}
-          {dateFilterMode === 'custom' && (
-            <div className="flex flex-wrap items-center gap-3 p-3 bg-slate-50 dark:bg-[#1E293B] rounded-xl border border-slate-200 dark:border-slate-700 text-xs">
-              <Calendar className="w-4 h-4 text-[#2563EB] dark:text-[#38BDF8] shrink-0" />
-              <div className="flex items-center gap-2 flex-1 min-w-[160px]">
-                <span className="shrink-0 font-medium text-slate-600 dark:text-slate-300">Mulai:</span>
-                <input
-                  type="date"
-                  value={customStartDate}
-                  onChange={e => setCustomStartDate(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-                />
+          {(qualityFilter !== 'ALL' || isQualityKpiBannerActive) && (
+            <div className="rounded-xl bg-blue-50/90 dark:bg-sky-950/40 border border-blue-200 dark:border-sky-800/70 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2 py-0.5 rounded-full bg-[#2563EB] dark:bg-sky-600 text-white font-bold text-[10.5px]">
+                  Filter KPI Dashboard
+                </span>
+                <span className="font-bold text-[#0F172A] dark:text-white">
+                  {MANAGEMENT_QUALITY_LABELS[qualityFilter]}
+                </span>
+                <span className="font-mono font-bold text-[#2563EB] dark:text-[#38BDF8] tabular-nums">
+                  ({filteredTickets.length} WO ditemukan)
+                </span>
               </div>
-              <div className="flex items-center gap-2 flex-1 min-w-[160px]">
-                <span className="shrink-0 font-medium text-slate-600 dark:text-slate-300">Sampai:</span>
-                <input
-                  type="date"
-                  value={customEndDate}
-                  onChange={e => setCustomEndDate(e.target.value)}
-                  className="w-full min-h-[44px] sm:min-h-[38px] px-2.5 py-1 bg-white dark:bg-[#0F172A] border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white"
-                />
-              </div>
+              <button
+                type="button"
+                onClick={resetWoFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white dark:bg-[#1E293B] border border-blue-200 dark:border-sky-700 text-[#0F172A] dark:text-white font-bold hover:bg-blue-100/60 dark:hover:bg-sky-900/50 cursor-pointer transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>Tampilkan Semua Data</span>
+              </button>
             </div>
           )}
-
-          {/* Bulk Action Bar for Management Data Deletion */}
-          {selectedIds.size > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl text-xs">
-              <span className="font-bold text-rose-800 dark:text-rose-200">
-                {selectedIds.size} Work Order terpilih untuk tindakan penghapusan
-              </span>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsBulkDeleteModalOpen(true)}
-                  className="min-h-[44px] sm:min-h-[38px] px-3.5 py-1.5 font-bold text-white bg-rose-600 hover:bg-rose-700 rounded-lg flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Hapus {selectedIds.size} WO Terpilih</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedIds(new Set())}
-                  className="min-h-[44px] sm:min-h-[38px] px-3 py-1 text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white rounded-lg cursor-pointer"
-                >
-                  Batal
-                </button>
-              </div>
-            </div>
-          )}
-
           <ResponsiveDataTable<Ticket>
             data={paginatedWoTickets}
             getRowKey={t => t.id}
+            sortKey={sortState.column}
+            sortDirection={sortState.direction}
+            onSort={handleSortWo}
+            activeFilterCount={woActiveFilterCount}
+            onResetFilters={resetWoFilters}
+            selectionToolbar={
+              <TableSelectionToolbar
+                selectedCount={selectedIds.size}
+                label="Work Order dipilih"
+                onClearSelection={() => setSelectedIds(new Set())}
+                className="mb-1"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    const selectedList = sortedTickets.filter(t => selectedIds.has(t.id));
+                    navigateToDataDeletion({
+                      category: 'work_orders',
+                      mode: 'soft_delete',
+                      search: selectedList.length === 1 ? selectedList[0].woNumber : ''
+                    });
+                  }}
+                  className="btn-3d-primary min-h-[36px] px-3.5 py-1.5 font-bold rounded-lg flex items-center gap-1.5 text-xs cursor-pointer"
+                >
+                  <Database className="w-3.5 h-3.5" />
+                  <span>Kelola di Data Deletion</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </TableSelectionToolbar>
+            }
             selectable
             selectedKeys={selectedIds}
             onToggleSelect={key => {
@@ -572,12 +705,26 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                 key: 'woNumber',
                 label: 'WO Number',
                 priority: 'hidden_mobile',
+                sortable: true,
+                headerControl: {
+                  kind: 'search',
+                  value: searchWo,
+                  onChange: setSearchWo,
+                  placeholder: 'Cari WO Number...'
+                },
                 render: t => <span className="font-mono font-bold text-[#2563EB] dark:text-[#38BDF8]">{t.woNumber}</span>
               },
               {
                 key: 'customerId',
                 label: 'Customer ID',
                 priority: 'hidden_mobile',
+                sortable: true,
+                headerControl: {
+                  kind: 'search',
+                  value: searchCustomerId,
+                  onChange: setSearchCustomerId,
+                  placeholder: 'Cari Customer ID...'
+                },
                 render: t => {
                   const cid = (t.idCustomer || t.customerId || '').trim();
                   const isCid7 = /^[0-9]{7}$/.test(cid);
@@ -588,12 +735,32 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                 key: 'customerName',
                 label: 'Nama Pelanggan',
                 priority: 'hidden_mobile',
+                sortable: true,
+                headerControl: {
+                  kind: 'search',
+                  value: searchCustomerName,
+                  onChange: setSearchCustomerName,
+                  placeholder: 'Cari Nama Pelanggan...'
+                },
                 render: t => <span className="font-semibold text-slate-800 dark:text-slate-200">{t.customerName}</span>
               },
               {
                 key: 'appointmentDate',
                 label: 'Appointment Date',
                 priority: 'primary',
+                sortable: true,
+                headerControl: {
+                  kind: 'date',
+                  exactDate: exactAppointmentDate,
+                  dateFrom: customStartDate,
+                  dateTo: customEndDate,
+                  supportsExactDate: true,
+                  onChangeDates: next => {
+                    setExactAppointmentDate(next.exactDate);
+                    setCustomStartDate(next.dateFrom);
+                    setCustomEndDate(next.dateTo);
+                  }
+                },
                 render: t => {
                   const appDateParsed = parseAppointmentDate(t.appointmentDate);
                   return appDateParsed.date ? (
@@ -609,30 +776,51 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                 key: 'slotTime',
                 label: 'Slot Time',
                 priority: 'primary',
+                sortable: true,
                 render: t => <span className="text-slate-500 whitespace-nowrap">{t.slotTime || '-'}</span>
               },
               {
                 key: 'contractor',
                 label: 'Kontraktor',
                 priority: 'secondary',
+                sortable: true,
+                headerControl: {
+                  kind: 'select',
+                  value: selectedContractor,
+                  defaultValue: 'ALL',
+                  allLabel: 'Semua Kontraktor',
+                  options: contractorOptions,
+                  onChange: setSelectedContractor
+                },
                 render: t => <span className="text-slate-700 dark:text-slate-300">{t.contactorName || t.contractorName || '-'}</span>
               },
               {
                 key: 'area',
                 label: 'Area',
                 priority: 'secondary',
+                sortable: true,
+                headerControl: {
+                  kind: 'select',
+                  value: selectedArea,
+                  defaultValue: 'ALL',
+                  allLabel: 'Semua Area',
+                  options: areas.map(a => ({ value: a, label: a })),
+                  onChange: setSelectedArea
+                },
                 render: t => <span className="text-slate-500">{t.area || '-'}</span>
               },
               {
                 key: 'statusAgent',
                 label: 'Status Agent',
                 priority: 'hidden_mobile',
+                sortable: true,
                 render: t => <StatusAgentBadge status={t.statusWOAgent} />
               },
               {
                 key: 'statusInstaller',
                 label: 'Status Lapangan',
                 priority: 'hidden_mobile',
+                sortable: true,
                 render: t => <StatusInstallerBadge status={t.statusWOInstaller} />
               },
               {
@@ -668,24 +856,17 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                   onClick: () => onSelectTicket(t)
                 });
               }
-              actions.push({
-                id: 'delete',
-                label: 'Hapus Work Order',
-                icon: <Trash2 className="w-3.5 h-3.5" />,
-                tone: 'danger',
-                onClick: () => setTicketToDelete(t)
-              });
               return actions;
             }}
             renderDesktopActions={t => (
               <button
                 type="button"
-                onClick={() => setTicketToDelete(t)}
-                className="px-2 py-1 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white dark:bg-rose-950/50 dark:hover:bg-rose-600 dark:text-rose-300 dark:hover:text-white rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 font-semibold text-[11px]"
-                title="Hapus Work Order (Superadmin)"
+                onClick={() => (onSelectTicket ? onSelectTicket(t) : navigateToDataDeletion({ category: 'work_orders', search: t.woNumber }))}
+                className="px-2 py-1 bg-[var(--theme-primary-softer)] hover:bg-[var(--theme-primary)] text-[var(--theme-primary-deep)] hover:text-white dark:bg-[#27104A] dark:hover:bg-[#7135b5] dark:text-[#D8B4FE] dark:hover:text-white rounded-lg transition-colors cursor-pointer inline-flex items-center gap-1 font-semibold text-[11px]"
+                title="Lihat Detail Work Order"
               >
-                <Trash2 className="w-3 h-3" />
-                <span>Hapus</span>
+                <Eye className="w-3 h-3" />
+                <span>Detail</span>
               </button>
             )}
             emptyState={{
@@ -723,9 +904,22 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
           </div>
 
           <ResponsiveDataTable
-            data={canonicalFields}
+            data={filteredCanonicalFields}
             getRowKey={f => f.canonicalField}
             maxTableHeightClass="max-h-96"
+            sortKey={canonicalSortState.column}
+            sortDirection={canonicalSortState.direction}
+            onSort={colKey => {
+              setCanonicalSortState(prev => {
+                const nextDir = getNextSortDirection(prev.column, prev.direction, colKey);
+                return { column: nextDir ? colKey : null, direction: nextDir };
+              });
+            }}
+            activeFilterCount={(canonicalSearch.trim() ? 1 : 0) + (canonicalCategoryFilter !== 'ALL' ? 1 : 0)}
+            onResetFilters={() => {
+              setCanonicalSearch('');
+              setCanonicalCategoryFilter('ALL');
+            }}
             mobileTitle={f => <span className="font-mono font-bold text-[#2563EB] dark:text-[#38BDF8]">{f.canonicalField}</span>}
             mobileSubtitle={f => f.displayLabel}
             mobileStatus={f =>
@@ -744,30 +938,52 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
                 key: 'canonicalField',
                 label: 'Field Canonical',
                 priority: 'hidden_mobile',
+                sortable: true,
+                headerControl: {
+                  kind: 'search',
+                  value: canonicalSearch,
+                  onChange: setCanonicalSearch,
+                  placeholder: 'Cari field / alias...'
+                },
                 render: f => <span className="font-mono font-bold text-[#2563EB] dark:text-[#38BDF8]">{f.canonicalField}</span>
               },
               {
                 key: 'displayLabel',
                 label: 'Display Label',
                 priority: 'hidden_mobile',
+                sortable: true,
                 render: f => <span className="font-medium text-slate-800 dark:text-slate-200">{f.displayLabel}</span>
               },
               {
                 key: 'category',
                 label: 'Kategori',
                 priority: 'primary',
+                sortable: true,
+                headerControl: {
+                  kind: 'select',
+                  value: canonicalCategoryFilter,
+                  defaultValue: 'ALL',
+                  allLabel: 'Semua Kategori',
+                  options: Array.from(new Set(canonicalFields.map(cf => cf.category).filter(Boolean))).map(c => ({
+                    value: c,
+                    label: c
+                  })),
+                  onChange: setCanonicalCategoryFilter
+                },
                 render: f => <span className="capitalize text-slate-500">{f.category}</span>
               },
               {
                 key: 'dataType',
                 label: 'Tipe Data',
                 priority: 'primary',
+                sortable: true,
                 render: f => <span className="font-mono text-slate-500">{f.dataType}</span>
               },
               {
                 key: 'required',
                 label: 'Status',
                 priority: 'hidden_mobile',
+                sortable: true,
                 render: f =>
                   f.required ? (
                     <span className="px-1.5 py-0.5 bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 rounded text-[10px] font-bold">
@@ -861,30 +1077,6 @@ export const ManagementDataPortal: React.FC<ManagementDataPortalProps> = ({
             </div>
           )}
         </div>
-      )}
-
-      {/* Management Data Single Ticket Delete Confirmation Modal */}
-      {ticketToDelete && (
-        <ManagementDataDeleteModal
-          isOpen={Boolean(ticketToDelete)}
-          onClose={() => setTicketToDelete(null)}
-          ticket={ticketToDelete}
-          onSuccess={() => setTicketToDelete(null)}
-        />
-      )}
-
-      {/* Management Data Bulk Delete Confirmation Modal */}
-      {isBulkDeleteModalOpen && (
-        <ManagementDataDeleteModal
-          isOpen={isBulkDeleteModalOpen}
-          onClose={() => setIsBulkDeleteModalOpen(false)}
-          ticket={null}
-          selectedTickets={filteredTickets.filter(t => selectedIds.has(t.id))}
-          onSuccess={() => {
-            setSelectedIds(new Set());
-            setIsBulkDeleteModalOpen(false);
-          }}
-        />
       )}
     </div>
   );

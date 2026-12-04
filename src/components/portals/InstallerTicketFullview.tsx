@@ -1,19 +1,18 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Ticket,
-  ProgressReportEntry,
   ChatAttachment,
   TechnicalPhotoSlot
 } from '../../types/index.ts';
 import { useApp } from '../../context/AppContext';
 import { useOfflineSync } from '../../context/OfflineSyncContext';
-import { StatusInstallerBadge, StatusApprovalBadge, StatusBadge } from '../common/Badge';
+import { RoleBadge, StatusApprovalBadge, StatusBadge } from '../common/Badge';
 import {
   isTicketClosed,
   getTicketCanonicalApprovalStatus,
   getTicketCanonicalReportStatus
 } from '../../services/woLifecycleService';
-import { buildWhatsAppClickToChatUrl } from '../../services/whatsappService';
 import {
   buildGoogleMapsCoordinateUrl,
   formatCoordinates,
@@ -21,12 +20,34 @@ import {
   openCustomerAddressInGoogleMaps
 } from '../../services/mapsService';
 import { getSafePreviewUrl } from '../../services/storageCompatibility';
+import { supabaseDb } from '../../services/supabaseDb';
+import {
+  putMasterCacheValue,
+  getMasterCacheValue,
+  deleteMasterCacheValue
+} from '../../services/offlineDb';
+import {
+  safeLocalStorageGet,
+  safeLocalStorageSet,
+  safeLocalStorageRemove,
+  sanitizeCheckoutDraftForLocalStorage,
+  isDataUri
+} from '../../utils/safeStorage';
 import { formatAppointmentDateDisplay, getTicketAppointmentDate } from '../../services/appointmentDateParser';
 import { formatJakartaTimeOnly } from '../../services/workSessionService';
 import { acquireCurrentDeviceGps } from '../../services/geolocationService';
 import { GeoTagCameraModal, CapturedPhotoPayload } from '../camera/GeoTagCameraModal';
 import { GeoTagCameraCheckInModal } from '../camera/GeoTagCameraCheckInModal';
-import { BarcodeScannerModal, ParsedBarcodePayload } from '../camera/BarcodeScannerModal';
+import type { ParsedBarcodePayload } from '../camera/BarcodeScannerModal';
+import { lazyWithChunkRetry } from '../../utils/lazyChunkRecovery';
+import { WorkOrderAddressBlock } from './WorkOrderAddressBlock';
+import { QuickCopyWoPanel } from '../tickets/QuickCopyWoPanel';
+import { formatWorkOrderAddress } from '../../utils/addressFormatter';
+
+const BarcodeScannerModal = lazyWithChunkRetry(
+  () => import('../camera/BarcodeScannerModal').then(m => ({ default: m.BarcodeScannerModal })),
+  'BarcodeScannerModal'
+);
 import {
   ArrowLeft,
   ArrowRight,
@@ -39,15 +60,11 @@ import {
   Copy,
   Check,
   Camera,
-  FileText,
-  History,
   AlertCircle,
   X,
-  ChevronRight,
+  XCircle,
   ChevronDown,
   Lock,
-  LockOpen,
-  GitBranch,
   QrCode,
   Cable,
   PenTool,
@@ -55,16 +72,12 @@ import {
   Timer,
   AlertTriangle,
   User,
-  Wrench,
   Trash2,
   Package,
-  ShieldAlert,
   SlidersHorizontal,
-  MoreVertical,
   Building2,
   Calendar,
   Router,
-  ClipboardCheck,
   WifiOff,
   BadgeCheck,
   ExternalLink,
@@ -74,7 +87,7 @@ import { useToast } from '../../context/ToastContext';
 import { useAnimation } from '../../context/AnimationContext';
 import { useMoraJawsSound } from '../../context/SoundContext';
 import { useVisualViewportModal } from '../../hooks/useVisualViewportModal';
-import { KendalaReportModal } from '../tickets/KendalaReportModal';
+import { useModalLayer } from '../../hooks/useModalLayer';
 import {
   PHOTO_SLOT_DEFINITIONS,
   PhotoSlotDefinition,
@@ -85,7 +98,22 @@ import {
 } from './fullview/types';
 import { PhotoEvidenceMatrixSection } from './fullview/PhotoEvidenceMatrixSection';
 import { PhotoLightboxModal } from './fullview/PhotoLightboxModal';
-import { FullviewLiveChatSection } from './fullview/FullviewLiveChatSection';
+import { CompletedStatusModal } from './fullview/CompletedStatusModal';
+import { UnsuccessStatusModal } from './fullview/UnsuccessStatusModal';
+import { FloatingLiveChatModal } from './fullview/FloatingLiveChatModal';
+import {
+  extractCustomerContacts,
+  extractLocationExtraMeta,
+  formatFullviewTimeValue,
+  resolveWorkOrderHeaderStatusBadges
+} from '../../utils/fullviewWorkflow';
+import {
+  evaluatePhotoEvidenceCompleteness,
+  evaluateReportPhotoEvidenceRequirement,
+  isVerifiedPersistedPhotoSlot,
+  isPersistedStoragePhotoUrl,
+  buildPhotoEvidenceIncompleteErrorMessage
+} from '../../utils/photoEvidenceValidation';
 
 export type FullviewFocusSection = 'checkin' | 'installation' | 'photos' | 'report' | 'checkout';
 
@@ -116,31 +144,6 @@ function buildInitialPhotoSlots(ticket: Ticket): PhotoSlotsRecord {
     });
   }
 
-  const legacyPhotos = Array.isArray(ticket.technicalReport?.photos)
-    ? ticket.technicalReport!.photos
-    : [];
-  const legacyMapping: Array<{ slotKey: PhotoSlotKey; url?: string }> = [
-    { slotKey: 'opm', url: ticket.technicalReport?.photoAfterUrl || legacyPhotos[0] },
-    { slotKey: 'barcode_sn', url: legacyPhotos[1] },
-    { slotKey: 'fat_pole', url: ticket.technicalReport?.photoBeforeUrl || legacyPhotos[2] },
-    { slotKey: 'customer_install', url: legacyPhotos[3] }
-  ];
-
-  legacyMapping.forEach(item => {
-    if (!map[item.slotKey] && item.url) {
-      const def = PHOTO_SLOT_DEFINITIONS.find(d => d.slotKey === item.slotKey);
-      map[item.slotKey] = {
-        slotKey: item.slotKey,
-        title: def?.title || item.slotKey,
-        url: item.url,
-        capturedAt: ticket.technicalReport?.submittedAt
-          ? formatJakartaTimeOnly(ticket.technicalReport.submittedAt)
-          : undefined,
-        statusTag: def?.verifiedTag || 'GPS OK'
-      };
-    }
-  });
-
   return map;
 }
 
@@ -166,22 +169,32 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     hierarchicalStatuses,
     chatCategories,
     setTicketChatCategory,
-    ticketActivities,
-    markTicketEditing
+    markTicketEditing,
+    loadTicketDetailOnDemand
   } = useApp();
-  const { isOnline, isSyncing, pendingCount, setIsOfflineModalOpen } = useOfflineSync();
+  const { isOnline, pendingCount, failedCount, retryFailed, syncNow } = useOfflineSync();
   const { toast } = useToast();
-  const { showGlobalError, startLoading, stopLoading } = useAnimation();
+  const { showGlobalError, startFloatingLoading, stopFloatingLoading } = useAnimation();
   const { playReportSavedSound, playErrorSound } = useMoraJawsSound();
 
   const activeTicket = useMemo(() => {
     return tickets.find(t => t.id === initialTicket.id) || initialTicket;
   }, [tickets, initialTicket]);
 
-  const [serverProgressTriggerByTicket, setServerProgressTriggerByTicket] = useState<
-    Record<string, boolean>
-  >({});
-  const triggerKey = `${activeTicket.id}::${currentUser?.id || ''}`;
+  const hydratedTicketIdsRef = useRef<Set<string>>(new Set());
+  const submitReportInFlightRef = useRef(false);
+  const activeIdempotencyKeyRef = useRef<string | null>(null);
+
+  // Hydrate full ticket detail (photoSlots, wo_photo_evidence, technicalReport, workSessions) when opened or reloaded
+  useEffect(() => {
+    if (!activeTicket?.id) return;
+    const isPartial = Boolean((activeTicket as any)?._isCriticalPartial);
+    if (isPartial || !hydratedTicketIdsRef.current.has(activeTicket.id)) {
+      hydratedTicketIdsRef.current.add(activeTicket.id);
+      void loadTicketDetailOnDemand(activeTicket.id);
+    }
+  }, [activeTicket?.id, (activeTicket as any)?._isCriticalPartial, loadTicketDetailOnDemand]);
+
   const draftStorageKey = `mj_checkout_draft_${activeTicket.id}`;
 
   const unreadChatCount = getTicketUnreadCount(activeTicket.id);
@@ -195,15 +208,14 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     opmClean: true,
     customerTested: true
   });
-  const [showKendalaModal, setShowKendalaModal] = useState(false);
-  const [showEscalationMenu, setShowEscalationMenu] = useState(false);
+  const [showCompletedModal, setShowCompletedModal] = useState(false);
+  const [showUnsuccessModal, setShowUnsuccessModal] = useState(false);
+  const [showLiveChatModal, setShowLiveChatModal] = useState(false);
 
-  const checkInSectionRef = useRef<HTMLDetailsElement>(null);
+  const preCheckInSectionRef = useRef<HTMLElement>(null);
   const photoAccordionRef = useRef<HTMLDetailsElement>(null);
   const photoSectionRef = useRef<HTMLElement>(null);
   const technicalAccordionRef = useRef<HTMLDetailsElement>(null);
-  const reportAccordionRef = useRef<HTMLDetailsElement>(null);
-  const checkoutFormRef = useRef<HTMLFormElement>(null);
   const signatureSectionRef = useRef<HTMLDetailsElement>(null);
   const uploadingSlotKeysRef = useRef<Set<PhotoSlotKey>>(new Set());
 
@@ -214,7 +226,22 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     reason: string;
     remarks: string;
   } | null>(null);
-  const qcViewport = useVisualViewportModal(showQcConfirmSheet);
+  const fullviewRef = useRef<HTMLDivElement>(null);
+  const qcSheetRef = useRef<HTMLDivElement>(null);
+  const fullviewLayerZ = useModalLayer(true, { tier: 'modal' });
+  const fullviewViewport = useVisualViewportModal(true, fullviewRef);
+  const qcViewport = useVisualViewportModal(showQcConfirmSheet, qcSheetRef);
+  const qcLayerZ = useModalLayer(showQcConfirmSheet, { tier: 'nested' });
+  const successAlertLayerZ = useModalLayer(showSuccessAlert, { tier: 'confirm' });
+
+  useEffect(() => {
+    if (!showQcConfirmSheet) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowQcConfirmSheet(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showQcConfirmSheet]);
 
   // -------------------------------------------------------------
   // 2-TIER CASCADE REPORT STATE (Status WO -> Reason WO)
@@ -223,6 +250,11 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const ticketClosed = isTicketClosed(activeTicket);
   const canonicalApproval = getTicketCanonicalApprovalStatus(activeTicket);
   const canonicalReport = getTicketCanonicalReportStatus(activeTicket);
+  const headerStatusBadges = resolveWorkOrderHeaderStatusBadges({
+    statusWOInstaller: activeTicket.statusWOInstaller,
+    canonicalReport,
+    displayRole: 'installer'
+  });
   const latestRevisionReason =
     activeTicket.rejectionReason ||
     latestReport?.revisionReason ||
@@ -335,82 +367,96 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const [barcodeScannerSlot, setBarcodeScannerSlot] = useState<PhotoSlotDefinition | null>(null);
   const snInputRef = useRef<HTMLInputElement>(null);
 
-  // Restore local draft when switching tickets
+  // Restore local draft when switching tickets (lightweight text from localStorage, heavy assets from IndexedDB)
   useEffect(() => {
     if (ticketClosed) return;
+    let cancelled = false;
     try {
-      const raw = localStorage.getItem(draftStorageKey);
-      if (!raw) return;
-      const draft = JSON.parse(raw);
-      if (draft && typeof draft === 'object') {
-        if (draft.reportStatus) setReportStatus(draft.reportStatus);
-        if (draft.reportStatusId) setReportStatusId(draft.reportStatusId);
-        if (draft.reasonReport) setReasonReport(draft.reasonReport);
-        if (draft.reasonReportId) setReasonReportId(draft.reasonReportId);
-        if (typeof draft.remarksReport === 'string' && draft.remarksReport.trim()) {
-          setRemarksReport(draft.remarksReport);
-        }
-        if (typeof draft.opmDbm === 'string' && draft.opmDbm.trim()) setOpmDbm(draft.opmDbm);
-        if (typeof draft.ontSerialNumber === 'string' && draft.ontSerialNumber.trim()) {
-          setOntSerialNumber(draft.ontSerialNumber);
-        }
-        if (typeof draft.dropcoreLength === 'string' && draft.dropcoreLength.trim()) {
-          setDropcoreLength(draft.dropcoreLength);
-        }
-        if (typeof draft.fatPort === 'string' && draft.fatPort.trim()) {
-          setFatPort(draft.fatPort);
-        }
-        if (typeof draft.usedMaterials === 'string' && draft.usedMaterials.trim()) {
-          setUsedMaterials(draft.usedMaterials);
-        }
-        if (draft.photoSlots && typeof draft.photoSlots === 'object') {
-          setPhotoSlots(prev => {
-            const next = { ...prev };
-            Object.entries(draft.photoSlots).forEach(([k, val]) => {
-              const key = k as PhotoSlotKey;
-              if (!(key in next) || !val || typeof val !== 'object') return;
-              const draftSlot = val as TechnicalPhotoSlot;
-              if (!draftSlot.url) return;
-              const existing = next[key];
-              if (!existing || existing.uploadStatus !== 'uploaded') {
-                next[key] = draftSlot;
-              }
+      const raw = safeLocalStorageGet(draftStorageKey);
+      if (raw) {
+        const draft = JSON.parse(raw);
+        if (draft && typeof draft === 'object') {
+          if (draft.reportStatus) setReportStatus(draft.reportStatus);
+          if (draft.reportStatusId) setReportStatusId(draft.reportStatusId);
+          if (draft.reasonReport) setReasonReport(draft.reasonReport);
+          if (draft.reasonReportId) setReasonReportId(draft.reasonReportId);
+          if (typeof draft.remarksReport === 'string' && draft.remarksReport.trim()) {
+            setRemarksReport(draft.remarksReport);
+          }
+          if (typeof draft.opmDbm === 'string' && draft.opmDbm.trim()) setOpmDbm(draft.opmDbm);
+          if (typeof draft.ontSerialNumber === 'string' && draft.ontSerialNumber.trim()) {
+            setOntSerialNumber(draft.ontSerialNumber);
+          }
+          if (typeof draft.dropcoreLength === 'string' && draft.dropcoreLength.trim()) {
+            setDropcoreLength(draft.dropcoreLength);
+          }
+          if (typeof draft.fatPort === 'string' && draft.fatPort.trim()) {
+            setFatPort(draft.fatPort);
+          }
+          if (typeof draft.usedMaterials === 'string' && draft.usedMaterials.trim()) {
+            setUsedMaterials(draft.usedMaterials);
+          }
+          if (draft.photoSlots && typeof draft.photoSlots === 'object') {
+            setPhotoSlots(prev => {
+              const next = { ...prev };
+              Object.entries(draft.photoSlots).forEach(([k, val]) => {
+                const key = k as PhotoSlotKey;
+                if (!(key in next) || !val || typeof val !== 'object') return;
+                const draftSlot = val as TechnicalPhotoSlot;
+                if (!draftSlot.url) return;
+                const existing = next[key];
+                const draftStatus = (draftSlot as Partial<TechnicalPhotoSlot>).uploadStatus;
+                // Only restore un-uploaded local retry drafts (failed / pending_offline);
+                // server-uploaded slots must always be sourced authoritatively from server photoSlots.
+                const canUseDraft =
+                  draftStatus === 'failed' || draftStatus === 'pending_offline';
+                if (canUseDraft && (!existing || !isVerifiedPersistedPhotoSlot(existing))) {
+                  next[key] = draftSlot;
+                }
+              });
+              return next;
             });
-            return next;
-          });
-        }
-        if (typeof draft.customerSignatureUrl === 'string' && draft.customerSignatureUrl) {
-          setCustomerSignatureUrl(draft.customerSignatureUrl);
-        }
-        if (typeof draft.customerConsentConfirmed === 'boolean') {
-          setCustomerConsentConfirmed(draft.customerConsentConfirmed);
-        }
-        if (draft.savedAt) {
-          setDraftSavedAt(draft.savedAt);
+          }
+          if (typeof draft.customerSignatureUrl === 'string' && draft.customerSignatureUrl && !isDataUri(draft.customerSignatureUrl)) {
+            setCustomerSignatureUrl(draft.customerSignatureUrl);
+          }
+          if (typeof draft.customerConsentConfirmed === 'boolean') {
+            setCustomerConsentConfirmed(draft.customerConsentConfirmed);
+          }
+          if (draft.savedAt) {
+            setDraftSavedAt(draft.savedAt);
+          }
         }
       }
     } catch {
       // Ignore malformed draft
     }
-  }, [draftStorageKey, ticketClosed]);
+
+    // Restore any offline un-uploaded signature draft from IndexedDB (never stored in localStorage)
+    void getMasterCacheValue<string>(`draft_sig_${activeTicket.id}`).then(sig => {
+      if (!cancelled && sig && !customerSignatureUrl) {
+        setCustomerSignatureUrl(sig);
+      }
+    }).catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [draftStorageKey, activeTicket.id, ticketClosed]);
 
   // Auto-focus exact next stage section when requested via Continue Work
   useEffect(() => {
     if (!initialFocusSection) return;
     const timer = setTimeout(() => {
       if (initialFocusSection === 'checkin') {
-        if (checkInSectionRef.current) checkInSectionRef.current.open = true;
-        checkInSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        preCheckInSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else if (initialFocusSection === 'installation') {
         if (technicalAccordionRef.current) technicalAccordionRef.current.open = true;
         technicalAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } else if (initialFocusSection === 'photos') {
         if (photoAccordionRef.current) photoAccordionRef.current.open = true;
         photoAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else if (initialFocusSection === 'report') {
-        if (reportAccordionRef.current) reportAccordionRef.current.open = true;
-        reportAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      } else if (initialFocusSection === 'checkout') {
+      } else if (initialFocusSection === 'report' || initialFocusSection === 'checkout') {
         if (signatureSectionRef.current) signatureSectionRef.current.open = true;
         signatureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
@@ -423,7 +469,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       if (ticketClosed) return;
       try {
         const nowIso = new Date().toISOString();
-        const payload = {
+        const sanitizedPayload = sanitizeCheckoutDraftForLocalStorage({
           reportStatus,
           reportStatusId,
           reasonReport,
@@ -438,19 +484,30 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           customerSignatureUrl,
           customerConsentConfirmed,
           savedAt: nowIso
-        };
-        localStorage.setItem(draftStorageKey, JSON.stringify(payload));
-        setDraftSavedAt(nowIso);
-        if (notify) {
-          toast.success(
-            `Draft checkout WO ${activeTicket.woNumber} tersimpan aman di perangkat lokal.`,
-            'Draft Tersimpan'
+        });
+        // Persist inline signature data URI only in IndexedDB, never in localStorage
+        if (isDataUri(customerSignatureUrl)) {
+          void putMasterCacheValue(`draft_sig_${activeTicket.id}`, customerSignatureUrl).catch(() => {});
+        }
+        const writeRes = safeLocalStorageSet(draftStorageKey, JSON.stringify(sanitizedPayload));
+        if (writeRes.ok) {
+          setDraftSavedAt(nowIso);
+          if (notify) {
+            toast.success(
+              `Draft checkout WO ${activeTicket.woNumber} tersimpan aman di perangkat lokal.`,
+              'Draft Tersimpan'
+            );
+          }
+        } else if (notify) {
+          toast.warning(
+            'Penyimpanan lokal penuh. Kirim laporan langsung saat online.',
+            'Draft Penuh'
           );
         }
       } catch {
         if (notify) {
           toast.warning(
-            'Penyimpanan lokal penuh. Kurangi ukuran foto atau kirim langsung saat online.',
+            'Penyimpanan lokal penuh. Kirim laporan langsung saat online.',
             'Draft Penuh'
           );
         }
@@ -525,7 +582,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           fatPort ||
           customerSignatureUrl ||
           showQcConfirmSheet ||
-          showKendalaModal
+          showCompletedModal ||
+          showUnsuccessModal ||
+          showLiveChatModal
       ) || Object.values(photoSlots).some(Boolean);
 
     markTicketEditing(activeTicket.id, hasUnsavedInputs);
@@ -544,8 +603,11 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     fatPort,
     customerSignatureUrl,
     showQcConfirmSheet,
-    showKendalaModal,
-    photoSlots
+    showCompletedModal,
+    showUnsuccessModal,
+    showLiveChatModal,
+    photoSlots,
+    markTicketEditing
   ]);
 
   // Draw persisted signature onto canvas when mounted or restored
@@ -599,74 +661,23 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   }, [sessionStartIso, activeTicket.checkOutAt, nowTick]);
 
   // -------------------------------------------------------------
-  // 2-TIER HIERARCHICAL OPTIONS & DEPENDENT HANDLERS (Status WO -> Reason WO)
+  // 2-TIER HIERARCHICAL SELECTION CALLBACK (Status WO -> Reason WO)
   // -------------------------------------------------------------
-  const availableStatusOptions = useMemo(() => {
-    if (hierarchicalStatuses && hierarchicalStatuses.length > 0) {
-      return hierarchicalStatuses
-        .filter(s => s.active !== false && (s as any).isActive !== false)
-        .sort((a, b) => (a.order || 0) - (b.order || 0));
-    }
-    return [];
-  }, [hierarchicalStatuses]);
-
-  const selectedStatusObj = useMemo(() => {
-    if (!reportStatus) return null;
-    const norm = reportStatus.trim().toLowerCase();
-    return (
-      availableStatusOptions.find(
-        s =>
-          s.id === reportStatusId ||
-          s.name.trim().toLowerCase() === norm ||
-          (s.code && s.code.trim().toLowerCase() === norm)
-      ) || null
-    );
-  }, [availableStatusOptions, reportStatus, reportStatusId]);
-
-  const availableReasonOptions = useMemo(() => {
-    if (!selectedStatusObj) return [];
-    return (selectedStatusObj.reasons || [])
-      .filter(r => r.active !== false && (r as any).isActive !== false)
-      .sort((a, b) => (a.order || 0) - (b.order || 0));
-  }, [selectedStatusObj]);
-
-  const selectedReasonObj = useMemo(() => {
-    if (!reasonReport || !selectedStatusObj) return null;
-    const norm = reasonReport.trim().toLowerCase();
-    return (
-      availableReasonOptions.find(
-        r => r.id === reasonReportId || r.name.trim().toLowerCase() === norm
-      ) || null
-    );
-  }, [availableReasonOptions, reasonReport, reasonReportId, selectedStatusObj]);
-
-  const availableRemarksTemplates = useMemo(() => {
-    if (!selectedReasonObj) return [];
-    return (selectedReasonObj.remarks || [])
-      .filter(rm => rm.active !== false && (rm as any).isActive !== false)
-      .sort((a, b) => (a.order || 0) - (b.order || 0))
-      .map(rm => rm.text || rm.name);
-  }, [selectedReasonObj]);
-
-  const handleReportStatusChange = (newStatusName: string) => {
-    setReportStatus(newStatusName);
-    const matched = availableStatusOptions.find(
-      s => s.name === newStatusName || s.id === newStatusName || (s.code && s.code === newStatusName)
-    );
-    setReportStatusId(matched?.id || '');
-    setReasonReport('');
-    setReasonReportId('');
-    setReportError(null);
-  };
-
-  const handleReasonReportChange = (newReasonName: string) => {
-    setReasonReport(newReasonName);
-    const matched = availableReasonOptions.find(
-      r => r.name === newReasonName || r.id === newReasonName
-    );
-    setReasonReportId(matched?.id || '');
-    setReportError(null);
-  };
+  const handleSelectCompletedStatusAndReason = useCallback(
+    (payload: {
+      reportStatus: string;
+      reportStatusId: string;
+      reasonReport: string;
+      reasonReportId: string;
+    }) => {
+      setReportStatus(payload.reportStatus);
+      setReportStatusId(payload.reportStatusId);
+      setReasonReport(payload.reasonReport);
+      setReasonReportId(payload.reasonReportId);
+      setReportError(null);
+    },
+    []
+  );
 
   // -------------------------------------------------------------
   // OPM CALIBRATION STATUS
@@ -681,7 +692,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     if (Number.isNaN(opmNumeric)) {
       return {
         label: 'Menunggu Ukur',
-        badgeCls: 'bg-[#EAE8FF] dark:bg-[#f3eaff] text-[#5145A6] dark:text-[#58149c] border-[#DCE3F2] dark:border-[#d8ccf3]',
+        badgeCls: 'bg-[var(--theme-primary-soft)] dark:bg-[#f3eaff] text-[var(--theme-primary-deep)] dark:text-[#58149c] border-[var(--theme-border)] dark:border-[#d8ccf3]',
         isOutOfSpec: false
       };
     }
@@ -711,37 +722,60 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   // -------------------------------------------------------------
   useEffect(() => {
     const serverSlots = activeTicket.technicalReport?.photoSlots;
-    if (!Array.isArray(serverSlots) || serverSlots.length === 0) return;
+    const isPartial = Boolean((activeTicket as any)?._isCriticalPartial);
+    if (isPartial || !Array.isArray(serverSlots)) return;
     setPhotoSlots(prev => {
       const next = { ...prev };
       let changed = false;
+      const serverByKey = new Map<PhotoSlotKey, TechnicalPhotoSlot>();
       serverSlots.forEach(s => {
         if (s && s.url && s.slotKey in next) {
-          const current = next[s.slotKey];
+          serverByKey.set(s.slotKey, s);
+        }
+      });
+
+      (Object.keys(next) as PhotoSlotKey[]).forEach(slotKey => {
+        if (uploadingSlotKeysRef.current.has(slotKey)) return;
+        const current = next[slotKey];
+        const serverSlot = serverByKey.get(slotKey);
+
+        if (serverSlot) {
           if (
             !current ||
             (current.uploadStatus !== 'uploading' &&
               current.uploadStatus !== 'pending_offline' &&
               current.uploadStatus !== 'failed') ||
-            current.clientCaptureId === s.clientCaptureId
+            (serverSlot.clientCaptureId && current.clientCaptureId === serverSlot.clientCaptureId)
           ) {
             if (
               !current ||
-              current.url !== s.url ||
-              current.capturedAtIso !== s.capturedAtIso ||
-              current.latitude !== s.latitude ||
-              current.longitude !== s.longitude ||
-              current.uploadStatus !== s.uploadStatus
+              current.url !== serverSlot.url ||
+              current.storagePath !== serverSlot.storagePath ||
+              current.uploadedAt !== serverSlot.uploadedAt ||
+              current.capturedAtIso !== serverSlot.capturedAtIso ||
+              current.latitude !== serverSlot.latitude ||
+              current.longitude !== serverSlot.longitude ||
+              current.uploadStatus !== serverSlot.uploadStatus
             ) {
-              next[s.slotKey] = s;
+              next[slotKey] = serverSlot;
               changed = true;
             }
           }
+        } else if (
+          current &&
+          current.uploadStatus !== 'uploading' &&
+          current.uploadStatus !== 'pending_offline' &&
+          current.uploadStatus !== 'failed'
+        ) {
+          // Slot was removed on authoritative server state -> clear stale local copy
+          next[slotKey] = null;
+          changed = true;
         }
       });
+
       return changed ? next : prev;
     });
-  }, [activeTicket.technicalReport?.photoSlots]);
+  }, [activeTicket.technicalReport?.photoSlots, (activeTicket as any)?._isCriticalPartial]);
 
   const uploadedPhotoSlotsList = useMemo(() => {
     return PHOTO_SLOT_DEFINITIONS.map(def => photoSlots[def.slotKey]).filter(
@@ -751,63 +785,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
   const messages = getMessagesForTicket(activeTicket.id);
 
-  // Authoritative check against persisted DB LiveChat messages for PROGRESS check-in
-  const persistedProgressMessage = useMemo(() => {
-    const cleanUid = String(currentUser?.id || '').trim();
-    if (!cleanUid) return undefined;
-    const targetId = String(activeTicket.id || '').trim();
-    const targetWo = String(activeTicket.woNumber || '').trim().toUpperCase();
-
-    return (messages || []).find(m => {
-      if (!m || !m.id) return false;
-      const msgId = String(m.id).trim();
-      if (
-        !msgId ||
-        msgId.startsWith('temp_') ||
-        msgId.startsWith('pending_') ||
-        msgId.startsWith('local_offline_')
-      ) {
-        return false;
-      }
-      if (
-        (m as any)._offlineSyncStatus === 'pending' ||
-        (m as any).status === 'failed' ||
-        (m as any).status === 'pending'
-      ) {
-        return false;
-      }
-
-      const msgTicketId = String(m.ticketId || '').trim();
-      const msgWo = String(m.woNumber || '').trim().toUpperCase();
-      const woMatches =
-        (targetId && msgTicketId === targetId) ||
-        (targetWo && msgWo === targetWo) ||
-        (targetId && msgWo === targetId.toUpperCase());
-      if (!woMatches) return false;
-
-      const senderId = String(m.senderId || '').trim();
-      if (!senderId || senderId !== cleanUid) return false;
-
-      return String(m.category || '').trim().toUpperCase() === 'PROGRESS';
-    });
-  }, [messages, activeTicket.id, activeTicket.woNumber, currentUser?.id]);
-
-  const hasPersistedProgressFromCurrentTechnician = Boolean(persistedProgressMessage);
-
-  const hasValidProgressFromCurrentTechnician =
-    currentUser.role === 'installer' &&
-    (hasPersistedProgressFromCurrentTechnician ||
-      Boolean(serverProgressTriggerByTicket[triggerKey]) ||
-      Boolean(activeTicket.checkInAt));
-
+  // Authoritative Check-In status comes strictly from Live Camera + GPS Check-In timestamp
   const requiresProgressCheckIn =
-    currentUser.role === 'installer' && !hasValidProgressFromCurrentTechnician;
-
-  const validatedCheckInTime = useMemo(() => {
-    const iso = persistedProgressMessage?.timestamp || activeTicket.checkInAt;
-    if (!iso) return '-';
-    return formatJakartaTimeOnly(iso);
-  }, [persistedProgressMessage?.timestamp, activeTicket.checkInAt]);
+    currentUser.role === 'installer' && !activeTicket.checkInAt;
 
   // Validate assignment & installer login before triggering Check-In camera modal
   const handleTriggerCheckIn = useCallback(() => {
@@ -882,23 +862,15 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     [opmDbm, ontSerialNumber, activeTicket.fatCode, fatPort, activeTicket.fatPort]
   );
 
-  const verifiedUploadedSlotsList = useMemo(() => {
-    return uploadedPhotoSlotsList.filter(slot => {
-      const url = String(slot.url || '').trim();
-      if (!url || url.startsWith('data:')) return false;
-      const meta = slotUploadState[slot.slotKey];
-      if (meta?.status === 'uploading' || meta?.status === 'failed') return false;
-      if (slot.uploadStatus === 'uploading' || slot.uploadStatus === 'failed') return false;
-      const isPersistedUrl =
-        url.startsWith('/uploads/') ||
-        url.includes('/api/storage/public/') ||
-        url.startsWith('https://') ||
-        url.startsWith('http://');
-      return isPersistedUrl && Boolean((slot.storagePath && slot.storagePath.trim()) || slot.uploadedAt);
-    });
-  }, [uploadedPhotoSlotsList, slotUploadState]);
+  const photoEvidenceEval = useMemo(
+    () => evaluatePhotoEvidenceCompleteness(photoSlots, slotUploadState),
+    [photoSlots, slotUploadState]
+  );
 
-  const verifiedUploadedPhotoCount = verifiedUploadedSlotsList.length;
+  const verifiedUploadedSlotsList = photoEvidenceEval.verifiedSlots;
+  const mandatoryPhotoCount = photoEvidenceEval.mandatoryCount;
+  const verifiedUploadedPhotoCount = photoEvidenceEval.verifiedTotalCount;
+  const isMandatoryEvidenceReady = photoEvidenceEval.isMandatoryComplete;
 
   const isAnySlotUploading = useMemo(() => {
     return Object.values(slotUploadState).some(m => m?.status === 'uploading') || deletingSlotKey !== null;
@@ -1191,28 +1163,16 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
   const [isChatActive, setIsChatActive] = useState(false);
-  const [showHistorySection, setShowHistorySection] = useState(true);
 
   const chatFileInputRef = useRef<HTMLInputElement>(null);
   const chatMessagesEndRef = useRef<HTMLDivElement>(null);
   const chatSectionRef = useRef<HTMLDivElement>(null);
-  const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement | HTMLInputElement>(null);
 
   useEffect(() => {
     setIsChatActive(false);
-    let cancelled = false;
-    const activeKey = `${activeTicket.id}::${currentUser?.id || ''}`;
-    refreshMessagesForTicket(activeTicket.id).then(res => {
-      if (cancelled) return;
-      setServerProgressTriggerByTicket(prev => ({
-        ...prev,
-        [activeKey]: Boolean(res?.hasProgressTrigger)
-      }));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTicket.id, currentUser?.id, refreshMessagesForTicket]);
+    void refreshMessagesForTicket(activeTicket.id);
+  }, [activeTicket.id, refreshMessagesForTicket]);
 
   useEffect(() => {
     const existing = String(activeTicket.chatCategory || '').trim();
@@ -1227,24 +1187,11 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     setChatCategory(newCat);
     setChatError(null);
     if (newCat) {
-      await setTicketChatCategory(activeTicket.id, newCat);
-      toast.success(`Kategori chat disinkronkan ke "${newCat}".`);
+      const ok = await setTicketChatCategory(activeTicket.id, newCat);
+      if (ok) {
+        toast.success(`Kategori chat disinkronkan ke "${newCat}".`);
+      }
     }
-  };
-
-  const handleOpenProgressChatForCheckIn = async () => {
-    const progressCat =
-      activeChatCategories.find(c => String(c.name || '').trim().toUpperCase() === 'PROGRESS')?.name ||
-      'PROGRESS';
-    setChatCategory(progressCat);
-    await setTicketChatCategory(activeTicket.id, progressCat);
-    setIsChatActive(true);
-    if (reportAccordionRef.current) reportAccordionRef.current.open = true;
-    setTimeout(() => {
-      chatSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      chatInputRef.current?.focus();
-    }, 180);
-    toast.info('Kategori PROGRESS dipilih. Kirim pesan untuk mencatat Check-In otomatis.', 'Siap Check-In');
   };
 
   useEffect(() => {
@@ -1290,64 +1237,66 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     };
   }, [activeTicket.id, sendTypingIndicator]);
 
+  const attachChatFile = (file: File) => {
+    const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
+    if (!validTypes.includes(file.type)) {
+      const msg = 'Format foto harus JPG, JPEG, PNG, atau WebP.';
+      setChatError(msg);
+      toast.error(msg, 'Format Tidak Didukung');
+      setTimeout(() => setChatError(null), 4000);
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      const msg = `Ukuran file "${file.name}" melebihi batas 5MB.`;
+      setChatError(msg);
+      toast.error(msg, 'File Terlalu Besar');
+      setTimeout(() => setChatError(null), 4000);
+      return;
+    }
+
+    const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
+    const localPreviewUrl = URL.createObjectURL(file);
+    setChatAttachments(prev => [
+      ...prev,
+      {
+        id: tempId,
+        type: 'image',
+        url: localPreviewUrl,
+        fileName: file.name,
+        fileSize: file.size,
+        mimeType: file.type,
+        uploadStatus: 'uploading'
+      }
+    ]);
+
+    uploadChatAttachment(activeTicket.id, file)
+      .then(res => {
+        if (res.success && res.attachment) {
+          setChatAttachments(prev =>
+            prev.map(a => (a.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : a))
+          );
+          toast.info(`Foto "${file.name}" terunggah & siap dikirim.`, 'Lampiran Ditambahkan');
+        } else {
+          setChatAttachments(prev =>
+            prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: res.error } : a))
+          );
+          toast.error(res.error || `Gagal mengunggah "${file.name}".`, 'Upload Gagal');
+        }
+      })
+      .catch(() => {
+        setChatAttachments(prev =>
+          prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: 'Upload gagal' } : a))
+        );
+        toast.error(`Gagal mengunggah "${file.name}".`, 'Upload Gagal');
+      });
+  };
+
   const handleChatFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
-    Array.from(files).forEach(file => {
-      const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/jpg'];
-      if (!validTypes.includes(file.type)) {
-        const msg = 'Format foto harus JPG, JPEG, PNG, atau WebP.';
-        setChatError(msg);
-        toast.error(msg, 'Format Tidak Didukung');
-        setTimeout(() => setChatError(null), 4000);
-        return;
-      }
-
-      if (file.size > 5 * 1024 * 1024) {
-        const msg = `Ukuran file "${file.name}" melebihi batas 5MB.`;
-        setChatError(msg);
-        toast.error(msg, 'File Terlalu Besar');
-        setTimeout(() => setChatError(null), 4000);
-        return;
-      }
-
-      const tempId = 'att-up-' + Date.now() + '-' + Math.random().toString(36).substring(2, 6);
-      const localPreviewUrl = URL.createObjectURL(file);
-      setChatAttachments(prev => [
-        ...prev,
-        {
-          id: tempId,
-          type: 'image',
-          url: localPreviewUrl,
-          fileName: file.name,
-          fileSize: file.size,
-          mimeType: file.type,
-          uploadStatus: 'uploading'
-        }
-      ]);
-
-      uploadChatAttachment(activeTicket.id, file)
-        .then(res => {
-          if (res.success && res.attachment) {
-            setChatAttachments(prev =>
-              prev.map(a => (a.id === tempId ? { ...res.attachment!, uploadStatus: 'uploaded' } : a))
-            );
-            toast.info(`Foto "${file.name}" terunggah & siap dikirim.`, 'Lampiran Ditambahkan');
-          } else {
-            setChatAttachments(prev =>
-              prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: res.error } : a))
-            );
-            toast.error(res.error || `Gagal mengunggah "${file.name}".`, 'Upload Gagal');
-          }
-        })
-        .catch(() => {
-          setChatAttachments(prev =>
-            prev.map(a => (a.id === tempId ? { ...a, uploadStatus: 'failed', error: 'Upload gagal' } : a))
-          );
-          toast.error(`Gagal mengunggah "${file.name}".`, 'Upload Gagal');
-        });
-    });
+    Array.from(files).forEach(attachChatFile);
 
     if (chatFileInputRef.current) {
       chatFileInputRef.current.value = '';
@@ -1362,8 +1311,10 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     if (e) e.preventDefault();
     if (isSendingChat || chatAttachments.some(a => a.uploadStatus === 'uploading')) return;
 
+    const isInstallerRole = currentUser?.role === 'installer';
     const cleanCat = String(chatCategory || '').trim();
-    if (!cleanCat || cleanCat.toUpperCase() === 'UNCLASSIFIED') {
+    const hasValidCat = Boolean(cleanCat && cleanCat.toUpperCase() !== 'UNCLASSIFIED');
+    if (isInstallerRole && !hasValidCat) {
       const msg = 'Pilih kategori chat wajib terlebih dahulu (mis. PROGRESS) sebelum mengirim pesan.';
       setChatError(msg);
       toast.error(msg, 'Kategori Wajib Dipilih');
@@ -1384,16 +1335,15 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     setChatError(null);
 
     try {
-      const res = await sendTicketMessage(activeTicket.id, text.trim(), readyAttachments, cleanCat);
+      const res = await sendTicketMessage(
+        activeTicket.id,
+        text.trim(),
+        readyAttachments,
+        hasValidCat ? cleanCat : undefined
+      );
       if (res.success) {
         setChatInputText('');
         setChatAttachments([]);
-        if (currentUser.role === 'installer' && res.hasProgressTrigger) {
-          setServerProgressTriggerByTicket(prev => ({
-            ...prev,
-            [triggerKey]: true
-          }));
-        }
       } else {
         const err = res.error || 'Gagal mengirim pesan chat.';
         setChatError(err);
@@ -1408,7 +1358,15 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
   // -------------------------------------------------------------
   // PRE-SUBMIT VALIDATION -> QC SHEET -> EXECUTE CHECK-OUT & SAVE
   // -------------------------------------------------------------
-  const validateBeforeSubmit = (): boolean => {
+  const validateBeforeSubmit = (overrides?: {
+    status?: string;
+    reason?: string;
+    remarks?: string;
+  }): boolean => {
+    const targetStatus = overrides?.status ?? reportStatus;
+    const targetReason = overrides?.reason ?? reasonReport;
+    const targetRemarks = overrides?.remarks ?? remarksReport;
+
     if (ticketClosed) {
       playErrorSound();
       const msg = 'Work Order ini sudah berstatus CLOSED (disetujui Dispatch) dan terkunci read-only.';
@@ -1420,53 +1378,58 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     if (requiresProgressCheckIn) {
       playErrorSound();
       const msg =
-        'Check-In belum tercatat! Lakukan Check-In Foto Rumah GPS terlebih dahulu.';
+        'Check-In belum tercatat! Lakukan Check-In Foto Rumah & GPS terlebih dahulu.';
       setReportError(msg);
-      toast.error(msg, 'Check-In Wajib (#PROGRESS)');
+      toast.error(msg, 'Check-In Wajib Dilakukan');
       handleTriggerCheckIn();
       return false;
     }
 
-    if (isAnySlotUploading) {
+    if (deletingSlotKey !== null) {
       playErrorSound();
-      const msg = 'Masih ada foto bukti fisik yang sedang diunggah/dihapus. Tunggu hingga selesai sebelum Check-Out.';
+      const msg = 'Masih ada foto bukti fisik yang sedang dihapus. Tunggu hingga selesai sebelum Check-Out.';
       setReportError(msg);
       toast.warning(msg, 'Proses Foto Berjalan');
       return false;
     }
 
-    if (verifiedUploadedPhotoCount < 3) {
+    const evidenceReq = evaluateReportPhotoEvidenceRequirement(
+      photoSlots,
+      targetStatus,
+      slotUploadState
+    );
+    if (!evidenceReq.isReady) {
       playErrorSound();
-      const msg = `Check-Out wajib melampirkan minimal 3 foto bukti fisik yang berhasil diunggah ke server (saat ini ${verifiedUploadedPhotoCount}/3).`;
+      const msg = evidenceReq.errorMessage;
       setReportError(msg);
-      toast.error(msg, 'Foto Bukti Kurang (Min. 3)');
+      toast.error(
+        msg,
+        evidenceReq.errorTitle ||
+          (evidenceReq.isUnsuccess
+            ? 'Foto Evidence Minimum Belum Terpenuhi'
+            : 'Foto Wajib Belum Lengkap')
+      );
       if (photoAccordionRef.current) photoAccordionRef.current.open = true;
       photoAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return false;
     }
 
-    if (!reportStatus) {
+    if (!targetStatus) {
       const msg = 'LEVEL 1: Status WO wajib dipilih.';
       setReportError(msg);
       toast.warning(msg, 'Lengkapi Report');
-      if (reportAccordionRef.current) reportAccordionRef.current.open = true;
-      checkoutFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
     }
-    if (!reasonReport) {
+    if (!targetReason) {
       const msg = 'LEVEL 2: Reason WO wajib dipilih.';
       setReportError(msg);
       toast.warning(msg, 'Lengkapi Report');
-      if (reportAccordionRef.current) reportAccordionRef.current.open = true;
-      checkoutFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
     }
-    if (!remarksReport.trim()) {
-      const msg = 'Work Description / Catatan Teknisi wajib diisi.';
+    if (!targetRemarks.trim()) {
+      const msg = 'Remarks / Catatan Teknisi wajib diisi.';
       setReportError(msg);
       toast.warning(msg, 'Lengkapi Report');
-      if (reportAccordionRef.current) reportAccordionRef.current.open = true;
-      checkoutFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
     }
     setReportError(null);
@@ -1475,22 +1438,41 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
   const handleOpenQcSheet = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (isSubmittingReport || isAnySlotUploading) return;
+    if (submitReportInFlightRef.current || isSubmittingReport || isAnySlotUploading) return;
     if (!validateBeforeSubmit()) return;
     setShowQcConfirmSheet(true);
   };
 
-  const handleSaveReport = async () => {
-    if (isSubmittingReport || isAnySlotUploading) return;
-    if (!validateBeforeSubmit()) return;
+  const executeProgressReportSubmission = async (payload: {
+    targetReportStatus: string;
+    targetReportStatusId: string;
+    targetReasonReport: string;
+    targetReasonReportId: string;
+    targetRemarksReport: string;
+    closeUnsuccessOnSuccess?: boolean;
+  }): Promise<boolean> => {
+    if (submitReportInFlightRef.current || isSubmittingReport || isAnySlotUploading) return false;
+    if (
+      !validateBeforeSubmit({
+        status: payload.targetReportStatus,
+        reason: payload.targetReasonReport,
+        remarks: payload.targetRemarksReport
+      })
+    ) {
+      return false;
+    }
+
+    submitReportInFlightRef.current = true;
+    const submitIdempotencyKey =
+      activeIdempotencyKeyRef.current ||
+      `checkout_${activeTicket.id}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    activeIdempotencyKeyRef.current = submitIdempotencyKey;
 
     setShowQcConfirmSheet(false);
     setReportError(null);
     setIsSubmittingReport(true);
-    startLoading({
-      title: 'MENYIMPAN REPORT & CHECK-OUT...',
-      subtitle: 'Menyimpan laporan Status WO → Reason WO, telemetri teknis, bukti foto & Check-Out ke database'
-    });
+    const floatingCheckoutKey = `checkout_${activeTicket.id}`;
+    startFloatingLoading(floatingCheckoutKey, 'Menyimpan report & Check-Out...');
 
     try {
       const normalizedOpm = opmDbm.trim()
@@ -1499,12 +1481,35 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           : `${opmDbm.trim()} dBm`
         : '';
 
+      let resolvedSignatureUrl = customerSignatureUrl || undefined;
+      if (resolvedSignatureUrl && isDataUri(resolvedSignatureUrl)) {
+        const sigUpload = await supabaseDb.uploadAssetToStorage({
+          fileName: `signature_${activeTicket.woNumber || activeTicket.id}_${Date.now()}.png`,
+          fileData: resolvedSignatureUrl,
+          mimeType: 'image/png',
+          fileCategory: 'wo_document',
+          relatedWoNumber: activeTicket.woNumber,
+          ticketId: activeTicket.id
+        });
+        if (!sigUpload.success || !sigUpload.downloadUrl) {
+          playErrorSound();
+          const sigErr = sigUpload.error || 'Gagal mengunggah tanda tangan pelanggan ke Supabase Storage.';
+          setReportError(sigErr);
+          toast.error(sigErr, 'Upload Tanda Tangan Gagal');
+          return false;
+        }
+        resolvedSignatureUrl = sigUpload.downloadUrl;
+        setCustomerSignatureUrl(sigUpload.downloadUrl);
+      }
+
+      const cleanRemarks = payload.targetRemarksReport.trim();
       const res = await saveProgressReport(activeTicket.id, {
-        reportStatus,
-        reportStatusId,
-        reasonReport,
-        reasonReportId,
-        remarksReport: remarksReport.trim(),
+        reportStatus: payload.targetReportStatus,
+        reportStatusId: payload.targetReportStatusId,
+        reasonReport: payload.targetReasonReport,
+        reasonReportId: payload.targetReasonReportId,
+        remarksReport: cleanRemarks,
+        idempotencyKey: submitIdempotencyKey,
         technicalTelemetry: {
           opticalPowerDbm: normalizedOpm || undefined,
           fatRedamanDbm: activeTicket.fatRedamanDbm ? String(activeTicket.fatRedamanDbm) : undefined,
@@ -1514,36 +1519,54 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           usedMaterials: usedMaterials.trim() || undefined,
           photoSlots: verifiedUploadedSlotsList,
           photos: verifiedUploadedSlotsList.map(s => s.url),
-          customerSignatureUrl: customerSignatureUrl || undefined,
+          customerSignatureUrl: resolvedSignatureUrl,
           customerConsentConfirmed
         }
       });
 
       if (res.success) {
-        try {
-          localStorage.removeItem(draftStorageKey);
-          setDraftSavedAt(null);
-        } catch {}
+        activeIdempotencyKeyRef.current = null;
+        if (payload.closeUnsuccessOnSuccess) {
+          setShowUnsuccessModal(false);
+        }
+        setReportStatus(payload.targetReportStatus);
+        setReportStatusId(payload.targetReportStatusId);
+        setReasonReport(payload.targetReasonReport);
+        setReasonReportId(payload.targetReasonReportId);
+        setRemarksReport(cleanRemarks);
+        safeLocalStorageRemove(draftStorageKey);
+        void deleteMasterCacheValue(`draft_sig_${activeTicket.id}`).catch(() => {});
+        setDraftSavedAt(null);
         playReportSavedSound();
         setSavedReportSnapshot({
-          status: reportStatus,
-          reason: reasonReport,
-          remarks: remarksReport.trim()
+          status: payload.targetReportStatus,
+          reason: payload.targetReasonReport,
+          remarks: cleanRemarks
         });
         setShowSuccessAlert(true);
         toast.success(
-          `Report "${reportStatus}" & Check-Out berhasil dikirim ke Dispatch (BUTUH APPROVAL).`,
+          `Report "${payload.targetReportStatus}" & Check-Out berhasil dikirim ke Dispatch (BUTUH APPROVAL).`,
           'CHECK-OUT BERHASIL',
           { withSound: true }
         );
+        return true;
       } else {
         playErrorSound();
         const errMsg = res.error || 'Gagal menyimpan laporan ke database.';
         setReportError(errMsg);
         if ((res as any).code === 'CHECK_IN_REQUIRED') {
-          toast.error(errMsg, 'Check-In PROGRESS Diperlukan');
+          toast.error(errMsg, 'Check-In Diperlukan');
         } else if ((res as any).code === 'PHOTO_EVIDENCE_INCOMPLETE') {
-          toast.error(errMsg, 'Foto Bukti Wajib Kurang');
+          const fallbackReq = evaluateReportPhotoEvidenceRequirement(
+            photoSlots,
+            payload.targetReportStatus,
+            slotUploadState
+          );
+          const resolvedTitle =
+            (res as any).errorTitle ||
+            fallbackReq.errorTitle ||
+            'Foto Evidence Belum Memenuhi Syarat';
+          toast.error(errMsg, resolvedTitle);
           if (photoAccordionRef.current) photoAccordionRef.current.open = true;
         } else {
           showGlobalError({
@@ -1554,9 +1577,10 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             message: errMsg,
             technicalDetails: errMsg,
             severity: 'HIGH',
-            onRetry: () => handleSaveReport()
+            onRetry: () => void executeProgressReportSubmission(payload)
           });
         }
+        return false;
       }
     } catch (err: any) {
       playErrorSound();
@@ -1570,12 +1594,46 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
         message: errMsg,
         technicalDetails: errMsg,
         severity: 'HIGH',
-        onRetry: () => handleSaveReport()
+        onRetry: () => void executeProgressReportSubmission(payload)
       });
+      return false;
     } finally {
+      submitReportInFlightRef.current = false;
       setIsSubmittingReport(false);
-      stopLoading();
+      stopFloatingLoading(floatingCheckoutKey);
     }
+  };
+
+  const handleSaveReport = async () => {
+    await executeProgressReportSubmission({
+      targetReportStatus: reportStatus,
+      targetReportStatusId: reportStatusId,
+      targetReasonReport: reasonReport,
+      targetReasonReportId: reasonReportId,
+      targetRemarksReport: remarksReport.trim()
+    });
+  };
+
+  const handleSaveUnsuccessReport = async (payload: {
+    reportStatus: string;
+    reportStatusId: string;
+    reasonReport: string;
+    reasonReportId: string;
+    remarksReport: string;
+  }) => {
+    setReportStatus(payload.reportStatus);
+    setReportStatusId(payload.reportStatusId);
+    setReasonReport(payload.reasonReport);
+    setReasonReportId(payload.reasonReportId);
+    setRemarksReport(payload.remarksReport);
+    await executeProgressReportSubmission({
+      targetReportStatus: payload.reportStatus,
+      targetReportStatusId: payload.reportStatusId,
+      targetReasonReport: payload.reasonReport,
+      targetReasonReportId: payload.reasonReportId,
+      targetRemarksReport: payload.remarksReport,
+      closeUnsuccessOnSuccess: true
+    });
   };
 
   const handleConfirmRedirect = () => {
@@ -1585,48 +1643,19 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     onBack();
   };
 
-  // -------------------------------------------------------------
-  // HISTORY PROGRESS REPORTS LIST
-  // -------------------------------------------------------------
-  const progressHistory: ProgressReportEntry[] = useMemo(() => {
-    const list = [...(activeTicket.progressReports || [])];
-
-    if (activeTicket.technicalReport && !list.some(r => r.id === activeTicket.technicalReport?.id)) {
-      list.push({
-        id: activeTicket.technicalReport.id || 'rep-legacy',
-        ticketId: activeTicket.id,
-        timestamp: activeTicket.technicalReport.submittedAt || activeTicket.updatedAt || activeTicket.createdAt,
-        submittedBy: activeTicket.technicalReport.submittedBy || activeTicket.installerName || 'Teknisi Lapangan',
-        userRole: 'installer',
-        reportStatus: activeTicket.statusWOInstaller || 'Completed',
-        reasonReport: activeTicket.technicalReport.workResult || 'Laporan Teknis Awal',
-        remarksReport:
-          activeTicket.technicalReport.technicalDescription ||
-          activeTicket.remarksWOInstaller ||
-          activeTicket.technicalReport.correctiveAction ||
-          'Pengerjaan telah dilaksanakan sesuai prosedur teknis.',
-        installerName: activeTicket.installerName,
-        appointmentDate: activeTicket.appointmentDate || '',
-        slotTime: activeTicket.slotTime
-      });
-    }
-
-    return list.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [activeTicket]);
-
-  const waUrlObj = buildWhatsAppClickToChatUrl(
-    activeTicket.customerPhone,
-    `Halo ${activeTicket.customerName}, saya teknisi ${currentUser.name || 'MoraJaws'} terkait penanganan tiket WO ${activeTicket.woNumber} hari ini.`
+  const customerContacts = useMemo(() => extractCustomerContacts(activeTicket), [activeTicket]);
+  const locationExtraMeta = useMemo(() => extractLocationExtraMeta(activeTicket), [activeTicket]);
+  const startTimeDisplay = useMemo(
+    () => formatFullviewTimeValue(activeTicket.checkInAt || activeTicket.workStartedAt),
+    [activeTicket.checkInAt, activeTicket.workStartedAt]
+  );
+  const endTimeDisplay = useMemo(
+    () => formatFullviewTimeValue(activeTicket.checkOutAt),
+    [activeTicket.checkOutAt]
   );
 
   const handleCopyAddress = () => {
-    const fullAddr = [
-      activeTicket.streetName || activeTicket.address,
-      activeTicket.clusterName,
-      activeTicket.area
-    ]
-      .filter(Boolean)
-      .join(', ');
+    const fullAddr = formatWorkOrderAddress(activeTicket).copyText;
     if (navigator.clipboard && fullAddr) {
       navigator.clipboard.writeText(fullAddr);
       setCopiedAddress(true);
@@ -1703,30 +1732,13 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
   const isSignatureReady = Boolean(customerSignatureUrl) && customerConsentConfirmed;
   const totalPhotoSlots = PHOTO_SLOT_DEFINITIONS.length;
-  const uploadedPhotoCount = uploadedPhotoSlotsList.length;
+  const uploadedPhotoCount = verifiedUploadedPhotoCount;
 
-  const isCheckInStepDone = !requiresProgressCheckIn || Boolean(activeTicket.checkInAt);
-  const isInstallationStepDone =
-    isCheckInStepDone && (Boolean(opmDbm.trim()) || Boolean(ontSerialNumber.trim()) || Boolean(fatPort.trim()));
-  const isPhotosStepDone = verifiedUploadedPhotoCount >= 3;
-  const isReportStepDone = Boolean(
-    (reportStatus && reasonReport && remarksReport.trim()) ||
-      (activeTicket.progressReports && activeTicket.progressReports.length > 0 && canonicalApproval !== 'REVISION')
-  );
-  const isCheckOutDone = Boolean(activeTicket.checkOutAt) || ticketClosed;
+  const isCheckInStepDone = Boolean(activeTicket.checkInAt);
 
   const isCheckoutFormReady = Boolean(
-    reportStatus && reasonReport && remarksReport.trim() && verifiedUploadedPhotoCount >= 3 && !isAnySlotUploading
+    reportStatus && reasonReport && remarksReport.trim() && isMandatoryEvidenceReady && !isAnySlotUploading
   );
-
-  const relatedActivities = useMemo(() => {
-    return (ticketActivities || [])
-      .filter(a => a.ticketId === activeTicket.id || a.woNumber === activeTicket.woNumber)
-      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [ticketActivities, activeTicket.id, activeTicket.woNumber]);
-
-  const rawCustomerPhone = String(activeTicket.customerPhone || '').trim();
-  const telCustomerHref = rawCustomerPhone ? `tel:${rawCustomerPhone.replace(/[^\d+]/g, '')}` : '';
 
   const lightboxMatchedSlot = useMemo(() => {
     if (!lightboxState) return undefined;
@@ -1778,12 +1790,21 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
     return Math.round(((clamped + 30) / 20) * 100);
   }, [opmNumericForLcd]);
 
-  return (
-    <div className="fixed inset-0 z-45 bg-[#F8FAFD] dark:bg-[#140827] text-[#26364A] dark:text-[#f5eeff] flex flex-col overflow-hidden">
+  const fullviewContent = (
+    <div
+      ref={fullviewRef}
+      style={{
+        zIndex: fullviewLayerZ,
+        ...(fullviewViewport.keyboardInset > 0
+          ? { paddingBottom: `${fullviewViewport.keyboardInset}px` }
+          : {})
+      }}
+      className="fixed inset-0 bg-[var(--theme-surface-soft)] dark:bg-[#140827] text-[var(--theme-text-primary)] dark:text-[#f5eeff] flex flex-col overflow-hidden"
+    >
       {/* ============================================================== */}
       {/* MORAJAWS ENTERPRISE STICKY HEADER                              */}
       {/* ============================================================== */}
-      <header className="bg-white/95 dark:bg-[#1E1238] backdrop-blur-md pt-safe border-b border-[#DDE6F0] dark:border-[#35105E] shadow-xs shrink-0 z-20">
+      <header className="bg-white/95 dark:bg-[#1E1238] backdrop-blur-md pt-safe border-b border-[var(--theme-border)] dark:border-[#35105E] shadow-xs shrink-0 z-20">
         <div className="max-w-6xl mx-auto h-15 px-3 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -1796,45 +1817,26 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             </button>
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF] truncate">
+                <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
                   {activeTicket.woNumber}
                 </span>
-                <span className="font-mono text-[10px] text-[#8492A5] dark:text-[#A79BC0] tabular-nums hidden sm:inline">
+                <span className="font-mono text-[10px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] tabular-nums hidden sm:inline">
                   • Durasi {elapsedClockLabel}
                 </span>
               </div>
-              <h1 className="font-display text-[15px] sm:text-base font-bold truncate text-[#26364A] dark:text-[#f5eeff] leading-tight">
+              <h1 className="font-display text-[15px] sm:text-base font-bold truncate text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-tight">
                 Detail Work Order
               </h1>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsOfflineModalOpen(true)}
-              aria-label="Status Koneksi & Sinkronisasi"
-              className={`relative mj-btn-xs px-2.5 gap-1.5 text-[11px] font-bold cursor-pointer ${
-                !isOnline || pendingCount > 0
-                  ? 'mj-btn-installer-warning'
-                  : 'mj-btn-installer-neutral'
-              }`}
-            >
-              {isOnline ? <Radio className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-              <span className="hidden sm:inline">{!isOnline ? 'Offline' : isSyncing ? 'Sync' : 'Online'}</span>
-              {pendingCount > 0 && (
-                <span className="min-w-[16px] h-4 px-1 rounded-full bg-[#D4933E] dark:bg-amber-600 text-white font-mono text-[9.5px] font-bold flex items-center justify-center tabular-nums">
-                  {pendingCount > 9 ? '9+' : pendingCount}
-                </span>
-              )}
-            </button>
-
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setShowProfilePopover(prev => !prev)}
                 aria-label="Info Teknisi"
-                className="w-9 h-9 rounded-full bg-gradient-to-br from-[#5145A6] to-[#2E7D8B] dark:bg-none dark:bg-[#7135b5] text-white font-display font-bold text-xs flex items-center justify-center shadow-xs cursor-pointer relative"
+                className="w-9 h-9 rounded-full bg-gradient-to-br from-[var(--theme-primary-deep)] to-[#2E7D8B] dark:bg-none dark:bg-[#7135b5] text-white font-display font-bold text-xs flex items-center justify-center shadow-xs cursor-pointer relative"
               >
                 <span>{userInitials}</span>
                 <span
@@ -1847,37 +1849,24 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               {showProfilePopover && (
                 <>
                   <div className="fixed inset-0 z-20" onClick={() => setShowProfilePopover(false)} />
-                  <div className="absolute right-0 mt-2 w-64 rounded-xl bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] shadow-lg p-3.5 z-30 text-xs space-y-2">
-                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
+                  <div className="absolute right-0 mt-2 w-64 rounded-xl bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] shadow-lg p-3.5 z-30 text-xs space-y-2">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
                       <div className="min-w-0">
-                        <div className="font-bold text-[#26364A] dark:text-[#f5eeff] truncate">{currentUser.name}</div>
-                        <div className="font-mono text-[10.5px] text-[#5145A6] dark:text-[#DAB9FF]">
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">{currentUser.name}</div>
+                        <div className="font-mono text-[10.5px] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                           @{currentUser.username}
                         </div>
                       </div>
-                      <span className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[10px] font-bold uppercase shrink-0">
-                        {currentUser.role}
-                      </span>
+                      <RoleBadge role={currentUser.role} size="xs" />
                     </div>
-                    <div className="text-[11px] text-[#52647A] dark:text-[#C4B5D6] space-y-1">
+                    <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] space-y-1">
                       <div>
-                        Mitra: <strong className="text-[#26364A] dark:text-[#f5eeff]">{activeTicket.contractorName || currentUser.contractor || '-'}</strong>
+                        Mitra: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{activeTicket.contractorName || currentUser.contractor || '-'}</strong>
                       </div>
                       <div>
-                        Area: <strong className="text-[#26364A] dark:text-[#f5eeff]">{activeTicket.area || currentUser.area || '-'}</strong>
+                        Area: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{activeTicket.area || currentUser.area || '-'}</strong>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowProfilePopover(false);
-                        setIsOfflineModalOpen(true);
-                      }}
-                      className="mj-btn-installer-neutral mj-btn-xs w-full py-2 px-2.5 text-[11px] justify-between cursor-pointer"
-                    >
-                      <span>Sinkronisasi Offline</span>
-                      <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF]">{pendingCount} antre</span>
-                    </button>
                   </div>
                 </>
               )}
@@ -1887,22 +1876,13 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       </header>
 
       {/* ============================================================== */}
-      {/* SCROLLABLE MAIN WORKSPACE — 9 STRUCTURED SECTIONS              */}
+      {/* SCROLLABLE MAIN WORKSPACE                                      */}
       {/* ============================================================== */}
       <main className="flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 pb-10 space-y-3.5">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 pb-28 sm:pb-24 space-y-3.5">
 
-          {/* STITCH TOP SLA & TICKET IDENTITY STRIP */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={onBack}
-              className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-xs font-bold gap-1.5 cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Kembali ke Tugas Saya</span>
-            </button>
-
+          {/* TOP CHECK-IN STATUS STRIP (Top-bar ArrowLeft remains single back control) */}
+          <div className="flex items-center justify-end gap-2">
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-mono text-[10.5px] font-extrabold border ${
                 isCheckInStepDone
@@ -1919,350 +1899,113 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             </span>
           </div>
 
-          <section className="card-3d-lavender rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] block">
-                NO. PERINTAH KERJA
-              </span>
-              <div className="font-mono text-base sm:text-lg font-extrabold text-[#26364A] dark:text-[#f5eeff] truncate mt-0.5">
-                {activeTicket.woNumber}
-              </div>
-              <div className="text-xs text-[#52647A] dark:text-[#C4B5D6] truncate mt-0.5">
-                {activeTicket.contractorName || currentUser.contractor || 'Mitra Lapangan'} · {activeTicket.area || currentUser.area || '-'}
-              </div>
-            </div>
+          {/* QUICK COPY INFORMATION PANEL (4 Core WO Fields) */}
+          <QuickCopyWoPanel ticket={activeTicket} variant="fullview" />
 
-            {/* Crystal Aqua-Violet / Dark Inset Digital SLA Timer */}
-            <div className="rounded-xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-none dark:bg-[#160D29] border border-[#BDE4E8] dark:border-[#35105E] px-4 py-2.5 text-[#26364A] dark:text-white shrink-0 shadow-inner min-w-[165px]">
-              <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
-                <Timer className="w-3 h-3" />
-                <span>DURASI KERJA</span>
-              </div>
-              <div className="font-mono text-xl sm:text-2xl font-extrabold text-[#26364A] dark:text-white tabular-nums leading-tight mt-0.5">
-                {elapsedClockLabel}
-              </div>
-              <div className="font-mono text-[10px] text-[#5145A6] dark:text-[#A380FE]">
-                Target SLA 90m
-              </div>
-            </div>
-          </section>
-
-          {/* TOP GRID: 1. WO Information | 2. Customer Information | 3. Appointment */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-            {/* ---------------------------------------------------------- */}
-            {/* SECTION 1: WO INFORMATION                                  */}
-            {/* ---------------------------------------------------------- */}
-            <section className="mj-enterprise-card rounded-2xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                    1
+          {/* ============================================================ */}
+          {/* SECTION 1: WORK ORDER SUMMARY (MORAJAWS DETAIL WORK ORDER)   */}
+          {/* ============================================================ */}
+          <section className="card-3d-lavender rounded-2xl p-4 space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                    Work Order
                   </span>
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
-                    WO Information
-                  </h2>
-                </div>
-                <StatusInstallerBadge status={activeTicket.statusWOInstaller} displayRole="installer" />
-              </div>
-
-              <div className="space-y-1.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">No. WO</span>
-                  <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF]">{activeTicket.woNumber}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Kategori / Work Type</span>
-                  <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] truncate">{woBadgeLabel}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Layanan</span>
-                  <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] truncate">{serviceLabel}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Status Approval</span>
-                  <div className="flex items-center gap-1 flex-wrap">
-                    {canonicalReport !== 'NONE' && (
-                      <StatusBadge status={canonicalReport} variant="report" />
-                    )}
-                    {activeTicket.approvalStatus && activeTicket.approvalStatus !== 'NONE' ? (
-                      <StatusApprovalBadge status={activeTicket.approvalStatus} />
-                    ) : (
-                      <span className="font-mono text-[10.5px] text-[#8492A5] dark:text-[#A79BC0]">Belum Submit</span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {(activeTicket.remarksAgent || activeTicket.remarks) && (
-                <div className="bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl p-2.5 border border-[#DDE6F0] dark:border-[#35105E] text-[11px] text-[#52647A] dark:text-[#C4B5D6] leading-snug">
-                  <span className="font-bold text-[#5145A6] dark:text-[#DAB9FF] block mb-0.5">Catatan Dispatch:</span>
-                  <p className="line-clamp-3">{activeTicket.remarksAgent || activeTicket.remarks}</p>
-                </div>
-              )}
-            </section>
-
-            {/* ---------------------------------------------------------- */}
-            {/* SECTION 2: CUSTOMER INFORMATION                            */}
-            {/* ---------------------------------------------------------- */}
-            <section className="mj-enterprise-card rounded-2xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-lg bg-[#DDF4F4] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                    2
-                  </span>
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
-                    Customer Information
-                  </h2>
-                </div>
-                <span className="font-mono text-[10.5px] font-semibold text-[#8492A5] dark:text-[#A79BC0] shrink-0">
-                  {activeTicket.idCustomer || activeTicket.customerId || '-'}
-                </span>
-              </div>
-
-              <div className="space-y-1.5 text-xs">
-                <div>
-                  <div className="font-display font-bold text-[15px] text-[#26364A] dark:text-[#f5eeff] truncate">
-                    {activeTicket.customerName || activeTicket.endUserName || 'Pelanggan'}
-                  </div>
-                  <div className="font-mono text-[11.5px] text-[#52647A] dark:text-[#C4B5D6] mt-0.5">
-                    {rawCustomerPhone || 'No. HP belum tersedia'}
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleCopyAddress}
-                  className="w-full text-left flex items-start gap-1.5 p-2 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[11.5px] text-[#52647A] dark:text-[#C4B5D6] hover:text-[#26364A] dark:hover:text-[#f5eeff] cursor-pointer"
-                  title="Ketuk untuk menyalin alamat"
-                >
-                  {copiedAddress ? (
-                    <Check className="w-3.5 h-3.5 text-[#218A63] dark:text-emerald-600 shrink-0 mt-0.5" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
+                  <StatusBadge
+                    status={headerStatusBadges.primaryWorkStatus.status}
+                    variant={headerStatusBadges.primaryWorkStatus.variant}
+                    displayRole={headerStatusBadges.primaryWorkStatus.displayRole}
+                  />
+                  {headerStatusBadges.secondaryReportStatus && (
+                    <StatusBadge
+                      status={headerStatusBadges.secondaryReportStatus}
+                      variant="report"
+                    />
                   )}
-                  <span className="line-clamp-2 leading-snug">
-                    {[activeTicket.streetName || activeTicket.address, activeTicket.clusterName, activeTicket.area]
-                      .filter(Boolean)
-                      .join(', ') || 'Alamat belum tercatat'}
-                  </span>
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={handleOpenMaps}
-                  className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-[11px] gap-1 cursor-pointer"
-                >
-                  <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF]" />
-                  <span>Maps</span>
-                </button>
-
-                {telCustomerHref && (
-                  <a
-                    href={telCustomerHref}
-                    className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-[11px] gap-1"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
-                    <span>Telepon</span>
-                  </a>
-                )}
-
-                {activeTicket.customerPhone &&
-                  (waUrlObj.url ? (
-                    <a
-                      href={waUrlObj.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mj-btn-installer-success mj-btn-compact px-3 py-1.5 text-[11px] font-bold gap-1"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>WhatsApp</span>
-                    </a>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onOpenWhatsApp(activeTicket)}
-                      className="mj-btn-installer-success mj-btn-compact px-3 py-1.5 text-[11px] font-bold gap-1 cursor-pointer"
-                    >
-                      <MessageSquare className="w-3.5 h-3.5" />
-                      <span>WhatsApp</span>
-                    </button>
-                  ))}
-              </div>
-            </section>
-
-            {/* ---------------------------------------------------------- */}
-            {/* SECTION 3: APPOINTMENT                                     */}
-            {/* ---------------------------------------------------------- */}
-            <section className="mj-enterprise-card rounded-2xl p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                    3
-                  </span>
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
-                    Appointment
-                  </h2>
                 </div>
-                <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-bold text-[#5145A6] dark:text-[#DAB9FF] bg-[#EAE8FF] dark:bg-[#160D29] px-2 py-0.5 rounded-full border border-[#DCE3F2] dark:border-[#35105E]">
-                  <Calendar className="w-3 h-3" />
-                  <span>{activeTicket.slotTime || 'Fleksibel'}</span>
-                </span>
-              </div>
-
-              <div className="space-y-1.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Tanggal Jadwal</span>
-                  <span className="font-bold text-[#26364A] dark:text-[#f5eeff]">{appointmentDateDisplay}</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Slot Waktu</span>
-                  <span className="font-mono font-semibold text-[#26364A] dark:text-[#f5eeff]">
-                    {activeTicket.slotTime || '-'}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Area</span>
-                  <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] truncate">
-                    {activeTicket.area || '-'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl p-2.5 border border-[#DDE6F0] dark:border-[#35105E] flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#5145A6] to-[#2E7D8B] dark:bg-none dark:bg-[#7135b5] text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
-                  {(activeTicket.installerName || 'T').slice(0, 2).toUpperCase()}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-[#26364A] dark:text-[#f5eeff] truncate">
-                    {activeTicket.installerName || 'Belum Ditugaskan'}
+                {activeTicket.approvalStatus && activeTicket.approvalStatus !== 'NONE' && (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <StatusApprovalBadge
+                      status={activeTicket.approvalStatus}
+                      dispatchApprovalStatus={activeTicket.dispatchApprovalStatus}
+                      woAgentStatus={activeTicket.statusWOAgent}
+                      reportStatus={canonicalReport !== 'NONE' ? canonicalReport : activeTicket.reportStatusLabel}
+                    />
                   </div>
-                  <div className="text-[10.5px] text-[#52647A] dark:text-[#C4B5D6] truncate">
-                    Mitra: {activeTicket.contactorName || activeTicket.contractorName || '-'} · Korlap:{' '}
-                    {activeTicket.leaderName || '-'}
-                  </div>
-                </div>
-                <Building2 className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] shrink-0" />
-              </div>
-            </section>
-          </div>
-
-          {/* ------------------------------------------------------------ */}
-          {/* SECTION 4: WORK PROGRESS                                     */}
-          {/* ------------------------------------------------------------ */}
-          <section className="mj-enterprise-card rounded-2xl p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-[#DDF4F4] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                  4
-                </span>
-                <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff]">
-                  Work Progress
-                </h2>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF] tabular-nums">
-                  <Timer className="w-3.5 h-3.5" />
-                  <span>{elapsedClockLabel}</span>
-                </span>
-                {!ticketClosed && (
-                  <button
-                    type="button"
-                    onClick={() => setShowKendalaModal(true)}
-                    className="mj-btn-installer-danger mj-btn-xs px-2.5 py-1 text-[11px] font-bold gap-1 cursor-pointer"
-                  >
-                    <ShieldAlert className="w-3.5 h-3.5" />
-                    <span>Kendala</span>
-                  </button>
                 )}
+                <div className="font-mono text-lg sm:text-xl font-extrabold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                  {activeTicket.woNumber}
+                </div>
+                <div className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] truncate">
+                  {activeTicket.contactorName || activeTicket.contractorName || currentUser.contractor || 'Mitra Lapangan'} · {activeTicket.area || currentUser.area || '-'}
+                </div>
+              </div>
+
+              {/* Crystal Aqua-Violet / Dark Inset Digital SLA Timer */}
+              <div className="rounded-xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] px-4 py-2.5 text-[var(--theme-text-primary)] dark:text-white shrink-0 shadow-inner min-w-[165px]">
+                <div className="flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
+                  <Timer className="w-3 h-3" />
+                  <span>DURASI KERJA</span>
+                </div>
+                <div className="font-mono text-xl sm:text-2xl font-extrabold text-[var(--theme-text-primary)] dark:text-white tabular-nums leading-tight mt-0.5">
+                  {elapsedClockLabel}
+                </div>
+                <div className="font-mono text-[10px] text-[var(--theme-primary-deep)] dark:text-[#A380FE]">
+                  Target SLA 90m
+                </div>
               </div>
             </div>
 
-            {/* 5-Stage Progress Stepper */}
-            <div className="bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl p-2.5 border border-[#DDE6F0] dark:border-[#35105E] grid grid-cols-5 gap-1.5 text-center">
-              {[
-                {
-                  label: 'Check-In',
-                  done: isCheckInStepDone,
-                  active: !isCheckInStepDone,
-                  sub: isCheckInStepDone ? 'OK' : 'Wajib',
-                  onClick: () => {
-                    if (requiresProgressCheckIn) handleTriggerCheckIn();
-                    else {
-                      if (checkInSectionRef.current) checkInSectionRef.current.open = true;
-                      checkInSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }
-                  }
-                },
-                {
-                  label: 'Instalasi',
-                  done: isInstallationStepDone,
-                  active: isCheckInStepDone && !isInstallationStepDone,
-                  sub: opmDbm ? `${opmDbm} dBm` : 'Teknis',
-                  onClick: () => {
-                    if (technicalAccordionRef.current) technicalAccordionRef.current.open = true;
-                    technicalAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }
-                },
-                {
-                  label: 'Foto',
-                  done: isPhotosStepDone,
-                  active: isInstallationStepDone && !isPhotosStepDone,
-                  sub: `${uploadedPhotoCount}/${totalPhotoSlots}`,
-                  onClick: () => {
-                    if (photoAccordionRef.current) photoAccordionRef.current.open = true;
-                    photoAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }
-                },
-                {
-                  label: 'Report',
-                  done: isReportStepDone,
-                  active: isCheckInStepDone && !isReportStepDone,
-                  sub: isReportStepDone ? 'Siap' : 'L1 → L2',
-                  onClick: () => {
-                    if (reportAccordionRef.current) reportAccordionRef.current.open = true;
-                    reportAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }
-                },
-                {
-                  label: 'Check-Out',
-                  done: isCheckOutDone,
-                  active: isReportStepDone && !isCheckOutDone,
-                  sub: isCheckOutDone ? 'Selesai' : isSignatureReady ? 'TTD OK' : 'Final',
-                  onClick: () => {
-                    if (signatureSectionRef.current) signatureSectionRef.current.open = true;
-                    signatureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }
-                }
-              ].map((step, i) => (
-                <button
-                  key={step.label}
-                  type="button"
-                  onClick={step.onClick}
-                  className="flex flex-col items-center p-1.5 rounded-lg hover:bg-white dark:hover:bg-[#2A194B] transition-colors cursor-pointer"
-                >
-                  <div
-                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[10.5px] font-bold mb-1 ${
-                      step.done
-                        ? 'bg-[#218A63] dark:bg-emerald-600 text-white'
-                        : step.active
-                        ? 'bg-[#6657C8] dark:bg-[#7135b5] text-white ring-2 ring-[#BDE4E8] dark:ring-[#58149C]'
-                        : 'bg-[#EDF3F8] dark:bg-[#2A194B] text-[#52647A] dark:text-[#C4B5D6]'
-                    }`}
-                  >
-                    {step.done ? <Check className="w-3.5 h-3.5" /> : i + 1}
-                  </div>
-                  <span className="text-[10.5px] font-bold text-[#26364A] dark:text-[#f5eeff] leading-tight truncate max-w-full">
-                    {step.label}
+            {/* Structured WO Fields Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Tanggal Janji Temu</span>
+                <span className="font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block truncate mt-0.5">
+                  {appointmentDateDisplay}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Slot Time</span>
+                <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] block truncate mt-0.5">
+                  {activeTicket.slotTime || '-'}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2 col-span-2 sm:col-span-1">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Kategori WO</span>
+                <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block truncate mt-0.5">
+                  {woBadgeLabel}{serviceLabel ? ` · ${serviceLabel}` : ''}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Waktu Mulai</span>
+                <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block mt-0.5 tabular-nums">
+                  {startTimeDisplay}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2">
+                <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Waktu Berakhir</span>
+                <span className="font-mono font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block mt-0.5 tabular-nums">
+                  {endTimeDisplay}
+                </span>
+              </div>
+              <div className="rounded-xl bg-[#FFFFFF]/80 dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] px-3 py-2 col-span-2 sm:col-span-1 flex items-center gap-2 min-w-0">
+                <Building2 className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Teknisi / Korlap</span>
+                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] block truncate">
+                    {activeTicket.installerName || '-'} · {activeTicket.leaderName || '-'}
                   </span>
-                  <span className="font-mono text-[9px] text-[#8492A5] dark:text-[#A79BC0] truncate max-w-full">
-                    {step.sub}
-                  </span>
-                </button>
-              ))}
+                </div>
+              </div>
             </div>
+
+            {(activeTicket.remarksAgent || activeTicket.remarks) && (
+              <div className="bg-[#FFFFFF]/85 dark:bg-[#160D29] rounded-xl p-2.5 border border-[var(--theme-border)] dark:border-[#35105E] text-[11px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] leading-snug">
+                <span className="font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] block mb-0.5">Catatan Dispatch:</span>
+                <p className="line-clamp-3">{activeTicket.remarksAgent || activeTicket.remarks}</p>
+              </div>
+            )}
 
             {ticketClosed && (
               <div className="p-3 rounded-xl bg-[#E4F5EC] dark:bg-emerald-950/40 border border-[#B7E4CC] dark:border-emerald-800/60 text-xs flex items-start gap-2.5">
@@ -2270,7 +2013,12 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 <div className="space-y-0.5 min-w-0">
                   <div className="font-bold text-[#1B6B4D] dark:text-emerald-200 flex items-center gap-2 flex-wrap">
                     <span>Work Order Terverifikasi Dispatch (Read-Only)</span>
-                    <StatusBadge status="APPROVED" variant="approval" />
+                    <StatusApprovalBadge
+                      status="APPROVED"
+                      dispatchApprovalStatus={activeTicket.dispatchApprovalStatus}
+                      woAgentStatus={activeTicket.statusWOAgent}
+                      reportStatus={canonicalReport !== 'NONE' ? canonicalReport : activeTicket.reportStatusLabel}
+                    />
                   </div>
                   <p className="text-[11px] text-[#218A63] dark:text-emerald-300/90">
                     Laporan akhir ({canonicalReport !== 'NONE' ? canonicalReport : activeTicket.statusWOInstaller}) telah disetujui Dispatch{' '}
@@ -2299,923 +2047,788 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             )}
           </section>
 
-          {/* ------------------------------------------------------------ */}
-          {/* SECTION 5: CHECK-IN INFORMATION                              */}
-          {/* ------------------------------------------------------------ */}
-          <details
-            ref={checkInSectionRef}
-            open={requiresProgressCheckIn || initialFocusSection === 'checkin'}
-            className="group mj-enterprise-card rounded-2xl overflow-hidden"
-          >
-            <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                  5
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
-                    Check-In Information
-                  </h2>
-                  <span className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] block truncate">
-                    {isCheckInStepDone
-                      ? `Tercatat pukul ${validatedCheckInTime} WIB • Valid #PROGRESS`
-                      : 'Belum Check-In — Foto Rumah GPS wajib diambil di lokasi'}
+          {/* ============================================================ */}
+          {/* TOP 2-COLUMN CARDS: DATA PELANGGAN & LOKASI PEKERJAAN        */}
+          {/* ============================================================ */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {/* SECTION 2: DATA PELANGGAN */}
+            <section className="mj-enterprise-card rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-lg bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                    <User className="w-3.5 h-3.5" />
                   </span>
+                  <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                    Data Pelanggan
+                  </h2>
                 </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                    isCheckInStepDone
-                      ? 'bg-[#E4F5EC] dark:bg-emerald-950/50 text-[#218A63] dark:text-emerald-300 border-[#B7E4CC] dark:border-emerald-700/60'
-                      : 'bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border-[#F2CF95] dark:border-amber-700/60'
-                  }`}
-                >
-                  {isCheckInStepDone ? 'Sudah Check-In' : 'Belum Check-In'}
+                <span className="font-mono text-[10.5px] font-bold px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0">
+                  ID: {activeTicket.idCustomer || activeTicket.customerId || '-'}
                 </span>
-                <ChevronDown className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
               </div>
-            </summary>
 
-            <div className="px-4 pb-4 pt-1 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-3">
-              {requiresProgressCheckIn ? (
-                <div className="p-3.5 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/40 border border-[#F2CF95] dark:border-amber-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-2.5 min-w-0">
-                    <Camera className="w-5 h-5 text-[#9D661F] dark:text-amber-400 shrink-0 mt-0.5" />
-                    <div className="text-xs text-[#7D4F15] dark:text-amber-200">
-                      <div className="font-bold">Siap Memulai Pekerjaan? Lakukan Check-In GPS</div>
-                      <p className="text-[11px] text-[#9D661F] dark:text-amber-300/90 mt-0.5">
-                        Menekan tombol CHECK-IN akan mengaktifkan kamera, validasi koordinat GPS, mengambil Foto Rumah (#01), dan mencatat timestamp Check-In serta #PROGRESS.
-                      </p>
+              <div className="space-y-2.5 text-xs">
+                <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-3 space-y-2">
+                  <div>
+                    <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Nama Pelanggan</span>
+                    <div className="font-display font-bold text-[15px] text-[var(--theme-text-primary)] dark:text-[#f5eeff] mt-0.5 break-words">
+                      {activeTicket.customerName || activeTicket.endUserName || 'Pelanggan'}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                    {!ticketClosed && (
-                      <button
-                        type="button"
-                        onClick={handleTriggerCheckIn}
-                        className="mj-btn-installer-primary px-4 py-2.5 text-xs gap-1.5 cursor-pointer"
-                      >
-                        <Camera className="w-4 h-4" />
-                        <span>CHECK-IN</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handleOpenProgressChatForCheckIn}
-                      className="mj-btn-installer-neutral mj-btn-compact px-3 py-2 text-xs cursor-pointer"
-                    >
-                      LiveChat #PROGRESS
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl p-3 border border-[#DDE6F0] dark:border-[#35105E] text-xs">
-                  <div>
-                    <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Waktu Check-In</span>
-                    <span className="font-mono font-bold text-[#26364A] dark:text-[#f5eeff] inline-flex items-center gap-1 mt-0.5">
-                      <LockOpen className="w-3.5 h-3.5 text-[#218A63] dark:text-emerald-600" />
-                      <span>{validatedCheckInTime} WIB</span>
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Validasi SOP</span>
-                    <span className="font-bold text-[#218A63] dark:text-emerald-400 block mt-0.5">
-                      #PROGRESS Tervalidasi
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Koordinat GPS Rumah</span>
-                    {houseCoordsValid ? (
-                      <a
-                        href={buildGoogleMapsCoordinateUrl(
-                          activeTicket.houseLocation!.latitude,
-                          activeTicket.houseLocation!.longitude
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF] hover:underline inline-flex items-center gap-1 mt-0.5 truncate"
-                      >
-                        <span>
-                          {formatCoordinates(
-                            activeTicket.houseLocation!.latitude,
-                            activeTicket.houseLocation!.longitude
-                          )}
-                        </span>
-                        <ExternalLink className="w-3 h-3 shrink-0" />
-                      </a>
+
+                  {/* Contact placed directly below Customer Name */}
+                  <div className="pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-2">
+                    <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Contact</span>
+                    {customerContacts.length === 0 ? (
+                      <div className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                        Nomor kontak pelanggan belum tersedia
+                      </div>
                     ) : (
-                      <span className="font-mono text-[#8492A5] dark:text-[#A79BC0] block mt-0.5">
-                        Menunggu Foto #01 Rumah
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          </details>
-
-          {/* ------------------------------------------------------------ */}
-          {/* SECTION 6: BUKTI FOTO FISIK (ORDERED 1-7)                    */}
-          {/* ------------------------------------------------------------ */}
-          <details
-            ref={photoAccordionRef}
-            open
-            className="group mj-enterprise-card rounded-2xl overflow-hidden"
-          >
-            <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-[#DDF4F4] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                  6
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
-                    Bukti Foto Fisik
-                  </h2>
-                  <span className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] block truncate">
-                    7 Foto SOP wajib berurutan (Rumah, FAT, Redaman FAT, Port FAT, Instalasi, SN ONT, OPM)
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[11px] font-bold tabular-nums border border-[#DCE3F2] dark:border-[#d8ccf3]">
-                  {uploadedPhotoCount}/{totalPhotoSlots}
-                </span>
-                <ChevronDown className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
-              </div>
-            </summary>
-
-            <div className="px-4 pb-4 pt-1 border-t border-[#DDE6F0] dark:border-[#35105E]">
-              <PhotoEvidenceMatrixSection
-                sectionRef={photoSectionRef}
-                activeTicket={activeTicket}
-                photoSlots={photoSlots}
-                uploadedCount={uploadedPhotoCount}
-                verifiedUploadedCount={verifiedUploadedPhotoCount}
-                slotUploadState={slotUploadState}
-                deletingSlotKey={deletingSlotKey}
-                expandedMapSlot={expandedMapSlot}
-                onToggleMapSlot={setExpandedMapSlot}
-                ticketClosed={ticketClosed}
-                opmDbm={opmDbm}
-                fatPort={fatPort}
-                ontSerialNumber={ontSerialNumber}
-                onOpenCamera={openCameraForSlot}
-                onRetryUpload={handleRetrySlotUpload}
-                onViewPhoto={(url, slotDef) => setLightboxState({ url, slotDef })}
-                onDeletePhoto={handleDeletePhotoSlot}
-              />
-            </div>
-          </details>
-
-          {/* ------------------------------------------------------------ */}
-          {/* SECTION 7: TECHNICAL INFORMATION                             */}
-          {/* ------------------------------------------------------------ */}
-          <details
-            ref={technicalAccordionRef}
-            open
-            className="group mj-enterprise-card rounded-2xl overflow-hidden"
-          >
-            <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                  7
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
-                    Technical Information
-                  </h2>
-                  <span className="font-mono text-[11px] text-[#8492A5] dark:text-[#A79BC0] block truncate">
-                    {activeTicket.fatCode || activeTicket.fdtCode || '-'} •{' '}
-                    {fatPort.trim() ? `Port ${fatPort}` : 'Port belum diisi'}
-                    {opmDbm.trim() ? ` • ${opmDbm} dBm` : ''}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border ${opmStatus.badgeCls}`}>
-                  {opmStatus.label}
-                </span>
-                <ChevronDown className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
-              </div>
-            </summary>
-
-            <div className="px-4 pb-4 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-3.5">
-              {/* Crystal Aqua-Violet / Dark Inset OPM READING (1490 nm RX) LCD Card */}
-              <div className="rounded-2xl bg-gradient-to-br from-[#F0EDFF] via-[#F8FAFD] to-[#DDF4F4] dark:bg-none dark:bg-[#160D29] border border-[#BDE4E8] dark:border-[#35105E] p-4 text-[#26364A] dark:text-white space-y-3 shadow-inner">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
-                    <Gauge className="w-3.5 h-3.5" />
-                    <span>OPM READING (1490 nm RX)</span>
-                  </span>
-                  <span className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold border ${opmStatus.badgeCls}`}>
-                    {opmStatus.label}
-                  </span>
-                </div>
-
-                <div className="flex items-baseline justify-between gap-3 flex-wrap">
-                  <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
-                    <span
-                      className={`text-3xl sm:text-4xl font-extrabold leading-none ${
-                        opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#26364A] dark:text-white'
-                      }`}
-                    >
-                      {opmDbm.trim() || '—'}
-                    </span>
-                    <span className="text-sm font-bold text-[#5145A6] dark:text-[#DAB9FF]">dBm</span>
-                  </div>
-
-                  {!ticketClosed && (
-                    <button
-                      type="button"
-                      onClick={() => document.getElementById('opm-input')?.focus()}
-                      className="mj-btn-installer-secondary mj-btn-xs px-3 py-1.5 text-[11px] font-bold cursor-pointer"
-                    >
-                      Ukur / Input OPM
-                    </button>
-                  )}
-                </div>
-
-                {/* Live Range Progress Bar */}
-                <div className="space-y-1">
-                  <div className="w-full h-2 rounded-full bg-[#DDE6F0] dark:bg-white/10 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-300 ${
-                        opmNumericForLcd === null
-                          ? 'w-0'
-                          : opmStatus.isOutOfSpec
-                          ? 'bg-[#D45B66] dark:bg-[#BA1A1A]'
-                          : 'bg-gradient-to-r from-[#218A63] to-[#65B8C4] dark:from-emerald-400 dark:to-[#A380FE]'
-                      }`}
-                      style={{ width: `${opmNumericForLcd !== null ? Math.max(8, opmRangePct) : 0}%` }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-[#52647A] dark:text-white/70">
-                    <span>Standar Redaman SOP: -15.0 s/d -24.0 dBm</span>
-                    <span>{opmNumericForLcd !== null ? 'Tercatat' : 'Belum diukur'}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Allocation Summary */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[#F8FAFD] dark:bg-[#160D29] p-3 rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
-                <div>
-                  <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">FAT / OLT</span>
-                  <span className="font-mono text-xs text-[#26364A] dark:text-[#f5eeff] font-bold truncate block">
-                    {activeTicket.fatCode || activeTicket.oltCode || '-'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Port Assignment</span>
-                  <span className="font-mono text-xs text-[#5145A6] dark:text-[#DAB9FF] font-bold truncate block">
-                    {fatPort.trim() ? `Port ${fatPort.replace(/^#/, '')}` : 'Menunggu Input'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Redaman Roset / FAT</span>
-                  <span className={`font-mono text-xs font-bold truncate block ${opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#218A63] dark:text-emerald-400'}`}>
-                    {opmDbm.trim()
-                      ? `${opmDbm.trim()} dBm`
-                      : activeTicket.fatRedamanDbm
-                      ? `${activeTicket.fatRedamanDbm} dBm`
-                      : 'Belum Diukur'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10.5px] text-[#8492A5] dark:text-[#A79BC0] block">Standar SOP</span>
-                  <span className="font-mono text-xs text-[#52647A] dark:text-[#C4B5D6] font-semibold">
-                    -15 s/d -24 dBm
-                  </span>
-                </div>
-              </div>
-
-              {/* ONT Info Pill */}
-              <div className="flex items-center justify-between p-2.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Router className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0" />
-                  <div className="min-w-0">
-                    <span className="text-xs text-[#26364A] dark:text-[#f5eeff] block font-bold truncate">
-                      {activeTicket.ontBrand || 'GPON ONT'} {activeTicket.ontModel || ''}
-                    </span>
-                    <span className={`font-mono text-[10.5px] block truncate ${ontSerialNumber.trim() ? 'text-[#218A63] dark:text-emerald-400 font-semibold' : 'text-[#8492A5] dark:text-[#A79BC0]'}`}>
-                      {ontSerialNumber.trim()
-                        ? `SN Terinput: ${ontSerialNumber.trim()}`
-                        : 'SN belum diinput — ketuk Scan SN atau Foto #06'}
-                    </span>
-                  </div>
-                </div>
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] text-[#5145A6] dark:text-[#DAB9FF] font-bold shrink-0">
-                  ONT
-                </span>
-              </div>
-
-              {/* Calibration Form Inputs */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label htmlFor="opm-input" className="text-xs font-bold text-[#26364A] dark:text-[#f5eeff]">
-                      Redaman OPM Roset (dBm)
-                    </label>
-                    <span className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border ${opmStatus.badgeCls}`}>
-                      {opmStatus.label}
-                    </span>
-                  </div>
-                  <div className="relative flex items-center">
-                    <input
-                      id="opm-input"
-                      type="text"
-                      inputMode="decimal"
-                      value={opmDbm}
-                      disabled={ticketClosed || isSubmittingReport}
-                      onChange={e => setOpmDbm(e.target.value)}
-                      placeholder="-18.50"
-                      className={`tactile-debossed-input w-full bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] font-mono font-bold text-base rounded-xl py-2 pl-3 pr-14 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] tabular-nums disabled:opacity-60 ${
-                        opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#26364A] dark:text-[#f5eeff]'
-                      }`}
-                    />
-                    <span className="absolute right-3 font-mono text-xs font-semibold text-[#8492A5] dark:text-[#A79BC0]">
-                      dBm
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label htmlFor="ont-sn-input" className="block text-xs font-bold text-[#26364A] dark:text-[#f5eeff]">
-                      Nomor Seri (SN) ONT / Perangkat Wi-Fi
-                    </label>
-                    {!ticketClosed && (
-                      <button
-                        type="button"
-                        onClick={() => openCameraForSlotKey('barcode_sn')}
-                        className="font-mono text-[10.5px] font-bold text-[#5145A6] dark:text-[#DAB9FF] hover:underline shrink-0 cursor-pointer"
-                      >
-                        Foto #06 SN
-                      </button>
-                    )}
-                  </div>
-                  <div className="flex gap-2 items-center">
-                    <div className="relative flex-1">
-                      <input
-                        id="ont-sn-input"
-                        ref={snInputRef}
-                        type="text"
-                        value={ontSerialNumber}
-                        disabled={ticketClosed || isSubmittingReport}
-                        onChange={e => setOntSerialNumber(e.target.value.toUpperCase())}
-                        placeholder="Scan barcode atau ketik SN ONT / Wi-Fi"
-                        className="w-full min-h-[44px] bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-9 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] uppercase tracking-wider disabled:opacity-60"
-                      />
-                      {ontSerialNumber.trim().length >= 6 && (
-                        <CheckCircle2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-[#218A63] dark:text-emerald-600" />
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      disabled={ticketClosed || isSubmittingReport}
-                      onClick={() => setShowBarcodeScannerModal(true)}
-                      className="mj-btn-installer-secondary mj-btn-compact min-h-[44px] px-3 text-xs font-bold gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
-                      title="Buka Kamera Scanner Barcode / QR SN ONT & Perangkat Wi-Fi"
-                    >
-                      <QrCode className="w-4 h-4 shrink-0" />
-                      <span>Scan SN</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="dropcore-input" className="block text-xs font-bold text-[#26364A] dark:text-[#f5eeff] mb-1">
-                    Panjang Dropcore
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="dropcore-input"
-                      type="number"
-                      min={0}
-                      value={dropcoreLength}
-                      disabled={ticketClosed || isSubmittingReport}
-                      onChange={e => setDropcoreLength(e.target.value)}
-                      placeholder="0"
-                      className="w-full bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-14 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] tabular-nums disabled:opacity-60"
-                    />
-                    <span className="absolute right-3 top-2.5 font-mono text-[11px] text-[#8492A5] dark:text-[#A79BC0]">
-                      Meter
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label htmlFor="fat-port-input" className="block text-xs font-bold text-[#26364A] dark:text-[#f5eeff] mb-1">
-                    Port FAT Aktif
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="fat-port-input"
-                      type="text"
-                      value={fatPort}
-                      disabled={ticketClosed || isSubmittingReport}
-                      onChange={e => setFatPort(e.target.value)}
-                      placeholder="Port 06"
-                      className="w-full bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-8 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] disabled:opacity-60"
-                    />
-                    <Cable className="w-4 h-4 absolute right-2.5 top-2.5 text-[#2E7D8B] dark:text-[#DAB9FF] pointer-events-none" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Used Materials */}
-              <div>
-                <label htmlFor="materials-input" className="flex items-center gap-1.5 text-xs font-bold text-[#26364A] dark:text-[#f5eeff] mb-1">
-                  <Package className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF]" />
-                  <span>Material Terpakai di Lapangan</span>
-                </label>
-                <input
-                  id="materials-input"
-                  ref={materialInputRef}
-                  type="text"
-                  value={usedMaterials}
-                  disabled={ticketClosed || isSubmittingReport}
-                  onChange={e => setUsedMaterials(e.target.value)}
-                  placeholder="Contoh: Dropcore 85m, 1x ONT, 2x Fast Connector, 1x Roset"
-                  className="w-full bg-[#EDF3F8] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] text-xs rounded-xl py-2.5 px-3 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] disabled:opacity-60"
-                />
-                {!ticketClosed && (
-                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                    {['Fast Connector (2x)', 'Roset 1 Port', 'Patchcord SC-UPC', 'Clamp S (2x)'].map(
-                      chip => (
-                        <button
-                          key={chip}
-                          type="button"
-                          onClick={() => {
-                            setUsedMaterials(prev => {
-                              const clean = prev.trim();
-                              if (!clean) return chip;
-                              if (clean.toLowerCase().includes(chip.toLowerCase())) return clean;
-                              return `${clean}, ${chip}`;
-                            });
-                          }}
-                          className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
-                        >
-                          + {chip}
-                        </button>
-                      )
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </details>
-
-          {/* ------------------------------------------------------------ */}
-          {/* SECTION 8: REPORT (3-TIER REPORT, HISTORY & LIVECHAT)        */}
-          {/* ------------------------------------------------------------ */}
-          <details
-            ref={reportAccordionRef}
-            open
-            className="group mj-enterprise-card rounded-2xl overflow-hidden"
-          >
-            <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-[#DDF4F4] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                  8
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
-                    Report &amp; Koordinasi Lapangan
-                  </h2>
-                  <span className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] block truncate">
-                    Laporan Status WO &amp; Reason WO, Catatan Commissioning, Riwayat &amp; LiveChat
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {unreadChatCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#FCE9EB] dark:bg-rose-950/50 text-[#9B2C37] dark:text-rose-300 border border-[#F3C5CA] dark:border-rose-800/60">
-                    {unreadChatCount} Chat Baru
-                  </span>
-                )}
-                <ChevronDown className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
-              </div>
-            </summary>
-
-            <div className="px-4 pb-4 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-4">
-              {reportError && (
-                <div className="p-3 rounded-xl bg-[#FCE9EB] dark:bg-rose-950/50 border border-[#F3C5CA] dark:border-rose-800/60 text-[#9B2C37] dark:text-rose-300 text-xs flex items-center gap-2 font-semibold">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{reportError}</span>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                {/* Left: 2-Tier Cascade Report (Status WO -> Reason WO) + Work Description */}
-                <form
-                  ref={checkoutFormRef}
-                  onSubmit={handleOpenQcSheet}
-                  className="lg:col-span-6 space-y-3"
-                >
-                  <div className="bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl p-3.5 border border-[#DDE6F0] dark:border-[#35105E] space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <GitBranch className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF]" />
-                        <h3 className="font-display font-bold text-[13.5px] text-[#26364A] dark:text-[#f5eeff]">
-                          Laporan Teknis Lapangan
-                        </h3>
-                      </div>
-                      <span className="px-2 py-0.5 rounded-full bg-white dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] border border-[#DCE3F2] dark:border-[#4B386B] font-mono text-[10px] font-bold">
-                        Wajib SOP
-                      </span>
-                    </div>
-
-                    {/* Flow Tracker */}
-                    <div className="flex items-center justify-center gap-3 px-3 py-1.5 bg-white dark:bg-[#1E1238] rounded-lg text-[10.5px] font-mono border border-[#DDE6F0] dark:border-[#35105E]">
-                      <span className={reportStatus ? 'text-[#218A63] dark:text-emerald-400 font-bold' : 'text-[#8492A5] dark:text-[#A79BC0]'}>
-                        L1: Status WO
-                      </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-[#8492A5] dark:text-[#A79BC0]" />
-                      <span className={reasonReport ? 'text-[#218A63] dark:text-emerald-400 font-bold' : 'text-[#8492A5] dark:text-[#A79BC0]'}>
-                        L2: Reason WO
-                      </span>
-                    </div>
-
-                    <div className="space-y-2.5">
-                      <div>
-                        <label className="block text-xs font-bold text-[#26364A] dark:text-[#f5eeff] mb-1">
-                          Level 1: Status WO <span className="text-[#D45B66] dark:text-rose-400">*</span>
-                        </label>
-                        <div className="relative">
-                          <select
-                            value={reportStatus}
-                            disabled={ticketClosed || isSubmittingReport}
-                            onChange={e => handleReportStatusChange(e.target.value)}
-                            className="w-full min-h-[44px] bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] font-semibold text-xs rounded-xl py-2.5 pl-3 pr-9 appearance-none focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] cursor-pointer disabled:opacity-55"
+                      <div className="space-y-2">
+                        {customerContacts.map((contact, idx) => (
+                          <div
+                            key={`${contact.raw}-${idx}`}
+                            className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] rounded-lg px-2.5 py-2"
                           >
-                            <option value="">-- Pilih Status WO (Level 1) --</option>
-                            {availableStatusOptions.map(st => (
-                              <option key={st.id} value={st.name}>
-                                {st.name}
-                              </option>
-                            ))}
-                          </select>
-                          <ChevronDown className="w-4 h-4 absolute right-3 top-3 text-[#5145A6] dark:text-[#DAB9FF] pointer-events-none" />
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-[#26364A] dark:text-[#f5eeff] mb-1">
-                          Level 2: Reason WO <span className="text-[#D45B66] dark:text-rose-400">*</span>
-                        </label>
-                        <div className="relative">
-                          <select
-                            value={reasonReport}
-                            disabled={
-                              ticketClosed ||
-                              isSubmittingReport ||
-                              !reportStatus ||
-                              availableReasonOptions.length === 0
-                            }
-                            onChange={e => handleReasonReportChange(e.target.value)}
-                            className="w-full min-h-[44px] bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] font-semibold text-xs rounded-xl py-2.5 pl-3 pr-9 appearance-none focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] cursor-pointer disabled:opacity-50"
-                          >
-                            {!reportStatus ? (
-                              <option value="">-- Pilih Status WO Terlebih Dahulu --</option>
-                            ) : availableReasonOptions.length === 0 ? (
-                              <option value="">-- Tidak ada pilihan tersedia --</option>
-                            ) : (
-                              <>
-                                <option value="">-- Pilih Reason WO (Level 2) --</option>
-                                {availableReasonOptions.map(rs => (
-                                  <option key={rs.id} value={rs.name}>
-                                    {rs.name}
-                                  </option>
-                                ))}
-                              </>
-                            )}
-                          </select>
-                          <ChevronDown className="w-4 h-4 absolute right-3 top-3 text-[#5145A6] dark:text-[#DAB9FF] pointer-events-none" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Work Description / Catatan Teknisi */}
-                  <div className="bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl p-3.5 border border-[#DDE6F0] dark:border-[#35105E] space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <label htmlFor="remarks-commissioning" className="text-xs font-bold text-[#26364A] dark:text-[#f5eeff]">
-                        Work Description &amp; Catatan Commissioning <span className="text-[#D45B66] dark:text-rose-400">*</span>
-                      </label>
-                      <span className="text-[10.5px] font-mono text-[#5145A6] dark:text-[#DAB9FF]">
-                        {remarksReport.length} Karakter
-                      </span>
-                    </div>
-
-                    {!ticketClosed && availableRemarksTemplates.length > 0 && (
-                      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                        <span className="text-[#8492A5] dark:text-[#A79BC0] text-[10px] font-mono shrink-0">Template:</span>
-                        {availableRemarksTemplates.map((tpl, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => setRemarksReport(tpl)}
-                            className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-0.5 whitespace-nowrap text-[10.5px] font-medium cursor-pointer"
-                          >
-                            {tpl.length > 34 ? tpl.slice(0, 34) + '...' : tpl}
-                          </button>
+                            <div className="min-w-0">
+                              {customerContacts.length > 1 && (
+                                <span className="font-mono text-[9.5px] uppercase text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">
+                                  {contact.label}
+                                </span>
+                              )}
+                              <span className="font-mono text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
+                                {contact.raw}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {contact.telHref && (
+                                <a
+                                  href={contact.telHref}
+                                  className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-bold gap-1"
+                                >
+                                  <Phone className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+                                  <span>Telepon</span>
+                                </a>
+                              )}
+                              {contact.waUrl ? (
+                                <a
+                                  href={contact.waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="mj-btn-installer-success mj-btn-xs px-2.5 py-1 text-[11px] font-bold gap-1"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenWhatsApp(activeTicket)}
+                                  className="mj-btn-installer-success mj-btn-xs px-2.5 py-1 text-[11px] font-bold gap-1 cursor-pointer"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>WhatsApp</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         ))}
                       </div>
                     )}
-
-                    <textarea
-                      id="remarks-commissioning"
-                      rows={3}
-                      value={remarksReport}
-                      disabled={ticketClosed || isSubmittingReport}
-                      onChange={e => setRemarksReport(e.target.value)}
-                      placeholder="Tuliskan hasil pekerjaan, panjang dropcore, redaman OPM akhir, dan catatan teknis..."
-                      className="w-full bg-white dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] text-[#26364A] dark:text-[#f5eeff] text-xs rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-[#6657C8] dark:focus:ring-[#7135b5] leading-relaxed resize-none disabled:opacity-60"
-                    />
                   </div>
-                </form>
+                </div>
+              </div>
+            </section>
 
-                {/* Right: LiveChat & Report History */}
-                <div className="lg:col-span-6 space-y-3">
-                  <FullviewLiveChatSection
-                    chatSectionRef={chatSectionRef}
-                    chatMessagesEndRef={chatMessagesEndRef}
-                    chatInputRef={chatInputRef}
-                    chatFileInputRef={chatFileInputRef}
-                    activeTicket={activeTicket}
-                    currentUser={currentUser}
-                    messages={messages}
-                    unreadChatCount={unreadChatCount}
-                    chatCategory={chatCategory}
-                    activeChatCategories={activeChatCategories}
-                    currentChatCategoryObj={currentChatCategoryObj}
-                    chatInputText={chatInputText}
-                    onChatInputChange={handleChatInputChange}
-                    chatAttachments={chatAttachments}
-                    isSendingChat={isSendingChat}
-                    chatError={chatError}
-                    isChatActive={isChatActive}
-                    onActivateChat={() => setIsChatActive(true)}
-                    onSelectCategory={handleChatCategorySelect}
-                    onFileSelect={handleChatFileSelect}
-                    onRemoveAttachment={handleRemoveAttachment}
-                    onSendMessage={handleSendChatMessage}
-                    onZoomImage={url => setLightboxState({ url })}
+            {/* SECTION 3: LOKASI PEKERJAAN */}
+            <section className="mj-enterprise-card rounded-2xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                    <MapPin className="w-3.5 h-3.5" />
+                  </span>
+                  <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                    Lokasi
+                  </h2>
+                </div>
+                <span className="inline-flex items-center gap-1 font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] bg-[var(--theme-primary-soft)] dark:bg-[#160D29] px-2 py-0.5 rounded-full border border-[var(--theme-border)] dark:border-[#35105E] truncate max-w-[160px]">
+                  <Calendar className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{activeTicket.area || '-'}</span>
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCopyAddress}
+                className="w-full text-left flex items-start gap-2 p-3 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[11.5px] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] hover:text-[var(--theme-text-primary)] dark:hover:text-[#f5eeff] cursor-pointer"
+                title="Ketuk untuk menyalin alamat"
+              >
+                {copiedAddress ? (
+                  <Check className="w-3.5 h-3.5 text-[#218A63] dark:text-emerald-600 shrink-0 mt-0.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <WorkOrderAddressBlock
+                    ticket={activeTicket}
+                    variant="detail"
+                    showIcon={false}
+                    fallbackText="Alamat belum tercatat"
                   />
+                </div>
+              </button>
 
-                  {/* Report History & Timeline */}
-                  <div className="bg-[#FFFFFF] dark:bg-[#1E1238] rounded-xl p-3.5 border border-[#DDE6F0] dark:border-[#35105E] space-y-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setShowHistorySection(prev => !prev)}
-                      className="w-full flex items-center justify-between pb-2 border-b border-[#DDE6F0] dark:border-[#35105E] cursor-pointer"
-                    >
-                      <div className="flex items-center gap-2">
-                        <History className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
-                        <h3 className="font-display font-bold text-[13px] text-[#26364A] dark:text-[#f5eeff]">
-                          Riwayat Report ({progressHistory.length} Versi)
-                        </h3>
+              {(locationExtraMeta.cluster ||
+                locationExtraMeta.homepass ||
+                locationExtraMeta.fatCode ||
+                locationExtraMeta.fdtCode ||
+                locationExtraMeta.blokNomor ||
+                locationExtraMeta.rtRw) && (
+                <div className="flex flex-wrap gap-1.5 text-[10.5px]">
+                  {locationExtraMeta.cluster && (
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+                      Cluster: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{locationExtraMeta.cluster}</strong>
+                    </span>
+                  )}
+                  {locationExtraMeta.blokNomor && (
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+                      <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{locationExtraMeta.blokNomor}</strong>
+                    </span>
+                  )}
+                  {locationExtraMeta.rtRw && (
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+                      <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{locationExtraMeta.rtRw}</strong>
+                    </span>
+                  )}
+                  {locationExtraMeta.homepass && (
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] font-mono">
+                      HP: <strong className="text-[var(--theme-text-primary)] dark:text-[#f5eeff]">{locationExtraMeta.homepass}</strong>
+                    </span>
+                  )}
+                  {locationExtraMeta.fatCode && (
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] font-mono">
+                      FAT: <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{locationExtraMeta.fatCode}</strong>
+                    </span>
+                  )}
+                  {locationExtraMeta.fdtCode && (
+                    <span className="px-2 py-1 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] font-mono">
+                      FDT: <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{locationExtraMeta.fdtCode}</strong>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {houseCoordsValid && (
+                <a
+                  href={buildGoogleMapsCoordinateUrl(
+                    activeTicket.houseLocation!.latitude,
+                    activeTicket.houseLocation!.longitude
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline"
+                >
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    GPS Rumah: {formatCoordinates(activeTicket.houseLocation!.latitude, activeTicket.houseLocation!.longitude)}
+                  </span>
+                  <ExternalLink className="w-3 h-3 shrink-0" />
+                </a>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={handleOpenMaps}
+                  className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-[11px] font-bold gap-1.5 cursor-pointer"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF]" />
+                  <span>Buka Google Maps</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyAddress}
+                  className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-[11px] font-bold gap-1.5 cursor-pointer"
+                >
+                  {copiedAddress ? (
+                    <Check className="w-3.5 h-3.5 text-[#218A63] dark:text-emerald-400" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]" />
+                  )}
+                  <span>{copiedAddress ? 'Alamat Disalin' : 'Salin Alamat'}</span>
+                </button>
+              </div>
+            </section>
+          </div>
+
+          {/* ============================================================ */}
+          {/* PRE-CHECK-IN VS POST-CHECK-IN WORKFLOW                       */}
+          {/* ============================================================ */}
+          {!ticketClosed && requiresProgressCheckIn ? (
+            <section
+              ref={preCheckInSectionRef}
+              className="mj-enterprise-card rounded-2xl p-4 sm:p-5 space-y-3.5"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-[var(--theme-border)] dark:border-[#35105E]">
+                <div className="flex items-center gap-2">
+                  <span className="w-7 h-7 rounded-xl bg-[#FFF2D9] dark:bg-amber-950/60 border border-[#F2CF95] dark:border-amber-800/60 text-[#9D661F] dark:text-amber-300 flex items-center justify-center shrink-0">
+                    <Camera className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
+                      Check-In Lokasi Pelanggan
+                    </h2>
+                    <p className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                      Tahap wajib sebelum membuka form teknis &amp; pelaporan
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#FFF2D9] dark:bg-amber-950/50 text-[#9D661F] dark:text-amber-300 border border-[#F2CF95] dark:border-amber-700/60">
+                  Menunggu Check-In
+                </span>
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#FFF2D9]/75 dark:bg-amber-950/35 border border-[#F2CF95] dark:border-amber-800/60 space-y-3">
+                <div className="text-xs text-[#7D4F15] dark:text-amber-200 leading-relaxed">
+                  <strong>Siap Memulai Pekerjaan?</strong> Tekan tombol <strong>CHECK IN</strong> di bawah untuk membuka kamera GPS, mengambil <strong>Foto Rumah (#01)</strong>, dan mencatat lokasi serta timestamp Check-In secara langsung.
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleTriggerCheckIn}
+                    data-testid="fullview-inline-checkin-btn"
+                    className="mj-btn-installer-primary min-h-[44px] px-4 py-2 text-xs font-bold gap-1.5 cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>CHECK IN Sekarang</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+          ) : (
+            <>
+
+              {/* SECTION 5: BUKTI FOTO FISIK (ORDERED 1-7) */}
+              <details
+                ref={photoAccordionRef}
+                open
+                className="group mj-enterprise-card rounded-2xl overflow-hidden"
+              >
+                <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-[var(--theme-secondary-soft)] dark:bg-[#2A194B] text-[#2E7D8B] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                      <Camera className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                        Bukti Foto Fisik
+                      </h2>
+                      <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
+                        7 Foto SOP berurutan (Wajib min. 3: Rumah, FAT, Redaman FAT)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-mono text-[11px] font-bold tabular-nums border border-[var(--theme-border)] dark:border-[#d8ccf3]">
+                      Wajib {mandatoryPhotoCount}/3 · {verifiedUploadedPhotoCount}/{totalPhotoSlots}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
+                  </div>
+                </summary>
+
+                <div className="px-4 pb-4 pt-1 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                  <PhotoEvidenceMatrixSection
+                    sectionRef={photoSectionRef}
+                    activeTicket={activeTicket}
+                    photoSlots={photoSlots}
+                    uploadedCount={uploadedPhotoCount}
+                    verifiedUploadedCount={verifiedUploadedPhotoCount}
+                    slotUploadState={slotUploadState}
+                    deletingSlotKey={deletingSlotKey}
+                    expandedMapSlot={expandedMapSlot}
+                    onToggleMapSlot={setExpandedMapSlot}
+                    ticketClosed={ticketClosed}
+                    opmDbm={opmDbm}
+                    fatPort={fatPort}
+                    ontSerialNumber={ontSerialNumber}
+                    onOpenCamera={openCameraForSlot}
+                    onRetryUpload={handleRetrySlotUpload}
+                    onViewPhoto={(url, slotDef) => setLightboxState({ url, slotDef })}
+                    onDeletePhoto={handleDeletePhotoSlot}
+                  />
+                </div>
+              </details>
+
+              {/* SECTION 6: TECHNICAL INFORMATION */}
+              <details
+                ref={technicalAccordionRef}
+                open
+                className="group mj-enterprise-card rounded-2xl overflow-hidden"
+              >
+                <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                        Technical Information
+                      </h2>
+                      <span className="font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
+                        {activeTicket.fatCode || activeTicket.fdtCode || '-'} •{' '}
+                        {fatPort.trim() ? `Port ${fatPort}` : 'Port belum diisi'}
+                        {opmDbm.trim() ? ` • ${opmDbm} dBm` : ''}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border ${opmStatus.badgeCls}`}>
+                      {opmStatus.label}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
+                  </div>
+                </summary>
+
+                <div className="px-4 pb-4 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-3.5">
+                  {/* Crystal Aqua-Violet / Dark Inset OPM READING (1490 nm RX) LCD Card */}
+                  <div className="rounded-2xl bg-gradient-to-br from-[var(--theme-primary-softer)] via-[var(--theme-surface-soft)] to-[var(--theme-secondary-soft)] dark:bg-none dark:bg-[#160D29] border border-[var(--theme-primary-border)] dark:border-[#35105E] p-4 text-[var(--theme-text-primary)] dark:text-white space-y-3 shadow-inner">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
+                        <Gauge className="w-3.5 h-3.5" />
+                        <span>OPM READING (1490 nm RX)</span>
+                      </span>
+                      <span className={`px-2.5 py-0.5 rounded-full font-mono text-[10px] font-bold border ${opmStatus.badgeCls}`}>
+                        {opmStatus.label}
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline justify-between gap-3 flex-wrap">
+                      <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+                        <span
+                          className={`text-3xl sm:text-4xl font-extrabold leading-none ${
+                            opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-white'
+                          }`}
+                        >
+                          {opmDbm.trim() || '—'}
+                        </span>
+                        <span className="text-sm font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">dBm</span>
                       </div>
-                      <ChevronDown
-                        className={`w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform ${
-                          showHistorySection ? 'rotate-180' : ''
-                        }`}
-                      />
-                    </button>
 
-                    {showHistorySection && (
-                      <div className="space-y-2 max-h-[240px] overflow-y-auto pr-1">
-                        {progressHistory.length === 0 ? (
-                          <div className="py-3 text-center text-[#8492A5] dark:text-[#A79BC0] text-xs">
-                            Belum ada riwayat laporan untuk WO ini.
-                          </div>
-                        ) : (
-                          progressHistory.map((item, idx) => {
-                            const formattedDate = new Date(item.timestamp).toLocaleString('id-ID', {
-                              day: '2-digit',
-                              month: 'short',
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            });
+                      {!ticketClosed && (
+                        <button
+                          type="button"
+                          onClick={() => document.getElementById('opm-input')?.focus()}
+                          className="mj-btn-installer-secondary mj-btn-xs px-3 py-1.5 text-[11px] font-bold cursor-pointer"
+                        >
+                          Ukur / Input OPM
+                        </button>
+                      )}
+                    </div>
 
-                            return (
-                              <div
-                                key={item.id || idx}
-                                className="p-2.5 rounded-lg border border-[#DDE6F0] dark:border-[#35105E] bg-[#F8FAFD] dark:bg-[#160D29] space-y-1 text-xs"
-                              >
-                                <div className="flex flex-wrap items-center justify-between gap-1 pb-1 border-b border-[#DDE6F0] dark:border-[#35105E]">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="px-1.5 py-0.5 rounded font-mono text-[10px] font-bold bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF]">
-                                      v{item.versionNumber || progressHistory.length - idx}
-                                    </span>
-                                    <span className="font-mono text-[10px] text-[#8492A5] dark:text-[#A79BC0]">
-                                      {formattedDate} WIB
-                                    </span>
-                                    <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] inline-flex items-center gap-1">
-                                      <User className="w-3 h-3 text-[#5145A6] dark:text-[#DAB9FF]" />
-                                      {item.submittedBy}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1">
-                                    <StatusBadge status={item.reportStatus} variant="report" />
-                                    {(item.approvalStatus ||
-                                      (idx === 0 &&
-                                        activeTicket.approvalStatus &&
-                                        activeTicket.approvalStatus !== 'NONE')) && (
-                                      <StatusBadge
-                                        status={item.approvalStatus || activeTicket.approvalStatus}
-                                        variant="approval"
-                                      />
-                                    )}
-                                  </div>
-                                </div>
+                    <div className="space-y-1">
+                      <div className="w-full h-2 rounded-full bg-[var(--theme-border)] dark:bg-white/10 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            opmNumericForLcd === null
+                              ? 'w-0'
+                              : opmStatus.isOutOfSpec
+                              ? 'bg-[#D45B66] dark:bg-[#BA1A1A]'
+                              : 'bg-gradient-to-r from-[#218A63] to-[var(--theme-secondary)] dark:from-emerald-400 dark:to-[#A380FE]'
+                          }`}
+                          style={{ width: `${opmNumericForLcd !== null ? Math.max(8, opmRangePct) : 0}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-mono text-[var(--theme-text-secondary)] dark:text-white/70">
+                        <span>Standar Redaman SOP: -15.0 s/d -24.0 dBm</span>
+                        <span>{opmNumericForLcd !== null ? 'Tercatat' : 'Belum diukur'}</span>
+                      </div>
+                    </div>
+                  </div>
 
-                                <div className="text-[11px] text-[#52647A] dark:text-[#C4B5D6]">
-                                  <span>Reason WO: <strong className="text-[#26364A] dark:text-[#f5eeff]">{item.reasonReport}</strong></span>
-                                </div>
+                  {/* Allocation Summary */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] p-3 rounded-xl border border-[var(--theme-border)] dark:border-[#35105E]">
+                    <div>
+                      <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">FAT / OLT</span>
+                      <span className="font-mono text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-bold truncate block">
+                        {activeTicket.fatCode || activeTicket.oltCode || '-'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Port Assignment</span>
+                      <span className="font-mono text-xs text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold truncate block">
+                        {fatPort.trim() ? `Port ${fatPort.replace(/^#/, '')}` : 'Menunggu Input'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Redaman Roset / FAT</span>
+                      <span className={`font-mono text-xs font-bold truncate block ${opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#218A63] dark:text-emerald-400'}`}>
+                        {opmDbm.trim()
+                          ? `${opmDbm.trim()} dBm`
+                          : activeTicket.fatRedamanDbm
+                          ? `${activeTicket.fatRedamanDbm} dBm`
+                          : 'Belum Diukur'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10.5px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block">Standar SOP</span>
+                      <span className="font-mono text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] font-semibold">
+                        -15 s/d -24 dBm
+                      </span>
+                    </div>
+                  </div>
 
-                                {item.remarksReport && (
-                                  <p className="text-[11px] text-[#52647A] dark:text-[#C4B5D6] italic bg-[#FFFFFF] dark:bg-[#1E1238] p-2 rounded border border-[#DDE6F0] dark:border-[#35105E]">
-                                    &ldquo;{item.remarksReport}&rdquo;
-                                  </p>
-                                )}
+                  {/* ONT Info Pill */}
+                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Router className="w-4 h-4 text-[#2E7D8B] dark:text-[#DAB9FF] shrink-0" />
+                      <div className="min-w-0">
+                        <span className="text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] block font-bold truncate">
+                          {activeTicket.ontBrand || 'GPON ONT'} {activeTicket.ontModel || ''}
+                        </span>
+                        <span className={`font-mono text-[10.5px] block truncate ${ontSerialNumber.trim() ? 'text-[#218A63] dark:text-emerald-400 font-semibold' : 'text-[var(--theme-text-muted)] dark:text-[#A79BC0]'}`}>
+                          {ontSerialNumber.trim()
+                            ? `SN Terinput: ${ontSerialNumber.trim()}`
+                            : 'SN belum diinput — ketuk Scan SN atau Foto #06'}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold shrink-0">
+                      ONT
+                    </span>
+                  </div>
 
-                                {(item.revisionReason || (item as any).rejectionReason) && (
-                                  <div className="p-2 rounded bg-[#FCE9EB] dark:bg-rose-950/40 border border-[#F3C5CA] dark:border-rose-800/60 text-[#9B2C37] dark:text-rose-300 text-[10.5px] font-semibold">
-                                    Catatan Revisi Dispatch: &ldquo;
-                                    {item.revisionReason || (item as any).rejectionReason}&rdquo;
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })
+                  {/* Calibration Form Inputs */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label htmlFor="opm-input" className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
+                          Redaman OPM Roset (dBm)
+                        </label>
+                        <span className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold border ${opmStatus.badgeCls}`}>
+                          {opmStatus.label}
+                        </span>
+                      </div>
+                      <div className="relative flex items-center">
+                        <input
+                          id="opm-input"
+                          type="text"
+                          inputMode="decimal"
+                          value={opmDbm}
+                          disabled={ticketClosed || isSubmittingReport}
+                          onChange={e => setOpmDbm(e.target.value)}
+                          placeholder="-18.50"
+                          className={`tactile-debossed-input w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] font-mono font-bold text-base rounded-xl py-2 pl-3 pr-14 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] tabular-nums disabled:opacity-60 ${
+                            opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-[#f5eeff]'
+                          }`}
+                        />
+                        <span className="absolute right-3 font-mono text-xs font-semibold text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                          dBm
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label htmlFor="ont-sn-input" className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
+                          Nomor Seri (SN) ONT / Perangkat Wi-Fi
+                        </label>
+                        {!ticketClosed && (
+                          <button
+                            type="button"
+                            onClick={() => openCameraForSlotKey('barcode_sn')}
+                            className="font-mono text-[10.5px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:underline shrink-0 cursor-pointer"
+                          >
+                            Foto #06 SN
+                          </button>
                         )}
+                      </div>
+                      <div className="flex gap-2 items-center">
+                        <div className="relative flex-1">
+                          <input
+                            id="ont-sn-input"
+                            ref={snInputRef}
+                            type="text"
+                            value={ontSerialNumber}
+                            disabled={ticketClosed || isSubmittingReport}
+                            onChange={e => setOntSerialNumber(e.target.value.toUpperCase())}
+                            placeholder="Scan barcode atau ketik SN ONT / Wi-Fi"
+                            className="w-full min-h-[44px] bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-9 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] uppercase tracking-wider disabled:opacity-60"
+                          />
+                          {ontSerialNumber.trim().length >= 6 && (
+                            <CheckCircle2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-[#218A63] dark:text-emerald-600" />
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={ticketClosed || isSubmittingReport}
+                          onClick={() => setShowBarcodeScannerModal(true)}
+                          className="mj-btn-installer-secondary mj-btn-compact min-h-[44px] px-3 text-xs font-bold gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
+                          title="Buka Kamera Scanner Barcode / QR SN ONT & Perangkat Wi-Fi"
+                        >
+                          <QrCode className="w-4 h-4 shrink-0" />
+                          <span>Scan SN</span>
+                        </button>
+                      </div>
+                    </div>
 
-                        {relatedActivities.length > 0 && (
-                          <div className="pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-1.5">
-                            <div className="font-mono text-[10px] uppercase tracking-wider text-[#8492A5] dark:text-[#A79BC0] font-semibold flex items-center justify-between">
-                              <span>Log Aktivitas Terbaru</span>
-                              <Wrench className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#DAB9FF]" />
-                            </div>
-                            {relatedActivities.slice(0, 4).map(act => (
-                              <div
-                                key={act.id}
-                                className="p-2 rounded bg-[#F8FAFD] dark:bg-[#160D29] text-[11px] border-l-2 border-[#6657C8] dark:border-[#7135b5]"
-                              >
-                                <div className="flex items-center justify-between gap-2 text-[#26364A] dark:text-[#f5eeff] font-semibold">
-                                  <span className="truncate">{act.performedBy || 'Sistem'}</span>
-                                  <span className="font-mono text-[9.5px] text-[#8492A5] dark:text-[#A79BC0] shrink-0">
-                                    {formatJakartaTimeOnly(act.timestamp)}
-                                  </span>
-                                </div>
-                                <p className="text-[#52647A] dark:text-[#C4B5D6] leading-snug mt-0.5">{act.description}</p>
-                              </div>
-                            ))}
-                          </div>
+                    <div>
+                      <label htmlFor="dropcore-input" className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] mb-1">
+                        Panjang Dropcore
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="dropcore-input"
+                          type="number"
+                          min={0}
+                          value={dropcoreLength}
+                          disabled={ticketClosed || isSubmittingReport}
+                          onChange={e => setDropcoreLength(e.target.value)}
+                          placeholder="0"
+                          className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-14 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] tabular-nums disabled:opacity-60"
+                        />
+                        <span className="absolute right-3 top-2.5 font-mono text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">
+                          Meter
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="fat-port-input" className="block text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] mb-1">
+                        Port FAT Aktif
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="fat-port-input"
+                          type="text"
+                          value={fatPort}
+                          disabled={ticketClosed || isSubmittingReport}
+                          onChange={e => setFatPort(e.target.value)}
+                          placeholder="Port 06"
+                          className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#f5eeff] font-mono font-bold text-xs rounded-xl py-2.5 pl-3 pr-8 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] disabled:opacity-60"
+                        />
+                        <Cable className="w-4 h-4 absolute right-2.5 top-2.5 text-[#2E7D8B] dark:text-[#DAB9FF] pointer-events-none" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Used Materials */}
+                  <div>
+                    <label htmlFor="materials-input" className="flex items-center gap-1.5 text-xs font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] mb-1">
+                      <Package className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#DAB9FF]" />
+                      <span>Material Terpakai di Lapangan</span>
+                    </label>
+                    <input
+                      id="materials-input"
+                      ref={materialInputRef}
+                      type="text"
+                      value={usedMaterials}
+                      disabled={ticketClosed || isSubmittingReport}
+                      onChange={e => setUsedMaterials(e.target.value)}
+                      placeholder="Contoh: Dropcore 85m, 1x ONT, 2x Fast Connector, 1x Roset"
+                      className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-[var(--theme-text-primary)] dark:text-[#f5eeff] text-xs rounded-xl py-2.5 px-3 focus:outline-none focus:ring-2 focus:ring-[var(--theme-primary)] dark:focus:ring-[#7135b5] disabled:opacity-60"
+                    />
+                    {!ticketClosed && (
+                      <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                        {['Fast Connector (2x)', 'Roset 1 Port', 'Patchcord SC-UPC', 'Clamp S (2x)'].map(
+                          chip => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => {
+                                setUsedMaterials(prev => {
+                                  const clean = prev.trim();
+                                  if (!clean) return chip;
+                                  if (clean.toLowerCase().includes(chip.toLowerCase())) return clean;
+                                  return `${clean}, ${chip}`;
+                                });
+                              }}
+                              className="mj-btn-installer-neutral mj-btn-xs px-2.5 py-1 text-[11px] font-semibold cursor-pointer"
+                            >
+                              + {chip}
+                            </button>
+                          )
                         )}
                       </div>
                     )}
                   </div>
                 </div>
-              </div>
-            </div>
-          </details>
+              </details>
 
-          {/* ------------------------------------------------------------ */}
-          {/* SECTION 9: CHECK-OUT (TANDA TANGAN & FINALISASI CHECK-OUT)   */}
-          {/* ------------------------------------------------------------ */}
-          <details
-            ref={signatureSectionRef}
-            open
-            className="group mj-enterprise-card rounded-2xl overflow-hidden"
-          >
-            <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-lg bg-[#EAE8FF] dark:bg-[#2A194B] text-[#5145A6] dark:text-[#DAB9FF] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                  9
-                </span>
-                <div className="min-w-0">
-                  <h2 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff] truncate">
-                    Check-Out &amp; Tanda Tangan Pelanggan
-                  </h2>
-                  <span className="text-[11px] text-[#8492A5] dark:text-[#A79BC0] block truncate">
-                    {activeTicket.checkOutAt
-                      ? `Check-Out tercatat ${formatJakartaTimeOnly(activeTicket.checkOutAt)} WIB`
-                      : 'Konfirmasi Berita Acara Pelanggan & Simpan Check-Out Akhir'}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className={`font-mono text-[10px] font-bold flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
-                    isSignatureReady
-                      ? 'text-[#218A63] dark:text-emerald-300 bg-[#E4F5EC] dark:bg-emerald-950/50 border-[#B7E4CC] dark:border-emerald-700/60'
-                      : 'text-[#52647A] dark:text-[#C4B5D6] bg-[#EDF3F8] dark:bg-[#160D29] border-[#DDE6F0] dark:border-[#35105E]'
-                  }`}
-                >
-                  <PenTool className="w-3 h-3" />
-                  <span>{isSignatureReady ? 'TTD Siap' : 'Belum TTD'}</span>
-                </span>
-                <ChevronDown className="w-4 h-4 text-[#8492A5] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
-              </div>
-            </summary>
-
-            <div className="px-4 pb-4 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] space-y-3">
-              {/* Signature Pad (surface remains light so dark pen ink stays crisp) */}
-              <div className="relative bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl p-3 border border-[#DDE6F0] dark:border-[#35105E]">
-                <div className="relative w-full h-28 bg-white rounded-lg border border-[#DDE6F0] dark:border-[#35105E]">
-                  <canvas
-                    ref={signatureCanvasRef}
-                    onPointerDown={handleSignaturePointerDown}
-                    onPointerMove={handleSignaturePointerMove}
-                    onPointerUp={handleSignaturePointerUp}
-                    onPointerLeave={handleSignaturePointerUp}
-                    className={`w-full h-full touch-none ${
-                      ticketClosed ? 'cursor-not-allowed' : 'cursor-crosshair'
-                    }`}
-                  />
-                  {!customerSignatureUrl && (
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-mono text-[#8492A5]">
-                      Tanda tangan pelanggan di area ini...
-                    </div>
-                  )}
-                </div>
-
-                <div className="w-full flex items-center justify-between pt-2 mt-1">
-                  <span className="text-xs font-semibold text-[#26364A] dark:text-[#f5eeff] truncate">
-                    {activeTicket.customerName || 'Pelanggan'} (Pelanggan)
-                  </span>
-                  {!ticketClosed && (
-                    <button
-                      type="button"
-                      onClick={handleClearSignature}
-                      className="mj-btn-installer-neutral mj-btn-xs gap-1 px-2.5 py-1 text-[11px] cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3 text-[#9B2C37] dark:text-[#ba1a1a]" />
-                      <span>Ulangi TTD</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={customerConsentConfirmed}
-                  disabled={ticketClosed || isSubmittingReport}
-                  onChange={e => setCustomerConsentConfirmed(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 rounded accent-[#6657C8] dark:accent-[#7135b5] cursor-pointer"
-                />
-                <span className="text-xs text-[#52647A] dark:text-[#C4B5D6] leading-snug">
-                  Pelanggan telah menguji koneksi, menerima perangkat dalam kondisi baik, dan menyetujui Berita Acara Digital.
-                </span>
-              </label>
-
-              {!ticketClosed && (
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 p-3 bg-[#F8FAFD] dark:bg-[#160D29] rounded-xl border border-[#DDE6F0] dark:border-[#35105E]">
+              {reportError && (
+                <div className="p-3 rounded-xl bg-[#FCE9EB] dark:bg-rose-950/50 border border-[#F3C5CA] dark:border-rose-800/60 text-[#9B2C37] dark:text-rose-300 text-xs flex items-center justify-between gap-2 font-semibold">
                   <div className="flex items-center gap-2 min-w-0">
-                    <HardDriveDownload className="w-4 h-4 text-[#5145A6] dark:text-[#DAB9FF] shrink-0" />
-                    <span className="text-xs text-[#52647A] dark:text-[#C4B5D6] truncate">
-                      Draft lokal (<strong className="font-mono text-[#5145A6] dark:text-[#DAB9FF]">{activeTicket.woNumber}</strong>)
-                      {draftSavedAt ? ` · ${formatJakartaTimeOnly(draftSavedAt)} WIB` : ''}
-                    </span>
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{reportError}</span>
                   </div>
                   <button
                     type="button"
-                    disabled={isSubmittingReport}
-                    onClick={() => persistDraftToDevice(true)}
-                    className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-xs cursor-pointer shrink-0"
+                    onClick={() => setReportError(null)}
+                    aria-label="Tutup pesan error"
+                    className="shrink-0 opacity-75 hover:opacity-100 cursor-pointer"
                   >
-                    Simpan Draft Lokal
+                    <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
-            </div>
-          </details>
+
+              {/* SECTION 8: TANDA TANGAN PELANGGAN & DRAFT LOKAL */}
+              <details
+                ref={signatureSectionRef}
+                open
+                className="group mj-enterprise-card rounded-2xl overflow-hidden"
+              >
+                <summary className="p-4 flex items-center justify-between cursor-pointer select-none">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-6 h-6 rounded-lg bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                      <PenTool className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                        Check-Out &amp; Tanda Tangan Pelanggan
+                      </h2>
+                      <span className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0] block truncate">
+                        {activeTicket.checkOutAt
+                          ? `Check-Out tercatat ${formatJakartaTimeOnly(activeTicket.checkOutAt)} WIB`
+                          : 'Konfirmasi Berita Acara Pelanggan & Simpan Draft Lokal'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`font-mono text-[10px] font-bold flex items-center gap-1 px-2.5 py-0.5 rounded-full border ${
+                        isSignatureReady
+                          ? 'text-[#218A63] dark:text-emerald-300 bg-[#E4F5EC] dark:bg-emerald-950/50 border-[#B7E4CC] dark:border-emerald-700/60'
+                          : 'text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border-[var(--theme-border)] dark:border-[#35105E]'
+                      }`}
+                    >
+                      <PenTool className="w-3 h-3" />
+                      <span>{isSignatureReady ? 'TTD Siap' : 'Belum TTD'}</span>
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-[var(--theme-text-muted)] dark:text-[#A79BC0] transition-transform duration-200 group-open:rotate-180" />
+                  </div>
+                </summary>
+
+                <div className="px-4 pb-4 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-3">
+                  <div className="relative bg-[var(--theme-surface-soft)] dark:bg-[#160D29] rounded-xl p-3 border border-[var(--theme-border)] dark:border-[#35105E]">
+                    <div className="relative w-full h-28 bg-white rounded-lg border border-[var(--theme-border)] dark:border-[#35105E]">
+                      <canvas
+                        ref={signatureCanvasRef}
+                        onPointerDown={handleSignaturePointerDown}
+                        onPointerMove={handleSignaturePointerMove}
+                        onPointerUp={handleSignaturePointerUp}
+                        onPointerLeave={handleSignaturePointerUp}
+                        className={`w-full h-full touch-none ${
+                          ticketClosed ? 'cursor-not-allowed' : 'cursor-crosshair'
+                        }`}
+                      />
+                      {!customerSignatureUrl && (
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11px] font-mono text-[var(--theme-text-muted)]">
+                          Tanda tangan pelanggan di area ini...
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="w-full flex items-center justify-between pt-2 mt-1">
+                      <span className="text-xs font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate">
+                        {activeTicket.customerName || 'Pelanggan'} (Pelanggan)
+                      </span>
+                      {!ticketClosed && (
+                        <button
+                          type="button"
+                          onClick={handleClearSignature}
+                          className="mj-btn-installer-neutral mj-btn-xs gap-1 px-2.5 py-1 text-[11px] cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3 text-[#9B2C37] dark:text-[#ba1a1a]" />
+                          <span>Ulangi TTD</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={customerConsentConfirmed}
+                      disabled={ticketClosed || isSubmittingReport}
+                      onChange={e => setCustomerConsentConfirmed(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 rounded accent-[var(--theme-primary)] dark:accent-[#7135b5] cursor-pointer"
+                    />
+                    <span className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] leading-snug">
+                      Pelanggan telah menguji koneksi, menerima perangkat dalam kondisi baik, dan menyetujui Berita Acara Digital.
+                    </span>
+                  </label>
+
+                  {!ticketClosed && (
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 p-3 bg-[var(--theme-surface-soft)] dark:bg-[#160D29] rounded-xl border border-[var(--theme-border)] dark:border-[#35105E]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <HardDriveDownload className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] shrink-0" />
+                        <span className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] truncate">
+                          Draft lokal (<strong className="font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{activeTicket.woNumber}</strong>)
+                          {draftSavedAt ? ` · ${formatJakartaTimeOnly(draftSavedAt)} WIB` : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isSubmittingReport}
+                        onClick={() => persistDraftToDevice(true)}
+                        className="mj-btn-installer-neutral mj-btn-compact px-3 py-1.5 text-xs cursor-pointer shrink-0"
+                      >
+                        Simpan Draft Lokal
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </details>
+            </>
+          )}
         </div>
       </main>
+
+      {/* ============================================================== */}
+      {/* FLOATING LIVECHAT BUTTON (ABOVE STICKY FOOTER)                 */}
+      {/* ============================================================== */}
+      <div className="absolute right-4 sm:right-6 bottom-[112px] sm:bottom-[116px] z-30 pointer-events-auto">
+        <button
+          type="button"
+          onClick={() => {
+            setShowLiveChatModal(true);
+            setIsChatActive(true);
+          }}
+          data-testid="floating-livechat-btn"
+          aria-label="Buka LiveChat WO"
+          className="mj-btn-installer-secondary min-h-[46px] px-4 py-2 rounded-full shadow-xl gap-2 text-xs font-bold cursor-pointer relative"
+        >
+          <MessageSquare className="w-4 h-4 shrink-0" />
+          <span>LiveChat</span>
+          {unreadChatCount > 0 && (
+            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#D45B66] dark:bg-rose-600 text-white font-mono text-[10px] font-extrabold flex items-center justify-center tabular-nums">
+              {unreadChatCount > 99 ? '99+' : unreadChatCount}
+            </span>
+          )}
+        </button>
+      </div>
 
       {/* ============================================================== */}
       {/* MORAJAWS STICKY FOOTER ACTION BAR                              */}
       {/* ============================================================== */}
       {currentUser.role !== 'leader' && (
-        <footer className="bg-[#FFFFFF]/95 dark:bg-[#1E1238] backdrop-blur-md px-3.5 sm:px-6 pt-2.5 pb-safe border-t border-[#DDE6F0] dark:border-[#35105E] shadow-[0_-4px_16px_rgba(38,54,74,0.06)] dark:shadow-[0_-4px_16px_rgba(31,22,56,0.06)] shrink-0 z-20">
+        <footer className="bg-[#FFFFFF]/95 dark:bg-[#1E1238] backdrop-blur-md px-3.5 sm:px-6 pt-2.5 pb-safe border-t border-[var(--theme-border)] dark:border-[#35105E] shadow-[0_-4px_16px_rgba(var(--theme-text-rgb),0.06)] dark:shadow-[0_-4px_16px_rgba(31,22,56,0.06)] shrink-0 z-20">
           <div className="max-w-5xl mx-auto space-y-2">
             {/* Progress Meta Row */}
             <div className="flex items-center justify-between gap-2 px-0.5 text-[11px] font-mono">
-              <span className="text-[#52647A] dark:text-[#C4B5D6] tabular-nums">
+              <span className="text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] tabular-nums">
                 Foto Wajib:{' '}
                 <strong
                   className={
-                    verifiedUploadedPhotoCount >= 3
+                    isMandatoryEvidenceReady
                       ? 'text-[#218A63] dark:text-emerald-400'
                       : 'text-[#9B2C37] dark:text-rose-300'
                   }
                 >
-                  {Math.min(3, verifiedUploadedPhotoCount)}/3
+                  {mandatoryPhotoCount}/3
                 </strong>{' '}
-                <span className="text-[#8492A5] dark:text-[#A79BC0]">(Total {uploadedPhotoCount}/{totalPhotoSlots})</span>
+                <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">(Total {verifiedUploadedPhotoCount}/{totalPhotoSlots})</span>
               </span>
 
               {ticketClosed ? (
@@ -3226,107 +2839,88 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               ) : requiresProgressCheckIn ? (
                 <span className="text-[#9D661F] dark:text-amber-300 font-bold inline-flex items-center gap-1">
                   <Camera className="w-3.5 h-3.5" />
-                  <span>Lakukan CHECK-IN Dahulu</span>
+                  <span>Lakukan CHECK IN Dahulu</span>
                 </span>
-              ) : verifiedUploadedPhotoCount < 3 ? (
+              ) : !isMandatoryEvidenceReady ? (
                 <span className="text-[#9B2C37] dark:text-rose-300 font-bold inline-flex items-center gap-1">
                   <Camera className="w-3.5 h-3.5" />
-                  <span>Unggah Min. 3 Foto Wajib</span>
+                  <span>Unggah Foto Wajib ({mandatoryPhotoCount}/3)</span>
                 </span>
               ) : !isCheckoutFormReady ? (
-                <span className="text-[#5145A6] dark:text-[#DAB9FF] font-bold inline-flex items-center gap-1">
-                  <AlertCircle className="w-3.5 h-3.5" />
-                  <span>Lengkapi Form Report</span>
+                <span className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] font-bold inline-flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Pilih COMPLETED atau UNSUCCESS</span>
                 </span>
               ) : (
                 <span className="text-[#218A63] dark:text-emerald-400 font-bold inline-flex items-center gap-1">
                   <BadgeCheck className="w-3.5 h-3.5" />
-                  <span>Siap Check-Out &amp; Kirim Dispatch</span>
+                  <span>Siap Kirim Report</span>
                 </span>
               )}
             </div>
 
             {/* Action Buttons Row */}
             <div className="flex items-center gap-2 relative">
-              <button
-                type="button"
-                disabled={ticketClosed || isSubmittingReport}
-                onClick={() => setShowBarcodeScannerModal(true)}
-                aria-label="Scan Barcode SN ONT / Perangkat Wi-Fi"
-                title="Scan Barcode / QR SN ONT & Perangkat Wi-Fi"
-                className="mj-btn-icon-3d-installer h-12 w-12 shrink-0 cursor-pointer disabled:opacity-50"
-              >
-                <QrCode className="w-4 h-4" />
-              </button>
-
-              {!ticketClosed && (
-                <div className="relative shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowEscalationMenu(prev => !prev)}
-                    aria-label="Menu Update Status & Kendala"
-                    title="Update Status & Kendala"
-                    className="mj-btn-icon-3d-installer h-12 w-12 cursor-pointer"
-                  >
-                    <MoreVertical className="w-4 h-4" />
-                  </button>
-
-                  {showEscalationMenu && (
-                    <>
-                      <div
-                        className="fixed inset-0 z-10"
-                        onClick={() => setShowEscalationMenu(false)}
-                      />
-                      <div className="absolute bottom-13 left-0 z-30 w-64 rounded-xl bg-[#FFFFFF] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] shadow-xl p-1.5 space-y-1 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowEscalationMenu(false);
-                            setShowKendalaModal(true);
-                          }}
-                          className="w-full min-h-[44px] text-left px-3 py-2.5 rounded-lg hover:bg-[#FCE9EB] dark:hover:bg-rose-950/40 font-bold text-[#9B2C37] dark:text-rose-300 flex items-center gap-2 cursor-pointer"
-                        >
-                          <ShieldAlert className="w-4 h-4" />
-                          <span>Laporkan Kendala / Reschedule (#ISSUE)</span>
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {/* Primary CTA: CHECK-IN if not yet checked-in, otherwise CHECK-OUT / KIRIM VERIFIKASI */}
-              {!ticketClosed && requiresProgressCheckIn ? (
+              {ticketClosed ? (
+                <button
+                  type="button"
+                  disabled
+                  className="mj-btn-installer-neutral min-h-[48px] flex-1 px-4 text-sm font-bold gap-2 opacity-60 cursor-not-allowed"
+                >
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>WO Selesai (Terkunci)</span>
+                </button>
+              ) : requiresProgressCheckIn ? (
                 <button
                   type="button"
                   onClick={handleTriggerCheckIn}
-                  className="mj-btn-installer-primary flex-1 px-4 text-sm font-bold gap-2 cursor-pointer"
+                  data-testid="footer-checkin-btn"
+                  className="mj-btn-installer-primary min-h-[48px] flex-1 px-4 text-sm font-bold gap-2 cursor-pointer"
                 >
                   <Camera className="w-4 h-4 shrink-0" />
-                  <span>CHECK-IN</span>
+                  <span>CHECK IN</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  disabled={ticketClosed || isSubmittingReport || isAnySlotUploading}
-                  onClick={handleOpenQcSheet}
-                  className={`mj-btn-installer-primary flex-1 px-4 text-sm font-bold gap-2 cursor-pointer ${
-                    isSubmittingReport ? 'mj-btn-loading' : ''
-                  }`}
-                >
-                  <BadgeCheck className="w-4 h-4 shrink-0" />
-                  <span className="truncate">
-                    {ticketClosed
-                      ? 'WO Selesai (Terkunci)'
-                      : isAnySlotUploading
-                      ? 'Mengunggah Foto...'
-                      : isSubmittingReport
-                      ? 'Menyimpan...'
-                      : canonicalApproval === 'REVISION'
-                      ? `Kirim Revisi v${(activeTicket.progressReports?.length || 0) + 1}`
-                      : 'Check-Out & Kirim Report'}
-                  </span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={isSubmittingReport}
+                    onClick={() => setShowBarcodeScannerModal(true)}
+                    aria-label="Scan Barcode SN ONT / Perangkat Wi-Fi"
+                    title="Scan Barcode / QR SN ONT & Perangkat Wi-Fi"
+                    className="mj-btn-icon-3d-installer h-12 w-12 shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <QrCode className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isSubmittingReport || isAnySlotUploading}
+                    onClick={() => setShowCompletedModal(true)}
+                    data-testid="footer-completed-btn"
+                    className={`mj-btn-installer-success min-h-[48px] flex-1 px-3 sm:px-4 text-xs sm:text-sm font-bold gap-1.5 cursor-pointer disabled:opacity-50 ${
+                      isSubmittingReport ? 'mj-btn-loading' : ''
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span className="truncate">
+                      {canonicalApproval === 'REVISION' ? 'COMPLETED (REVISI)' : 'COMPLETED'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isSubmittingReport || isAnySlotUploading}
+                    onClick={() => setShowUnsuccessModal(true)}
+                    data-testid="footer-unsuccess-btn"
+                    className={`mj-btn-installer-danger min-h-[48px] flex-1 px-3 sm:px-4 text-xs sm:text-sm font-bold gap-1.5 cursor-pointer disabled:opacity-50 ${
+                      isSubmittingReport ? 'mj-btn-loading' : ''
+                    }`}
+                  >
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span className="truncate">UNSUCCESS</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
@@ -3336,31 +2930,37 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       {/* ============================================================== */}
       {/* QC CONFIRMATION BOTTOM SHEET MODAL                             */}
       {/* ============================================================== */}
-      {showQcConfirmSheet && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="qc-confirm-sheet-title"
-          style={qcViewport.keyboardInset > 0 ? { paddingBottom: `${qcViewport.keyboardInset}px` } : undefined}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#26364A]/40 dark:bg-slate-900/50 backdrop-blur-[2px] animate-in fade-in duration-150"
-        >
-          <div className="absolute inset-0" onClick={() => setShowQcConfirmSheet(false)} />
+      {showQcConfirmSheet &&
+        (() => {
+          const qcSheet = (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="qc-confirm-sheet-title"
+              style={{
+                zIndex: qcLayerZ,
+                ...(qcViewport.keyboardInset > 0 ? { paddingBottom: `${qcViewport.keyboardInset}px` } : {})
+              }}
+              className="fixed inset-0 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[var(--theme-text-primary)]/40 dark:bg-slate-900/50 backdrop-blur-[2px] animate-in fade-in duration-150"
+            >
+              <div className="absolute inset-0" onClick={() => setShowQcConfirmSheet(false)} />
 
-          <div
-            style={
-              qcViewport.isKeyboardOpen
-                ? { maxHeight: `${Math.max(280, qcViewport.viewportHeight - 12)}px` }
-                : undefined
-            }
-            className="mj-sheet-enter relative z-10 w-full sm:max-w-lg bg-[#FFFFFF] dark:bg-[#1E1238] text-[#26364A] dark:text-[#f5eeff] rounded-t-[1.5rem] sm:rounded-2xl border border-[#DDE6F0] dark:border-[#35105E] shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden"
-          >
+              <div
+                ref={qcSheetRef}
+                style={
+                  qcViewport.isKeyboardOpen
+                    ? { maxHeight: `${Math.max(280, qcViewport.viewportHeight - 12)}px` }
+                    : undefined
+                }
+                className="mj-sheet-enter relative z-10 w-full sm:max-w-lg bg-[#FFFFFF] dark:bg-[#1E1238] text-[var(--theme-text-primary)] dark:text-[#f5eeff] rounded-t-[1.5rem] sm:rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] shadow-2xl max-h-[92dvh] flex flex-col overflow-hidden"
+              >
             <div className="flex justify-center pt-2.5 pb-1 sm:hidden shrink-0">
               <div className="w-10 h-1.5 rounded-full bg-[#CBD5E1] dark:bg-[#4B386B]" />
             </div>
 
-            <div className="px-5 pt-3 pb-3.5 border-b border-[#DDE6F0] dark:border-[#35105E] bg-[#F8FAFD] dark:bg-[#160D29] flex items-start justify-between gap-3 shrink-0">
+            <div className="px-5 pt-3 pb-3.5 border-b border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] flex items-start justify-between gap-3 shrink-0">
               <div className="flex items-start gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-[#EAE8FF] dark:bg-[#2A194B] border border-[#DCE3F2] dark:border-[#4B386B] text-[#5145A6] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-full bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] border border-[var(--theme-border)] dark:border-[#4B386B] text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] flex items-center justify-center shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -3368,13 +2968,13 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#2E7D8B] dark:text-[#DAB9FF]">
                       VALIDASI AKHIR QC &amp; CHECK-OUT
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#2A194B] font-mono text-[10px] font-bold text-[#5145A6] dark:text-[#DAB9FF]">
+                    <span className="px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#2A194B] font-mono text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                       #{activeTicket.woNumber}
                     </span>
                   </div>
                   <h3
                     id="qc-confirm-sheet-title"
-                    className="font-display font-bold text-base text-[#26364A] dark:text-[#f5eeff] leading-snug mt-0.5 truncate"
+                    className="font-display font-bold text-base text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-snug mt-0.5 truncate"
                   >
                     Konfirmasi Penyelesaian WO
                   </h3>
@@ -3393,9 +2993,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
 
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
               {/* Telemetry Summary */}
-              <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-3.5 space-y-3">
+              <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+                  <span className="flex items-center gap-1.5 text-[10.5px] font-mono font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                     <SlidersHorizontal className="w-3.5 h-3.5" />
                     <span>Ringkasan Teknis</span>
                   </span>
@@ -3405,29 +3005,29 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-lg bg-[#FFFFFF] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] p-3">
-                    <div className="text-[11px] text-[#8492A5] dark:text-[#A79BC0]">Rx Optical Power</div>
+                  <div className="rounded-lg bg-[#FFFFFF] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] p-3">
+                    <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Rx Optical Power</div>
                     <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
                       <span
                         className={`text-lg font-bold leading-none ${
-                          opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[#26364A] dark:text-[#f5eeff]'
+                          opmStatus.isOutOfSpec ? 'text-[#9B2C37] dark:text-rose-300' : 'text-[var(--theme-text-primary)] dark:text-[#f5eeff]'
                         }`}
                       >
                         {opmDbm.trim() || '—'}
                       </span>
-                      {opmDbm.trim() && <span className="text-xs text-[#8492A5] dark:text-[#A79BC0]">dBm</span>}
+                      {opmDbm.trim() && <span className="text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0]">dBm</span>}
                     </div>
                   </div>
 
-                  <div className="rounded-lg bg-[#FFFFFF] dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E] p-3">
-                    <div className="text-[11px] text-[#8492A5] dark:text-[#A79BC0]">Dropcore &amp; FAT</div>
+                  <div className="rounded-lg bg-[#FFFFFF] dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E] p-3">
+                    <div className="text-[11px] text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Dropcore &amp; FAT</div>
                     <div className="mt-1 flex items-baseline gap-1 font-mono tabular-nums">
-                      <span className="text-lg font-bold text-[#26364A] dark:text-[#f5eeff] leading-none">
+                      <span className="text-lg font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] leading-none">
                         {dropcoreLength.trim() || '—'}
                       </span>
-                      {dropcoreLength.trim() && <span className="text-xs text-[#8492A5] dark:text-[#A79BC0]">m</span>}
+                      {dropcoreLength.trim() && <span className="text-xs text-[var(--theme-text-muted)] dark:text-[#A79BC0]">m</span>}
                     </div>
-                    <div className="mt-1 text-[10px] font-mono text-[#5145A6] dark:text-[#DAB9FF] truncate">
+                    <div className="mt-1 text-[10px] font-mono text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] truncate">
                       FAT {activeTicket.fatCode || '-'}{fatPort ? ` • #${fatPort}` : ''}
                     </div>
                   </div>
@@ -3437,29 +3037,29 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               {/* Uploaded Photo Proof Thumbnails */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-display font-bold text-sm text-[#26364A] dark:text-[#f5eeff]">
+                  <h4 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
                     Bukti Foto Fisik
                   </h4>
-                  <span className="font-mono text-[11px] font-bold text-[#5145A6] dark:text-[#DAB9FF]">
-                    {uploadedPhotoCount}/{totalPhotoSlots} Terlampir
+                  <span className="font-mono text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
+                    Wajib {mandatoryPhotoCount}/3 · {verifiedUploadedPhotoCount}/{totalPhotoSlots} Terverifikasi
                   </span>
                 </div>
 
-                {uploadedPhotoCount > 0 ? (
+                {verifiedUploadedPhotoCount > 0 ? (
                   <div className="grid grid-cols-2 gap-2">
-                    {uploadedPhotoSlotsList.map(slot => (
+                    {verifiedUploadedSlotsList.map(slot => (
                       <button
                         key={slot.slotKey}
                         type="button"
                         onClick={() => setLightboxState({ url: slot.url })}
-                        className="relative h-24 rounded-lg overflow-hidden border border-[#DDE6F0] dark:border-[#35105E] bg-[#EDF3F8] dark:bg-[#160D29] cursor-pointer text-left"
+                        className="relative h-24 rounded-lg overflow-hidden border border-[var(--theme-border)] dark:border-[#35105E] bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] cursor-pointer text-left"
                       >
                         <img
                           src={getSafePreviewUrl(slot.url)}
                           alt={slot.title}
                           className="w-full h-full object-cover"
                         />
-                        <div className="absolute inset-x-0 bottom-0 bg-[#FFFFFF]/95 dark:bg-[#160D29]/95 border-t border-[#DDE6F0] dark:border-[#35105E] px-2 py-1 flex items-center gap-1 text-[#26364A] dark:text-[#f5eeff] text-[10px] font-mono font-semibold">
+                        <div className="absolute inset-x-0 bottom-0 bg-[#FFFFFF]/95 dark:bg-[#160D29]/95 border-t border-[var(--theme-border)] dark:border-[#35105E] px-2 py-1 flex items-center gap-1 text-[var(--theme-text-primary)] dark:text-[#f5eeff] text-[10px] font-mono font-semibold">
                           <CheckCircle2 className="w-3 h-3 text-[#218A63] dark:text-emerald-400 shrink-0" />
                           <span className="truncate">{slot.title}</span>
                         </div>
@@ -3467,9 +3067,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                     ))}
                   </div>
                 ) : (
-                  <div className="p-3 rounded-lg border border-dashed border-[#CBD5E1] dark:border-[#4B386B] bg-[#F8FAFD] dark:bg-[#160D29] text-center space-y-2">
-                    <p className="text-xs text-[#52647A] dark:text-[#C4B5D6]">
-                      Belum ada foto bukti SOP yang diunggah. Disarankan melampirkan bukti foto fisik sebelum Check-Out.
+                  <div className="p-3 rounded-lg border border-dashed border-[#CBD5E1] dark:border-[#4B386B] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] text-center space-y-2">
+                    <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6]">
+                      Belum ada foto bukti SOP yang tersimpan di server. Unggah 3 foto wajib sebelum Check-Out.
                     </p>
                     <button
                       type="button"
@@ -3483,8 +3083,8 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               </div>
 
               {/* SOP Verification Checklist */}
-              <div className="rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] p-3.5 space-y-2">
-                <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#5145A6] dark:text-[#DAB9FF]">
+              <div className="rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] p-3.5 space-y-2">
+                <div className="font-mono text-[10.5px] font-bold uppercase tracking-wider text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">
                   Lembar Verifikasi Kualitas (SOP)
                 </div>
                 {[
@@ -3494,7 +3094,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                 ].map(item => (
                   <label
                     key={item.key}
-                    className="flex items-start gap-2.5 text-xs text-[#26364A] dark:text-[#f5eeff] cursor-pointer select-none py-0.5"
+                    className="flex items-start gap-2.5 text-xs text-[var(--theme-text-primary)] dark:text-[#f5eeff] cursor-pointer select-none py-0.5"
                   >
                     <input
                       type="checkbox"
@@ -3502,7 +3102,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
                       onChange={e =>
                         setSopChecks(prev => ({ ...prev, [item.key]: e.target.checked }))
                       }
-                      className="mt-0.5 w-4 h-4 rounded accent-[#6657C8] dark:accent-[#7135b5] cursor-pointer"
+                      className="mt-0.5 w-4 h-4 rounded accent-[var(--theme-primary)] dark:accent-[#7135b5] cursor-pointer"
                     />
                     <span className="leading-snug">{item.label}</span>
                   </label>
@@ -3510,13 +3110,13 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
               </div>
             </div>
 
-            <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#F8FAFD] dark:bg-[#160D29] border-t border-[#DDE6F0] dark:border-[#35105E] space-y-2 shrink-0">
+            <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border-t border-[var(--theme-border)] dark:border-[#35105E] space-y-2 shrink-0">
               <button
                 type="button"
                 disabled={
                   isSubmittingReport ||
                   isAnySlotUploading ||
-                  verifiedUploadedPhotoCount < 3 ||
+                  !isMandatoryEvidenceReady ||
                   !sopChecks.dropcoreNeat ||
                   !sopChecks.opmClean ||
                   !sopChecks.customerTested
@@ -3542,61 +3142,152 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             </div>
           </div>
         </div>
-      )}
+          );
+          return typeof document !== 'undefined' ? createPortal(qcSheet, document.body) : qcSheet;
+        })()}
 
       {/* ============================================================== */}
-      {/* KENDALA / RESCHEDULE ESCALATION MODAL (MANDATORY PHOTO+DESC)   */}
+      {/* STATUS WO COMPLETED MODAL                                      */}
       {/* ============================================================== */}
-      <KendalaReportModal
-        isOpen={showKendalaModal}
+      <CompletedStatusModal
+        isOpen={showCompletedModal}
         ticket={activeTicket}
-        onClose={() => setShowKendalaModal(false)}
+        hierarchicalStatuses={hierarchicalStatuses}
+        reportStatus={reportStatus}
+        reportStatusId={reportStatusId}
+        reasonReport={reasonReport}
+        reasonReportId={reasonReportId}
+        remarksReport={remarksReport}
+        isMandatoryEvidenceReady={isMandatoryEvidenceReady}
+        mandatoryPhotoCount={mandatoryPhotoCount}
+        isAnySlotUploading={isAnySlotUploading}
+        isSubmittingReport={isSubmittingReport}
+        onSelectStatusAndReason={handleSelectCompletedStatusAndReason}
+        onChangeRemarks={val => {
+          setRemarksReport(val);
+          if (reportError) setReportError(null);
+        }}
+        onGoToPhotos={() => {
+          if (photoAccordionRef.current) photoAccordionRef.current.open = true;
+          photoAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+        onConfirmSave={() => {
+          setShowCompletedModal(false);
+          handleOpenQcSheet();
+        }}
+        onClose={() => setShowCompletedModal(false)}
+      />
+
+      {/* ============================================================== */}
+      {/* STATUS WO UNSUCCESS MODAL                                      */}
+      {/* ============================================================== */}
+      <UnsuccessStatusModal
+        isOpen={showUnsuccessModal}
+        ticket={activeTicket}
+        hierarchicalStatuses={hierarchicalStatuses}
+        remarksReport={remarksReport}
+        isMandatoryEvidenceReady={isMandatoryEvidenceReady}
+        mandatoryPhotoCount={mandatoryPhotoCount}
+        verifiedUploadedPhotoCount={verifiedUploadedPhotoCount}
+        photoSlots={photoSlots}
+        slotUploadState={slotUploadState}
+        photoEvidenceEval={photoEvidenceEval}
+        isAnySlotUploading={isAnySlotUploading}
+        isSubmittingReport={isSubmittingReport}
+        onChangeRemarks={val => {
+          setRemarksReport(val);
+          if (reportError) setReportError(null);
+        }}
+        onGoToPhotos={() => {
+          if (photoAccordionRef.current) photoAccordionRef.current.open = true;
+          photoAccordionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+        onSubmitUnsuccessReport={handleSaveUnsuccessReport}
+        onClose={() => setShowUnsuccessModal(false)}
+      />
+
+      {/* ============================================================== */}
+      {/* FLOATING LIVECHAT MODAL                                        */}
+      {/* ============================================================== */}
+      <FloatingLiveChatModal
+        isOpen={showLiveChatModal}
+        onClose={() => {
+          setShowLiveChatModal(false);
+          setIsChatActive(false);
+        }}
+        chatSectionRef={chatSectionRef}
+        chatMessagesEndRef={chatMessagesEndRef}
+        chatInputRef={chatInputRef}
+        chatFileInputRef={chatFileInputRef}
+        activeTicket={activeTicket}
+        currentUser={currentUser}
+        messages={messages}
+        unreadChatCount={unreadChatCount}
+        chatCategory={chatCategory}
+        activeChatCategories={activeChatCategories}
+        currentChatCategoryObj={currentChatCategoryObj}
+        chatInputText={chatInputText}
+        onChatInputChange={handleChatInputChange}
+        chatAttachments={chatAttachments}
+        isSendingChat={isSendingChat}
+        chatError={chatError}
+        isChatActive={isChatActive}
+        onActivateChat={() => setIsChatActive(true)}
+        onSelectCategory={handleChatCategorySelect}
+        onFileSelect={handleChatFileSelect}
+        onAttachFile={attachChatFile}
+        onRemoveAttachment={handleRemoveAttachment}
+        onSendMessage={handleSendChatMessage}
+        onZoomImage={url => setLightboxState({ url })}
       />
 
       {/* ============================================================== */}
       {/* SUCCESS ALERT MODAL (MORAJAWS LIGHT & DARK)                    */}
       {/* ============================================================== */}
-      {showSuccessAlert && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-4 bg-[#26364A]/40 dark:bg-slate-900/50 backdrop-blur-[2px] animate-in fade-in duration-200"
-        >
-          <div className="w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#1E1238] rounded-2xl border border-[#DDE6F0] dark:border-[#35105E] shadow-2xl text-center">
+      {showSuccessAlert &&
+        (() => {
+          const successAlert = (
+            <div
+              role="dialog"
+              aria-modal="true"
+              style={{ zIndex: successAlertLayerZ }}
+              className="fixed inset-0 flex items-center justify-center p-3 sm:p-4 bg-[var(--theme-text-primary)]/40 dark:bg-slate-900/50 backdrop-blur-[2px] animate-in fade-in duration-200"
+            >
+          <div className="w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#1E1238] rounded-2xl border border-[var(--theme-border)] dark:border-[#35105E] shadow-2xl text-center">
             <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-4">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-[#E4F5EC] dark:bg-emerald-950/50 border border-[#B7E4CC] dark:border-emerald-700/60 flex items-center justify-center">
                 <CheckCircle2 className="w-7 h-7 text-[#218A63] dark:text-emerald-400" />
               </div>
 
               <div>
-                <h3 className="text-lg font-bold text-[#26364A] dark:text-[#f5eeff] uppercase tracking-tight">
+                <h3 className="text-lg font-bold text-[var(--theme-text-primary)] dark:text-[#f5eeff] uppercase tracking-tight">
                   Report &amp; Check-Out Tersimpan
                 </h3>
-                <p className="text-xs text-[#52647A] dark:text-[#C4B5D6] mt-1 leading-relaxed">
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#C4B5D6] mt-1 leading-relaxed">
                   Laporan berhasil dikirim ke Dispatch dengan status{' '}
-                  <strong className="text-[#5145A6] dark:text-[#DAB9FF]">BUTUH APPROVAL</strong>.
+                  <strong className="text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">BUTUH APPROVAL</strong>.
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] text-left text-xs space-y-2">
+              <div className="p-3.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] text-left text-xs space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">No. Work Order:</span>
-                  <span className="font-mono font-bold text-[#5145A6] dark:text-[#DAB9FF]">{activeTicket.woNumber}</span>
+                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">No. Work Order:</span>
+                  <span className="font-mono font-bold text-[var(--theme-primary-deep)] dark:text-[#DAB9FF]">{activeTicket.woNumber}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Status WO:</span>
-                  <span className="font-semibold text-[#26364A] dark:text-[#f5eeff]">
+                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Status WO:</span>
+                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff]">
                     {savedReportSnapshot?.status || reportStatus}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Reason WO:</span>
-                  <span className="font-semibold text-[#26364A] dark:text-[#f5eeff] truncate max-w-[190px]">
+                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Reason WO:</span>
+                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-[#f5eeff] truncate max-w-[190px]">
                     {savedReportSnapshot?.reason || reasonReport}
                   </span>
                 </div>
-                <div className="flex items-center justify-between pt-1 border-t border-[#DDE6F0] dark:border-[#35105E]">
-                  <span className="text-[#8492A5] dark:text-[#A79BC0]">Bukti Foto Fisik:</span>
+                <div className="flex items-center justify-between pt-1 border-t border-[var(--theme-border)] dark:border-[#35105E]">
+                  <span className="text-[var(--theme-text-muted)] dark:text-[#A79BC0]">Bukti Foto Fisik:</span>
                   <span className="font-mono font-bold text-[#218A63] dark:text-emerald-400">
                     {verifiedUploadedPhotoCount} Terunggah (Total {uploadedPhotoCount}/{totalPhotoSlots})
                   </span>
@@ -3621,7 +3312,9 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
             </div>
           </div>
         </div>
-      )}
+          );
+          return typeof document !== 'undefined' ? createPortal(successAlert, document.body) : successAlert;
+        })()}
 
       {/* Geo-Tag Camera Modal */}
       {cameraModalSlot && (
@@ -3634,6 +3327,7 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           woNumber={activeTicket.woNumber}
           technicianName={currentUser.name || activeTicket.installerName || 'Teknisi'}
           customerName={activeTicket.customerName}
+          customerId={activeTicket.customerId || activeTicket.idCustomer || ''}
           onConfirmPhoto={handleConfirmCameraCapture}
         />
       )}
@@ -3646,36 +3340,37 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
           ticket={activeTicket}
           onCheckInSuccess={() => {
             setShowCheckInCameraModal(false);
-            setServerProgressTriggerByTicket(prev => ({
-              ...prev,
-              [triggerKey]: true
-            }));
-            refreshMessagesForTicket(activeTicket.id).catch(() => {});
           }}
         />
       )}
 
       {/* Barcode / QR Scanner Modal for ONT & Wi-Fi Device SN */}
-      <BarcodeScannerModal
-        isOpen={showBarcodeScannerModal}
-        onClose={() => {
-          setShowBarcodeScannerModal(false);
-          setBarcodeScannerSlot(null);
-        }}
-        title={
-          barcodeScannerSlot
-            ? 'Scan Barcode SN & MAC ONT (Slot 06)'
-            : 'Scan Barcode SN ONT / Perangkat Wi-Fi'
-        }
-        subtitle={
-          barcodeScannerSlot
-            ? 'Arahkan kamera barcode ke stiker SN & MAC ONT — otomatis mengisi SN dan foto bukti'
-            : 'Arahkan kamera ke stiker barcode atau QR Code Serial Number perangkat'
-        }
-        woNumber={activeTicket.woNumber}
-        initialSerialNumber={ontSerialNumber}
-        onConfirmSerialNumber={handleConfirmBarcodeSn}
-      />
+      {showBarcodeScannerModal && (
+        <Suspense fallback={null}>
+          <BarcodeScannerModal
+            isOpen={showBarcodeScannerModal}
+            onClose={() => {
+              setShowBarcodeScannerModal(false);
+              setBarcodeScannerSlot(null);
+            }}
+            title={
+              barcodeScannerSlot
+                ? 'Scan Barcode SN & MAC ONT (Slot 06)'
+                : 'Scan Barcode SN ONT / Perangkat Wi-Fi'
+            }
+            subtitle={
+              barcodeScannerSlot
+                ? 'Arahkan kamera barcode ke stiker SN & MAC ONT — otomatis mengisi SN dan foto bukti'
+                : 'Arahkan kamera ke stiker barcode atau QR Code Serial Number perangkat'
+            }
+            woNumber={activeTicket.woNumber}
+            technicianName={currentUser.name || activeTicket.installerName || 'Teknisi'}
+            customerId={activeTicket.customerId || activeTicket.idCustomer || ''}
+            initialSerialNumber={ontSerialNumber}
+            onConfirmSerialNumber={handleConfirmBarcodeSn}
+          />
+        </Suspense>
+      )}
 
       {/* Photo Lightbox Modal */}
       <PhotoLightboxModal
@@ -3689,4 +3384,6 @@ export const InstallerTicketFullview: React.FC<InstallerTicketFullviewProps> = (
       />
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(fullviewContent, document.body) : fullviewContent;
 };

@@ -1,10 +1,10 @@
 {
   "suite": "Phase14C.1",
-  "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+  "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
   "environment": "isolated_mock_staging_loopback",
-  "generated_at": "2026-11-07T14:05:00.390Z",
+  "generated_at": "2026-11-30T21:41:02.761Z",
   "total_http_calls_executed": 71,
-  "all_passed": true,
+  "all_passed": false,
   "evidence": [
     {
       "suite": "Phase14C.1",
@@ -18,28 +18,36 @@
       "source_line": 791,
       "token_role": "leader",
       "expected_status": 200,
-      "actual_status": 200,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 400,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.061Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 400",
+          "assertion_timestamp": "2026-11-30T21:41:02.100Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/assign - Success HTTP 200",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.061Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 400",
+          "assertion_timestamp": "2026-11-30T21:41:02.100Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.061Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.099Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_summary": "Berhasil menugaskan 1 Work Order ke teknisi Teknisi Baru Joko"
+      "response_code": "INVALID_INPUT",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 400",
+        "Gagal: Status 400"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -53,28 +61,36 @@
       "source_line": 806,
       "token_role": "leader",
       "expected_status": 500,
-      "actual_status": 500,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 400,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (500)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.067Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 500, received 400",
+          "assertion_timestamp": "2026-11-30T21:41:02.110Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/assign - Supabase Failure Handled (No False Success)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.067Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 400",
+          "assertion_timestamp": "2026-11-30T21:41:02.110Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.067Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.110Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "55P03"
+      "response_code": "INVALID_INPUT",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 500, received 400",
+        "Gagal: Status 400"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -97,17 +113,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.073Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.116Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/assign - Invalid Input Rejected (HTTP 400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.073Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.116Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.073Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.116Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "INVALID_INPUT"
     },
@@ -132,17 +148,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.077Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.121Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/assign - Installer Role Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.077Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.121Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.077Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.121Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "REQUIRE_LEADER_ROLE"
     },
@@ -158,28 +174,36 @@
       "source_line": 847,
       "token_role": "leader",
       "expected_status": 200,
-      "actual_status": 200,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 400,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.085Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 400",
+          "assertion_timestamp": "2026-11-30T21:41:02.127Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/reassign - Success HTTP 200",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.085Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 400",
+          "assertion_timestamp": "2026-11-30T21:41:02.127Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.085Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.127Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_summary": "Work Order WO-TEST-MOCK-101 berhasil dialihkan ke teknisi Teknisi Reassign Sukses."
+      "response_code": "INVALID_INPUT",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 400",
+        "Gagal: Status 400"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -193,28 +217,36 @@
       "source_line": 867,
       "token_role": "leader",
       "expected_status": 500,
-      "actual_status": 500,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 400,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (500)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.095Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 500, received 400",
+          "assertion_timestamp": "2026-11-30T21:41:02.132Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/reassign - Partial Failure Flagged (HTTP 500)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.095Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 400",
+          "assertion_timestamp": "2026-11-30T21:41:02.132Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.095Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.132Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "REASSIGN_PARTIAL_FAILURE_INCONSISTENT"
+      "response_code": "INVALID_INPUT",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 500, received 400",
+        "Gagal: Status 400"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -237,17 +269,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.099Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.137Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/reassign - Invalid Reason Length Rejected (HTTP 400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.099Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.137Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.099Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.137Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "INVALID_REASON"
     },
@@ -272,17 +304,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.104Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.146Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/reassign - Installer Role Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.104Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.146Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.104Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.146Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "REQUIRE_LEADER_ROLE"
     },
@@ -298,27 +330,36 @@
       "source_line": 920,
       "token_role": "installer",
       "expected_status": 200,
-      "actual_status": 200,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 403,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.114Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.177Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/:id/report - Technical Report Success (HTTP 200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.114Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.177Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.114Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
-      "environment": "isolated_mock_staging_loopback"
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.177Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "Akses Ditolak: Anda tidak memiliki wewenang untuk menyimpan laporan untuk tiket ini.",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 403",
+        "Gagal: Status 403"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -332,28 +373,36 @@
       "source_line": 944,
       "token_role": "installer",
       "expected_status": 503,
-      "actual_status": 503,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 403,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.119Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 503, received 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.183Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/:id/report - Supabase Failure Handled Fail-Closed (HTTP 503)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.119Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.183Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.119Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.183Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "DATABASE_UNAVAILABLE"
+      "response_code": "Akses Ditolak: Anda tidak memiliki wewenang untuk menyimpan laporan untuk tiket ini.",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 503, received 403",
+        "Gagal: Status 403"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -376,17 +425,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.124Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.187Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/:id/report - Non-Existent Ticket (HTTP 404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.124Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.187Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.124Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.187Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Work Order tidak ditemukan."
     },
@@ -411,17 +460,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.128Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.191Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/:id/report - Unassigned Installer Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.128Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.191Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.128Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.191Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Akses Ditolak: Anda tidak memiliki wewenang untuk menyimpan laporan untuk tiket ini."
     },
@@ -437,27 +486,36 @@
       "source_line": 991,
       "token_role": "installer",
       "expected_status": 200,
-      "actual_status": 200,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 403,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.133Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.196Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/:id/progress-report - Success (HTTP 200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.133Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.196Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.133Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
-      "environment": "isolated_mock_staging_loopback"
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.196Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "Akses Ditolak: Anda hanya berwenang menyimpan laporan untuk tiket yang di-assign kepada Anda.",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 403",
+        "Gagal: Status 403"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -471,28 +529,36 @@
       "source_line": 1010,
       "token_role": "installer",
       "expected_status": 503,
-      "actual_status": 503,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 403,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.138Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 503, received 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.199Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/:id/progress-report - DB Failure Handled Fail-Closed (HTTP 503)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.138Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.199Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.138Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.199Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "DATABASE_UNAVAILABLE"
+      "response_code": "Akses Ditolak: Anda hanya berwenang menyimpan laporan untuk tiket yang di-assign kepada Anda.",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 503, received 403",
+        "Gagal: Status 403"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -515,17 +581,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.141Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.205Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/:id/progress-report - Not Found (HTTP 404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.141Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.205Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.141Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.205Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Work Order tidak ditemukan."
     },
@@ -550,17 +616,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.145Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.209Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/:id/progress-report - Unassigned Installer Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.145Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.209Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.145Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.209Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Akses Ditolak: Anda hanya berwenang menyimpan laporan untuk tiket yang di-assign kepada Anda."
     },
@@ -576,27 +642,36 @@
       "source_line": 1057,
       "token_role": "dispatch",
       "expected_status": 200,
-      "actual_status": 200,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 403,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.150Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.213Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/bulk-import - Success (HTTP 200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.150Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.213Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.150Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
-      "environment": "isolated_mock_staging_loopback"
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.213Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "REQUIRE_IMPORT_PERMISSION",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 403",
+        "Gagal: Status 403"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -619,17 +694,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.153Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.217Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/bulk-import - Supabase Failure Handled (HTTP 500/503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.153Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.217Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.153Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.217Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DATABASE_UNAVAILABLE"
     },
@@ -645,28 +720,36 @@
       "source_line": 1102,
       "token_role": "dispatch",
       "expected_status": 400,
-      "actual_status": 400,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 403,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.155Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 400, received 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.220Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/bulk-import - Empty Array Rejected (HTTP 400)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.155Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.220Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.155Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.220Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "INVALID_INPUT"
+      "response_code": "REQUIRE_IMPORT_PERMISSION",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 400, received 403",
+        "Gagal: Status 403"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -689,17 +772,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.158Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.233Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/tickets/bulk-import - Installer Role Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.158Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.233Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.158Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.233Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "REQUIRE_IMPORT_PERMISSION"
     },
@@ -724,17 +807,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.165Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.379Z"
         },
         {
           "assertion_name": "Functional Check: GET & POST /api/users - Success (HTTP 200 & 201)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.165Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.379Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.161Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.250Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -758,17 +841,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (201)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.165Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.379Z"
         },
         {
           "assertion_name": "Functional Check: GET & POST /api/users - Success (HTTP 200 & 201)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.165Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.379Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.165Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.379Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -792,17 +875,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.169Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.382Z"
         },
         {
           "assertion_name": "Functional Check: GET /api/users - DB Failure Handled Fail-Closed (HTTP 503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.169Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.382Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.169Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.382Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DATABASE_UNAVAILABLE"
     },
@@ -827,17 +910,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.170Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.385Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users - Missing Required Fields Rejected (HTTP 400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.170Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.385Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.170Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.385Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Nama, username, dan role akun wajib diisi."
     },
@@ -862,17 +945,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.175Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.388Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users - Installer Role Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.175Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.388Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.175Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.388Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Akses Ditolak: Anda tidak memiliki wewenang untuk membuat akun ini."
     },
@@ -897,17 +980,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.184Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.397Z"
         },
         {
           "assertion_name": "Functional Check: GET & PUT /api/users/:id - Success (HTTP 200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.184Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.397Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.179Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.393Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -931,17 +1014,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.184Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.397Z"
         },
         {
           "assertion_name": "Functional Check: GET & PUT /api/users/:id - Success (HTTP 200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.184Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.397Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.184Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.397Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_summary": "Data pengguna berhasil diperbarui."
     },
@@ -966,17 +1049,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.188Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.399Z"
         },
         {
           "assertion_name": "Functional Check: GET /api/users/:id - DB Failure Handled Fail-Closed (HTTP 503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.188Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.399Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.188Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.399Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DATABASE_UNAVAILABLE"
     },
@@ -1001,17 +1084,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.192Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.402Z"
         },
         {
           "assertion_name": "Functional Check: GET /api/users/:id - User Not Found (HTTP 404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.192Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.402Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.192Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.402Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "NOT_FOUND"
     },
@@ -1036,17 +1119,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.195Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.404Z"
         },
         {
           "assertion_name": "Functional Check: PUT /api/users/:id - Unauthorized Role Escalation Blocked (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.195Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.404Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.195Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.404Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Akses Ditolak: Anda tidak memiliki izin untuk mengedit akun ini."
     },
@@ -1071,17 +1154,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.199Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.407Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users/:id/toggle - Success (HTTP 200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.199Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.407Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.199Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.407Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1105,17 +1188,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.202Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.409Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users/:id/toggle - DB Failure Handled Fail-Closed (HTTP 503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.202Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.409Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.202Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.409Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DATABASE_UNAVAILABLE"
     },
@@ -1140,17 +1223,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.208Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.411Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users/:id/toggle - User Not Found (HTTP 404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.208Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.411Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.208Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.411Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Pengguna tidak ditemukan."
     },
@@ -1175,17 +1258,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.212Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.414Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users/:id/toggle - Non-Admin Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.212Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.414Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.212Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.414Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "REQUIRE_SUPER_ADMIN"
     },
@@ -1210,19 +1293,19 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.216Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.528Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users/:id/reset-password - Success (HTTP 200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.216Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.528Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.216Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.528Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_summary": "Password berhasil di-reset ke default 12345678."
+      "response_summary": "Kredensial akun berhasil direset secara aman dan token reset satu-kali diterbitkan."
     },
     {
       "suite": "Phase14C.1",
@@ -1245,17 +1328,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.219Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.530Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users/:id/reset-password - DB Failure Handled Fail-Closed (HTTP 503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.219Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.530Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.219Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.530Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DATABASE_UNAVAILABLE"
     },
@@ -1280,17 +1363,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.222Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.532Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users/:id/reset-password - User Not Found (HTTP 404)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.222Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.532Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.222Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.532Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Pengguna tidak ditemukan."
     },
@@ -1315,17 +1398,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.226Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.534Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/users/:id/reset-password - Installer Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.226Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.534Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.226Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.534Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "REQUIRE_SUPER_ADMIN"
     },
@@ -1350,17 +1433,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.234Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.539Z"
         },
         {
           "assertion_name": "Functional Check: GET & POST /api/contractors - Success (HTTP 200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.234Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.539Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.230Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.536Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1384,17 +1467,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.234Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.539Z"
         },
         {
           "assertion_name": "Functional Check: GET & POST /api/contractors - Success (HTTP 200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.234Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.539Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.234Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.539Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1418,17 +1501,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.238Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.541Z"
         },
         {
           "assertion_name": "Functional Check: GET /api/contractors - DB Failure Handled Fail-Closed (HTTP 503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.238Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.541Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.238Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.541Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DATABASE_UNAVAILABLE"
     },
@@ -1453,17 +1536,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.242Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.543Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/contractors - Missing Data Rejected (HTTP 400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.242Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.543Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.242Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.543Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Data kontraktor wajib disertakan."
     },
@@ -1488,19 +1571,19 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.245Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.546Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/contractors - Installer Role Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.245Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.546Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.245Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.546Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "Akses Ditolak: Hanya Super Admin dan Dispatch yang dapat menambah kontraktor."
+      "response_code": "REQUIRE_SUPER_ADMIN"
     },
     {
       "suite": "Phase14C.1",
@@ -1523,17 +1606,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.252Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.551Z"
         },
         {
           "assertion_name": "Functional Check: GET & POST /api/coverage-areas - Success (HTTP 200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.252Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.551Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.248Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.548Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1557,17 +1640,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.252Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.551Z"
         },
         {
           "assertion_name": "Functional Check: GET & POST /api/coverage-areas - Success (HTTP 200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.252Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.551Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.252Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.551Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback"
     },
     {
@@ -1591,17 +1674,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.253Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.553Z"
         },
         {
           "assertion_name": "Functional Check: GET /api/coverage-areas - DB Failure Handled Fail-Closed (HTTP 503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.253Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.553Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.253Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.553Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DATABASE_UNAVAILABLE"
     },
@@ -1626,17 +1709,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.257Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.555Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/coverage-areas - Missing Data Rejected (HTTP 400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.257Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.555Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.257Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.555Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Data coverage area wajib disertakan."
     },
@@ -1661,19 +1744,19 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.261Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.561Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/coverage-areas - Installer Role Forbidden (HTTP 403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.261Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.561Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.261Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.561Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "Akses Ditolak: Hanya Super Admin dan Dispatch yang dapat menambah coverage area."
+      "response_code": "REQUIRE_SUPER_ADMIN"
     },
     {
       "suite": "Phase14C.1",
@@ -1687,27 +1770,36 @@
       "source_line": 1461,
       "token_role": null,
       "expected_status": 200,
-      "actual_status": 200,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 401,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.269Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 401",
+          "assertion_timestamp": "2026-11-30T21:41:02.568Z"
         },
         {
           "assertion_name": "Functional Check: GET & POST /api/config/global - Success (HTTP 200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.269Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: GET 401, POST 200",
+          "assertion_timestamp": "2026-11-30T21:41:02.568Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.263Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
-      "environment": "isolated_mock_staging_loopback"
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.564Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "UNAUTHENTICATED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 401",
+        "Gagal: GET 401, POST 200"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -1723,25 +1815,31 @@
       "expected_status": 200,
       "actual_status": 200,
       "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 1,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.269Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.568Z"
         },
         {
           "assertion_name": "Functional Check: GET & POST /api/config/global - Success (HTTP 200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.269Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: GET 401, POST 200",
+          "assertion_timestamp": "2026-11-30T21:41:02.568Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.269Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
-      "environment": "isolated_mock_staging_loopback"
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.568Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
+      "environment": "isolated_mock_staging_loopback",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "Gagal: GET 401, POST 200"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -1764,17 +1862,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.274Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.570Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/config/global - DB Failure Handled Fail-Closed (HTTP 503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.274Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.570Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.274Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.570Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DATABASE_UNAVAILABLE"
     },
@@ -1799,17 +1897,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.277Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.572Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/config/global - Invalid Format Rejected (HTTP 400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.277Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.572Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.277Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.572Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "INVALID_INPUT"
     },
@@ -1827,26 +1925,32 @@
       "expected_status": 403,
       "actual_status": 403,
       "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 1,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.281Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.574Z"
         },
         {
           "assertion_name": "Functional Check: POST /api/config/global - Installer Role Forbidden (HTTP 403)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.281Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.574Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.281Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.574Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "REQUIRE_CONFIG_PERMISSION"
+      "response_code": "REQUIRE_SUPER_ADMIN",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "Gagal: Status 403"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -1860,27 +1964,36 @@
       "source_line": 1518,
       "token_role": "leader",
       "expected_status": 200,
-      "actual_status": 200,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 403,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.290Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 200, received 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.578Z"
         },
         {
           "assertion_name": "Functional Check: GET /api/assignment-history - Success (HTTP 200)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.290Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 403",
+          "assertion_timestamp": "2026-11-30T21:41:02.578Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.290Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
-      "environment": "isolated_mock_staging_loopback"
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.578Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
+      "environment": "isolated_mock_staging_loopback",
+      "response_code": "FORBIDDEN_SCOPE",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 200, received 403",
+        "Gagal: Status 403"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -1903,17 +2016,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.293Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.581Z"
         },
         {
           "assertion_name": "Functional Check: GET /api/assignment-history - DB Failure Handled Fail-Closed (HTTP 503)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.293Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.581Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.293Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.581Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DATABASE_UNAVAILABLE"
     },
@@ -1938,17 +2051,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.296Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.583Z"
         },
         {
           "assertion_name": "Functional Check: GET /api/assignment-history - Empty WO Rejected (HTTP 400)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.296Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.583Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.296Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.583Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "INVALID_INPUT"
     },
@@ -1973,17 +2086,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (401)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.300Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.584Z"
         },
         {
           "assertion_name": "Functional Check: GET /api/assignment-history - Unauthenticated Rejected (HTTP 401)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.300Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.584Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.300Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.584Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "UNAUTHENTICATED"
     },
@@ -2008,17 +2121,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (401)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.303Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.588Z"
         },
         {
           "assertion_name": "Functional Check: Auth Check: Request Without Token Returns HTTP 401",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.303Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.588Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.303Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.588Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "UNAUTHENTICATED"
     },
@@ -2043,17 +2156,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (401)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.307Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.590Z"
         },
         {
           "assertion_name": "Functional Check: Auth Check: Corrupted Bearer Token Returns HTTP 401",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.307Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.590Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.306Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.590Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "UNAUTHENTICATED"
     },
@@ -2078,17 +2191,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (401)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.309Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.592Z"
         },
         {
           "assertion_name": "Functional Check: Auth Check: Expired Session Returns HTTP 401",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.309Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.592Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.309Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.592Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "UNAUTHENTICATED"
     },
@@ -2113,17 +2226,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.317Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.596Z"
         },
         {
           "assertion_name": "Functional Check: RBAC: Leader Accessing Another Contractor Rejected (SCOPE_MISMATCH)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.317Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.596Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.317Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.596Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "SCOPE_MISMATCH"
     },
@@ -2148,17 +2261,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.321Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.601Z"
         },
         {
           "assertion_name": "Functional Check: RBAC: Leader Live Chat Locked Read-Only (LEADER_READ_ONLY_CHAT)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.321Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.601Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.321Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.600Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "LEADER_READ_ONLY_CHAT"
     },
@@ -2183,17 +2296,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.325Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.603Z"
         },
         {
           "assertion_name": "Functional Check: RBAC: Self-Role Elevation Prohibited by Server Backend",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.325Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.603Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.325Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.603Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "Akses Ditolak: Anda tidak memiliki izin untuk mengedit akun ini."
     },
@@ -2218,17 +2331,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.328Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.605Z"
         },
         {
           "assertion_name": "Functional Check: RBAC: Out-Of-Scope User Profile Inspection Blocked (FORBIDDEN_SCOPE)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.328Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.605Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.328Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.605Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "FORBIDDEN_SCOPE"
     },
@@ -2244,28 +2357,36 @@
       "source_line": 1676,
       "token_role": null,
       "expected_status": 403,
-      "actual_status": 403,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 410,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.331Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 403, received 410",
+          "assertion_timestamp": "2026-11-30T21:41:02.608Z"
         },
         {
           "assertion_name": "Functional Check: Legacy Audit: /api/auth/firebase-login Disabled in Production",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.331Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 410",
+          "assertion_timestamp": "2026-11-30T21:41:02.608Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.331Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.608Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "FIREBASE_AUTH_DISABLED_PRODUCTION"
+      "response_code": "FIREBASE_AUTH_REMOVED",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 403, received 410",
+        "Gagal: Status 410"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -2279,28 +2400,36 @@
       "source_line": 1687,
       "token_role": null,
       "expected_status": 403,
-      "actual_status": 403,
-      "status_assertion_passed": true,
-      "functional_assertion_passed": true,
+      "actual_status": 401,
+      "status_assertion_passed": false,
+      "functional_assertion_passed": false,
       "assertion_count": 2,
-      "failed_assertion_count": 0,
+      "failed_assertion_count": 2,
       "assertion_results": [
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.335Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "HTTP status mismatch: expected 403, received 401",
+          "assertion_timestamp": "2026-11-30T21:41:02.658Z"
         },
         {
           "assertion_name": "Functional Check: Legacy Audit: /api/auth/login Disabled in Production",
-          "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.335Z"
+          "assertion_passed": false,
+          "assertion_failure_reason": "Gagal: Status 401",
+          "assertion_timestamp": "2026-11-30T21:41:02.658Z"
         }
       ],
-      "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.335Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "result": "FAIL",
+      "timestamp": "2026-11-30T21:41:02.658Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
-      "response_code": "DEPRECATED_AUTH_ENDPOINT"
+      "response_code": "INVALID_CREDENTIALS",
+      "failure_reasons": [
+        "[FAIL] params.passed is false: test scenario reported failure",
+        "[FAIL] functionalPassed is false: functional check reported failure",
+        "HTTP status mismatch: expected 403, received 401",
+        "Gagal: Status 401"
+      ]
     },
     {
       "suite": "Phase14C.1",
@@ -2323,17 +2452,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.338Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.660Z"
         },
         {
           "assertion_name": "Functional Check: Legacy Audit: /api/users/sync-profile Disabled in Production",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.338Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.660Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.338Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.660Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "DEPRECATED_ENDPOINT"
     },
@@ -2358,17 +2487,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.342Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.663Z"
         },
         {
           "assertion_name": "Functional Check: Protected WO Immutability: wo_1793825457141_u4bnht Shielded From Assignment",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.342Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.663Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.342Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.663Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "PROTECTED_PRODUCTION_RECORD"
     },
@@ -2393,17 +2522,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.346Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.665Z"
         },
         {
           "assertion_name": "Functional Check: Protected WO Immutability: wo_imp_1793825458959_4i4f1h Shielded From Reassignment",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.346Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.665Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.346Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.665Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "PROTECTED_PRODUCTION_RECORD"
     },
@@ -2428,17 +2557,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (403)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.350Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.668Z"
         },
         {
           "assertion_name": "Functional Check: Protected WO Immutability: wo_imp_1793825458959_262dei Shielded From Mutation",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.350Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.668Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.350Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.668Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback",
       "response_code": "PROTECTED_PRODUCTION_RECORD"
     },
@@ -2463,17 +2592,17 @@
         {
           "assertion_name": "HTTP Status Code matches expected (200)",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.388Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.759Z"
         },
         {
           "assertion_name": "Functional Check: Frontend Dist Security: Zero Service Role Keys, DB Passwords or Direct Clients",
           "assertion_passed": true,
-          "assertion_timestamp": "2026-11-07T14:05:00.388Z"
+          "assertion_timestamp": "2026-11-30T21:41:02.759Z"
         }
       ],
       "result": "PASS",
-      "timestamp": "2026-11-07T14:05:00.355Z",
-      "test_run_id": "run_phase14c1_1794060299978_r1jd0n",
+      "timestamp": "2026-11-30T21:41:02.671Z",
+      "test_run_id": "run_phase14c1_1796074861964_q3l8kr",
       "environment": "isolated_mock_staging_loopback"
     }
   ]

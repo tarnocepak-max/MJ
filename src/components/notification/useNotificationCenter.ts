@@ -11,6 +11,8 @@ import {
   NotificationItem,
   NotificationPriority
 } from './notificationTypes';
+import { safeLocalStorageGet, safeLocalStorageSet } from '../../utils/safeStorage';
+import { canAccessOfflineSyncCenter } from '../../services/offlineSyncEngineHelpers';
 
 interface StoredNotificationPrefs {
   /** Map of notificationId -> signature at the time it was read */
@@ -40,7 +42,7 @@ function getStorageKey(userId?: string): string {
 
 function loadPrefs(storageKey: string): StoredNotificationPrefs {
   try {
-    const raw = localStorage.getItem(storageKey);
+    const raw = safeLocalStorageGet(storageKey);
     if (!raw) return { readSignatures: {}, clearedSignatures: {} };
     const parsed = JSON.parse(raw);
     return {
@@ -60,7 +62,7 @@ function loadPrefs(storageKey: string): StoredNotificationPrefs {
 
 function savePrefs(storageKey: string, prefs: StoredNotificationPrefs): void {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(prefs));
+    safeLocalStorageSet(storageKey, JSON.stringify(prefs));
   } catch {
     // Ignore storage quota errors cleanly
   }
@@ -99,7 +101,6 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
       'form_sameday',
       'report_data_wo',
       'history_progress',
-      'schedule',
       'contact_centre',
       'sla_monitoring',
       'templates',
@@ -111,7 +112,6 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
       'reassign_wo',
       'progress_dashboard',
       'installer_mgmt',
-      'quota_settings',
       'contractor_recap',
       'monitoring_maps',
       'overdue_wo',
@@ -123,8 +123,6 @@ export function canRoleNavigateToTab(role: UserRole, tab?: string): boolean {
       'installer_dashboard',
       'installer_portal',
       'installer_tasks',
-      'installer_progress',
-      'installer_history',
       'installer_whatsapp',
       'installer_chat'
     ])
@@ -159,7 +157,7 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
     auditLogs
   } = useApp();
 
-  const { isOnline, pendingCount, isSimulatedOffline, setIsOfflineModalOpen } = useOfflineSync();
+  const { isOnline, pendingCount, failedCount, isSimulatedOffline, retryFailed, syncNow } = useOfflineSync();
   const { activeError } = useAnimation();
 
   const role = currentUser.role;
@@ -560,11 +558,11 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
             : 'Perubahan lokal akan ditampung aman sampai koneksi pulih.',
         timestamp: new Date().toISOString(),
         dateWIB: todayWIB,
-        metaLabel: `${pendingCount} antrean`,
+        metaLabel: failedCount > 0 ? `${failedCount} gagal` : `${pendingCount} antrean`,
         isRead: false,
-        target: {
-          type: 'offline_sync'
-        }
+        target: canAccessOfflineSyncCenter(role)
+          ? { type: 'tab', tab: 'offline_sync' }
+          : { type: 'offline_sync' }
       });
     }
 
@@ -860,7 +858,13 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
       }
 
       if (target.type === 'offline_sync') {
-        setIsOfflineModalOpen(true);
+        if (canAccessOfflineSyncCenter(role)) {
+          onNavigate('offline_sync');
+        } else if (failedCount > 0 && isOnline) {
+          void retryFailed();
+        } else if (isOnline && pendingCount > 0) {
+          void syncNow('manual');
+        }
         afterNavigate?.();
         return;
       }
@@ -886,7 +890,7 @@ export function useNotificationCenter({ onNavigate, onSelectTicket }: UseNotific
       }
       afterNavigate?.();
     },
-    [markAsRead, onNavigate, onSelectTicket, refreshDatabaseData, role, setIsOfflineModalOpen]
+    [failedCount, isOnline, markAsRead, onNavigate, onSelectTicket, pendingCount, refreshDatabaseData, retryFailed, role, syncNow]
   );
 
   return {

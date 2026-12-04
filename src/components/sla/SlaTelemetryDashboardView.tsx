@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -20,13 +20,12 @@ import {
   Printer,
   Radio,
   RefreshCw,
-  Sliders,
-  Wifi,
-  WifiOff
+  Sliders
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { useResponsiveViewport } from '../../hooks/useResponsiveViewport';
 import { useToast } from '../../context/ToastContext';
+import { useAnimation } from '../../context/AnimationContext';
 import { supabaseDb } from '../../services/supabaseDb';
 import type { Ticket } from '../../types/index';
 import type {
@@ -51,13 +50,27 @@ import {
 } from './SlaActionModals';
 import { ResponsiveDataTable, ResponsiveColumn } from '../common/ResponsiveDataTable';
 import { DropdownActionItem } from '../common/ActionDropdownMenu';
+import { SortState, getNextSortDirection, sortDataArray } from '../../utils/tableSorting';
+import { AnimatedCount } from '../common/AnimatedCount';
+import { SequenceGuard } from '../../services/globalRealtimeSyncService';
 
 export type SlaDashboardContext = 'dashboard_monitoring' | 'sla_monitoring';
+
+export interface SlaTelemetryMetaSummary {
+  globalComplianceRate: number | null;
+  globalTarget: number;
+  criticalBreachCount: number;
+  autoSync: boolean;
+  sseConnected: boolean;
+  generatedAt?: string;
+}
 
 interface SlaTelemetryDashboardViewProps {
   onSelectTicket?: (ticket: Ticket, defaultTab?: 'overview' | 'report' | 'chat' | 'history') => void;
   onNavigate?: (tab: string) => void;
   viewContext?: SlaDashboardContext;
+  paused?: boolean;
+  onTelemetryMetaChange?: (meta: SlaTelemetryMetaSummary) => void;
 }
 
 function formatWibClock(date: Date): string {
@@ -82,17 +95,17 @@ function getTierStyles(tier: SlaVendorRow['slaStatus']) {
         bar: 'bg-[#218A63] dark:bg-[#16A36A]',
         text: 'text-[#218A63] dark:text-emerald-400',
         rank: 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-950/60 dark:text-emerald-300',
-        iconBox: 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#D8B4FE]',
-        rowBg: 'hover:bg-[#F0EDFF]/65 dark:hover:bg-[#160D29]/60'
+        iconBox: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#D8B4FE]',
+        rowBg: 'hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#160D29]/60'
       };
     case 'GOOD':
       return {
         badge: 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-950/60 dark:text-emerald-300',
         bar: 'bg-[#218A63]/85 dark:bg-[#16A36A]/85',
         text: 'text-[#218A63] dark:text-emerald-400',
-        rank: 'bg-[#DDF4F4] text-[#2E7D8B] dark:bg-[#35105E] dark:text-[#D8B4FE]',
-        iconBox: 'bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#D8B4FE]',
-        rowBg: 'hover:bg-[#F0EDFF]/65 dark:hover:bg-[#160D29]/60'
+        rank: 'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-[#35105E] dark:text-[#D8B4FE]',
+        iconBox: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#D8B4FE]',
+        rowBg: 'hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#160D29]/60'
       };
     case 'WARNING':
       return {
@@ -101,7 +114,7 @@ function getTierStyles(tier: SlaVendorRow['slaStatus']) {
         text: 'text-[#9D661F] dark:text-amber-400',
         rank: 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-950/60 dark:text-amber-300',
         iconBox: 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-950/50 dark:text-amber-300',
-        rowBg: 'bg-[#FFF2D9]/35 hover:bg-[#F0EDFF]/65 dark:bg-amber-950/10 dark:hover:bg-[#160D29]/60'
+        rowBg: 'bg-[#FFF2D9]/35 hover:bg-[var(--theme-primary-softer)]/65 dark:bg-amber-950/10 dark:hover:bg-[#160D29]/60'
       };
     case 'CRITICAL':
       return {
@@ -110,16 +123,16 @@ function getTierStyles(tier: SlaVendorRow['slaStatus']) {
         text: 'text-[#9B2C37] dark:text-rose-400',
         rank: 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-950/60 dark:text-rose-300',
         iconBox: 'bg-[#FCE9EB] text-[#9B2C37] dark:bg-rose-950/50 dark:text-rose-300',
-        rowBg: 'bg-[#FCE9EB]/35 hover:bg-[#F0EDFF]/65 dark:bg-rose-950/10 dark:hover:bg-[#160D29]/60'
+        rowBg: 'bg-[#FCE9EB]/35 hover:bg-[var(--theme-primary-softer)]/65 dark:bg-rose-950/10 dark:hover:bg-[#160D29]/60'
       };
     default:
       return {
-        badge: 'bg-[#EDF3F8] text-[#52647A] dark:bg-slate-800 dark:text-slate-300',
-        bar: 'bg-[#CFDCE8] dark:bg-slate-700',
-        text: 'text-[#52647A] dark:text-slate-400',
-        rank: 'bg-[#EDF3F8] text-[#52647A] dark:bg-slate-800 dark:text-slate-300',
-        iconBox: 'bg-[#EDF3F8] text-[#52647A] dark:bg-slate-800 dark:text-slate-300',
-        rowBg: 'hover:bg-[#F0EDFF]/65 dark:hover:bg-[#160D29]/60'
+        badge: 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] dark:bg-slate-800 dark:text-slate-300',
+        bar: 'bg-[var(--theme-border-strong)] dark:bg-slate-700',
+        text: 'text-[var(--theme-text-secondary)] dark:text-slate-400',
+        rank: 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] dark:bg-slate-800 dark:text-slate-300',
+        iconBox: 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] dark:bg-slate-800 dark:text-slate-300',
+        rowBg: 'hover:bg-[var(--theme-primary-softer)]/65 dark:hover:bg-[#160D29]/60'
       };
   }
 }
@@ -127,10 +140,13 @@ function getTierStyles(tier: SlaVendorRow['slaStatus']) {
 export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps> = ({
   onSelectTicket,
   onNavigate,
-  viewContext = 'sla_monitoring'
+  viewContext = 'sla_monitoring',
+  paused = false,
+  onTelemetryMetaChange
 }) => {
-  const { currentUser, scopedTickets, refreshDatabaseData, databaseStatus, realtimeConnectionState } = useApp();
+  const { currentUser, scopedTickets, refreshDatabaseData, realtimeConnectionState } = useApp();
   const { toast } = useToast();
+  const { triggerRefresh } = useAnimation();
 
   const isLeader = currentUser.role === 'leader';
   const canEditThresholds = currentUser.role === 'super_admin' || currentUser.role === 'dispatch';
@@ -142,7 +158,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
   const [autoSync, setAutoSync] = useState<boolean>(true);
 
   const [telemetry, setTelemetry] = useState<SlaTelemetryPayload | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(!paused);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [nowTickMs, setNowTickMs] = useState<number>(() => Date.now());
@@ -155,10 +171,19 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
   const [drilldownVendor, setDrilldownVendor] = useState<SlaVendorRow | null>(null);
   const [actionModalCtx, setActionModalCtx] = useState<SlaActionModalContext | null>(null);
   const [showLogsDrawer, setShowLogsDrawer] = useState<boolean>(false);
+  const [vendorSearch, setVendorSearch] = useState<string>('');
+  const [vendorStatusFilter, setVendorStatusFilter] = useState<string>('ALL');
+  const [vendorSort, setVendorSort] = useState<SortState>({ column: null, direction: null });
   const { isCompactUI } = useResponsiveViewport();
+
+  const hasLoadedOnceRef = useRef<boolean>(false);
+  const lastFilterKeyRef = useRef<string>('');
+  const seqGuardRef = useRef<SequenceGuard>(new SequenceGuard());
+  const activeFilterKey = `${period}|${areaFilter}|${isLeader ? 'ALL' : contractorFilter}`;
 
   const loadTelemetry = useCallback(
     async (silent = false) => {
+      const seq = seqGuardRef.current.next('sla_telemetry');
       if (!silent) setIsLoading(true);
       else setIsRefreshing(true);
       setErrorMsg(null);
@@ -168,33 +193,56 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           area: areaFilter,
           contractor: isLeader ? 'ALL' : contractorFilter
         });
+        if (!seqGuardRef.current.isLatest('sla_telemetry', seq)) return;
+        hasLoadedOnceRef.current = true;
+        lastFilterKeyRef.current = `${period}|${areaFilter}|${isLeader ? 'ALL' : contractorFilter}`;
         setTelemetry(data);
       } catch (err: any) {
+        if (!seqGuardRef.current.isLatest('sla_telemetry', seq)) return;
         const msg = err?.message || 'Gagal memuat telemetri SLA dari server.';
         setErrorMsg(msg);
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (seqGuardRef.current.isLatest('sla_telemetry', seq)) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [period, areaFilter, contractorFilter, isLeader]
   );
 
   useEffect(() => {
-    loadTelemetry(false);
-  }, [loadTelemetry]);
+    if (paused) return;
+    if (!hasLoadedOnceRef.current || lastFilterKeyRef.current !== activeFilterKey) {
+      loadTelemetry(hasLoadedOnceRef.current);
+    }
+  }, [paused, activeFilterKey, loadTelemetry]);
+
+  useEffect(() => {
+    if (!onTelemetryMetaChange || !telemetry) return;
+    onTelemetryMetaChange({
+      globalComplianceRate: telemetry.kpis.globalComplianceRate,
+      globalTarget: telemetry.kpis.globalTarget,
+      criticalBreachCount: telemetry.kpis.criticalBreachCount,
+      autoSync,
+      sseConnected,
+      generatedAt: telemetry.generatedAt
+    });
+  }, [onTelemetryMetaChange, telemetry, autoSync, sseConnected]);
 
   // Live 1-second tick for countdown timers & WIB clock
   useEffect(() => {
+    if (paused) return;
+    setNowTickMs(Date.now());
     const timer = window.setInterval(() => {
       setNowTickMs(Date.now());
     }, 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [paused]);
 
   // Event-driven SSE realtime listener + conditional 30s fallback poll ONLY when SSE is not connected
   useEffect(() => {
-    if (!autoSync) {
+    if (paused || !autoSync) {
       setSseConnected(false);
       return;
     }
@@ -233,12 +281,19 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
       unsubContr();
       if (pollInterval) window.clearInterval(pollInterval);
     };
-  }, [autoSync, realtimeConnectionState, loadTelemetry]);
+  }, [paused, autoSync, realtimeConnectionState, loadTelemetry]);
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     try {
-      await Promise.all([refreshDatabaseData(), loadTelemetry(true)]);
+      await triggerRefresh(
+        async () => {
+          await Promise.all([refreshDatabaseData(), loadTelemetry(true)]);
+        },
+        'Refreshing SLA Telemetry...',
+        'Menyelaraskan metrik kepatuhan vendor dari database',
+        { mode: 'banner' }
+      );
       toast.success(
         'Data WO dan metrik kepatuhan vendor berhasil disinkronkan dari database.',
         'Telemetri SLA Diperbarui'
@@ -415,13 +470,13 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
   if (isLoading && !telemetry) {
     return (
       <div className="space-y-4 animate-pulse">
-        <div className="h-36 rounded-xl bg-white/85 dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E]" />
+        <div className="h-36 rounded-xl bg-white/85 dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E]" />
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {[1, 2, 3, 4, 5].map(i => (
-            <div key={i} className="h-36 rounded-xl bg-white/85 dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E]" />
+            <div key={i} className="h-36 rounded-xl bg-white/85 dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E]" />
           ))}
         </div>
-        <div className="h-72 rounded-xl bg-white/85 dark:bg-[#1E1238] border border-[#DDE6F0] dark:border-[#35105E]" />
+        <div className="h-72 rounded-xl bg-white/85 dark:bg-[#1E1238] border border-[var(--theme-border)] dark:border-[#35105E]" />
       </div>
     );
   }
@@ -433,10 +488,10 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           <AlertOctagon className="w-6 h-6" />
         </div>
         <div>
-          <h3 className="font-display font-bold text-base text-[#26364A] dark:text-white">
+          <h3 className="font-display font-bold text-base text-[var(--theme-text-primary)] dark:text-white">
             Gagal Memuat SLA Telemetry Engine
           </h3>
-          <p className="text-xs text-[#52647A] dark:text-slate-300 mt-1">{errorMsg}</p>
+          <p className="text-xs text-[var(--theme-text-secondary)] dark:text-slate-300 mt-1">{errorMsg}</p>
         </div>
         <button
           type="button"
@@ -465,70 +520,55 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
       <section className="card-3d-lavender rounded-xl overflow-hidden">
         {/* Top Operational Sub-bar */}
         <div
-          className={`px-4 sm:px-5 py-3.5 bg-white/85 dark:bg-[#1E1238] border-b border-[#DDE6F0] dark:border-[#35105E] flex flex-col gap-3 ${
+          className={`px-4 sm:px-5 py-3.5 bg-white/85 dark:bg-[#1E1238] border-b border-[var(--theme-border)] dark:border-[#35105E] flex flex-col gap-3 ${
             isCompactUI ? '' : 'xl:flex-row xl:items-center xl:justify-between'
           }`}
         >
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 text-xs font-medium text-[#8492A5] dark:text-[#A78BFA]">
-              <button
-                type="button"
-                onClick={() => onNavigate?.('dashboard')}
-                className="hover:text-[#5145A6] dark:hover:text-[#D8B4FE] transition-colors cursor-pointer"
-              >
-                MoraJaws
-              </button>
-              <span>/</span>
-              <span>{breadcrumbSection}</span>
-              <span>/</span>
-              <span className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold">{breadcrumbPage}</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[#26364A] dark:text-white leading-tight">
-                SLA Telemetry &amp; Vendor Performance Engine
-              </h1>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <div
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold tracking-wide uppercase ${
-                  !autoSync
-                    ? 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-950/50 dark:text-amber-300'
-                    : sseConnected
-                    ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-emerald-950/50 dark:text-emerald-300'
-                    : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-amber-950/50 dark:text-amber-300'
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    !autoSync
-                      ? 'bg-[#C88735]'
-                      : sseConnected
-                      ? 'bg-[#218A63] dark:bg-[#16A36A] animate-pulse'
-                      : 'bg-[#C88735] animate-pulse'
-                  }`}
-                />
-                <span>
-                  {!autoSync
-                    ? 'AUTO-SYNC PAUSED'
-                    : sseConnected
-                    ? 'LIVE SSE REAL-TIME'
-                    : 'FALLBACK POLLING (SSE RECONNECT)'}
-                </span>
-              </div>
-
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#DDF4F4] text-[#2E7D8B] dark:bg-[#35105E] dark:text-[#D8B4FE] text-[11px] font-bold tracking-wide uppercase">
-                <Database className="w-3.5 h-3.5" />
-                <span>{telemetry.databaseSource === 'supabase' ? 'SUPABASE POSTGRESQL' : 'LOCAL DEV STORE'}</span>
-              </div>
-
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E]/80 dark:text-[#D8B4FE] text-[11px] font-bold tracking-wide uppercase">
-                <Radio className="w-3.5 h-3.5" />
+          {viewContext === 'dashboard_monitoring' ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white leading-tight">
+                SLA Telemetry &amp; Vendor Performance
+              </h2>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E]/80 dark:text-[#D8B4FE] text-[10.5px] font-bold tracking-wide uppercase">
+                <Radio className="w-3 h-3" />
                 <span>TARGET GLOBAL: {telemetry.config.globalSlaTarget.toFixed(2)}%</span>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--theme-text-muted)] dark:text-[#A78BFA]">
+                <button
+                  type="button"
+                  onClick={() => onNavigate?.('dashboard')}
+                  className="hover:text-[var(--theme-primary-deep)] dark:hover:text-[#D8B4FE] transition-colors cursor-pointer"
+                >
+                  MoraJaws
+                </button>
+                <span>/</span>
+                <span>{breadcrumbSection}</span>
+                <span>/</span>
+                <span className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold">{breadcrumbPage}</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <h1 className="font-display text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--theme-text-primary)] dark:text-white leading-tight">
+                  SLA Telemetry &amp; Vendor Performance Engine
+                </h1>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--theme-secondary-soft)] text-[#2E7D8B] dark:bg-[#35105E] dark:text-[#D8B4FE] text-[11px] font-bold tracking-wide uppercase">
+                  <Database className="w-3.5 h-3.5" />
+                  <span>{telemetry.databaseSource === 'supabase' ? 'SUPABASE POSTGRESQL' : 'LOCAL DEV STORE'}</span>
+                </div>
+
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E]/80 dark:text-[#D8B4FE] text-[11px] font-bold tracking-wide uppercase">
+                  <Radio className="w-3.5 h-3.5" />
+                  <span>TARGET GLOBAL: {telemetry.config.globalSlaTarget.toFixed(2)}%</span>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Quick Action Control Bar */}
           <div className="flex flex-wrap items-center xl:justify-end gap-2 shrink-0 print:hidden">
@@ -540,7 +580,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               }}
               className="btn-3d-lilac inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer"
             >
-              <Sliders className="w-3.5 h-3.5 text-[#5145A6] dark:text-[#D8B4FE]" />
+              <Sliders className="w-3.5 h-3.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
               <span>Ambang Batas SLA</span>
             </button>
 
@@ -552,15 +592,15 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               >
                 <Download className="w-3.5 h-3.5 text-[#2E7D8B] dark:text-[#A78BFA]" />
                 <span>Export Scorecard (XLS/PDF)</span>
-                <ChevronDown className="w-3 h-3 text-[#52647A] dark:text-[#A78BFA]" />
+                <ChevronDown className="w-3 h-3 text-[var(--theme-text-secondary)] dark:text-[#A78BFA]" />
               </button>
 
               {exportMenuOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 bg-white/95 dark:bg-[#1E1238] backdrop-blur-md border border-[#CFDCE8] dark:border-[#35105E] rounded-xl shadow-xl z-30 py-1.5">
+                <div className="absolute right-0 mt-1.5 w-52 bg-white/95 dark:bg-[#1E1238] backdrop-blur-md border border-[var(--theme-border-strong)] dark:border-[#35105E] rounded-xl shadow-xl z-30 py-1.5">
                   <button
                     type="button"
                     onClick={handleExportXlsx}
-                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#26364A] dark:text-white hover:bg-[#F0EDFF]/70 dark:hover:bg-[#35105E] flex items-center gap-2 cursor-pointer"
+                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white hover:bg-[var(--theme-primary-softer)]/70 dark:hover:bg-[#35105E] flex items-center gap-2 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-4 h-4 text-[#218A63] dark:text-[#16A36A]" />
                     Unduh Excel (.XLSX)
@@ -568,9 +608,9 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                   <button
                     type="button"
                     onClick={handlePrintPdf}
-                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[#26364A] dark:text-white hover:bg-[#F0EDFF]/70 dark:hover:bg-[#35105E] flex items-center gap-2 cursor-pointer"
+                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-[var(--theme-text-primary)] dark:text-white hover:bg-[var(--theme-primary-softer)]/70 dark:hover:bg-[#35105E] flex items-center gap-2 cursor-pointer"
                   >
-                    <Printer className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE]" />
+                    <Printer className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
                     Cetak / Save PDF Scorecard
                   </button>
                 </div>
@@ -598,11 +638,11 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         </div>
 
         {/* Operational Filter Toolbar (Integrated Canvas Ribbon) */}
-        <div className="px-4 sm:px-5 py-2.5 bg-[#EDF3F8] dark:bg-[#160D29] flex flex-col gap-2">
+        <div className="px-4 sm:px-5 py-2.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
               {/* Time Slot Selector Pill */}
-              <div className="flex flex-wrap items-center bg-white dark:bg-[#1E1238] p-0.5 rounded-lg border border-[#DDE6F0] dark:border-[#35105E] shadow-xs w-full sm:w-auto">
+              <div className="flex flex-wrap items-center bg-white dark:bg-[#1E1238] p-0.5 rounded-lg border border-[var(--theme-border)] dark:border-[#35105E] shadow-xs w-full sm:w-auto">
                 {(
                   [
                     { id: 'today', label: 'Hari Ini (todayWIB)' },
@@ -616,8 +656,8 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                     onClick={() => setPeriod(tab.id)}
                     className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-1.5 min-h-[34px] rounded-md text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
                       period === tab.id
-                        ? 'bg-[#6657C8] dark:bg-[#7135B5] text-white shadow-xs'
-                        : 'text-[#52647A] dark:text-slate-300 hover:text-[#26364A] dark:hover:text-white'
+                        ? 'bg-[var(--theme-primary)] dark:bg-[#7135B5] text-white shadow-xs'
+                        : 'text-[var(--theme-text-secondary)] dark:text-slate-300 hover:text-[var(--theme-text-primary)] dark:hover:text-white'
                     }`}
                   >
                     {tab.label}
@@ -626,12 +666,12 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               </div>
 
               {/* Area Region Dropdown */}
-              <div className="relative flex items-center bg-white dark:bg-[#1E1238] rounded-lg border border-[#DDE6F0] dark:border-[#35105E] px-2.5 py-1.5 min-h-[38px] text-[#26364A] dark:text-white shadow-xs w-full sm:w-auto">
-                <MapPin className="w-3.5 h-3.5 text-[#8492A5] mr-1.5 shrink-0" />
+              <div className="relative flex items-center bg-white dark:bg-[#1E1238] rounded-lg border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-1.5 min-h-[38px] text-[var(--theme-text-primary)] dark:text-white shadow-xs w-full sm:w-auto">
+                <MapPin className="w-3.5 h-3.5 text-[var(--theme-text-muted)] mr-1.5 shrink-0" />
                 <select
                   value={areaFilter}
                   onChange={e => setAreaFilter(e.target.value)}
-                  className="w-full sm:w-auto bg-transparent text-xs font-medium text-[#26364A] dark:text-white pr-6 focus:outline-none cursor-pointer appearance-none"
+                  className="w-full sm:w-auto bg-transparent text-xs font-medium text-[var(--theme-text-primary)] dark:text-white pr-6 focus:outline-none cursor-pointer appearance-none"
                 >
                   <option value="ALL" className="dark:bg-[#1E1238]">
                     Semua Wilayah Operasional ({telemetry.filterOptions.areas.length} Area)
@@ -642,12 +682,12 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="w-3.5 h-3.5 text-[#8492A5] absolute right-2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-[var(--theme-text-muted)] absolute right-2 pointer-events-none" />
               </div>
 
               {/* Contractor Partner Filter */}
-              <div className="relative flex items-center bg-white dark:bg-[#1E1238] rounded-lg border border-[#DDE6F0] dark:border-[#35105E] px-2.5 py-1.5 min-h-[38px] text-[#26364A] dark:text-white shadow-xs w-full sm:w-auto">
-                <Building2 className="w-3.5 h-3.5 text-[#8492A5] mr-1.5 shrink-0" />
+              <div className="relative flex items-center bg-white dark:bg-[#1E1238] rounded-lg border border-[var(--theme-border)] dark:border-[#35105E] px-2.5 py-1.5 min-h-[38px] text-[var(--theme-text-primary)] dark:text-white shadow-xs w-full sm:w-auto">
+                <Building2 className="w-3.5 h-3.5 text-[var(--theme-text-muted)] mr-1.5 shrink-0" />
                 <select
                   value={
                     isLeader && telemetry.filterOptions.contractors[0]
@@ -656,7 +696,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                   }
                   disabled={isLeader}
                   onChange={e => setContractorFilter(e.target.value)}
-                  className="w-full sm:w-auto bg-transparent text-xs font-medium text-[#26364A] dark:text-white pr-6 focus:outline-none cursor-pointer appearance-none disabled:opacity-75"
+                  className="w-full sm:w-auto bg-transparent text-xs font-medium text-[var(--theme-text-primary)] dark:text-white pr-6 focus:outline-none cursor-pointer appearance-none disabled:opacity-75"
                 >
                   {!isLeader && (
                     <option value="ALL" className="dark:bg-[#1E1238]">
@@ -669,19 +709,19 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                     </option>
                   ))}
                 </select>
-                <ChevronDown className="w-3.5 h-3.5 text-[#8492A5] absolute right-2 pointer-events-none" />
+                <ChevronDown className="w-3.5 h-3.5 text-[var(--theme-text-muted)] absolute right-2 pointer-events-none" />
               </div>
             </div>
 
             {/* Telemetry Pulse & Quick Sync */}
-            <div className="flex flex-wrap items-center gap-3 text-[#52647A] dark:text-[#CEC0E8] font-mono text-[11px]">
+            <div className="flex flex-wrap items-center gap-3 text-[var(--theme-text-secondary)] dark:text-[#CEC0E8] font-mono text-[11px]">
               <button
                 type="button"
                 onClick={() => setAutoSync(prev => !prev)}
-                className="flex items-center gap-1.5 font-semibold hover:text-[#5145A6] dark:hover:text-white transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 font-semibold hover:text-[var(--theme-primary-deep)] dark:hover:text-white transition-colors cursor-pointer"
                 title="Toggle Sinkronisasi Otomatis SSE & 30s Polling"
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${autoSync ? 'bg-[#6657C8] dark:bg-[#7135B5] animate-ping' : 'bg-slate-400'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full ${autoSync ? 'bg-[var(--theme-primary)] dark:bg-[#7135B5] animate-ping' : 'bg-slate-400'}`} />
                 <span>SINKRONISASI OTOMATIS: {formatWibClock(new Date(telemetry.generatedAt))} WIB</span>
               </button>
 
@@ -689,7 +729,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 type="button"
                 onClick={handleManualRefresh}
                 disabled={isRefreshing}
-                className="p-1 rounded hover:bg-white dark:hover:bg-[#35105E] text-[#26364A] dark:text-white transition-colors disabled:opacity-50 cursor-pointer"
+                className="p-1 rounded hover:bg-white dark:hover:bg-[#35105E] text-[var(--theme-text-primary)] dark:text-white transition-colors disabled:opacity-50 cursor-pointer"
                 title="Refresh Live Data"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -699,7 +739,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 <button
                   type="button"
                   onClick={() => setShowLogsDrawer(prev => !prev)}
-                  className="font-sans font-bold text-[11px] text-[#5145A6] dark:text-[#D8B4FE] hover:underline cursor-pointer"
+                  className="font-sans font-bold text-[11px] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] hover:underline cursor-pointer"
                 >
                   Log Tindakan ({telemetry.recentGovernanceLogs.length})
                 </button>
@@ -713,30 +753,30 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
       {showLogsDrawer && telemetry.recentGovernanceLogs.length > 0 && (
         <section className="card-3d-lavender rounded-xl p-4 space-y-2.5">
           <div className="flex items-center justify-between">
-            <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#26364A] dark:text-white">
+            <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[var(--theme-text-primary)] dark:text-white">
               Riwayat Tindakan &amp; Eskalasi SLA Terbaru
             </h3>
             <button
               type="button"
               onClick={() => setShowLogsDrawer(false)}
-              className="text-xs font-semibold text-[#52647A] hover:text-[#26364A] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
+              className="text-xs font-semibold text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] dark:text-[#A78BFA] dark:hover:text-white cursor-pointer"
             >
               Tutup
             </button>
           </div>
-          <div className="divide-y divide-[#DDE6F0] dark:divide-[#35105E] max-h-48 overflow-y-auto">
+          <div className="divide-y divide-[var(--theme-border)] dark:divide-[#35105E] max-h-48 overflow-y-auto">
             {telemetry.recentGovernanceLogs.slice(0, 8).map(log => (
               <div key={log.id} className="py-2 flex items-start justify-between gap-3 text-xs">
                 <div>
-                  <span className="font-mono font-bold text-[10px] px-1.5 py-0.5 rounded bg-[#EAE8FF] text-[#5145A6] dark:bg-[#35105E] dark:text-[#D8B4FE] mr-2">
+                  <span className="font-mono font-bold text-[10px] px-1.5 py-0.5 rounded bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:bg-[#35105E] dark:text-[#D8B4FE] mr-2">
                     {log.actionType}
                   </span>
-                  <span className="font-semibold text-[#26364A] dark:text-white">
+                  <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white">
                     {log.woNumber || log.contractorName || 'Global'}
                   </span>
-                  <p className="text-[11px] text-[#52647A] dark:text-slate-300 mt-0.5">{log.message}</p>
+                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 mt-0.5">{log.message}</p>
                 </div>
-                <div className="text-right shrink-0 text-[10px] text-[#8492A5]">
+                <div className="text-right shrink-0 text-[10px] text-[var(--theme-text-muted)]">
                   <div>{log.performedBy}</div>
                   <div className="font-mono">{formatWibClock(new Date(log.createdAt))} WIB</div>
                 </div>
@@ -761,7 +801,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           />
           <div>
             <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[11px] font-bold text-[#8492A5] dark:text-[#A78BFA] uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase tracking-wider">
                 Kepatuhan SLA Global
               </span>
               {kpis.complianceGap !== null ? (
@@ -777,25 +817,29 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                   {kpis.complianceGap >= 0 ? 'ON TARGET' : `GAP ${kpis.complianceGap}%`}
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#EDF3F8] text-[#52647A] shrink-0">
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] shrink-0">
                   NO DATA
                 </span>
               )}
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-display text-[26px] font-extrabold text-[#26364A] dark:text-white tabular-nums leading-none">
-                {kpis.globalComplianceRate !== null ? `${kpis.globalComplianceRate.toFixed(1)}%` : '0.0%'}
-              </span>
-              <span className="font-mono text-[11px] text-[#8492A5]">Target {kpis.globalTarget.toFixed(1)}%</span>
+              <AnimatedCount
+                value={kpis.globalComplianceRate !== null ? kpis.globalComplianceRate : 0}
+                decimals={1}
+                suffix="%"
+                isLoading={isLoading}
+                className="font-display text-[26px] font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none"
+              />
+              <span className="font-mono text-[11px] text-[var(--theme-text-muted)]">Target {kpis.globalTarget.toFixed(1)}%</span>
             </div>
           </div>
-          <div className="mt-3 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between text-xs">
+          <div className="mt-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between text-xs">
             <span
               className={`font-semibold flex items-center gap-1 ${
                 kpis.complianceStatus === 'ON_TARGET'
                   ? 'text-[#218A63] dark:text-[#16A36A]'
                   : kpis.complianceStatus === 'NO_DATA'
-                  ? 'text-[#52647A] dark:text-[#766B83]'
+                  ? 'text-[var(--theme-text-secondary)] dark:text-[#766B83]'
                   : 'text-[#9D661F] dark:text-[#E59A27]'
               }`}
             >
@@ -814,8 +858,8 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                   : 'Perlu Perhatian'}
               </span>
             </span>
-            <span className="font-mono text-[11px] text-[#8492A5]">
-              {kpis.compliantWoCount}/{kpis.evaluatedWoCount} Sesuai
+            <span className="font-mono text-[11px] text-[var(--theme-text-muted)] tabular-nums">
+              <AnimatedCount value={kpis.compliantWoCount} isLoading={isLoading} />/<AnimatedCount value={kpis.evaluatedWoCount} isLoading={isLoading} /> Sesuai
             </span>
           </div>
         </div>
@@ -824,29 +868,31 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         <div className="card-3d-lavender rounded-xl p-3.5 flex flex-col justify-between relative overflow-hidden">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[#8492A5] dark:text-[#A78BFA] uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase tracking-wider">
                 Total WO Terdistribusi
               </span>
-              <BarChart3 className="w-4 h-4 text-[#6657C8] dark:text-[#7135B5] shrink-0" />
+              <BarChart3 className="w-4 h-4 text-[var(--theme-primary)] dark:text-[#7135B5] shrink-0" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-display text-[26px] font-extrabold text-[#26364A] dark:text-white tabular-nums leading-none">
-                {kpis.totalDistributedWo}
-              </span>
-              <span className="text-[11px] font-bold text-[#52647A] dark:text-[#CEC0E8]">
+              <AnimatedCount
+                value={kpis.totalDistributedWo}
+                isLoading={isLoading}
+                className="font-display text-[26px] font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none"
+              />
+              <span className="text-[11px] font-bold text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                 {period === 'today' ? 'SPK Hari Ini' : period === '7d' ? 'SPK 7 Hari' : 'SPK Bulan Ini'}
               </span>
             </div>
           </div>
-          <div className="mt-3 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] grid grid-cols-3 gap-1 text-center font-mono text-[11px]">
+          <div className="mt-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] grid grid-cols-3 gap-1 text-center font-mono text-[11px]">
             <div className="bg-[#E4F5EC] dark:bg-[#16A36A]/10 rounded py-0.5 text-[#218A63] dark:text-[#16A36A] font-bold" title={`${kpis.okCount} WO Tepat Waktu`}>
-              {kpis.okCount} OK
+              <AnimatedCount value={kpis.okCount} suffix=" OK" isLoading={isLoading} />
             </div>
-            <div className="bg-[#EAE8FF] dark:bg-[#35105E] rounded py-0.5 text-[#5145A6] dark:text-[#D8B4FE] font-bold" title={`${kpis.wipCount} WO Dalam Pengerjaan`}>
-              {kpis.wipCount} WIP
+            <div className="bg-[var(--theme-primary-soft)] dark:bg-[#35105E] rounded py-0.5 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-bold" title={`${kpis.wipCount} WO Dalam Pengerjaan`}>
+              <AnimatedCount value={kpis.wipCount} suffix=" WIP" isLoading={isLoading} />
             </div>
             <div className="bg-[#FCE9EB] dark:bg-[#DC4C5A]/10 rounded py-0.5 text-[#9B2C37] dark:text-[#DC4C5A] font-bold" title={`${kpis.latCount} WO Terkendala`}>
-              {kpis.latCount} LAT
+              <AnimatedCount value={kpis.latCount} suffix=" LAT" isLoading={isLoading} />
             </div>
           </div>
         </div>
@@ -856,7 +902,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           <div className="absolute -right-3 -top-3 w-16 h-16 rounded-full bg-[#218A63]/10 pointer-events-none" />
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[#8492A5] dark:text-[#A78BFA] uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase tracking-wider">
                 First-Time-Right (FTR)
               </span>
               <span
@@ -864,7 +910,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                   kpis.ftrStatus === 'STABIL'
                     ? 'bg-[#E4F5EC] text-[#218A63] dark:bg-[#16A36A]/15 dark:text-[#16A36A]'
                     : kpis.ftrStatus === 'NO_DATA'
-                    ? 'bg-[#EDF3F8] text-[#52647A]'
+                    ? 'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)]'
                     : 'bg-[#FFF2D9] text-[#9D661F] dark:bg-[#E59A27]/15 dark:text-[#E59A27]'
                 }`}
               >
@@ -872,15 +918,21 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               </span>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-display text-[26px] font-extrabold text-[#218A63] dark:text-[#16A36A] tabular-nums leading-none">
-                {kpis.ftrRate !== null ? `${kpis.ftrRate.toFixed(1)}%` : '0.0%'}
-              </span>
-              <span className="font-mono text-[11px] text-[#8492A5]">Target {kpis.ftrTarget.toFixed(0)}%</span>
+              <AnimatedCount
+                value={kpis.ftrRate !== null ? kpis.ftrRate : 0}
+                decimals={1}
+                suffix="%"
+                isLoading={isLoading}
+                className="font-display text-[26px] font-extrabold text-[#218A63] dark:text-[#16A36A] leading-none"
+              />
+              <span className="font-mono text-[11px] text-[var(--theme-text-muted)]">Target {kpis.ftrTarget.toFixed(0)}%</span>
             </div>
           </div>
-          <div className="mt-3 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between text-xs">
-            <span className="text-[#52647A] dark:text-[#CEC0E8]">Zero-Rework Instalasi</span>
-            <span className="font-mono text-[11px] text-[#218A63] dark:text-[#16A36A] font-bold">{kpis.ftrPassCount} Pass</span>
+          <div className="mt-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between text-xs">
+            <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Zero-Rework Instalasi</span>
+            <span className="font-mono text-[11px] text-[#218A63] dark:text-[#16A36A] font-bold">
+              <AnimatedCount value={kpis.ftrPassCount} suffix=" Pass" isLoading={isLoading} />
+            </span>
           </div>
         </div>
 
@@ -888,22 +940,26 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         <div className="card-3d-lavender rounded-xl p-3.5 flex flex-col justify-between relative overflow-hidden">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[#8492A5] dark:text-[#A78BFA] uppercase tracking-wider">
+              <span className="text-[11px] font-bold text-[var(--theme-text-muted)] dark:text-[#A78BFA] uppercase tracking-wider">
                 Kepatuhan Foto &amp; OPM
               </span>
-              <Award className="w-4 h-4 text-[#5145A6] dark:text-[#D8B4FE] shrink-0" />
+              <Award className="w-4 h-4 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] shrink-0" />
             </div>
             <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-display text-[26px] font-extrabold text-[#26364A] dark:text-white tabular-nums leading-none">
-                {kpis.photoOpmComplianceRate !== null ? `${kpis.photoOpmComplianceRate.toFixed(1)}%` : '0.0%'}
-              </span>
-              <span className="font-mono text-[11px] text-[#8492A5]">Eviden {kpis.requiredPhotoCount} Titik</span>
+              <AnimatedCount
+                value={kpis.photoOpmComplianceRate !== null ? kpis.photoOpmComplianceRate : 0}
+                decimals={1}
+                suffix="%"
+                isLoading={isLoading}
+                className="font-display text-[26px] font-extrabold text-[var(--theme-text-primary)] dark:text-white leading-none"
+              />
+              <span className="font-mono text-[11px] text-[var(--theme-text-muted)]">Eviden {kpis.requiredPhotoCount} Titik</span>
             </div>
           </div>
-          <div className="mt-3 pt-2 border-t border-[#DDE6F0] dark:border-[#35105E] flex items-center justify-between text-xs">
-            <span className="text-[#52647A] dark:text-[#CEC0E8]">Redaman &gt; {kpis.opmThresholdDbm} dBm</span>
-            <span className="font-mono text-[11px] text-[#5145A6] dark:text-[#D8B4FE] font-bold">
-              {kpis.photoOpmValidCount} Valid
+          <div className="mt-3 pt-2 border-t border-[var(--theme-border)] dark:border-[#35105E] flex items-center justify-between text-xs">
+            <span className="text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">Redaman &gt; {kpis.opmThresholdDbm} dBm</span>
+            <span className="font-mono text-[11px] text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-bold">
+              <AnimatedCount value={kpis.photoOpmValidCount} suffix=" Valid" isLoading={isLoading} />
             </span>
           </div>
         </div>
@@ -925,7 +981,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
             </div>
             <div className="mt-2 flex items-baseline gap-2">
               <span className="font-display text-[26px] font-extrabold text-[#9B2C37] dark:text-[#DC4C5A] tabular-nums leading-none">
-                {kpis.criticalBreachCount}{' '}
+                <AnimatedCount value={kpis.criticalBreachCount} isLoading={isLoading} />{' '}
                 <span className="text-base font-bold">WO</span>
               </span>
               <span className="font-mono text-[11px] text-[#D45B66] font-bold">Overdue Risk</span>
@@ -934,7 +990,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           <div className="mt-3 pt-2 border-t border-[#F3C5CA] dark:border-rose-900/50 flex items-center justify-between text-xs relative z-10">
             <span className="text-[#9B2C37] dark:text-[#DC4C5A] font-semibold">Tindakan Cepat</span>
             <span className="px-1.5 py-0.5 rounded bg-[#D45B66] dark:bg-[#DC4C5A] text-white text-[10px] font-bold">
-              {kpis.criticalVendorCount} Vendor
+              <AnimatedCount value={kpis.criticalVendorCount} suffix=" Vendor" isLoading={isLoading} />
             </span>
           </div>
         </div>
@@ -943,23 +999,23 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
       {/* 3. VENDOR SLA LEADERBOARD & EXECUTION SCORECARD */}
       <section className="card-3d-lavender rounded-xl overflow-hidden">
         {/* Section Header */}
-        <div className="px-5 py-3.5 bg-[#EDF3F8] dark:bg-[#160D29] border-b border-[#DDE6F0] dark:border-[#35105E] flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+        <div className="px-5 py-3.5 bg-[var(--theme-bg-secondary)] dark:bg-[#160D29] border-b border-[var(--theme-border)] dark:border-[#35105E] flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-gradient-to-br from-[#6657C8] to-[#5145A6] dark:bg-none dark:bg-[#35105E] text-white shadow-xs shrink-0">
+            <div className="p-2 rounded-lg bg-gradient-to-br from-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:bg-none dark:bg-[#35105E] text-white shadow-xs shrink-0">
               <BarChart3 className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-[#26364A] dark:text-white leading-tight">
+              <h2 className="font-display text-base sm:text-lg font-bold text-[var(--theme-text-primary)] dark:text-white leading-tight">
                 Leaderboard &amp; Matrix Performa {vendorLeaderboard.length} Mitra Kontraktor
               </h2>
-              <p className="text-xs text-[#52647A] dark:text-[#A78BFA]">
+              <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">
                 Peringkat kepatuhan Service Level Agreement (SLA) FTTH harian terhitung otomatis berdasarkan telemetri sistem
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="font-bold text-[#8492A5] uppercase">Legend:</span>
+            <span className="font-bold text-[var(--theme-text-muted)] uppercase">Legend:</span>
             <span className="px-2.5 py-0.5 rounded-full bg-[#E4F5EC] text-[#218A63] dark:bg-[#16A36A]/15 dark:text-[#16A36A] font-mono font-bold">
               ≥{telemetry.config.excellentMin}% EXCELLENT
             </span>
@@ -973,20 +1029,74 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         </div>
 
         {/* High Density Vendor Data Table (Desktop) & Priority Cards (Mobile) */}
-        <ResponsiveDataTable<SlaVendorRow>
-          data={vendorLeaderboard}
-          getRowKey={v => v.contractorId}
-          stickyHeader
-          mobileTitle={v => (
-            <div className="flex items-center gap-2 min-w-0">
-              <span
-                className={`inline-flex items-center justify-center w-6 h-6 rounded-full font-bold font-mono text-[11px] shrink-0 ${getTierStyles(v.slaStatus).rank}`}
-              >
-                #{v.rank}
-              </span>
-              <span className="truncate">{v.contractorName}</span>
-            </div>
-          )}
+        {(() => {
+          const q = vendorSearch.trim().toLowerCase();
+          const filteredVendors = vendorLeaderboard.filter(v => {
+            if (vendorStatusFilter !== 'ALL' && v.slaStatus !== vendorStatusFilter) return false;
+            if (q) {
+              return (
+                String(v.contractorName || '').toLowerCase().includes(q) ||
+                String(v.contractorCode || '').toLowerCase().includes(q) ||
+                String(v.primaryArea || '').toLowerCase().includes(q) ||
+                String(v.leaderName || '').toLowerCase().includes(q)
+              );
+            }
+            return true;
+          });
+          const sortedVendors = sortDataArray(filteredVendors, vendorSort, (v, col) => {
+            switch (col) {
+              case 'rank':
+                return v.rank;
+              case 'contractorName':
+                return v.contractorName || null;
+              case 'slaStatus':
+                return v.slaStatus || null;
+              case 'slaRate':
+                return v.slaRate;
+              case 'volumeWo':
+                return v.volumeWo;
+              case 'onTimeRate':
+                return v.onTimeRate;
+              case 'ftrRate':
+                return v.ftrRate;
+              case 'avgResponseMinutes':
+                return v.avgResponseMinutes;
+              case 'quota':
+                return v.quotaUtilizationRate;
+              default:
+                return null;
+            }
+          });
+          const vendorFilterCount = (vendorSearch.trim() ? 1 : 0) + (vendorStatusFilter !== 'ALL' ? 1 : 0);
+          return (
+            <ResponsiveDataTable<SlaVendorRow>
+              data={sortedVendors}
+              getRowKey={v => v.contractorId}
+              stickyHeader
+              sortKey={vendorSort.column}
+              sortDirection={vendorSort.direction}
+              onSort={col =>
+                setVendorSort(prev => ({
+                  column: prev.column === col && getNextSortDirection(prev.direction) === null ? null : col,
+                  direction: prev.column === col ? getNextSortDirection(prev.direction) : 'asc'
+                }))
+              }
+              activeFilterCount={vendorFilterCount}
+              onResetFilters={() => {
+                setVendorSearch('');
+                setVendorStatusFilter('ALL');
+                setVendorSort({ column: null, direction: null });
+              }}
+              mobileTitle={v => (
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`inline-flex items-center justify-center w-6 h-6 rounded-full font-bold font-mono text-[11px] shrink-0 ${getTierStyles(v.slaStatus).rank}`}
+                  >
+                    #{v.rank}
+                  </span>
+                  <span className="truncate">{v.contractorName}</span>
+                </div>
+              )}
           mobileSubtitle={v => `Area: ${v.primaryArea} • ${v.activeTechniciansCount} Teknisi Aktif`}
           mobileStatus={v => {
             const styles = getTierStyles(v.slaStatus);
@@ -1068,7 +1178,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               <button
                 type="button"
                 onClick={() => openVendorChat(vendor)}
-                className="p-1.5 rounded text-[#8492A5] hover:text-[#26364A] dark:hover:text-white hover:bg-[#EDF3F8] dark:hover:bg-[#35105E] transition-colors cursor-pointer"
+                className="p-1.5 rounded text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] dark:hover:text-white hover:bg-[var(--theme-bg-secondary)] dark:hover:bg-[#35105E] transition-colors cursor-pointer"
                 title="Kontak Koordinator Lapangan"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
@@ -1130,6 +1240,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 align: 'center',
                 priority: 'hidden_mobile',
                 widthClass: 'w-14',
+                sortable: true,
                 render: vendor => (
                   <span
                     className={`inline-flex items-center justify-center w-7 h-7 rounded-full font-bold font-mono ${getTierStyles(vendor.slaStatus).rank}`}
@@ -1142,6 +1253,13 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 key: 'contractorName',
                 label: 'Mitra Kontraktor & Area Kerja',
                 priority: 'hidden_mobile',
+                sortable: true,
+                headerControl: {
+                  kind: 'search',
+                  value: vendorSearch,
+                  onChange: setVendorSearch,
+                  placeholder: 'Cari mitra, kode, area, leader...'
+                },
                 render: vendor => {
                   const styles = getTierStyles(vendor.slaStatus);
                   return (
@@ -1152,11 +1270,11 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                         {vendor.contractorCode.slice(0, 3)}
                       </div>
                       <div className="min-w-0">
-                        <div className="font-bold text-[#26364A] dark:text-white truncate">{vendor.contractorName}</div>
-                        <div className="flex items-center gap-1.5 font-mono text-[11px] text-[#8492A5] mt-0.5">
+                        <div className="font-bold text-[var(--theme-text-primary)] dark:text-white truncate">{vendor.contractorName}</div>
+                        <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--theme-text-muted)] mt-0.5">
                           <span>Area: {vendor.primaryArea}</span>
                           <span>•</span>
-                          <span className="text-[#5145A6] dark:text-[#D8B4FE] font-semibold">
+                          <span className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-semibold">
                             {vendor.activeTechniciansCount} Teknisi Aktif
                           </span>
                         </div>
@@ -1170,6 +1288,20 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 label: 'Status SLA',
                 align: 'center',
                 priority: 'hidden_mobile',
+                sortable: true,
+                headerControl: {
+                  kind: 'select',
+                  value: vendorStatusFilter,
+                  allLabel: 'Semua Tier SLA',
+                  options: [
+                    { value: 'EXCELLENT', label: 'EXCELLENT' },
+                    { value: 'GOOD', label: 'GOOD' },
+                    { value: 'WARNING', label: 'WARNING' },
+                    { value: 'CRITICAL', label: 'CRITICAL' },
+                    { value: 'NO_DATA', label: 'NO DATA' }
+                  ],
+                  onChange: setVendorStatusFilter
+                },
                 render: vendor => (
                   <span
                     className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider inline-block ${getTierStyles(vendor.slaStatus).badge}`}
@@ -1183,6 +1315,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 label: 'SLA Achievement',
                 priority: 'primary',
                 widthClass: 'w-56',
+                sortable: true,
                 render: vendor => {
                   const styles = getTierStyles(vendor.slaStatus);
                   const slaWidth = vendor.slaRate !== null ? Math.min(100, Math.max(0, vendor.slaRate)) : 0;
@@ -1195,10 +1328,10 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                         {vendor.targetGap !== null && vendor.targetGap < 0 ? (
                           <span className="text-[#D45B66] font-semibold">{vendor.targetGap.toFixed(1)}%</span>
                         ) : (
-                          <span className="text-[#8492A5]">Target: {telemetry.config.globalSlaTarget.toFixed(1)}%</span>
+                          <span className="text-[var(--theme-text-muted)]">Target: {telemetry.config.globalSlaTarget.toFixed(1)}%</span>
                         )}
                       </div>
-                      <div className="w-full bg-[#EDF3F8] dark:bg-[#140827] rounded-full h-2 overflow-hidden">
+                      <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#140827] rounded-full h-2 overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-500 ${styles.bar}`}
                           style={{ width: `${slaWidth}%` }}
@@ -1214,8 +1347,9 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 align: 'center',
                 numeric: true,
                 priority: 'primary',
+                sortable: true,
                 render: vendor => (
-                  <span className="font-mono font-semibold text-[#26364A] dark:text-white">{vendor.volumeWo} WO</span>
+                  <span className="font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white">{vendor.volumeWo} WO</span>
                 )
               },
               {
@@ -1224,6 +1358,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 align: 'center',
                 numeric: true,
                 priority: 'secondary',
+                sortable: true,
                 render: vendor => (
                   <span className={`font-mono font-bold ${getTierStyles(vendor.slaStatus).text}`}>
                     {vendor.onTimeRate !== null ? `${vendor.onTimeRate.toFixed(1)}%` : '-'}
@@ -1236,8 +1371,9 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 align: 'center',
                 numeric: true,
                 priority: 'secondary',
+                sortable: true,
                 render: vendor => (
-                  <span className="font-mono font-semibold text-[#26364A] dark:text-white">
+                  <span className="font-mono font-semibold text-[var(--theme-text-primary)] dark:text-white">
                     {vendor.ftrRate !== null ? `${vendor.ftrRate.toFixed(1)}%` : '-'}
                   </span>
                 )
@@ -1248,13 +1384,14 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 align: 'center',
                 numeric: true,
                 priority: 'secondary',
+                sortable: true,
                 render: vendor => (
                   <span
                     className={
                       vendor.avgResponseMinutes !== null &&
                       vendor.avgResponseMinutes > telemetry.config.maxDispatchResponseMinutes
                         ? 'text-[#D45B66] font-bold'
-                        : 'text-[#52647A] dark:text-slate-300'
+                        : 'text-[var(--theme-text-secondary)] dark:text-slate-300'
                     }
                   >
                     {vendor.avgResponseMinutes !== null ? `<${vendor.avgResponseMinutes} mnt` : '-'}
@@ -1267,25 +1404,28 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                 align: 'center',
                 numeric: true,
                 priority: 'secondary',
+                sortable: true,
                 render: vendor =>
                   vendor.quotaTotal > 0 ? (
                     <div>
-                      <div className="font-mono text-[#26364A] dark:text-white font-semibold">
+                      <div className="font-mono text-[var(--theme-text-primary)] dark:text-white font-semibold">
                         {vendor.quotaUtilizationRate?.toFixed(1)}%
                       </div>
-                      <div className="text-[10px] text-[#8492A5] font-mono">
+                      <div className="text-[10px] text-[var(--theme-text-muted)] font-mono">
                         {vendor.quotaUsed}/{vendor.quotaTotal} Slot
                       </div>
                     </div>
                   ) : (
-                    <span className="text-[11px] text-[#8492A5]">0 Teknisi</span>
+                    <span className="text-[11px] text-[var(--theme-text-muted)]">0 Teknisi</span>
                   )
               }
             ] as ResponsiveColumn<SlaVendorRow>[]
           }
         />
+          );
+        })()}
 
-        <div className="px-4 py-2.5 bg-white/85 dark:bg-[#1E1238] border-t border-[#DDE6F0] dark:border-[#35105E] flex flex-col sm:flex-row items-center justify-between text-[#52647A] dark:text-[#A78BFA] text-xs gap-2">
+        <div className="px-4 py-2.5 bg-white/85 dark:bg-[#1E1238] border-t border-[var(--theme-border)] dark:border-[#35105E] flex flex-col sm:flex-row items-center justify-between text-[var(--theme-text-secondary)] dark:text-[#A78BFA] text-xs gap-2">
           <span>
             Menampilkan {vendorLeaderboard.length} dari {activeVendorCount} Vendor Resmi Terdaftar di MoraJaws FTTH Core.
           </span>
@@ -1301,23 +1441,23 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           <div className="card-3d-lavender rounded-xl p-4 sm:p-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
               <div>
-                <h3 className="font-display text-base sm:text-lg font-bold text-[#26364A] dark:text-white">
+                <h3 className="font-display text-base sm:text-lg font-bold text-[var(--theme-text-primary)] dark:text-white">
                   Tren Performa SLA per Slot Jam Kerja
                 </h3>
-                <p className="text-xs text-[#52647A] dark:text-[#A78BFA]">
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">
                   Distribusi kepatuhan SLA dispatch pada 4 slot appointment (WIB)
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="inline-block w-3 h-3 rounded-full bg-[#6657C8] dark:bg-[#7135B5]" />
-                <span className="font-mono text-xs text-[#52647A] dark:text-[#CEC0E8]">
+                <span className="inline-block w-3 h-3 rounded-full bg-[var(--theme-primary)] dark:bg-[#7135B5]" />
+                <span className="font-mono text-xs text-[var(--theme-text-secondary)] dark:text-[#CEC0E8]">
                   Target ({telemetry.config.globalSlaTarget.toFixed(1)}%)
                 </span>
               </div>
             </div>
 
             {/* Inline Bar Visualization (Responsive SVG inside Tinted Card) */}
-            <div className="w-full bg-[#EDF3F8] dark:bg-[#140827] p-2.5 sm:p-4 rounded-lg border border-[#DDE6F0] dark:border-[#35105E]">
+            <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#140827] p-2.5 sm:p-4 rounded-lg border border-[var(--theme-border)] dark:border-[#35105E]">
               <svg
                 viewBox="0 0 540 165"
                 className="w-full h-auto max-h-52 select-none"
@@ -1338,7 +1478,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                       y1={tick.y}
                       y2={tick.y}
                       stroke="currentColor"
-                      className="text-[#DDE6F0] dark:text-[#35105E]"
+                      className="text-[var(--theme-border)] dark:text-[#35105E]"
                       strokeDasharray={tick.dashed ? '3 3' : undefined}
                     />
                     <text x="15" y={tick.y + 4} fill="#8492A5" className="text-[10px] font-mono">
@@ -1357,7 +1497,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                       x2="520"
                       y1={targetY}
                       y2={targetY}
-                      stroke="#6657C8"
+                      stroke="var(--theme-primary)"
                       strokeDasharray="4 2"
                       strokeWidth="1.5"
                     />
@@ -1384,8 +1524,8 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                       fill = '#218A63';
                       labelColor = '#218A63';
                     } else if (rate >= telemetry.config.goodMin) {
-                      fill = '#6657C8';
-                      labelColor = '#6657C8';
+                      fill = 'var(--theme-primary)';
+                      labelColor = 'var(--theme-primary)';
                     } else if (rate >= telemetry.config.warningMin) {
                       fill = '#C88735';
                       labelColor = '#9D661F';
@@ -1419,7 +1559,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                         x={colCenterX}
                         y="145"
                         textAnchor="middle"
-                        className="fill-[#26364A] dark:fill-white text-[11px] font-semibold"
+                        className="fill-[var(--theme-text-primary)] dark:fill-white text-[11px] font-semibold"
                       >
                         {slot.shortLabel}
                       </text>
@@ -1447,17 +1587,17 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                     ? 'text-[#C88735]'
                     : insight.tone === 'success'
                     ? 'text-[#218A63]'
-                    : 'text-[#5145A6]';
+                    : 'text-[var(--theme-primary-deep)]';
 
                 return (
                   <div
                     key={insight.id}
-                    className="p-2.5 rounded-lg bg-[#F8FAFD] dark:bg-[#160D29] border border-[#DDE6F0] dark:border-[#35105E] flex items-start gap-2"
+                    className="p-2.5 rounded-lg bg-[var(--theme-surface-soft)] dark:bg-[#160D29] border border-[var(--theme-border)] dark:border-[#35105E] flex items-start gap-2"
                   >
                     <ToneIcon className={`w-4 h-4 shrink-0 mt-0.5 ${iconColor}`} />
                     <div>
-                      <span className="font-bold text-[#26364A] dark:text-white block">{insight.title}</span>
-                      <span className="text-[#52647A] dark:text-slate-300 text-[11px] leading-tight block mt-0.5">
+                      <span className="font-bold text-[var(--theme-text-primary)] dark:text-white block">{insight.title}</span>
+                      <span className="text-[var(--theme-text-secondary)] dark:text-slate-300 text-[11px] leading-tight block mt-0.5">
                         {insight.description}
                       </span>
                     </div>
@@ -1471,14 +1611,14 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
           <div className="card-3d-lavender rounded-xl p-4 sm:p-5">
             <div className="flex items-start justify-between gap-3 mb-3.5">
               <div>
-                <h3 className="font-display text-base sm:text-lg font-bold text-[#26364A] dark:text-white">
+                <h3 className="font-display text-base sm:text-lg font-bold text-[var(--theme-text-primary)] dark:text-white">
                   Matriks Kepatuhan 4 Parameter Operasional
                 </h3>
-                <p className="text-xs text-[#52647A] dark:text-[#A78BFA]">
+                <p className="text-xs text-[var(--theme-text-secondary)] dark:text-[#A78BFA]">
                   Standard Operational Procedure (SOP) pengerjaan teknisi di lapangan
                 </p>
               </div>
-              <span className="text-[11px] font-bold text-[#5145A6] dark:text-[#D8B4FE] px-2 py-0.5 rounded bg-[#EAE8FF] dark:bg-[#35105E] shrink-0">
+              <span className="text-[11px] font-bold text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] px-2 py-0.5 rounded bg-[var(--theme-primary-soft)] dark:bg-[#35105E] shrink-0">
                 Audit Otomatis
               </span>
             </div>
@@ -1495,7 +1635,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                     ? 'bg-[#C88735] dark:bg-[#E59A27]'
                     : item.statusTone === 'rose'
                     ? 'bg-[#D45B66] dark:bg-[#DC4C5A]'
-                    : 'bg-[#6657C8] dark:bg-[#7135B5]';
+                    : 'bg-[var(--theme-primary)] dark:bg-[#7135B5]';
                 const pctClass =
                   item.statusTone === 'emerald'
                     ? 'text-[#218A63] dark:text-[#16A36A]'
@@ -1503,13 +1643,13 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                     ? 'text-[#9D661F] dark:text-[#E59A27]'
                     : item.statusTone === 'rose'
                     ? 'text-[#9B2C37] dark:text-[#DC4C5A]'
-                    : 'text-[#5145A6] dark:text-[#D8B4FE]';
-                const iconClass = item.statusTone === 'amber' ? 'text-[#C88735]' : 'text-[#5145A6] dark:text-[#D8B4FE]';
+                    : 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]';
+                const iconClass = item.statusTone === 'amber' ? 'text-[#C88735]' : 'text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]';
 
                 return (
                   <div key={item.id}>
                     <div className="flex items-center justify-between text-xs mb-1 gap-2">
-                      <span className="font-semibold text-[#26364A] dark:text-white flex items-center gap-1.5 min-w-0">
+                      <span className="font-semibold text-[var(--theme-text-primary)] dark:text-white flex items-center gap-1.5 min-w-0">
                         <Icon className={`w-4 h-4 shrink-0 ${iconClass}`} />
                         <span className="truncate">{item.title}</span>
                       </span>
@@ -1517,7 +1657,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                         {pct !== null ? `${pct.toFixed(1)}% Terpenuhi` : 'Belum ada sampel'}
                       </span>
                     </div>
-                    <div className="w-full bg-[#EDF3F8] dark:bg-[#140827] rounded-full h-2 overflow-hidden">
+                    <div className="w-full bg-[var(--theme-bg-secondary)] dark:bg-[#140827] rounded-full h-2 overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${barClass}`}
                         style={{ width: `${barWidth}%` }}
@@ -1534,14 +1674,14 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         <div className={isCompactUI ? 'space-y-4' : 'lg:col-span-5 space-y-4'}>
           {/* Critical SLA Breach Warning Feed (<15 Mins) */}
           <div className="card-3d-lavender rounded-xl border border-[#F3C5CA] dark:border-[#DC4C5A]/30 shadow-md p-4 sm:p-5 relative overflow-hidden">
-            <div className="flex items-center justify-between pb-3 border-b border-[#DDE6F0] dark:border-[#35105E] gap-2">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--theme-border)] dark:border-[#35105E] gap-2">
               <div className="flex items-center gap-2">
                 <AlertOctagon className="w-5 h-5 text-[#D45B66] animate-pulse shrink-0" />
                 <div>
                   <h3 className="font-display text-base sm:text-lg font-bold text-[#9B2C37] dark:text-[#DC4C5A] leading-none">
                     Antrean Berisiko Breach SLA
                   </h3>
-                  <span className="text-[11px] font-bold text-[#8492A5] uppercase tracking-wide">
+                  <span className="text-[11px] font-bold text-[var(--theme-text-muted)] uppercase tracking-wide">
                     Peringatan Kritis &lt;{telemetry.config.criticalRemainingMinutes} Menit Tersisa
                   </span>
                 </div>
@@ -1555,10 +1695,10 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
               {breachQueue.length === 0 ? (
                 <div className="py-10 text-center space-y-2">
                   <CheckCircle2 className="w-8 h-8 text-[#218A63] dark:text-[#16A36A] mx-auto opacity-80" />
-                  <p className="text-xs font-bold text-[#26364A] dark:text-white">
+                  <p className="text-xs font-bold text-[var(--theme-text-primary)] dark:text-white">
                     Tidak Ada Antrean Berisiko Breach SLA
                   </p>
-                  <p className="text-[11px] text-[#52647A] dark:text-slate-300 max-w-xs mx-auto">
+                  <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 max-w-xs mx-auto">
                     Seluruh Work Order aktif masih memiliki buffer waktu ≥ {telemetry.config.criticalRemainingMinutes} menit pada periode ini.
                   </p>
                 </div>
@@ -1582,7 +1722,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                         <button
                           type="button"
                           onClick={() => openBreachTicket(breach, 'overview')}
-                          className="font-mono text-xs font-bold text-[#26364A] dark:text-white hover:text-[#5145A6] hover:underline text-left cursor-pointer"
+                          className="font-mono text-xs font-bold text-[var(--theme-text-primary)] dark:text-white hover:text-[var(--theme-primary-deep)] hover:underline text-left cursor-pointer"
                         >
                           {breach.woNumber}
                         </button>
@@ -1596,11 +1736,11 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                         </span>
                       </div>
 
-                      <div className="text-xs text-[#26364A] dark:text-white">
+                      <div className="text-xs text-[var(--theme-text-primary)] dark:text-white">
                         <div className="font-semibold">
                           {breach.customerName} • {breach.address}
                         </div>
-                        <div className="text-[11px] text-[#52647A] dark:text-slate-300 mt-0.5">
+                        <div className="text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 mt-0.5">
                           Mitra:{' '}
                           <strong className={isUrgent ? 'text-[#9B2C37] dark:text-[#DC4C5A]' : 'text-[#9D661F] dark:text-[#E59A27]'}>{breach.contractorName}</strong> • Teknisi:{' '}
                           {breach.installerName}
@@ -1646,7 +1786,7 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
                               href={`tel:${breach.leaderPhone}`}
                               className="btn-3d-ceramic px-2 py-1 rounded text-[11px] font-bold inline-flex items-center gap-1"
                             >
-                              <PhoneCall className="w-3 h-3 text-[#5145A6] dark:text-[#D8B4FE]" />
+                              <PhoneCall className="w-3 h-3 text-[var(--theme-primary-deep)] dark:text-[#D8B4FE]" />
                               Call Korlap
                             </a>
                           ) : (
@@ -1669,35 +1809,18 @@ export const SlaTelemetryDashboardView: React.FC<SlaTelemetryDashboardViewProps>
         </div>
       </section>
 
-      {/* 5. LIVE TELEMETRY LOG FOOTER BAR */}
+      {/* 5. SLA TELEMETRY FOOTER BAR */}
       <footer
-        className={`card-3d-lavender rounded-xl p-3.5 flex flex-col gap-2 text-[#52647A] dark:text-[#A78BFA] text-xs ${
+        className={`card-3d-lavender rounded-xl p-3.5 flex flex-col gap-2 text-[var(--theme-text-secondary)] dark:text-[#A78BFA] text-xs ${
           isCompactUI ? 'items-start' : 'md:flex-row items-center justify-between'
         }`}
       >
-        <div className="flex items-center gap-2">
-          <span
-            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-              sseConnected && databaseStatus === 'connected' ? 'bg-[#218A63] dark:bg-[#16A36A]' : 'bg-[#C88735]'
-            }`}
-          />
-          {sseConnected && databaseStatus === 'connected' ? (
-            <Wifi className="w-3.5 h-3.5 text-[#218A63] dark:text-[#16A36A] shrink-0" />
-          ) : (
-            <WifiOff className="w-3.5 h-3.5 text-[#C88735] shrink-0" />
-          )}
-          <span>
-            Realtime Stream: <strong className="text-[#26364A] dark:text-white font-mono">/api/supabase/realtime/stream</strong>{' '}
-            {autoSync ? 'terhubung (Event-Driven + 30s Sync).' : 'mode sinkronisasi manual.'}
-          </span>
-        </div>
-
         <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
           <span>Source: {telemetry.databaseSource === 'supabase' ? 'Supabase PostgreSQL' : 'Local Dev Store'}</span>
           <span>•</span>
           <span>Tanggal Ops: {telemetry.operationalDateWIB}</span>
           <span>•</span>
-          <span className="text-[#5145A6] dark:text-[#D8B4FE] font-bold">MoraJaws Core Enterprise</span>
+          <span className="text-[var(--theme-primary-deep)] dark:text-[#D8B4FE] font-bold">MoraJaws Core Enterprise</span>
         </div>
       </footer>
 

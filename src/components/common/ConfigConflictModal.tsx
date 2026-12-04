@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, RefreshCw, UploadCloud, X } from 'lucide-react';
 import { GlobalConfigConflictDetails } from '../../services/globalConfigService';
+import { useModalLayer } from '../../hooks/useModalLayer';
 
 interface ConfigConflictModalProps {
   conflict: GlobalConfigConflictDetails | null;
@@ -19,14 +21,29 @@ export const ConfigConflictModal: React.FC<ConfigConflictModalProps> = ({
   onForceOverwrite,
   onClose
 }) => {
+  const isOpen = Boolean(conflict);
+  const layerZ = useModalLayer(isOpen, { tier: 'confirm' });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isResolving) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, isResolving, onClose]);
+
   if (!conflict) return null;
 
   const formattedTime = conflict.updatedAt
     ? new Date(conflict.updatedAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
     : 'Baru saja';
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-[#26364A]/35 dark:bg-slate-950/60 p-0 sm:p-4 backdrop-blur-sm">
+  const content = (
+    <div
+      style={{ zIndex: layerZ }}
+      className="fixed inset-0 flex items-end sm:items-center justify-center bg-[var(--theme-text-primary)]/35 dark:bg-slate-950/60 p-0 sm:p-4 backdrop-blur-sm"
+    >
       <div
         role="dialog"
         aria-modal="true"
@@ -39,11 +56,11 @@ export const ConfigConflictModal: React.FC<ConfigConflictModalProps> = ({
               <AlertTriangle className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h3 id="conflict-modal-title" className="text-base font-bold text-[#26364A] dark:text-white">
+              <h3 id="conflict-modal-title" className="text-base font-bold text-[var(--theme-text-primary)] dark:text-white">
                 Konflik Perubahan Konfigurasi Terdeteksi
               </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[#52647A] dark:text-slate-300">
-                Konfigurasi <span className="font-mono font-semibold text-[#26364A] dark:text-slate-100">{pendingLabel || conflict.key}</span> telah
+              <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-secondary)] dark:text-slate-300">
+                Konfigurasi <span className="font-mono font-semibold text-[var(--theme-text-primary)] dark:text-slate-100">{pendingLabel || conflict.key}</span> telah
                 diperbarui oleh Super Admin lain saat Anda mengedit. Penyimpanan dibatalkan demi mencegah kehilangan data.
               </p>
             </div>
@@ -52,7 +69,7 @@ export const ConfigConflictModal: React.FC<ConfigConflictModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={isResolving}
-            className="rounded-lg w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[#8492A5] hover:bg-[#EDF3F8] hover:text-[#26364A] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer shrink-0"
+            className="rounded-lg w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 flex items-center justify-center text-[var(--theme-text-muted)] hover:bg-[var(--theme-bg-secondary)] hover:text-[var(--theme-text-primary)] dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer shrink-0"
             aria-label="Tutup dialog konflik"
           >
             <X className="h-4 w-4" />
@@ -60,29 +77,29 @@ export const ConfigConflictModal: React.FC<ConfigConflictModalProps> = ({
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6 py-2">
-          <div className="rounded-xl border border-[#DDE6F0] bg-[#F8FAFD] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
+          <div className="rounded-xl border border-[var(--theme-border)] bg-[var(--theme-surface-soft)] p-3.5 text-xs dark:border-slate-800 dark:bg-slate-950/60">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <span className="block text-[11px] text-[#8492A5] dark:text-slate-400">Versi Draft Anda</span>
-                <span className="font-mono font-bold tabular-nums text-[#26364A] dark:text-slate-200">
+                <span className="block text-[11px] text-[var(--theme-text-muted)] dark:text-slate-400">Versi Draft Anda</span>
+                <span className="font-mono font-bold tabular-nums text-[var(--theme-text-primary)] dark:text-slate-200">
                   v{conflict.expectedVersion}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px] text-[#8492A5] dark:text-slate-400">Versi Aktif di Database</span>
+                <span className="block text-[11px] text-[var(--theme-text-muted)] dark:text-slate-400">Versi Aktif di Database</span>
                 <span className="font-mono font-bold tabular-nums text-[#C88735] dark:text-amber-400">
                   v{conflict.currentVersion}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px] text-[#8492A5] dark:text-slate-400">Diubah Oleh</span>
-                <span className="font-medium text-[#26364A] dark:text-slate-200">
+                <span className="block text-[11px] text-[var(--theme-text-muted)] dark:text-slate-400">Diubah Oleh</span>
+                <span className="font-medium text-[var(--theme-text-primary)] dark:text-slate-200">
                   {conflict.updatedBy || 'Super Admin lain'}
                 </span>
               </div>
               <div>
-                <span className="block text-[11px] text-[#8492A5] dark:text-slate-400">Waktu Perubahan</span>
-                <span className="font-mono tabular-nums text-[#26364A] dark:text-slate-200">
+                <span className="block text-[11px] text-[var(--theme-text-muted)] dark:text-slate-400">Waktu Perubahan</span>
+                <span className="font-mono tabular-nums text-[var(--theme-text-primary)] dark:text-slate-200">
                   {formattedTime}
                 </span>
               </div>
@@ -113,4 +130,6 @@ export const ConfigConflictModal: React.FC<ConfigConflictModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };

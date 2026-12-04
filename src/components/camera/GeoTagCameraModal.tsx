@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   X,
@@ -10,8 +10,7 @@ import {
   Satellite,
   SwitchCamera,
   ShieldAlert,
-  Clock,
-  Upload
+  Clock
 } from 'lucide-react';
 import {
   GpsPositionSnapshot,
@@ -19,12 +18,16 @@ import {
   acquireCurrentDeviceGps,
   applyGeoTagWatermarkToCanvas,
   buildGpsSnapshotFromCoords,
+  buildWatermarkLines,
   queryLocationPermissionStatus
 } from '../../services/geolocationService.ts';
 import { formatCoordinates, isValidCoordinatePair } from '../../services/mapsService.ts';
+import { resolveAreaFromCoordinates } from '../../services/reverseGeocodeService.ts';
 import { GeoLocationMiniMap } from '../maps/GeoLocationMiniMap.tsx';
 import { TechnicalPhotoSlotKey } from '../../types/index.ts';
 import { formatJakartaTimeOnly } from '../../services/workSessionService.ts';
+import { useModalLayer } from '../../hooks/useModalLayer';
+import { drawVideoWysiwygFrame } from '../../utils/cameraCrop.ts';
 
 export interface CapturedPhotoPayload {
   slotKey: TechnicalPhotoSlotKey;
@@ -48,6 +51,7 @@ interface GeoTagCameraModalProps {
   woNumber: string;
   technicianName: string;
   customerName?: string;
+  customerId?: string;
   onConfirmPhoto: (payload: CapturedPhotoPayload) => Promise<void> | void;
 }
 
@@ -60,12 +64,13 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
   woNumber,
   technicianName,
   customerName,
+  customerId,
   onConfirmPhoto
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const watchIdRef = useRef<number | null>(null);
-  const fallbackInputRef = useRef<HTMLInputElement | null>(null);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraState, setCameraState] = useState<'initializing' | 'ready' | 'error'>('initializing');
@@ -76,11 +81,17 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
   const [gpsErrorMsg, setGpsErrorMsg] = useState<string>('');
   const [isRefreshingGps, setIsRefreshingGps] = useState(false);
 
+  const [areaInfo, setAreaInfo] = useState<{ kecamatan: string; daerah: string }>({
+    kecamatan: '-',
+    daerah: '-'
+  });
+  const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
+
   const [rawCapturedCanvasData, setRawCapturedCanvasData] = useState<{
     cleanDataUrl: string;
     watermarkedDataUrl: string;
     capturedAtIso: string;
-    captureMethod: 'camera' | 'gallery';
+    captureMethod: 'camera';
     gpsAtCapture: GpsPositionSnapshot | null;
     fileSizeBytes: number;
     fileName: string;
@@ -88,6 +99,22 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
 
   const [includeWatermark, setIncludeWatermark] = useState(true);
   const [isConfirming, setIsConfirming] = useState(false);
+  const cameraZ = useModalLayer(isOpen, {
+    tier: 'nested',
+    hidesBottomNav: true,
+    lockScroll: true
+  });
+
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isConfirming) {
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleEsc);
+    return () => document.removeEventListener('keydown', handleEsc);
+  }, [isOpen, isConfirming, onClose]);
 
   const stopCameraStream = useCallback(() => {
     if (streamRef.current) {
@@ -142,7 +169,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     } catch (err: any) {
       let msg = 'Kamera perangkat tidak dapat dibuka.';
       if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
-        msg = 'Izin kamera ditolak oleh pengguna atau browser. Berikan izin kamera agar dokumentasi lapangan dapat diambil.';
+        msg = 'Izin kamera ditolak oleh pengguna atau browser. Berikan izin kamera agar dokumentasi lapangan dapat diambil langsung.';
       } else if (err?.name === 'NotFoundError' || err?.name === 'DevicesNotFoundError') {
         msg = 'Tidak ada perangkat kamera yang terdeteksi pada perangkat ini.';
       } else if (err?.name === 'NotReadableError' || err?.name === 'TrackStartError') {
@@ -216,6 +243,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
       stopCameraStream();
       stopGpsWatch();
       setRawCapturedCanvasData(null);
+      setAreaInfo({ kecamatan: '-', daerah: '-' });
       return;
     }
 
@@ -223,11 +251,34 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     startCamera(facingMode);
     startGpsTracking();
 
+    const timer = window.setInterval(() => {
+      setNowIso(new Date().toISOString());
+    }, 1000);
+
     return () => {
+      window.clearInterval(timer);
       stopCameraStream();
       stopGpsWatch();
     };
   }, [isOpen]);
+
+  // Trigger reverse geocoding ONLY when GPS coordinates lock or move >= 50m (never blocking shutter)
+  useEffect(() => {
+    if (!isOpen || !gpsSnapshot || !isValidCoordinatePair(gpsSnapshot.latitude, gpsSnapshot.longitude)) {
+      return;
+    }
+    let cancelled = false;
+    resolveAreaFromCoordinates(gpsSnapshot.latitude, gpsSnapshot.longitude).then(res => {
+      if (cancelled) return;
+      setAreaInfo({
+        kecamatan: res.kecamatan || '-',
+        daerah: res.daerah || '-'
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, gpsSnapshot?.latitude, gpsSnapshot?.longitude]);
 
   const handleToggleCamera = () => {
     const next = facingMode === 'environment' ? 'user' : 'environment';
@@ -250,65 +301,10 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     setIsRefreshingGps(false);
   };
 
-  const renderPreviewPairFromImageSource = (
-    drawSource: CanvasImageSource,
-    srcW: number,
-    srcH: number,
-    captureMethod: 'camera' | 'gallery',
-    gpsAtCapture: GpsPositionSnapshot | null
-  ) => {
-    const maxDim = 1440;
-    const scale = Math.min(1, maxDim / Math.max(srcW, srcH, 1));
-    const w = Math.max(1, Math.round(srcW * scale));
-    const h = Math.max(1, Math.round(srcH * scale));
-    const capturedAtIso = new Date().toISOString();
-
-    const cleanCanvas = document.createElement('canvas');
-    cleanCanvas.width = w;
-    cleanCanvas.height = h;
-    const cleanCtx = cleanCanvas.getContext('2d');
-    if (cleanCtx) {
-      cleanCtx.drawImage(drawSource, 0, 0, w, h);
-    }
-    const cleanDataUrl = cleanCanvas.toDataURL('image/jpeg', 0.82);
-
-    const wmCanvas = document.createElement('canvas');
-    wmCanvas.width = w;
-    wmCanvas.height = h;
-    const wmCtx = wmCanvas.getContext('2d');
-    if (wmCtx) {
-      wmCtx.drawImage(drawSource, 0, 0, w, h);
-      applyGeoTagWatermarkToCanvas(wmCanvas, {
-        woNumber,
-        slotTitle,
-        technicianName,
-        customerName,
-        capturedAtIso,
-        latitude: gpsAtCapture?.latitude,
-        longitude: gpsAtCapture?.longitude,
-        accuracyMeters: gpsAtCapture?.accuracyMeters,
-        geotagStatus: gpsAtCapture?.geotagStatus
-      });
-    }
-    const watermarkedDataUrl = wmCanvas.toDataURL('image/jpeg', 0.84);
-    const approxBytes = Math.round(((watermarkedDataUrl.split(',')[1] || '').length * 3) / 4);
-
-    setRawCapturedCanvasData({
-      cleanDataUrl,
-      watermarkedDataUrl,
-      capturedAtIso,
-      captureMethod,
-      gpsAtCapture,
-      fileSizeBytes: approxBytes,
-      fileName: `${woNumber}_${slotKey}_${Date.now()}.jpg`
-    });
-  };
-
   const handleTakePhoto = async () => {
     const video = videoRef.current;
-    if (!video || video.readyState < 2) return;
+    if (!video || video.readyState < 2 || video.videoWidth <= 0) return;
 
-    // Grab the freshest GPS snapshot right at shutter press if not already locked
     let activeGps = gpsSnapshot;
     if (!activeGps) {
       const quickGps = await acquireCurrentDeviceGps({ timeoutMs: 3500, maximumAgeMs: 5000 });
@@ -319,43 +315,53 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
       }
     }
 
-    const srcW = video.videoWidth || 1280;
-    const srcH = video.videoHeight || 720;
-    renderPreviewPairFromImageSource(video, srcW, srcH, 'camera', activeGps);
-    stopCameraStream();
-  };
+    const frame = drawVideoWysiwygFrame({
+      video,
+      viewportEl: viewportRef.current,
+      digitalZoomScale: 1,
+      mirrorHorizontal: facingMode === 'user',
+      maxEdge: 1600
+    });
+    if (!frame) return;
 
-  const handleFallbackCaptureFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !file.type.startsWith('image/')) return;
+    const capturedAtIso = new Date().toISOString();
+    const cleanDataUrl = frame.canvas.toDataURL('image/jpeg', 0.85);
 
-    let activeGps = gpsSnapshot;
-    if (!activeGps) {
-      const quickGps = await acquireCurrentDeviceGps({ timeoutMs: 4000, maximumAgeMs: 5000 });
-      if (quickGps.snapshot) {
-        activeGps = quickGps.snapshot;
-        setGpsSnapshot(quickGps.snapshot);
-        setGpsState(quickGps.snapshot.signalIndicator);
-      }
+    const wmCanvas = document.createElement('canvas');
+    wmCanvas.width = frame.width;
+    wmCanvas.height = frame.height;
+    const wmCtx = wmCanvas.getContext('2d');
+    if (wmCtx) {
+      wmCtx.drawImage(frame.canvas, 0, 0);
+      applyGeoTagWatermarkToCanvas(wmCanvas, {
+        woNumber,
+        slotTitle,
+        technicianName,
+        customerName,
+        customerId,
+        kecamatan: areaInfo.kecamatan,
+        daerah: areaInfo.daerah,
+        capturedAtIso,
+        latitude: activeGps?.latitude,
+        longitude: activeGps?.longitude,
+        accuracyMeters: activeGps?.accuracyMeters,
+        geotagStatus: activeGps?.geotagStatus
+      });
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        renderPreviewPairFromImageSource(
-          img,
-          img.naturalWidth || img.width,
-          img.naturalHeight || img.height,
-          'camera',
-          activeGps
-        );
-        stopCameraStream();
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+    const watermarkedDataUrl = wmCanvas.toDataURL('image/jpeg', 0.86);
+    const approxBytes = Math.round(((watermarkedDataUrl.split(',')[1] || '').length * 3) / 4);
+
+    setRawCapturedCanvasData({
+      cleanDataUrl,
+      watermarkedDataUrl,
+      capturedAtIso,
+      captureMethod: 'camera',
+      gpsAtCapture: activeGps,
+      fileSizeBytes: approxBytes,
+      fileName: `${woNumber}_${slotKey}_${Date.now()}.jpg`
+    });
+    stopCameraStream();
   };
 
   const handleRetake = () => {
@@ -382,7 +388,7 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
         fileSizeBytes: approxBytes,
         mimeType: 'image/jpeg',
         capturedAtIso: rawCapturedCanvasData.capturedAtIso,
-        captureMethod: rawCapturedCanvasData.captureMethod,
+        captureMethod: 'camera',
         gps: rawCapturedCanvasData.gpsAtCapture,
         clientCaptureId: `cap_${woNumber}_${slotKey}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
       });
@@ -392,42 +398,73 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     }
   };
 
-  if (!isOpen) return null;
-
-  const isAutoLocationSlot = slotKey === 'customer_house' || slotKey === 'fat_attenuation';
   const activeGpsForBanner = rawCapturedCanvasData ? rawCapturedCanvasData.gpsAtCapture : gpsSnapshot;
   const hasValidGps = Boolean(
     activeGpsForBanner && isValidCoordinatePair(activeGpsForBanner.latitude, activeGpsForBanner.longitude)
   );
 
+  const liveWatermarkLines = useMemo(
+    () =>
+      buildWatermarkLines({
+        woNumber,
+        slotTitle,
+        technicianName,
+        customerName,
+        customerId,
+        kecamatan: areaInfo.kecamatan,
+        daerah: areaInfo.daerah,
+        capturedAtIso: rawCapturedCanvasData?.capturedAtIso || nowIso,
+        latitude: activeGpsForBanner?.latitude,
+        longitude: activeGpsForBanner?.longitude,
+        accuracyMeters: activeGpsForBanner?.accuracyMeters,
+        geotagStatus: activeGpsForBanner?.geotagStatus
+      }),
+    [
+      woNumber,
+      slotTitle,
+      technicianName,
+      customerName,
+      customerId,
+      areaInfo.kecamatan,
+      areaInfo.daerah,
+      rawCapturedCanvasData?.capturedAtIso,
+      nowIso,
+      activeGpsForBanner
+    ]
+  );
+
+  if (!isOpen) return null;
+
+  const isAutoLocationSlot = slotKey === 'customer_house' || slotKey === 'fat_attenuation';
+
   const gpsBadgeConfig = (() => {
     if (gpsState === 'GPS_ACQUIRED' && activeGpsForBanner) {
       return {
-        cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40',
-        label: `GPS Acquired (±${Math.round(activeGpsForBanner.accuracyMeters)}m)`
+        cls: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35',
+        label: `GPS Locked (±${Math.round(activeGpsForBanner.accuracyMeters)}m)`
       };
     }
     if (gpsState === 'GPS_WEAK_SIGNAL' && activeGpsForBanner) {
       return {
-        cls: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
-        label: `GPS Weak Signal (±${Math.round(activeGpsForBanner.accuracyMeters)}m)`
+        cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/40',
+        label: `GPS Weak (±${Math.round(activeGpsForBanner.accuracyMeters)}m)`
       };
     }
     if (gpsState === 'PERMISSION_DENIED') {
       return {
-        cls: 'bg-rose-500/25 text-rose-200 border-rose-400/50',
+        cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-200 border-rose-500/40',
         label: 'Location Permission Denied'
       };
     }
     if (gpsState === 'GPS_UNAVAILABLE') {
       return {
-        cls: 'bg-rose-500/25 text-rose-200 border-rose-400/50',
+        cls: 'bg-rose-500/15 text-rose-700 dark:text-rose-200 border-rose-500/40',
         label: 'GPS Unavailable'
       };
     }
     return {
-      cls: 'bg-blue-500/20 text-blue-200 border-blue-400/40',
-      label: 'Waiting for GPS...'
+      cls: 'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] dark:text-blue-200 border-[var(--theme-primary-border)]',
+      label: 'Mencari GPS...'
     };
   })();
 
@@ -438,268 +475,272 @@ export const GeoTagCameraModal: React.FC<GeoTagCameraModalProps> = ({
     : '';
 
   return (
-    <div className="fixed inset-0 z-[100] bg-slate-950/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <div className="w-full sm:max-w-lg max-h-[94dvh] bg-[#0B1222] text-white sm:rounded-2xl rounded-t-2xl border border-slate-700/80 shadow-2xl flex flex-col overflow-hidden">
-        {/* Top Bar */}
-        <div className="px-4 py-3 bg-[#0F172A] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <Camera className="w-4 h-4 text-blue-400 shrink-0" />
-              <h3 className="font-display font-bold text-sm text-white truncate">{slotTitle}</h3>
-            </div>
-            <p className="font-mono text-[10px] text-slate-400 truncate">
-              WO: {woNumber} {slotHint ? `• ${slotHint}` : ''}
-            </p>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Ambil foto ${slotTitle}`}
+      style={{ zIndex: cameraZ }}
+      className="fixed inset-0 h-[100dvh] w-full bg-[var(--theme-bg)] dark:bg-[#0B0F1A] text-[var(--theme-text-primary)] dark:text-slate-100 flex flex-col overflow-hidden select-none"
+    >
+      {/* Top Bar */}
+      <header className="px-3.5 sm:px-5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 bg-[var(--theme-surface)]/95 dark:bg-[#111827]/95 backdrop-blur-xl border-b border-[var(--theme-border-strong)] dark:border-white/15 flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <Camera className="w-4 h-4 text-[var(--theme-primary)] dark:text-cyan-400 shrink-0" />
+            <h3 className="font-display font-bold text-sm text-[var(--theme-text-primary)] dark:text-white truncate">
+              {slotTitle}
+            </h3>
           </div>
+          <p className="font-mono text-[10.5px] text-[var(--theme-text-secondary)] dark:text-slate-300 truncate">
+            WO: {woNumber} {slotHint ? `• ${slotHint}` : ''}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={isConfirming}
+          className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-white flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+          aria-label="Tutup Kamera"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </header>
+
+      {/* Live GPS Status Strip */}
+      <div className="px-3.5 sm:px-5 py-2 bg-[var(--theme-bg-secondary)] dark:bg-[#0F172A]/95 border-b border-[var(--theme-border)] dark:border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 ${gpsBadgeConfig.cls}`}>
+          <Satellite className={`w-3.5 h-3.5 ${gpsState === 'WAITING_GPS' ? 'animate-pulse' : ''}`} />
+          <span>{gpsBadgeConfig.label}</span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {hasValidGps && activeGpsForBanner && (
+            <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 tabular-nums hidden xs:inline">
+              {formatCoordinates(activeGpsForBanner.latitude, activeGpsForBanner.longitude)}
+            </span>
+          )}
           <button
             type="button"
-            onClick={onClose}
-            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center cursor-pointer shrink-0"
-            aria-label="Tutup Kamera"
+            onClick={handleRefreshGps}
+            disabled={isRefreshingGps || Boolean(rawCapturedCanvasData)}
+            aria-label="Refresh GPS"
+            className="min-h-[36px] px-2.5 py-1 rounded-lg bg-[var(--theme-surface)] dark:bg-white/10 hover:bg-[var(--theme-primary-soft)] dark:hover:bg-white/15 text-[var(--theme-primary-deep)] dark:text-cyan-300 border border-[var(--theme-border-strong)] dark:border-white/15 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
-            <X className="w-4 h-4" />
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingGps ? 'animate-spin' : ''}`} />
+            <span>Refresh GPS</span>
           </button>
         </div>
+      </div>
 
-        {/* Live GPS Status Strip */}
-        <div className="px-4 py-2 bg-[#0D162B] border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className={`px-2.5 py-1 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1.5 ${gpsBadgeConfig.cls}`}>
-            <Satellite className={`w-3.5 h-3.5 ${gpsState === 'WAITING_GPS' ? 'animate-pulse' : ''}`} />
-            <span>{gpsBadgeConfig.label}</span>
-          </div>
+      {/* Auto WO Location Banner */}
+      {isAutoLocationSlot && (
+        <div className="px-3.5 sm:px-5 py-1.5 bg-[var(--theme-primary-softer)] dark:bg-blue-950/60 border-b border-[var(--theme-primary-border)] dark:border-blue-800/60 flex items-start gap-2 text-[11px] text-[var(--theme-primary-deep)] dark:text-blue-200 shrink-0">
+          <MapPin className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-blue-400 shrink-0 mt-0.5" />
+          <span>
+            {slotKey === 'customer_house'
+              ? 'Koordinat GPS dari Foto Rumah akan otomatis memperbarui Lokasi Rumah pada Work Order.'
+              : 'Koordinat GPS dari Foto Redaman FAT akan otomatis memperbarui Lokasi FAT pada Work Order.'}
+          </span>
+        </div>
+      )}
 
-          <div className="flex items-center gap-2">
-            {hasValidGps && activeGpsForBanner && (
-              <span className="font-mono text-[10.5px] text-slate-300 tabular-nums">
-                {formatCoordinates(activeGpsForBanner.latitude, activeGpsForBanner.longitude)}
-              </span>
-            )}
+      {/* Body Stage: Fullscreen Live Viewport OR Preview Confirmation */}
+      {!rawCapturedCanvasData ? (
+        <div
+          ref={viewportRef}
+          className="relative flex-1 min-h-0 w-full bg-black flex items-center justify-center overflow-hidden"
+        >
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className={`w-full h-full object-cover ${
+              facingMode === 'user' ? '-scale-x-100' : ''
+            } ${cameraState === 'ready' ? 'block' : 'hidden'}`}
+          />
+
+          {cameraState === 'initializing' && (
+            <div className="flex flex-col items-center gap-2.5 text-slate-200 text-xs">
+              <RefreshCw className="w-7 h-7 animate-spin text-cyan-400" />
+              <span>Mengaktifkan kamera langsung...</span>
+            </div>
+          )}
+
+          {cameraState === 'error' && (
+            <div className="p-6 text-center space-y-3.5 max-w-sm">
+              <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-300 flex items-center justify-center mx-auto">
+                <ShieldAlert className="w-6 h-6" />
+              </div>
+              <div className="text-xs text-rose-100 font-semibold leading-relaxed">
+                {cameraErrorMsg}
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => startCamera(facingMode)}
+                  className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  <span>Coba Buka Kamera Lagi</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Switch Camera Button */}
+          {cameraState === 'ready' && (
             <button
               type="button"
-              onClick={handleRefreshGps}
-              disabled={isRefreshingGps}
-              className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-300 border border-slate-700 text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              title="Refresh GPS"
+              onClick={handleToggleCamera}
+              aria-label="Ganti Kamera Depan atau Belakang"
+              className="absolute top-3 right-3 min-h-[44px] px-3 py-2 rounded-xl bg-slate-950/75 hover:bg-slate-900 text-white border border-white/20 text-xs font-semibold flex items-center gap-1.5 cursor-pointer backdrop-blur-xs"
             >
-              <RefreshCw className={`w-3 h-3 ${isRefreshingGps ? 'animate-spin' : ''}`} />
-              <span>Refresh GPS</span>
+              <SwitchCamera className="w-4 h-4 text-cyan-300" />
+              <span>{facingMode === 'environment' ? 'Kamera Belakang' : 'Kamera Depan'}</span>
+            </button>
+          )}
+
+          {gpsErrorMsg && (
+            <div className="absolute top-3 left-3 right-44 max-w-xs p-2.5 rounded-xl bg-amber-950/85 border border-amber-500/60 text-[11px] text-amber-100 flex items-start gap-2 pointer-events-none">
+              <AlertTriangle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+              <span>{gpsErrorMsg}</span>
+            </div>
+          )}
+
+          {/* Live Shared Watermark Preview Strip */}
+          {cameraState === 'ready' && includeWatermark && (
+            <div
+              data-testid="camera-live-watermark-overlay"
+              className="absolute inset-x-0 bottom-0 px-3.5 py-2.5 bg-gradient-to-t from-[#0B1222]/95 via-[#0B1222]/80 to-transparent pointer-events-none"
+            >
+              <div className="font-mono text-[10px] sm:text-[11px] font-semibold leading-snug space-y-0.5">
+                {liveWatermarkLines.map((line, idx) => (
+                  <div
+                    key={idx}
+                    style={{ color: line.color }}
+                    className={`truncate ${line.dividerBefore ? 'mt-1 pt-1 border-t border-white/20' : ''}`}
+                  >
+                    {line.text}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain bg-[var(--theme-bg)] dark:bg-[#0B0F1A]">
+          <div className="relative flex-1 min-h-[42dvh] bg-black flex items-center justify-center overflow-hidden">
+            <img
+              src={previewUrl}
+              alt={slotTitle}
+              className="w-full h-full max-h-[60dvh] object-contain mx-auto"
+            />
+          </div>
+
+          {/* Metadata & MiniMap Card */}
+          <div className="p-3.5 sm:p-4 bg-[var(--theme-surface)] dark:bg-[#111827] border-t border-[var(--theme-border)] dark:border-white/10 space-y-2.5 text-xs shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] text-[var(--theme-text-secondary)] dark:text-slate-300 flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-[var(--theme-primary)] dark:text-cyan-400" />
+                <span>Diambil: {formatJakartaTimeOnly(rawCapturedCanvasData.capturedAtIso)} WIB</span>
+              </span>
+              <label className="flex items-center gap-2 min-h-[36px] text-xs font-medium text-[var(--theme-text-primary)] dark:text-slate-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={includeWatermark}
+                  onChange={e => setIncludeWatermark(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[var(--theme-primary)]"
+                />
+                <span>Watermark Geotag</span>
+              </label>
+            </div>
+
+            {hasValidGps && activeGpsForBanner ? (
+              <GeoLocationMiniMap
+                latitude={activeGpsForBanner.latitude}
+                longitude={activeGpsForBanner.longitude}
+                accuracyMeters={activeGpsForBanner.accuracyMeters}
+                geotagStatus={activeGpsForBanner.geotagStatus}
+                label={slotTitle}
+                markerVariant={
+                  slotKey === 'customer_house'
+                    ? 'house'
+                    : slotKey === 'fat_attenuation'
+                    ? 'fat'
+                    : 'photo'
+                }
+                heightClass="h-28"
+                compact
+              />
+            ) : (
+              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700/60 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  Koordinat GPS tidak tersedia pada foto ini. Status geotag dicatat sebagai{' '}
+                  <strong>Geotag Missing</strong>
+                  {isAutoLocationSlot ? ' dan lokasi WO tidak akan diperbarui otomatis.' : '.'}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Footer Controls */}
+      <footer className="px-4 py-3 pb-[max(0.95rem,env(safe-area-inset-bottom))] bg-[var(--theme-surface)]/95 dark:bg-[#111827]/95 backdrop-blur-xl border-t border-[var(--theme-border-strong)] dark:border-white/15 shrink-0">
+        {!rawCapturedCanvasData ? (
+          <div className="max-w-lg mx-auto flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Batal Ambil Foto"
+              className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 border border-[var(--theme-border-strong)] dark:border-white/15 text-[var(--theme-text-primary)] dark:text-slate-100 text-xs font-bold cursor-pointer"
+            >
+              Batal
+            </button>
+
+            <button
+              type="button"
+              disabled={cameraState !== 'ready'}
+              onClick={handleTakePhoto}
+              aria-label="Ambil Foto Sekarang"
+              className="flex-1 max-w-[240px] min-h-[48px] px-5 py-2.5 rounded-xl bg-[var(--theme-primary)] hover:bg-[var(--theme-primary-hover)] disabled:opacity-45 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+            >
+              <Camera className="w-5 h-5" />
+              <span>Ambil Foto</span>
             </button>
           </div>
-        </div>
-
-        {/* Auto WO Location Banner for Foto Rumah & Foto Redaman FAT */}
-        {isAutoLocationSlot && (
-          <div className="px-4 py-2 bg-blue-950/60 border-b border-blue-800/60 flex items-start gap-2 text-[11px] text-blue-200 shrink-0">
-            <MapPin className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
-            <span>
-              {slotKey === 'customer_house'
-                ? 'Koordinat GPS dari Foto Rumah akan otomatis memperbarui field Lokasi Rumah pada Work Order.'
-                : 'Koordinat GPS dari Foto Redaman FAT akan otomatis memperbarui field Lokasi FAT pada Work Order.'}
-            </span>
+        ) : (
+          <div className="max-w-lg mx-auto flex items-center gap-3">
+            <button
+              type="button"
+              disabled={isConfirming}
+              onClick={handleRetake}
+              aria-label="Ulangi Foto"
+              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-xl bg-[var(--theme-surface-soft)] dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/20 text-[var(--theme-text-primary)] dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-1.5 border border-[var(--theme-border-strong)] dark:border-white/15 cursor-pointer disabled:opacity-50"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Ulangi</span>
+            </button>
+            <button
+              type="button"
+              disabled={isConfirming}
+              onClick={handleConfirm}
+              aria-label="Konfirmasi dan Simpan Foto"
+              className="flex-[1.5] min-h-[48px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg cursor-pointer disabled:opacity-60"
+            >
+              {isConfirming ? (
+                <RefreshCw className="w-4 h-4 animate-spin" />
+              ) : (
+                <Check className="w-4 h-4" />
+              )}
+              <span>{isConfirming ? 'Mengunggah...' : 'Simpan Foto'}</span>
+            </button>
           </div>
         )}
-
-        {/* Body Stage */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-3">
-          {!rawCapturedCanvasData ? (
-            <>
-              {/* Live Camera Viewport */}
-              <div className="relative w-full aspect-[4/3] rounded-xl overflow-hidden bg-black border border-slate-700 flex items-center justify-center">
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className={`w-full h-full object-cover ${cameraState === 'ready' ? 'block' : 'hidden'}`}
-                />
-
-                {cameraState === 'initializing' && (
-                  <div className="flex flex-col items-center gap-2 text-slate-300 text-xs">
-                    <RefreshCw className="w-6 h-6 animate-spin text-blue-400" />
-                    <span>Mengaktifkan kamera belakang...</span>
-                  </div>
-                )}
-
-                {cameraState === 'error' && (
-                  <div className="p-5 text-center space-y-3 max-w-sm">
-                    <div className="w-11 h-11 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300 flex items-center justify-center mx-auto">
-                      <ShieldAlert className="w-5 h-5" />
-                    </div>
-                    <div className="text-xs text-rose-200 font-semibold leading-relaxed">
-                      {cameraErrorMsg}
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => startCamera(facingMode)}
-                        className="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                        <span>Coba Buka Kamera Lagi</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => fallbackInputRef.current?.click()}
-                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Kamera Native / File</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Camera Switcher Button */}
-                {cameraState === 'ready' && (
-                  <button
-                    type="button"
-                    onClick={handleToggleCamera}
-                    className="absolute top-2.5 right-2.5 px-2.5 py-1.5 rounded-lg bg-slate-950/75 hover:bg-slate-900 text-white border border-white/20 text-[10.5px] font-semibold flex items-center gap-1.5 cursor-pointer backdrop-blur-xs"
-                  >
-                    <SwitchCamera className="w-3.5 h-3.5 text-blue-300" />
-                    <span>{facingMode === 'environment' ? 'Kamera Belakang' : 'Kamera Depan'}</span>
-                  </button>
-                )}
-
-                {/* Subtle Live Geotag HUD on Viewfinder */}
-                {cameraState === 'ready' && (
-                  <div className="absolute inset-x-2.5 bottom-2.5 px-2.5 py-1.5 rounded-lg bg-slate-950/75 border border-white/10 backdrop-blur-xs text-[10px] font-mono text-slate-200 flex items-center justify-between gap-2 pointer-events-none">
-                    <span className="truncate">
-                      {hasValidGps && activeGpsForBanner
-                        ? `${formatCoordinates(activeGpsForBanner.latitude, activeGpsForBanner.longitude)} (±${Math.round(activeGpsForBanner.accuracyMeters)}m)`
-                        : 'GPS: Mencari posisi perangkat...'}
-                    </span>
-                    <span className="text-blue-300 shrink-0">{woNumber}</span>
-                  </div>
-                )}
-              </div>
-
-              <input
-                ref={fallbackInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                onChange={handleFallbackCaptureFile}
-                className="hidden"
-              />
-
-              {gpsErrorMsg && (
-                <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-700/60 text-[11px] text-amber-200 flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                  <span>{gpsErrorMsg}</span>
-                </div>
-              )}
-            </>
-          ) : (
-            /* Preview & Geotag Confirmation Step */
-            <div className="space-y-3">
-              <div className="relative rounded-xl overflow-hidden border border-slate-700 bg-black">
-                <img
-                  src={previewUrl}
-                  alt={slotTitle}
-                  className="w-full max-h-[42dvh] object-contain mx-auto"
-                />
-              </div>
-
-              {/* Watermark Toggle & Metadata Summary */}
-              <div className="p-3 rounded-xl bg-[#0F172A] border border-slate-800 space-y-2 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] text-slate-300 flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-blue-400" />
-                    <span>Diambil: {formatJakartaTimeOnly(rawCapturedCanvasData.capturedAtIso)} WIB</span>
-                  </span>
-                  <label className="flex items-center gap-1.5 text-[11px] text-slate-200 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={includeWatermark}
-                      onChange={e => setIncludeWatermark(e.target.checked)}
-                      className="rounded accent-blue-500"
-                    />
-                    <span>Watermark Geotag</span>
-                  </label>
-                </div>
-
-                {hasValidGps && activeGpsForBanner ? (
-                  <GeoLocationMiniMap
-                    latitude={activeGpsForBanner.latitude}
-                    longitude={activeGpsForBanner.longitude}
-                    accuracyMeters={activeGpsForBanner.accuracyMeters}
-                    geotagStatus={activeGpsForBanner.geotagStatus}
-                    label={slotTitle}
-                    markerVariant={
-                      slotKey === 'customer_house'
-                        ? 'house'
-                        : slotKey === 'fat_attenuation'
-                        ? 'fat'
-                        : 'photo'
-                    }
-                    heightClass="h-32"
-                    compact
-                  />
-                ) : (
-                  <div className="p-2.5 rounded-lg bg-amber-950/60 border border-amber-700/60 text-[11px] text-amber-200 flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                    <span>
-                      Koordinat GPS tidak tersedia pada foto ini. Status geotag akan dicatat sebagai <strong>Geotag Missing</strong>
-                      {isAutoLocationSlot ? ' dan lokasi WO tidak akan diperbarui otomatis.' : '.'}
-                    </span>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Footer Controls */}
-        <div className="px-4 py-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] bg-[#0F172A] border-t border-slate-800 shrink-0">
-          {!rawCapturedCanvasData ? (
-            <div className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2.5 min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
-              >
-                Batal
-              </button>
-
-              <button
-                type="button"
-                disabled={cameraState !== 'ready'}
-                onClick={handleTakePhoto}
-                className="flex-1 max-w-[220px] min-h-[48px] px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 disabled:text-slate-400 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-lg cursor-pointer"
-              >
-                <Camera className="w-5 h-5" />
-                <span>Take Photo</span>
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                disabled={isConfirming}
-                onClick={handleRetake}
-                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 border border-slate-700 cursor-pointer disabled:opacity-50"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Retake</span>
-              </button>
-              <button
-                type="button"
-                disabled={isConfirming}
-                onClick={handleConfirm}
-                className="flex-[1.5] min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-lg cursor-pointer disabled:opacity-60"
-              >
-                {isConfirming ? (
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Check className="w-4 h-4" />
-                )}
-                <span>{isConfirming ? 'Mengunggah...' : 'Confirm Photo'}</span>
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+      </footer>
     </div>
   );
 };

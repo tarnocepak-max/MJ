@@ -1,5 +1,11 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { MoreVertical } from 'lucide-react';
+import { useModalPopoverZIndex } from '../../hooks/useModalLayer';
+import {
+  computeDropdownMenuPosition,
+  sanitizeOperationalQueueActions
+} from '../../utils/uiLayoutHelpers';
 
 export interface DropdownActionItem {
   id: string;
@@ -18,6 +24,7 @@ export interface ActionDropdownMenuProps {
   align?: 'left' | 'right';
   size?: 'sm' | 'md';
   triggerClassName?: string;
+  allowDestructive?: boolean;
 }
 
 export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
@@ -25,30 +32,87 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
   triggerLabel = 'Menu Aksi',
   align = 'right',
   size = 'md',
-  triggerClassName = ''
+  triggerClassName = '',
+  allowDestructive = false
 }) => {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number; maxHeight: number }>({
+    top: 0,
+    left: 0,
+    maxHeight: 320
+  });
+  const zIndex = useModalPopoverZIndex();
 
-  const visibleActions = actions.filter(a => !a.hidden);
+  const visibleActions = useMemo(
+    () =>
+      allowDestructive
+        ? actions.filter(a => !a.hidden)
+        : sanitizeOperationalQueueActions(actions),
+    [actions, allowDestructive]
+  );
+
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger || typeof window === 'undefined') return;
+    const rect = trigger.getBoundingClientRect();
+    const vv = window.visualViewport;
+    const vw = vv?.width ?? window.innerWidth;
+    const vh = vv?.height ?? window.innerHeight;
+    const measuredRect = menuRef.current?.getBoundingClientRect();
+    const menuWidth = measuredRect?.width || Math.min(232, vw - 16);
+    const menuHeight = measuredRect?.height || Math.min(300, visibleActions.length * 40 + 16);
+
+    const pos = computeDropdownMenuPosition({
+      triggerTop: rect.top,
+      triggerBottom: rect.bottom,
+      triggerLeft: rect.left,
+      triggerRight: rect.right,
+      viewportWidth: vw,
+      viewportHeight: vh,
+      menuWidth,
+      menuHeight,
+      align
+    });
+
+    setCoords(pos);
+  }, [align, visibleActions.length]);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open, updatePosition, visibleActions.length]);
 
   useEffect(() => {
     if (!open) return;
+    updatePosition();
+
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (triggerRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
     };
+    const handleReposition = () => updatePosition();
+
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleEsc);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    window.visualViewport?.addEventListener('resize', handleReposition);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleEsc);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+      window.visualViewport?.removeEventListener('resize', handleReposition);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   if (visibleActions.length === 0) return null;
 
@@ -61,15 +125,16 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
       case 'warning':
         return 'text-[#C88735] dark:text-amber-300 hover:bg-[#FFF2D9] dark:hover:bg-amber-950/60';
       case 'primary':
-        return 'text-[#5145A6] dark:text-[#DAB9FF] hover:bg-[#F0EDFF] dark:hover:bg-[#35105E]';
+        return 'text-[var(--theme-primary-deep)] dark:text-[#DAB9FF] hover:bg-[var(--theme-primary-softer)] dark:hover:bg-[#35105E]';
       default:
-        return 'text-[#26364A] dark:text-[#F5EEFF] hover:bg-[#F8FAFD] dark:hover:bg-[#35105E]/70';
+        return 'text-[var(--theme-text-primary)] dark:text-[#F5EEFF] hover:bg-[var(--theme-surface-soft)] dark:hover:bg-[#35105E]/70';
     }
   };
 
   return (
-    <div ref={containerRef} className="relative inline-flex" onClick={e => e.stopPropagation()}>
+    <div className="relative inline-flex" onClick={e => e.stopPropagation()}>
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(prev => !prev)}
         aria-haspopup="menu"
@@ -83,38 +148,43 @@ export const ActionDropdownMenu: React.FC<ActionDropdownMenuProps> = ({
         <MoreVertical className="w-4 h-4" />
       </button>
 
-      {open && (
-        <div
-          role="menu"
-          className={`absolute top-full mt-1.5 z-50 min-w-[190px] max-w-[calc(100vw-2rem)] bg-white/95 dark:bg-[#1E1238] backdrop-blur-xl border border-[#DDE6F0] dark:border-[#4B386B] rounded-xl shadow-xl py-1.5 text-xs ${
-            align === 'right' ? 'right-0' : 'left-0'
-          }`}
-        >
-          {visibleActions.map(action => (
-            <React.Fragment key={action.id}>
-              {action.dividerBefore && (
-                <div className="my-1 border-t border-[#DDE6F0] dark:border-[#35105E]" />
-              )}
-              <button
-                type="button"
-                role="menuitem"
-                disabled={action.disabled}
-                onClick={() => {
-                  if (action.disabled) return;
-                  setOpen(false);
-                  action.onClick();
-                }}
-                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${toneClasses(
-                  action.tone
-                )}`}
-              >
-                {action.icon && <span className="shrink-0">{action.icon}</span>}
-                <span className="truncate">{action.label}</span>
-              </button>
-            </React.Fragment>
-          ))}
-        </div>
-      )}
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={{ top: coords.top, left: coords.left, maxHeight: coords.maxHeight, zIndex }}
+            onClick={e => e.stopPropagation()}
+            className="fixed min-w-[208px] max-w-[calc(100vw-1rem)] overflow-y-auto bg-white/96 dark:bg-[#1E1238] backdrop-blur-xl border border-[var(--theme-border)] dark:border-[#4B386B] rounded-xl shadow-xl py-1.5 text-xs"
+          >
+            {visibleActions.map(action => (
+              <React.Fragment key={action.id}>
+                {action.dividerBefore && (
+                  <div className="my-1 border-t border-[var(--theme-border)] dark:border-[#35105E]" />
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={action.disabled}
+                  onClick={() => {
+                    if (action.disabled) return;
+                    setOpen(false);
+                    action.onClick();
+                  }}
+                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 sm:py-2 text-left font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${toneClasses(
+                    action.tone
+                  )}`}
+                >
+                  {action.icon && <span className="shrink-0">{action.icon}</span>}
+                  <span className="truncate">{action.label}</span>
+                </button>
+              </React.Fragment>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
+

@@ -74,6 +74,9 @@ export class MoraJawsErrorBoundary extends Component<Props, State> {
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    try {
+      (window as any).__MORAJAWS_MARK_BOOTED__?.();
+    } catch {}
     const sanitizedStack = sanitizeDiagnostics(errorInfo?.componentStack || '');
     const failedComponent = extractComponentName(errorInfo?.componentStack);
     const modInfo = extractModuleInfo(error, errorInfo?.componentStack);

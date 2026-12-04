@@ -35,8 +35,8 @@ const CATEGORY_STYLES: Record<
   wo_assignment: {
     icon: Briefcase,
     iconBoxClass:
-      'bg-[#EAE8FF] text-[#5145A6] border-[#DCE3F2] dark:bg-[#3A1772] dark:text-[#E1CEFF] dark:border-[#6A35C7]',
-    labelClass: 'text-[#5145A6] dark:text-[#C9A8FF]'
+      'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-border)] dark:bg-[#3A1772] dark:text-[#E1CEFF] dark:border-[#6A35C7]',
+    labelClass: 'text-[var(--theme-primary-deep)] dark:text-[#C9A8FF]'
   },
   overdue_warning: {
     icon: AlertTriangle,
@@ -53,7 +53,7 @@ const CATEGORY_STYLES: Record<
   system_database: {
     icon: Database,
     iconBoxClass:
-      'bg-[#DDF4F4] text-[#2E7D8B] border-[#BDE4E8] dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-700/60',
+      'bg-[var(--theme-secondary-soft)] text-[#2E7D8B] border-[var(--theme-primary-border)] dark:bg-indigo-950/70 dark:text-indigo-300 dark:border-indigo-700/60',
     labelClass: 'text-[#2E7D8B] dark:text-indigo-300'
   },
   success: {
@@ -76,9 +76,9 @@ const PRIORITY_BADGES: Record<NotificationPriority, string> = {
   high:
     'bg-[#FFF2D9] text-[#C88735] border-[#F2CF95] dark:bg-amber-950/75 dark:text-amber-200 dark:border-amber-700/70',
   normal:
-    'bg-[#EAE8FF] text-[#5145A6] border-[#DCE3F2] dark:bg-[#341668] dark:text-[#DFCFFF] dark:border-[#5D30B5]',
+    'bg-[var(--theme-primary-soft)] text-[var(--theme-primary-deep)] border-[var(--theme-border)] dark:bg-[#341668] dark:text-[#DFCFFF] dark:border-[#5D30B5]',
   low:
-    'bg-[#EDF3F8] text-[#52647A] border-[#DDE6F0] dark:bg-white/10 dark:text-[#BFB2DC] dark:border-white/15'
+    'bg-[var(--theme-bg-secondary)] text-[var(--theme-text-secondary)] border-[var(--theme-border)] dark:bg-white/10 dark:text-[#BFB2DC] dark:border-white/15'
 };
 
 export function formatRelativeNotificationTime(isoString: string): string {
@@ -119,9 +119,9 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
         isPriorityLiveChat
           ? 'bg-gradient-to-br from-white via-white to-[#E7F1FB]/75 dark:from-[#231245] dark:via-[#211548] dark:to-[#16234B] border-[#9EC5EC] dark:border-blue-500/55 shadow-[0_10px_24px_-10px_rgba(62,129,198,0.22),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_10px_24px_-10px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.14)]'
           : isUnread
-          ? 'bg-white dark:bg-[#231245] border-[#CFDCE8] dark:border-[#8648F5]/55 shadow-[0_8px_22px_-10px_rgba(81,69,166,0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_10px_24px_-10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.12)]'
-          : 'bg-[#F8FAFD]/90 dark:bg-[#190D33]/85 border-[#DDE6F0] dark:border-white/10 opacity-85 hover:opacity-100'
-      } hover:-translate-y-[1px] hover:border-[#6657C8]/60 dark:hover:border-[#8648F5]/70 active:translate-y-[0.5px]`}
+          ? 'bg-white dark:bg-[#231245] border-[var(--theme-border-strong)] dark:border-[#8648F5]/55 shadow-[0_8px_22px_-10px_rgba(var(--theme-primary-deep-rgb),0.16),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[0_10px_24px_-10px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.12)]'
+          : 'bg-[var(--theme-surface-soft)]/90 dark:bg-[#190D33]/85 border-[var(--theme-border)] dark:border-white/10 opacity-85 hover:opacity-100'
+      } hover:-translate-y-[1px] hover:border-[var(--theme-primary)]/60 dark:hover:border-[#8648F5]/70 active:translate-y-[0.5px]`}
     >
       {/* Left accent stripe for unread notifications */}
       {isUnread && (
@@ -129,8 +129,8 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
           aria-hidden="true"
           className={`absolute left-0 top-3 bottom-3 w-1 rounded-r-full ${
             isPriorityLiveChat
-              ? 'bg-gradient-to-b from-[#3E81C6] via-[#6657C8] to-[#5145A6] dark:from-blue-500 dark:via-[#8648F5] dark:to-[#5424A8]'
-              : 'bg-gradient-to-b from-[#65B8C4] via-[#6657C8] to-[#5145A6] dark:from-[#8648F5] dark:to-[#5424A8]'
+              ? 'bg-gradient-to-b from-[#3E81C6] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-blue-500 dark:via-[#8648F5] dark:to-[#5424A8]'
+              : 'bg-gradient-to-b from-[var(--theme-secondary)] via-[var(--theme-primary)] to-[var(--theme-primary-deep)] dark:from-[#8648F5] dark:to-[#5424A8]'
           }`}
         />
       )}
@@ -168,7 +168,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
                 </span>
               )}
               {item.woNumber && (
-                <span className="font-mono text-[10px] font-bold text-[#8492A5] dark:text-[#BFB2DC] truncate">
+                <span className="font-mono text-[10px] font-bold text-[var(--theme-text-muted)] dark:text-[#BFB2DC] truncate">
                   · {item.woNumber}
                 </span>
               )}
@@ -183,8 +183,8 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
               {isUnread && (
                 <span
                   title="Belum dibaca"
-                  className={`w-2 h-2 rounded-full ring-2 ring-[#EAE8FF] dark:ring-[#30104B] shrink-0 ${
-                    isPriorityLiveChat ? 'bg-[#3E81C6] dark:bg-blue-500' : 'bg-[#6657C8] dark:bg-[#8648F5]'
+                  className={`w-2 h-2 rounded-full ring-2 ring-[var(--theme-primary-soft)] dark:ring-[#30104B] shrink-0 ${
+                    isPriorityLiveChat ? 'bg-[#3E81C6] dark:bg-blue-500' : 'bg-[var(--theme-primary)] dark:bg-[#8648F5]'
                   }`}
                 />
               )}
@@ -195,22 +195,22 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
             <h4
               className={`text-xs font-extrabold leading-snug line-clamp-2 ${
                 isUnread
-                  ? 'text-[#26364A] dark:text-white'
-                  : 'text-[#52647A] dark:text-[#D5C9EE]'
+                  ? 'text-[var(--theme-text-primary)] dark:text-white'
+                  : 'text-[var(--theme-text-secondary)] dark:text-[#D5C9EE]'
               }`}
             >
               {item.title}
             </h4>
             {item.target && (
-              <ArrowUpRight className="w-3.5 h-3.5 text-[#8492A5] dark:text-[#BFB2DC] group-hover:text-[#5145A6] dark:group-hover:text-[#C9A8FF] shrink-0 mt-0.5 transition-colors" />
+              <ArrowUpRight className="w-3.5 h-3.5 text-[var(--theme-text-muted)] dark:text-[#BFB2DC] group-hover:text-[var(--theme-primary-deep)] dark:group-hover:text-[#C9A8FF] shrink-0 mt-0.5 transition-colors" />
             )}
           </div>
 
-          <p className="text-[11px] text-[#52647A] dark:text-[#BFB2DC] leading-relaxed line-clamp-2">
+          <p className="text-[11px] text-[var(--theme-text-secondary)] dark:text-[#BFB2DC] leading-relaxed line-clamp-2">
             {item.description}
           </p>
 
-          <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] font-medium text-[#8492A5] dark:text-[#A99BC8]">
+          <div className="flex items-center justify-between gap-2 pt-0.5 text-[10px] font-medium text-[var(--theme-text-muted)] dark:text-[#A99BC8]">
             <span className="inline-flex items-center gap-1 font-mono tabular-nums">
               <Clock className="w-3 h-3" />
               <span>{formatRelativeNotificationTime(item.timestamp)}</span>
@@ -232,7 +232,7 @@ export const NotificationCard: React.FC<NotificationCardProps> = ({
                     onMarkRead(item.id);
                   }
                 }}
-                className="text-[10px] font-bold text-[#5145A6] dark:text-[#C9A8FF] hover:underline px-1.5 py-0.5 rounded-md hover:bg-[#EAE8FF]/70 dark:hover:bg-[#3A1772]"
+                className="text-[10px] font-bold text-[var(--theme-primary-deep)] dark:text-[#C9A8FF] hover:underline px-1.5 py-0.5 rounded-md hover:bg-[var(--theme-primary-soft)]/70 dark:hover:bg-[#3A1772]"
               >
                 Tandai dibaca
               </span>
